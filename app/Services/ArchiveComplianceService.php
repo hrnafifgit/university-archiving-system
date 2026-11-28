@@ -1,0 +1,387 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AppUser;
+use App\Models\Employee;
+use App\Models\OrganizationalUnit;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * محرك قياس اكتمال الأرشيف الرقمي ومصفوفة الوثائق المفقودة لكل كادر ووحدة تنظيمية.
+ */
+class ArchiveComplianceService
+{
+    public const PILLARS = [
+        'personal_id' => 'الهوية / الجواز',
+        'photo' => 'الصورة الشخصية',
+        'qualification_doc' => 'شهادة المؤهل',
+        'decision_doc' => 'قرار التعيين / الإداري',
+    ];
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{
+     *   summary: array<string, int|float>,
+     *   unit_breakdown: array<int, array<string, mixed>>,
+     *   rows: array<int, array<string, mixed>>,
+     *   paginator: LengthAwarePaginator
+     * }
+     */
+    public function analyze(?AppUser $user, array $filters = [], int $perPage = 25, bool $paginate = true): array
+    {
+        $units = ReferenceCacheService::activeUnits()->keyBy('organizational_unit_id');
+        $childrenMap = ReferenceCacheService::orgChildrenMap();
+
+        $baseQuery = Employee::visibleTo($user)
+            ->where('is_active_record', true)
+            ->with([
+                'currentUnitAssignment.organizationalUnit',
+                'latestUnitAssignment.organizationalUnit',
+                'academicStaff:employee_id',
+                'administrativeStaff:employee_id',
+                'hourlyContractor:employee_id',
+            ]);
+
+        if (!empty($filters['search'])) {
+            $baseQuery->search((string) $filters['search'], false);
+        }
+
+        if (!empty($filters['staff_type'])) {
+            match ($filters['staff_type']) {
+                'academic' => $baseQuery->whereHas('academicStaff'),
+                'administrative' => $baseQuery->whereHas('administrativeStaff'),
+                'contractor' => $baseQuery->whereHas('hourlyContractor'),
+                default => null,
+            };
+        }
+
+        if (!empty($filters['unit_id'])) {
+            $descendantUnitIds = $this->collectDescendantUnitIds((string) $filters['unit_id'], $childrenMap);
+            $baseQuery->whereHas('unitAssignments', function ($q) use ($descendantUnitIds) {
+                $q->whereIn('organizational_unit_id', $descendantUnitIds)
+                    ->where('is_primary_unit', true);
+            });
+        }
+
+        $employees = $baseQuery
+            ->orderBy('full_name_ar')
+            ->get([
+                'employees.employee_id',
+                'employees.employee_number',
+                'employees.full_name_ar',
+                'employees.is_active_record',
+            ]);
+
+        $employeeIds = $employees->pluck('employee_id')->all();
+        $docsByEmployee = $this->loadBatchedDocuments($employeeIds);
+
+        $allRows = [];
+        $unitBuckets = [];
+        $totalComplete = 0;
+        $totalPartial = 0;
+        $totalEmpty = 0;
+        $totalPctSum = 0;
+        $totalScannedDocs = 0;
+        $totalPaperOnlyDocs = 0;
+
+        foreach ($employees as $emp) {
+            $empDocs = $docsByEmployee[$emp->employee_id] ?? [];
+            $evaluated = $this->evaluateEmployeeDocs($empDocs);
+
+            $unit = $emp->current_unit;
+            $topUnit = $this->resolveTopLevelUnit($unit, $units);
+            $unitKey = $topUnit?->organizational_unit_id ?? ($unit?->organizational_unit_id ?? '_unassigned');
+            $unitName = $topUnit?->unit_name_ar ?? ($unit?->unit_name_ar ?? 'غير منسب لوحدة');
+            $subUnitName = ($unit && $topUnit && $unit->organizational_unit_id !== $topUnit->organizational_unit_id)
+                ? $unit->unit_name_ar
+                : null;
+
+            if (!isset($unitBuckets[$unitKey])) {
+                $unitBuckets[$unitKey] = [
+                    'unit_id' => $unitKey === '_unassigned' ? null : $unitKey,
+                    'unit_name' => $unitName,
+                    'employees_count' => 0,
+                    'complete_count' => 0,
+                    'partial_count' => 0,
+                    'empty_count' => 0,
+                    'pct_sum' => 0,
+                ];
+            }
+
+            $unitBuckets[$unitKey]['employees_count']++;
+            $unitBuckets[$unitKey]['pct_sum'] += $evaluated['completion_pct'];
+
+            if ($evaluated['status'] === 'complete') {
+                $totalComplete++;
+                $unitBuckets[$unitKey]['complete_count']++;
+            } elseif ($evaluated['status'] === 'empty') {
+                $totalEmpty++;
+                $unitBuckets[$unitKey]['empty_count']++;
+            } else {
+                $totalPartial++;
+                $unitBuckets[$unitKey]['partial_count']++;
+            }
+
+            $totalPctSum += $evaluated['completion_pct'];
+            $totalScannedDocs += $evaluated['scanned_docs_count'];
+            $totalPaperOnlyDocs += $evaluated['paper_only_docs_count'];
+
+            $row = [
+                'employee_id' => $emp->employee_id,
+                'employee_number' => $emp->employee_number,
+                'full_name_ar' => $emp->full_name_ar,
+                'staff_type_label' => $emp->staff_type_label,
+                'unit_name' => $unitName,
+                'sub_unit_name' => $subUnitName,
+                'pillars' => $evaluated['pillars'],
+                'scanned_pillars' => $evaluated['scanned_pillars'],
+                'total_pillars' => count(self::PILLARS),
+                'completion_pct' => $evaluated['completion_pct'],
+                'status' => $evaluated['status'],
+                'docs_count' => $evaluated['docs_count'],
+                'paper_only_count' => $evaluated['paper_only_docs_count'],
+                'missing_labels' => $evaluated['missing_labels'],
+            ];
+
+            $statusFilter = $filters['status'] ?? null;
+            $matchesStatus = match ($statusFilter) {
+                'complete' => $row['status'] === 'complete',
+                'partial' => $row['status'] === 'partial',
+                'empty' => $row['status'] === 'empty',
+                'incomplete' => $row['status'] !== 'complete',
+                default => true,
+            };
+
+            if ($matchesStatus) {
+                $allRows[] = $row;
+            }
+        }
+
+        $unitBreakdown = array_values(array_map(function (array $bucket): array {
+            $count = max(1, $bucket['employees_count']);
+            return [
+                'unit_id' => $bucket['unit_id'],
+                'unit_name' => $bucket['unit_name'],
+                'employees_count' => $bucket['employees_count'],
+                'complete_count' => $bucket['complete_count'],
+                'partial_count' => $bucket['partial_count'],
+                'empty_count' => $bucket['empty_count'],
+                'avg_completion_pct' => (int) round($bucket['pct_sum'] / $count),
+            ];
+        }, $unitBuckets));
+
+        usort($unitBreakdown, fn (array $a, array $b) => [$a['avg_completion_pct'], $b['employees_count']] <=> [$b['avg_completion_pct'], $a['employees_count']]);
+
+        $totalEmployees = $employees->count();
+        $summary = [
+            'total_employees' => $totalEmployees,
+            'filtered_employees' => count($allRows),
+            'complete_count' => $totalComplete,
+            'partial_count' => $totalPartial,
+            'empty_count' => $totalEmpty,
+            'avg_completion_pct' => $totalEmployees > 0 ? (int) round($totalPctSum / $totalEmployees) : 0,
+            'scanned_docs_count' => $totalScannedDocs,
+            'paper_only_docs_count' => $totalPaperOnlyDocs,
+        ];
+
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $offset = ($page - 1) * $perPage;
+        $items = $paginate ? array_slice($allRows, $offset, $perPage) : $allRows;
+
+        $paginator = new LengthAwarePaginator(
+            $items,
+            count($allRows),
+            $perPage,
+            $page,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
+
+        return [
+            'summary' => $summary,
+            'unit_breakdown' => $unitBreakdown,
+            'rows' => $allRows,
+            'paginator' => $paginator,
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $employeeIds
+     * @return array<string, array<int, object>>
+     */
+    private function loadBatchedDocuments(array $employeeIds): array
+    {
+        if (empty($employeeIds)) {
+            return [];
+        }
+
+        $grouped = [];
+        foreach (array_chunk($employeeIds, 500) as $chunk) {
+            $docs = DB::table('documents')
+                ->leftJoin('document_types', 'documents.document_type_id', '=', 'document_types.document_type_id')
+                ->leftJoin('document_versions', function ($join) {
+                    $join->on('documents.document_id', '=', 'document_versions.document_id')
+                        ->where('document_versions.is_current', '=', true);
+                })
+                ->whereIn('documents.employee_id', $chunk)
+                ->select([
+                    'documents.employee_id',
+                    'documents.qualification_id',
+                    'documents.decision_id',
+                    'documents.document_title',
+                    'document_types.type_code',
+                    'document_types.applies_to',
+                    'document_types.is_required_by_default',
+                    'document_versions.file_size_bytes',
+                ])
+                ->get();
+
+            foreach ($docs as $doc) {
+                $grouped[(string) $doc->employee_id][] = $doc;
+            }
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * @param  array<int, object>  $docs
+     * @return array<string, mixed>
+     */
+    private function evaluateEmployeeDocs(array $docs): array
+    {
+        $pillars = array_fill_keys(array_keys(self::PILLARS), 'missing');
+        $scannedDocs = 0;
+        $paperOnlyDocs = 0;
+
+        foreach ($docs as $doc) {
+            $hasScan = ((int) ($doc->file_size_bytes ?? 0)) > 0;
+            if ($hasScan) {
+                $scannedDocs++;
+            } else {
+                $paperOnlyDocs++;
+            }
+
+            $typeCode = strtoupper((string) ($doc->type_code ?? ''));
+            $appliesTo = strtolower((string) ($doc->applies_to ?? ''));
+            $title = (string) ($doc->document_title ?? '');
+            $state = $hasScan ? 'scanned' : 'paper_only';
+
+            if ($typeCode === 'PHOTO' || str_contains($title, 'صورة شخصية')) {
+                $pillars['photo'] = $this->upgradeState($pillars['photo'], $state);
+            }
+
+            if ($typeCode === 'PERSONAL_ID'
+                || ($appliesTo === 'employee' && $typeCode !== 'PHOTO' && $typeCode !== 'CV' && !empty($doc->is_required_by_default))
+                || str_contains($title, 'هوية')
+                || str_contains($title, 'بطاقة')
+                || str_contains($title, 'جواز')) {
+                $pillars['personal_id'] = $this->upgradeState($pillars['personal_id'], $state);
+            }
+
+            if (!empty($doc->qualification_id)
+                || in_array($typeCode, ['BACHELOR_CERT', 'MASTER_CERT', 'DOCTORATE_CERT'], true)
+                || $appliesTo === 'qualification') {
+                $pillars['qualification_doc'] = $this->upgradeState($pillars['qualification_doc'], $state);
+            }
+
+            if (!empty($doc->decision_id)
+                || in_array($typeCode, ['APPOINTMENT_DECISION', 'PROMOTION_DECISION', 'SCHOLARSHIP_DECISION', 'DECISION_DOC'], true)
+                || $appliesTo === 'decision') {
+                $pillars['decision_doc'] = $this->upgradeState($pillars['decision_doc'], $state);
+            }
+        }
+
+        $scannedCount = 0;
+        $presentCount = 0;
+        $missingLabels = [];
+
+        foreach ($pillars as $key => $st) {
+            if ($st === 'scanned') {
+                $scannedCount++;
+                $presentCount++;
+            } elseif ($st === 'paper_only') {
+                $presentCount++;
+                $missingLabels[] = self::PILLARS[$key] . ' (ورقي)';
+            } else {
+                $missingLabels[] = self::PILLARS[$key];
+            }
+        }
+
+        $total = count(self::PILLARS);
+        $completionPct = (int) round(($scannedCount / $total) * 100);
+        $status = match (true) {
+            $scannedCount === $total => 'complete',
+            $presentCount === 0 && count($docs) === 0 => 'empty',
+            default => 'partial',
+        };
+
+        return [
+            'pillars' => $pillars,
+            'scanned_pillars' => $scannedCount,
+            'completion_pct' => $completionPct,
+            'status' => $status,
+            'docs_count' => count($docs),
+            'scanned_docs_count' => $scannedDocs,
+            'paper_only_docs_count' => $paperOnlyDocs,
+            'missing_labels' => $missingLabels,
+        ];
+    }
+
+    private function upgradeState(string $current, string $incoming): string
+    {
+        if ($current === 'scanned' || $incoming === 'scanned') {
+            return 'scanned';
+        }
+        if ($current === 'paper_only' || $incoming === 'paper_only') {
+            return 'paper_only';
+        }
+
+        return 'missing';
+    }
+
+    /**
+     * @param  array<string, list<string>>  $childrenMap
+     * @return list<string>
+     */
+    private function collectDescendantUnitIds(string $rootUnitId, array $childrenMap): array
+    {
+        $result = [$rootUnitId];
+        $queue = [$rootUnitId];
+
+        while (!empty($queue)) {
+            $curr = array_shift($queue);
+            foreach ($childrenMap[$curr] ?? [] as $childId) {
+                if (!in_array($childId, $result, true)) {
+                    $result[] = $childId;
+                    $queue[] = $childId;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    private function resolveTopLevelUnit(?OrganizationalUnit $unit, Collection $unitsById): ?OrganizationalUnit
+    {
+        if (!$unit) {
+            return null;
+        }
+
+        $cursor = $unitsById->get($unit->organizational_unit_id) ?? $unit;
+        $depth = 0;
+
+        while ($cursor && $cursor->parent_unit_id && $depth < 6) {
+            $parent = $unitsById->get($cursor->parent_unit_id);
+            if (!$parent || $parent->unit_type === 'university' || $parent->parent_unit_id === null) {
+                break;
+            }
+            $cursor = $parent;
+            $depth++;
+        }
+
+        return $cursor;
+    }
+}
