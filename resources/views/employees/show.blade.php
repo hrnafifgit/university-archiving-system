@@ -1838,20 +1838,28 @@
         if (!form) return;
         const methodInput = document.getElementById('rank_form_method');
         const title = document.getElementById('rank_modal_title');
+        const rankSelect = document.getElementById('rank_modal_rank_id');
         if (btn) {
+            Array.from(rankSelect.options).forEach(opt => { opt.disabled = false; });
             const rh = JSON.parse(btn.getAttribute('data-rank') || '{}');
             form.action = btn.getAttribute('data-update-url');
             methodInput.value = 'PUT';
             title.textContent = 'تعديل سجل الرتبة العلمية';
-            document.getElementById('rank_modal_rank_id').value = rh.academic_rank_id || '';
+            rankSelect.value = rh.academic_rank_id || '';
             document.getElementById('rank_modal_start_date').value = rh.start_date ? rh.start_date.substring(0, 10) : '';
             document.getElementById('rank_modal_end_date').value = rh.end_date ? rh.end_date.substring(0, 10) : '';
             document.getElementById('rank_modal_is_current').checked = !!rh.is_current;
         } else {
+            Array.from(rankSelect.options).forEach(opt => {
+                opt.disabled = opt.getAttribute('data-allowed') === '0';
+            });
+            const firstAllowed = Array.from(rankSelect.options).find(opt => !opt.disabled);
+            if (firstAllowed) {
+                rankSelect.value = firstAllowed.value;
+            }
             form.action = "{{ route('employees.ranks.store', $employee->employee_id) }}";
             methodInput.value = 'POST';
             title.textContent = 'إضافة رتبة علمية جديدة (يتدرج_برتبة)';
-            document.getElementById('rank_modal_rank_id').selectedIndex = 0;
             document.getElementById('rank_modal_start_date').value = "{{ date('Y-m-d') }}";
             document.getElementById('rank_modal_end_date').value = '';
             document.getElementById('rank_modal_is_current').checked = true;

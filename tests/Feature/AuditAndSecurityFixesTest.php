@@ -26,19 +26,20 @@ class AuditAndSecurityFixesTest extends TestCase
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+        $emp->academicStaff->rankHistories()->delete();
 
         // Create two ranks whose UUIDs both start with letters so (int) casts to 0 for both
         $rankOne = AcademicRank::create([
             'academic_rank_id' => 'aaaaaaaa-1111-4111-8111-'.bin2hex(random_bytes(6)),
             'rank_code' => 'TEST_RNK_1_'.Str::upper(Str::random(4)),
             'rank_name_ar' => 'رتبة اختبارية أولى '.Str::random(4),
-            'rank_order' => 91,
+            'rank_order' => 42,
         ]);
         $rankTwo = AcademicRank::create([
             'academic_rank_id' => 'bbbbbbbb-2222-4222-8222-'.bin2hex(random_bytes(6)),
             'rank_code' => 'TEST_RNK_2_'.Str::upper(Str::random(4)),
             'rank_name_ar' => 'رتبة اختبارية ثانية '.Str::random(4),
-            'rank_order' => 92,
+            'rank_order' => 41,
         ]);
 
         $this->put(route('employees.update.academic', $emp->employee_id), [

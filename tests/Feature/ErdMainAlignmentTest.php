@@ -93,11 +93,12 @@ class ErdMainAlignmentTest extends TestCase
         $this->assertEquals($org['deptB1']->organizational_unit_id, $emp->currentUnitAssignment->organizational_unit_id);
 
         // 2. ترقية رتبة علمية مع بقاء التاريخ الكامل في جدول يتدرج_برتبة
-        $newRank = AcademicRank::create([
-            'rank_code' => 'FULL_PROF_'.Str::upper(Str::random(4)),
-            'rank_name_ar' => 'أستاذ دكتور كامل '.Str::random(3),
-            'rank_order' => 1,
-        ]);
+        $newRank = AcademicRank::where('rank_code', 'ASSOC_PROF')->first()
+            ?? AcademicRank::create([
+                'rank_code' => 'ASSOC_PROF_'.Str::upper(Str::random(4)),
+                'rank_name_ar' => 'أستاذ مشارك '.Str::random(3),
+                'rank_order' => 2,
+            ]);
 
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $newRank->academic_rank_id,

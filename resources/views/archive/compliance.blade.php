@@ -3,32 +3,9 @@
 @section('title', 'جامعة إب - مصفوفة اكتمال الأرشيف الرقمي والوثائق الناقصة')
 
 @section('content')
-<div class="flex-1 flex flex-col lg:min-h-0 gap-2 pb-4 lg:pb-1">
+<div id="archive-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-2 pb-4 lg:pb-1 transition-opacity duration-150">
 
-    {{-- 1. شريط الإجراءات --}}
-    <div class="bg-white border border-slate-200 p-2 px-3 rounded-lg shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 select-none">
-        <span class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-            <i class="fa-solid fa-list-check text-primary"></i>
-            <span>مصفوفة اكتمال الأرشيف الرقمي</span>
-        </span>
-
-        <div class="flex flex-wrap items-center gap-1.5 shrink-0 text-xs">
-            <a href="{{ route('archive.index') }}"
-               class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-1 rounded-md border border-slate-300 transition inline-flex items-center gap-1.5">
-                <i class="fa-solid fa-folder-open text-primary"></i>
-                <span>الأرشيف</span>
-            </a>
-            <a href="{{ route('archive.compliance', array_merge(request()->query(), ['export' => 'xlsx'])) }}"
-               class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1 rounded-md transition inline-flex items-center gap-1.5">
-                <i class="fa-solid fa-file-excel"></i>
-                <span>Excel</span>
-            </a>
-            <a href="{{ route('archive.compliance', array_merge(request()->query(), ['export' => 'csv'])) }}"
-               class="bg-white hover:bg-slate-50 text-slate-700 font-bold px-3 py-1 rounded-md border border-slate-300 transition inline-flex items-center gap-1.5">
-                <span>CSV</span>
-            </a>
-        </div>
-    </div>
+    @include('archive.partials._tabs_bar', ['activeArchiveTab' => 'compliance'])
 
     {{-- 2. بطاقات المؤشرات الرئيسية --}}
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 shrink-0">
@@ -105,7 +82,7 @@
             <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
         </div>
 
-        <select name="unit_id" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+        <select name="unit_id" onchange="this.form.requestSubmit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
             <option value="">-- كافة الوحدات --</option>
             @foreach($units as $u)
                 <option value="{{ $u->organizational_unit_id }}" {{ request('unit_id') === $u->organizational_unit_id ? 'selected' : '' }}>
@@ -114,14 +91,14 @@
             @endforeach
         </select>
 
-        <select name="staff_type" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+        <select name="staff_type" onchange="this.form.requestSubmit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
             <option value="">-- كل الفئات --</option>
             <option value="academic" {{ request('staff_type') === 'academic' ? 'selected' : '' }}>أكاديمي</option>
             <option value="administrative" {{ request('staff_type') === 'administrative' ? 'selected' : '' }}>إداري</option>
             <option value="contractor" {{ request('staff_type') === 'contractor' ? 'selected' : '' }}>متعاقد بالساعة</option>
         </select>
 
-        <select name="status" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+        <select name="status" onchange="this.form.requestSubmit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
             <option value="">-- كل الحالات --</option>
             <option value="incomplete" {{ request('status') === 'incomplete' ? 'selected' : '' }}>الناقصة فقط</option>
             <option value="empty" {{ request('status') === 'empty' ? 'selected' : '' }}>بدون وثائق (0/4)</option>
@@ -274,4 +251,8 @@
         @endif
     </div>
 </div>
+@endsection
+
+@section('scripts')
+@include('archive.partials._workspace_scripts')
 @endsection

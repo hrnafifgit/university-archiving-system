@@ -10,9 +10,11 @@
     $canDeleteArchive = $isSuperArchive || in_array('delete_archive', $archivePerms);
     $canViewCompliance = $isSuperArchive || in_array('manage_archive', $archivePerms) || in_array('view_reports', $archivePerms);
 @endphp
-<div class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0">
+<div id="archive-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 transition-opacity duration-150">
 
-    <!-- 1. شريط العمليات والفلترة -->
+    @include('archive.partials._tabs_bar', ['activeArchiveTab' => 'index', 'totalDocsCount' => $totalDocsCount, 'totalVersionsCount' => $totalVersionsCount])
+
+    <!-- 1. شريط البحث والفلترة -->
     <div class="bg-white border border-slate-200 p-2 px-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
         
         <!-- نموذج البحث والتصفية المباشر والمتجاوب -->
@@ -28,7 +30,7 @@
 
             <!-- تصنيف الوثيقة الأساسي -->
             <div class="w-full sm:w-48 md:w-52 shrink-0">
-                <select name="type_id" onchange="this.form.submit()" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
+                <select name="type_id" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
                     <option value="">-- كافة تصنيفات الوثائق --</option>
                     @foreach($documentTypes as $dt)
                         <option value="{{ $dt->document_type_id }}" {{ request('type_id') == $dt->document_type_id ? 'selected' : '' }}>
@@ -45,27 +47,6 @@
             @endif
 
         </form>
-
-        <!-- عدادات الأرشيف وأزرار الإجراء -->
-        <div class="flex flex-wrap items-center justify-between md:justify-end gap-1.5 shrink-0 text-xs">
-            @if($canViewCompliance)
-                <a href="{{ route('archive.compliance') }}"
-                   class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-2.5 py-1.5 rounded-md text-xs transition flex items-center gap-1.5 shrink-0">
-                    <i class="fa-solid fa-list-check text-primary text-xs"></i>
-                    <span>اكتمال الأرشيف</span>
-                </a>
-            @endif
-            <span class="bg-slate-50 text-slate-700 font-bold px-2.5 py-1.5 rounded-md border border-slate-200 font-mono text-[11px] sm:text-xs">
-                وثائق: <strong class="text-slate-900">{{ $totalDocsCount }}</strong>
-                <span class="text-slate-300 mx-1">|</span>
-                إصدارات: <strong class="text-slate-900">{{ $totalVersionsCount }}</strong>
-            </span>
-            @if($canManageArchive)
-                <button type="button" onclick="document.getElementById('directUploadModal').classList.remove('hidden')" class="bg-primary hover:bg-primary-dark text-white font-bold px-3.5 py-1.5 rounded-md text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0">
-                    <i class="fa-solid fa-cloud-arrow-up text-xs"></i> أرشفة وثيقة
-                </button>
-            @endif
-        </div>
 
     </div>
 
@@ -315,8 +296,6 @@
         </button>
     </div>
 
-</div>
-
 @if($canManageArchive)
 <!-- Modal أرشفة وثيقة مباشرة من المستودع -->
 <div id="directUploadModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 select-none">
@@ -492,49 +471,37 @@
 </div>
 @endif
 
-@endsection
-
-@section('scripts')
 <script>
+(function () {
     const archiveCanManage = @json($canManageArchive);
     const archiveCanDelete = @json($canDeleteArchive);
     const archiveCsrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-    const scrollContainer = document.getElementById('archive-scroll-container');
-    const scrollIndicator = document.getElementById('scroll-down-indicator');
 
-    // دالة فحص وتحديث مؤشر التمرير السفلي (رمز ^ معكوس)
-    function updateScrollIndicator() {
+    window.initArchiveScrollIndicator = function () {
+        const scrollContainer = document.getElementById('archive-scroll-container');
+        const scrollIndicator = document.getElementById('scroll-down-indicator');
         if (!scrollIndicator || !scrollContainer) return;
-        const canScroll = scrollContainer.scrollHeight > scrollContainer.clientHeight + 10;
-        const isNearBottom = (scrollContainer.scrollTop + scrollContainer.clientHeight) >= (scrollContainer.scrollHeight - 25);
 
-        if (canScroll && !isNearBottom) {
-            scrollIndicator.classList.remove('hidden');
-        } else {
-            scrollIndicator.classList.add('hidden');
+        const update = function () {
+            const canScroll = scrollContainer.scrollHeight > scrollContainer.clientHeight + 10;
+            const isNearBottom = (scrollContainer.scrollTop + scrollContainer.clientHeight) >= (scrollContainer.scrollHeight - 25);
+            scrollIndicator.classList.toggle('hidden', !(canScroll && !isNearBottom));
+        };
+
+        if (scrollContainer.dataset.scrollBound !== '1') {
+            scrollContainer.dataset.scrollBound = '1';
+            scrollContainer.addEventListener('scroll', update);
         }
-    }
+        setTimeout(update, 150);
+    };
 
-    // التمرير السلس للأسفل عند النقر على الرمز
-    function scrollArchiveDown() {
+    window.scrollArchiveDown = function () {
+        const scrollContainer = document.getElementById('archive-scroll-container');
         if (!scrollContainer) return;
-        scrollContainer.scrollBy({
-            top: 220,
-            behavior: 'smooth'
-        });
-    }
+        scrollContainer.scrollBy({ top: 220, behavior: 'smooth' });
+    };
 
-    if (scrollContainer) {
-        scrollContainer.addEventListener('scroll', updateScrollIndicator);
-    }
-
-    document.addEventListener('DOMContentLoaded', function() {
-        setTimeout(updateScrollIndicator, 200);
-    });
-
-    window.addEventListener('resize', updateScrollIndicator);
-
-    function openArchiveEditMetaModal(btn) {
+    window.openArchiveEditMetaModal = function (btn) {
         const doc = JSON.parse(btn.getAttribute('data-doc') || '{}');
         document.getElementById('form-archive-edit-meta').action = btn.getAttribute('data-update-url') || '';
         document.getElementById('arch_meta_type_id').value = doc.document_type_id || '';
@@ -543,9 +510,9 @@
         document.getElementById('arch_meta_date').value = doc.document_date ? String(doc.document_date).substring(0, 10) : '';
         document.getElementById('arch_meta_confidential').checked = Boolean(doc.is_confidential);
         document.getElementById('archiveEditMetaModal').classList.remove('hidden');
-    }
+    };
 
-    function upgradeDocVersion(btnOrDoc) {
+    window.upgradeDocVersion = function (btnOrDoc) {
         const isEl = btnOrDoc instanceof HTMLElement;
         const doc = isEl ? JSON.parse(btnOrDoc.getAttribute('data-doc') || '{}') : btnOrDoc;
         const upgradeUrl = isEl ? btnOrDoc.getAttribute('data-upgrade-url') : '';
@@ -556,9 +523,9 @@
         const empName = doc.employee ? doc.employee.full_name_ar : 'سجل عام';
         document.getElementById('upgrade_doc_meta').innerText = 'الكادر: ' + empName + ' | عدد الإصدارات المسجلة: ' + (doc.versions ? doc.versions.length : 1);
         document.getElementById('upgradeVersionModal').classList.remove('hidden');
-    }
+    };
 
-    function openVersionsModal(btn) {
+    window.openVersionsModal = function (btn) {
         const doc = JSON.parse(btn.getAttribute('data-doc') || '{}');
         const versions = Array.isArray(doc.versions) ? doc.versions : [];
         const empName = doc.employee ? doc.employee.full_name_ar : 'سجل عام';
@@ -608,6 +575,23 @@
         });
 
         document.getElementById('manageVersionsModal').classList.remove('hidden');
+    };
+
+    if (!window.__archiveResizeBound) {
+        window.__archiveResizeBound = true;
+        window.addEventListener('resize', function () {
+            if (typeof window.initArchiveScrollIndicator === 'function') {
+                window.initArchiveScrollIndicator();
+            }
+        });
     }
+
+    window.initArchiveScrollIndicator();
+})();
 </script>
+</div>
+@endsection
+
+@section('scripts')
+@include('archive.partials._workspace_scripts')
 @endsection

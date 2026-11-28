@@ -2,13 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicRank;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
 use App\Models\EmployeeQualification;
 use App\Models\PayrollRecord;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -27,11 +27,11 @@ class PersonnelSystemTest extends TestCase
         $lookups = $this->ensureLookupFixtures();
 
         // 1. Academic employee + unit + rank + payroll + qual + doc
-        $acadNum = 'ACAD-' . random_int(1000, 9999);
+        $acadNum = 'ACAD-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
             'full_name_ar' => 'د. خالد الأكاديمي',
             'employee_number' => $acadNum,
-            'national_id' => 'NAT-AC-' . random_int(1000, 9999),
+            'national_id' => 'NAT-AC-'.random_int(1000, 9999),
             'gender' => 'male',
             'first_appointment_date' => '2020-02-01',
             'initial_appointing_entity' => 'جامعة إب',
@@ -66,7 +66,7 @@ class PersonnelSystemTest extends TestCase
         $this->assertCount(1, $acadEmp->documents);
 
         // 2. Administrative employee
-        $admNum = 'ADM-' . random_int(1000, 9999);
+        $admNum = 'ADM-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
             'full_name_ar' => 'أ. سارة الإدارية',
             'employee_number' => $admNum,
@@ -87,7 +87,7 @@ class PersonnelSystemTest extends TestCase
         $this->assertEquals('تعيين ثابت', $admEmp->administrativeStaff->contract_type);
 
         // 3. Dual employee (Academic + Administrative Overlapping ISA)
-        $dualNum = 'DUAL-' . random_int(1000, 9999);
+        $dualNum = 'DUAL-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
             'full_name_ar' => 'د. فهد العميد',
             'employee_number' => $dualNum,
@@ -108,7 +108,7 @@ class PersonnelSystemTest extends TestCase
         $this->assertEquals('أكاديمي وإداري', $dualEmp->staff_type_label);
 
         // 4. Hourly contractor
-        $hrNum = 'HR-' . random_int(1000, 9999);
+        $hrNum = 'HR-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
             'full_name_ar' => 'م. سامي المتعاقد',
             'employee_number' => $hrNum,
@@ -266,11 +266,12 @@ class PersonnelSystemTest extends TestCase
         ])->assertRedirect();
         $decision = EmployeeDecision::where('decision_number', 'PROMO-2026')->firstOrFail();
 
-        $newRank = \App\Models\AcademicRank::create([
-            'rank_code' => 'PROF_' . Str::upper(Str::random(4)),
-            'rank_name_ar' => 'أستاذ دكتور ' . Str::random(3),
-            'rank_order' => 1,
-        ]);
+        $newRank = AcademicRank::where('rank_code', 'ASSOC_PROF')->first()
+            ?? AcademicRank::create([
+                'rank_code' => 'ASSOC_'.Str::upper(Str::random(4)),
+                'rank_name_ar' => 'أستاذ مشارك '.Str::random(3),
+                'rank_order' => 2,
+            ]);
 
         // ترقية عبر علاقة يتدرج_برتبة
         $this->post(route('employees.ranks.store', $emp->employee_id), [

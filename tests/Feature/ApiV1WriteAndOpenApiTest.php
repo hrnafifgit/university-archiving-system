@@ -144,7 +144,7 @@ class ApiV1WriteAndOpenApiTest extends TestCase
         $this->assertSame('777100100', $empA->fresh()->phone_number);
 
         // الاعتماد النهائي عبر API من مدير النظام (admin)
-        $adminUser = $this->actingAsSuperAdmin();
+        $adminUser = $this->createScopedUser('system', 'SUPER_ADMIN');
         $adminToken = $this->postJson('/api/v1/auth/token', [
             'username' => $adminUser->username,
             'password' => 'secret123',

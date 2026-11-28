@@ -11,13 +11,24 @@
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                @php
+                    $rankMeta = app(\App\Services\CareerProgressionService::class)->rankSelectionMetaFor($employee);
+                    $currentRankId = (string) ($employee->current_academic_rank?->academic_rank_id ?? '');
+                @endphp
                 <div>
                     <label class="block text-[11px] font-bold text-slate-700 mb-1">الرتبة العلمية الحالية (يتدرج_برتبة)</label>
                     <select name="academic_rank_id" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:bg-white focus:border-primary">
                         <option value="">-- بدون تحديد الآن --</option>
                         @foreach($ranks as $rnk)
-                            <option value="{{ $rnk->academic_rank_id }}" {{ ($employee->current_academic_rank?->academic_rank_id === $rnk->academic_rank_id) ? 'selected' : '' }}>
-                                {{ $rnk->rank_name_ar }}
+                            @php
+                                $rid = (string) $rnk->academic_rank_id;
+                                $isCurrentOpt = $currentRankId !== '' && $currentRankId === $rid;
+                                $isAllowed = $isCurrentOpt || in_array($rid, $rankMeta['allowed_ids'], true);
+                                $isHeld = in_array($rid, $rankMeta['held_ids'], true) && ! $isCurrentOpt;
+                                $suffix = $isCurrentOpt ? ' (الحالية)' : ($isHeld ? ' (محصلة مسبقاً)' : (! $isAllowed ? ' (يتطلب التدرج أولاً)' : ''));
+                            @endphp
+                            <option value="{{ $rnk->academic_rank_id }}" {{ $isCurrentOpt ? 'selected' : '' }} {{ ! $isAllowed ? 'disabled' : '' }}>
+                                {{ $rnk->rank_name_ar }}{{ $suffix }}
                             </option>
                         @endforeach
                     </select>

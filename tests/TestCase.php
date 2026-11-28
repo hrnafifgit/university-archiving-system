@@ -199,11 +199,12 @@ abstract class TestCase extends BaseTestCase
                 'is_active' => true,
             ]);
 
-        $rank = AcademicRank::first()
+        $rank = AcademicRank::where('rank_code', 'ASST_PROF')->first()
+            ?? AcademicRank::orderByDesc('rank_order')->first()
             ?? AcademicRank::create([
-                'rank_code' => 'ASSOC_PROF',
-                'rank_name_ar' => 'أستاذ مشارك',
-                'rank_order' => 2,
+                'rank_code' => 'ASST_PROF',
+                'rank_name_ar' => 'أستاذ مساعد',
+                'rank_order' => 3,
             ]);
 
         $jobTitle = JobTitle::first()
@@ -212,10 +213,11 @@ abstract class TestCase extends BaseTestCase
                 'is_active' => true,
             ]);
 
-        $jobGrade = JobGrade::first()
+        $jobGrade = JobGrade::where('grade_code', 'G5')->first()
+            ?? JobGrade::first()
             ?? JobGrade::create([
-                'grade_code' => 'G1',
-                'grade_name_ar' => 'الدرجة الأولى',
+                'grade_code' => 'G5',
+                'grade_name_ar' => 'الدرجة الخامسة',
             ]);
 
         $spec = Specialization::first()

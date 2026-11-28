@@ -274,7 +274,8 @@ class UasDemoDatasetSeeder extends Seeder
             'notes' => 'رئيس قسم علوم الحاسوب وعضو مجلس الكلية',
         ]);
         AcademicStaff::create(['employee_id' => $emp1001->employee_id, 'academic_appointment_date' => '2004-09-01', 'is_department_head' => true]);
-        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2012-01-01', 'end_date' => '2018-06-01', 'is_current' => false]);
+        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2012-01-01', 'end_date' => '2015-06-01', 'is_current' => false]);
+        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2015-06-01', 'end_date' => '2018-06-01', 'is_current' => false]);
         AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['PROF']->academic_rank_id, 'start_date' => '2018-06-01', 'is_current' => true]);
         EmployeeUnitAssignment::create(['employee_id' => $emp1001->employee_id, 'organizational_unit_id' => $units['ENG_D1']->organizational_unit_id, 'start_date' => '2004-09-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp1001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['رئيس قسم علمي']->job_title_id, 'start_date' => '2020-01-01', 'is_primary' => true]);

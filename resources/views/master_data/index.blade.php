@@ -3,10 +3,10 @@
 @section('title', 'جامعة إب — البيانات المرجعية والهيكل التنظيمي')
 
 @section('content')
-<div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:overflow-hidden pb-0">
+<div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-1.5 lg:overflow-hidden pb-2 lg:pb-0">
     @include('master_data.partials._sidebar')
 
-    <div class="flex-1 min-w-0 min-h-0 w-full flex flex-col lg:h-full lg:overflow-y-auto no-scrollbar space-y-2">
+    <div class="flex-1 min-w-0 min-h-0 w-full flex flex-col lg:h-full lg:overflow-y-auto no-scrollbar">
         @include('master_data.partials._org_tree')
         @include('master_data.partials._lookup_tables')
     </div>
@@ -27,33 +27,25 @@ function switchMasterTab(tabKey) {
         mobileSelect.value = tabKey;
     }
 
-    const isCollapsed = document.getElementById('md-sidebar')?.getAttribute('data-collapsed') === 'true';
+    const collapsedLabel = document.getElementById('md-collapsed-label');
     document.querySelectorAll('[data-tab-btn]').forEach(btn => {
         const active = btn.getAttribute('data-tab-btn') === tabKey;
-        const icon = btn.querySelector('i');
         const count = btn.querySelector('.md-sidebar-count');
 
         btn.classList.toggle('bg-primary', active);
         btn.classList.toggle('text-white', active);
-        btn.classList.toggle('shadow-2xs', active);
-        btn.classList.toggle('ring-1', active);
-        btn.classList.toggle('ring-gold/60', active);
-
         btn.classList.toggle('text-slate-700', !active);
-        btn.classList.toggle('hover:bg-amber-50/70', !active);
-        btn.classList.toggle('hover:text-slate-900', !active);
+        btn.classList.toggle('hover:bg-slate-50', !active);
 
-        if (icon) {
-            icon.classList.toggle('text-gold', active);
-            icon.classList.toggle('text-slate-500', !active);
-            icon.classList.toggle('group-hover:text-gold', !active);
+        if (active && collapsedLabel) {
+            collapsedLabel.textContent = btn.getAttribute('data-tab-label') || '';
         }
+
         if (count) {
-            count.classList.toggle('bg-gold/25', active);
-            count.classList.toggle('text-gold-light', active);
+            count.classList.toggle('bg-white/20', active);
+            count.classList.toggle('text-white', active);
             count.classList.toggle('bg-slate-100', !active);
-            count.classList.toggle('text-slate-600', !active);
-            count.classList.toggle('hidden', isCollapsed);
+            count.classList.toggle('text-slate-500', !active);
         }
     });
 

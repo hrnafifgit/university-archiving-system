@@ -12,11 +12,33 @@
             @csrf
             <input type="hidden" name="_method" id="rank_form_method" value="POST">
 
+            @php
+                $rankMeta = app(\App\Services\CareerProgressionService::class)->rankSelectionMetaFor($employee);
+            @endphp
+            @if($rankMeta['current_rank'])
+                <div class="bg-slate-50 border border-slate-200 rounded p-2.5 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                    <span>الرتبة الحالية: <strong class="text-primary">{{ $rankMeta['current_rank']->rank_name_ar }}</strong></span>
+                    @if($rankMeta['next_rank'])
+                        <span>الترقية المتاحة: <strong class="text-emerald-700">{{ $rankMeta['next_rank']->rank_name_ar }}</strong></span>
+                    @else
+                        <span class="text-amber-700 font-bold">وصل لأعلى رتبة علمية مسجلة</span>
+                    @endif
+                </div>
+            @endif
+
             <div>
                 <label class="block text-[11px] font-bold text-slate-700 mb-1">الرتبة العلمية <span class="text-rose-600">*</span></label>
                 <select name="academic_rank_id" id="rank_modal_rank_id" required class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:bg-white focus:border-primary">
                     @foreach($ranks as $rnk)
-                        <option value="{{ $rnk->academic_rank_id }}">{{ $rnk->rank_name_ar }}</option>
+                        @php
+                            $rid = (string) $rnk->academic_rank_id;
+                            $isAllowed = in_array($rid, $rankMeta['allowed_ids'], true);
+                            $isHeld = in_array($rid, $rankMeta['held_ids'], true);
+                            $suffix = $isHeld ? ' (محصلة مسبقاً)' : (! $isAllowed ? ' (يتطلب التدرج أولاً)' : '');
+                        @endphp
+                        <option value="{{ $rnk->academic_rank_id }}" data-allowed="{{ $isAllowed ? '1' : '0' }}" {{ ! $isAllowed ? 'disabled' : '' }} {{ $rankMeta['next_rank'] && (string) $rankMeta['next_rank']->academic_rank_id === $rid ? 'selected' : '' }}>
+                            {{ $rnk->rank_name_ar }}{{ $suffix }}
+                        </option>
                     @endforeach
                 </select>
             </div>
