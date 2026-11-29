@@ -28,8 +28,8 @@
         <!-- لوحة ملف الكادر الموحدة كاملة العرض -->
         <div id="col-profile-panel" class="flex-1 bg-white border border-slate-200 rounded-lg shadow-xs flex flex-col lg:min-h-0 overflow-hidden w-full">
             
-            <!-- شريط التبويبات والأفعال -->
-            <div class="bg-slate-50 border-b border-slate-200 p-1.5 sm:px-2.5 shrink-0 select-none flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
+            <!-- شريط التبويبات والأفعال (مخفي) -->
+            <div class="hidden bg-slate-50 border-b border-slate-200 p-1.5 sm:px-2.5 shrink-0 select-none flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
                 <div class="grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
                     <button type="button" onclick="switchProfileTab('tab-summary')" id="nav-tab-summary" class="profile-tab-btn active px-2 py-1 rounded text-xs font-bold transition flex items-center justify-center sm:justify-start gap-1 bg-primary text-white shadow-xs cursor-pointer whitespace-nowrap shrink-0">
                         <i class="fa-solid fa-id-card shrink-0 text-[11px]"></i>
@@ -133,12 +133,23 @@
                                     </span>
                                 @endif
                             </div>
-                            @if($canManage)
-                                <button type="button" onclick="openModal('modal-edit-basic')" class="text-primary hover:text-primary-dark font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0">
-                                    <i class="fa-solid fa-pen text-[10px]"></i>
-                                    <span>تعديل</span>
-                                </button>
-                            @endif
+                            <div class="flex items-center gap-2 shrink-0">
+                                @if($canManage)
+                                    <button type="button" onclick="openModal('modal-edit-basic')" class="text-primary hover:text-primary-dark font-bold text-xs flex items-center gap-1 cursor-pointer">
+                                        <i class="fa-solid fa-pen text-[10px]"></i>
+                                        <span>تعديل</span>
+                                    </button>
+                                @endif
+                                @if($canViewReports)
+                                    <a href="{{ route('reports.index', ['employee_id' => $employee->employee_id]) }}" class="bg-white hover:bg-slate-100 text-slate-700 font-medium px-2 py-1 rounded text-xs transition border border-slate-300 flex items-center gap-1 whitespace-nowrap">
+                                        <i class="fa-solid fa-print text-slate-400"></i>
+                                        <span>بيان حالة</span>
+                                    </a>
+                                @endif
+                                <a href="{{ $isSelf ? route('dashboard') : route('employees.index') }}" class="bg-white hover:bg-slate-100 text-slate-600 font-medium px-2 py-1 rounded text-xs transition border border-slate-300" title="رجوع">
+                                    <i class="fa-solid fa-arrow-right"></i>
+                                </a>
+                            </div>
                         </div>
                         
                         <div class="flex flex-col sm:flex-row">
@@ -303,7 +314,7 @@
                 <!-- ========================================== -->
                 <!-- التبويب 2: تصنيف وتخصص الكادر -->
                 <!-- ========================================== -->
-                <div id="content-tab-staff-types" class="profile-tab-content hidden space-y-2.5">
+                <div id="content-tab-staff-types" class="profile-tab-content space-y-2.5">
                     
                     <!-- 2.1 الكادر الأكاديمي -->
                     @if($employee->isAcademic())
@@ -556,7 +567,7 @@
                 <!-- ========================================== -->
                 <!-- التبويب 3: طلبات التعديل والموافقات الرقمية  -->
                 <!-- ========================================== -->
-                <div id="content-tab-change-requests" class="profile-tab-content hidden space-y-3">
+                <div id="content-tab-change-requests" class="profile-tab-content space-y-3">
                     <div class="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-xs">
                         <div class="bg-slate-50 border-b border-slate-200 px-3 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
                             <span class="text-xs font-bold text-slate-800">
@@ -668,7 +679,7 @@
                 <!-- ========================================== -->
                 <!-- التبويب 4: وثائق الأرشيف                    -->
                 <!-- ========================================== -->
-                <div id="content-tab-docs" class="profile-tab-content hidden space-y-3">
+                <div id="content-tab-docs" class="profile-tab-content space-y-3">
                     
                     <div class="bg-white border border-slate-200 rounded-lg p-2.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <span class="text-xs font-bold text-slate-700">
@@ -903,7 +914,7 @@
                 <!-- ========================================== -->
                 <!-- التبويب 5: المؤهلات العلمية                -->
                 <!-- ========================================== -->
-                <div id="content-tab-quals" class="profile-tab-content hidden space-y-2.5">
+                <div id="content-tab-quals" class="profile-tab-content space-y-2.5">
                     <div class="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-xs">
                         <div class="bg-slate-50/80 border-b border-slate-200 px-3.5 py-2 flex items-center justify-between">
                             <span class="text-xs font-bold text-slate-800">
@@ -1032,7 +1043,7 @@
                 <!-- ========================================== -->
                 <!-- التبويب 6: السجل الوظيفي والوحدات والرتب     -->
                 <!-- ========================================== -->
-                <div id="content-tab-history" class="profile-tab-content hidden space-y-3">
+                <div id="content-tab-history" class="profile-tab-content space-y-3">
                     <!-- 6.1 سجل الوحدات التنظيمية والتنقلات (علاقة يعمل_في N:M) -->
                     <div class="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-xs">
                         <div class="bg-slate-50/80 border-b border-slate-200 px-3 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -1337,7 +1348,7 @@
                 <!-- ========================================== -->
                 <!-- التبويب 7: كشوف الراتب (كشف راتب)             -->
                 <!-- ========================================== -->
-                <div id="content-tab-payrolls" class="profile-tab-content hidden space-y-2.5">
+                <div id="content-tab-payrolls" class="profile-tab-content space-y-2.5">
                     <div class="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-xs">
                         <div class="bg-slate-50/80 border-b border-slate-200 px-3 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
                             <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
@@ -1429,7 +1440,7 @@
                 <!-- ========================================== -->
                 <!-- التبويب 8: القرارات الإدارية (employee_decisions) -->
                 <!-- ========================================== -->
-                <div id="content-tab-decisions" class="profile-tab-content hidden space-y-2.5">
+                <div id="content-tab-decisions" class="profile-tab-content space-y-2.5">
                     @php $empDecisions = $employee->decisions->sortByDesc('issue_date'); @endphp
                     <div class="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-xs">
                         <div class="bg-slate-50/80 border-b border-slate-200 px-3 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
