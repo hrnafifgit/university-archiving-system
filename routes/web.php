@@ -141,34 +141,34 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     Route::middleware([EnsureHasPermission::class.':master_data.update'])->group(function () {
         Route::put('/master-data/units/{id}', [MasterDataController::class, 'updateUnit'])->whereUuid('id')->name('master_data.units.update');
-        Route::put('/master-data/ranks/{id}', [MasterDataController::class, 'updateRank'])->whereUuid('id')->name('master_data.ranks.update');
-        Route::put('/master-data/doc-types/{id}', [MasterDataController::class, 'updateDocType'])->whereUuid('id')->name('master_data.doctypes.update');
-        Route::put('/master-data/grades/{id}', [MasterDataController::class, 'updateGrade'])->whereUuid('id')->name('master_data.grades.update');
-        Route::put('/master-data/statuses/{id}', [MasterDataController::class, 'updateStatus'])->whereUuid('id')->name('master_data.statuses.update');
-        Route::put('/master-data/positions/{id}', [MasterDataController::class, 'updateJobPosition'])->whereUuid('id')->name('master_data.positions.update');
-        Route::put('/master-data/payroll-statuses/{id}', [MasterDataController::class, 'updatePayrollStatus'])->whereUuid('id')->name('master_data.payroll_statuses.update');
+        Route::put('/master-data/ranks/{id}', [MasterDataController::class, 'updateRank'])->name('master_data.ranks.update');
+        Route::put('/master-data/doc-types/{id}', [MasterDataController::class, 'updateDocType'])->name('master_data.doctypes.update');
+        Route::put('/master-data/grades/{id}', [MasterDataController::class, 'updateGrade'])->name('master_data.grades.update');
+        Route::put('/master-data/statuses/{id}', [MasterDataController::class, 'updateStatus'])->name('master_data.statuses.update');
+        Route::put('/master-data/positions/{id}', [MasterDataController::class, 'updateJobPosition'])->name('master_data.positions.update');
+        Route::put('/master-data/payroll-statuses/{id}', [MasterDataController::class, 'updatePayrollStatus'])->name('master_data.payroll_statuses.update');
         Route::put('/master-data/job-titles/{id}', [MasterDataController::class, 'updateJobTitle'])->whereUuid('id')->name('master_data.jobtitles.update');
-        Route::put('/master-data/decision-types/{id}', [MasterDataController::class, 'updateDecisionType'])->whereUuid('id')->name('master_data.decisiontypes.update');
+        Route::put('/master-data/decision-types/{id}', [MasterDataController::class, 'updateDecisionType'])->name('master_data.decisiontypes.update');
         Route::put('/master-data/universities/{id}', [MasterDataController::class, 'updateUniversity'])->whereUuid('id')->name('master_data.universities.update');
         Route::put('/master-data/specializations/{id}', [MasterDataController::class, 'updateSpecialization'])->whereUuid('id')->name('master_data.specializations.update');
-        Route::put('/master-data/qual-levels/{id}', [MasterDataController::class, 'updateQualificationLevel'])->whereUuid('id')->name('master_data.quallevels.update');
-        Route::put('/master-data/countries/{id}', [MasterDataController::class, 'updateCountry'])->whereUuid('id')->name('master_data.countries.update');
+        Route::put('/master-data/qual-levels/{id}', [MasterDataController::class, 'updateQualificationLevel'])->name('master_data.quallevels.update');
+        Route::put('/master-data/countries/{id}', [MasterDataController::class, 'updateCountry'])->name('master_data.countries.update');
     });
 
     Route::middleware([EnsureHasPermission::class.':master_data.delete'])->group(function () {
         Route::delete('/master-data/units/{id}', [MasterDataController::class, 'destroyUnit'])->whereUuid('id')->name('master_data.units.destroy');
-        Route::delete('/master-data/ranks/{id}', [MasterDataController::class, 'destroyRank'])->whereUuid('id')->name('master_data.ranks.destroy');
-        Route::delete('/master-data/doc-types/{id}', [MasterDataController::class, 'destroyDocType'])->whereUuid('id')->name('master_data.doctypes.destroy');
-        Route::delete('/master-data/grades/{id}', [MasterDataController::class, 'destroyGrade'])->whereUuid('id')->name('master_data.grades.destroy');
-        Route::delete('/master-data/statuses/{id}', [MasterDataController::class, 'destroyStatus'])->whereUuid('id')->name('master_data.statuses.destroy');
-        Route::delete('/master-data/positions/{id}', [MasterDataController::class, 'destroyJobPosition'])->whereUuid('id')->name('master_data.positions.destroy');
-        Route::delete('/master-data/payroll-statuses/{id}', [MasterDataController::class, 'destroyPayrollStatus'])->whereUuid('id')->name('master_data.payroll_statuses.destroy');
+        Route::delete('/master-data/ranks/{id}', [MasterDataController::class, 'destroyRank'])->name('master_data.ranks.destroy');
+        Route::delete('/master-data/doc-types/{id}', [MasterDataController::class, 'destroyDocType'])->name('master_data.doctypes.destroy');
+        Route::delete('/master-data/grades/{id}', [MasterDataController::class, 'destroyGrade'])->name('master_data.grades.destroy');
+        Route::delete('/master-data/statuses/{id}', [MasterDataController::class, 'destroyStatus'])->name('master_data.statuses.destroy');
+        Route::delete('/master-data/positions/{id}', [MasterDataController::class, 'destroyJobPosition'])->name('master_data.positions.destroy');
+        Route::delete('/master-data/payroll-statuses/{id}', [MasterDataController::class, 'destroyPayrollStatus'])->name('master_data.payroll_statuses.destroy');
         Route::delete('/master-data/job-titles/{id}', [MasterDataController::class, 'destroyJobTitle'])->whereUuid('id')->name('master_data.jobtitles.destroy');
-        Route::delete('/master-data/decision-types/{id}', [MasterDataController::class, 'destroyDecisionType'])->whereUuid('id')->name('master_data.decisiontypes.destroy');
+        Route::delete('/master-data/decision-types/{id}', [MasterDataController::class, 'destroyDecisionType'])->name('master_data.decisiontypes.destroy');
         Route::delete('/master-data/universities/{id}', [MasterDataController::class, 'destroyUniversity'])->whereUuid('id')->name('master_data.universities.destroy');
         Route::delete('/master-data/specializations/{id}', [MasterDataController::class, 'destroySpecialization'])->whereUuid('id')->name('master_data.specializations.destroy');
-        Route::delete('/master-data/qual-levels/{id}', [MasterDataController::class, 'destroyQualificationLevel'])->whereUuid('id')->name('master_data.quallevels.destroy');
-        Route::delete('/master-data/countries/{id}', [MasterDataController::class, 'destroyCountry'])->whereUuid('id')->name('master_data.countries.destroy');
+        Route::delete('/master-data/qual-levels/{id}', [MasterDataController::class, 'destroyQualificationLevel'])->name('master_data.quallevels.destroy');
+        Route::delete('/master-data/countries/{id}', [MasterDataController::class, 'destroyCountry'])->name('master_data.countries.destroy');
     });
 
     // القرارات الإدارية

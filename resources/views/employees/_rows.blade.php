@@ -26,6 +26,11 @@
                     </span>
                 @endif
                 <span class="truncate max-w-[220px]" title="{{ $emp->full_name_ar }}">{{ $emp->full_name_ar }}</span>
+                @if($emp->hasDualRoleConflict())
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border shrink-0 bg-white text-rose-700 border-rose-200" title="{{ $emp->dual_role_conflict_note }}">
+                        تضارب مسار
+                    </span>
+                @endif
             </div>
         </td>
         <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
