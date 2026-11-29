@@ -24,7 +24,7 @@
 
         <div class="w-full sm:w-auto print:w-auto flex sm:block items-center justify-between text-left font-mono text-[10px] sm:text-[9.5px] text-slate-700 bg-slate-50 px-2.5 py-1 rounded border border-slate-300 shrink-0">
             <div>التاريخ: <strong>{{ date('Y-m-d') }}م</strong></div>
-            <div>إجمالي الكادر: <strong class="text-primary text-xs font-black">{{ $matrixData['totalStaff'] ?? $m['gender']['total'] ?? 0 }}</strong></div>
+            <div>{{ $matrixData['totalLabel'] ?? 'إجمالي الكادر:' }} <strong class="text-primary text-xs font-black">{{ $matrixData['totalStaff'] ?? $m['gender']['total'] ?? 0 }}</strong></div>
         </div>
     </div>
 
@@ -42,7 +42,7 @@
                             <thead class="bg-[#244c6b] text-white font-bold">
                                 <tr>
                                     <th class="py-1 px-1.5 border border-slate-400 w-12">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">الجنس</th>
+                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['gender']['col_label'] ?? 'الجنس' }}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -61,7 +61,7 @@
                     </div>
 
                     <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center justify-center h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-1 text-center">احصائية عدد الذكور والاناث</span>
+                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-1 text-center">{{ $m['gender']['chart_title'] ?? 'احصائية عدد الذكور والاناث' }}</span>
                         <div class="w-36 h-36 sm:w-28 sm:h-28 lg:w-32 lg:h-32 print:w-20 print:h-20 relative">
                             <canvas id="chart-gender"></canvas>
                         </div>
@@ -77,7 +77,7 @@
                             <thead class="bg-[#1c6b82] text-white font-bold">
                                 <tr>
                                     <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">الدرجة الحالية</th>
+                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['ranks']['col_label'] ?? 'الدرجة الحالية' }}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -96,7 +96,7 @@
                     </div>
 
                     <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">احصائية بحسب الدرجة الحالية</span>
+                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">{{ $m['ranks']['chart_title'] ?? 'احصائية بحسب الدرجة الحالية' }}</span>
                         <div class="w-full flex-1 min-h-[160px] sm:min-h-[120px] print:h-24 relative">
                             <canvas id="chart-rank"></canvas>
                         </div>
@@ -112,7 +112,7 @@
                             <thead class="bg-[#5c467d] text-white font-bold">
                                 <tr>
                                     <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">الموقف الوظيفي</th>
+                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['position']['col_label'] ?? 'الموقف الوظيفي' }}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -131,7 +131,7 @@
                     </div>
 
                     <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">احصائية بحسب الموقف الوظيفي</span>
+                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">{{ $m['position']['chart_title'] ?? 'احصائية بحسب الموقف الوظيفي' }}</span>
                         <div class="w-full flex-1 min-h-[160px] sm:min-h-[120px] print:h-24 relative">
                             <canvas id="chart-appointment"></canvas>
                         </div>
@@ -152,7 +152,7 @@
                             <thead class="bg-[#4d6637] text-white font-bold">
                                 <tr>
                                     <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">الحالة بكشف الراتب</th>
+                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['payroll']['col_label'] ?? 'الحالة بكشف الراتب' }}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -171,7 +171,7 @@
                     </div>
 
                     <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#c8deb3]/60 p-2 sm:p-1.5 rounded border border-[#b2cf97] h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">احصائية بحسب الحالة ك راتب</span>
+                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['payroll']['chart_title'] ?? 'احصائية بحسب الحالة ك راتب' }}</span>
                         <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
                             <canvas id="chart-payroll"></canvas>
                         </div>
@@ -187,7 +187,7 @@
                             <thead class="bg-[#6b582b] text-white font-bold">
                                 <tr>
                                     <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">المؤهل العلمي</th>
+                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['qualifications']['col_label'] ?? 'المؤهل العلمي' }}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -206,7 +206,7 @@
                     </div>
 
                     <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#ded0ae]/60 p-2 sm:p-1.5 rounded border border-[#cfbe95] h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">احصائية بحسب المؤهل العلمي</span>
+                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['qualifications']['chart_title'] ?? 'احصائية بحسب المؤهل العلمي' }}</span>
                         <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
                             <canvas id="chart-qualification"></canvas>
                         </div>
@@ -226,7 +226,7 @@
                             <thead class="bg-[#783636] text-white font-bold">
                                 <tr>
                                     <th class="py-1 px-1 border border-slate-400 w-10">العدد</th>
-                                    <th class="py-1 px-1 border border-slate-400">الحالة شؤون اكاديمية</th>
+                                    <th class="py-1 px-1 border border-slate-400">{{ $m['academicStatus']['col_label'] ?? 'الحالة شؤون اكاديمية' }}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -245,7 +245,7 @@
                     </div>
 
                     <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#f0d8d8]/50 p-2 sm:p-1 rounded border border-[#dfc2c2] h-full justify-between">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">احصائية بحسب الحالة ش اكاديمية</span>
+                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['academicStatus']['chart_title'] ?? 'احصائية بحسب الحالة ش اكاديمية' }}</span>
                         <div class="w-full flex-1 relative min-h-[240px] sm:min-h-[300px] print:min-h-[260px]">
                             <canvas id="chart-academic"></canvas>
                         </div>

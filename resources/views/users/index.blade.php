@@ -89,7 +89,7 @@
                         @foreach($roles as $r)
                             <option value="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $r->role_id]) }}"
                                     {{ $activeRole && $activeRole->role_id === $r->role_id ? 'selected' : '' }}>
-                                {{ $r->role_name }} ({{ $r->role_code }})
+                                {{ $r->role_name }}
                             </option>
                         @endforeach
                     </select>
@@ -208,7 +208,7 @@
                     </div>
 
                     <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                        <span>{{ match($u->scope_level) { 'system' => 'نظام شامل', 'university' => 'الجامعة', 'faculty' => 'الكلية', 'department' => 'القسم', default => 'ذاتي' } }} · {{ $u->scopeUnit?->unit_name_ar ?? '—' }}</span>
+                        <span>{{ match($u->scope_level) { 'system' => 'نظام شامل', 'university' => 'الجامعة', 'faculty' => 'الكلية', 'department' => 'القسم', default => 'ذاتي' } }} · {{ $u->scopeUnit?->unit_name_ar ?? '—' }} · {{ $u->staff_types_label }}</span>
                         <div class="flex items-center gap-1">
                             <button type="button" data-update-url="{{ route('users.update', $u->user_id) }}" data-user='@json($u->load('roles', 'directPermissions'))' onclick="openEditUserModal(this)" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل">
                                 <i class="fa-solid fa-pen-to-square"></i>
@@ -299,9 +299,7 @@
                                     'department' => 'القسم',
                                     default      => 'ذاتي'
                                 } }}
-                                @if(($u->data_domain ?? 'all') !== 'all')
-                                    <span class="block text-[10px] text-slate-500 font-normal">{{ $u->data_domain_label }}</span>
-                                @endif
+                                <span class="block text-[10px] text-slate-500 font-normal truncate" title="{{ $u->staff_types_label }}">{{ $u->staff_types_label }}</span>
                             </td>
                             <td class="py-2.5 px-3 text-slate-700 max-w-0 truncate overflow-hidden" title="{{ $u->scopeUnit?->unit_name_ar ?? '' }}">
                                 {{ $u->scopeUnit?->unit_name_ar ?? '—' }}
@@ -376,7 +374,7 @@
         </div>
         <form method="POST" action="{{ route('users.store') }}" class="p-3.5 space-y-3 text-xs overflow-y-auto flex-1">
             @csrf
-            <input type="hidden" name="role_driven" value="1">
+            <input type="hidden" name="role_driven" value="0">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                     <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم الدخول <span class="text-rose-600">*</span></label>
@@ -391,7 +389,7 @@
                 </div>
 
                 <div class="sm:col-span-2">
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الدور الوظيفي (يحدد الصلاحيات والنطاق تلقائياً) <span class="text-rose-600">*</span></label>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الدور الوظيفي (يضبط الصلاحيات والنطاق الافتراضي) <span class="text-rose-600">*</span></label>
                     <select name="role_id" id="create_role_id" required onchange="syncRoleFormFields('create')" class="w-full bg-white border border-slate-300 rounded px-2.5 py-2 font-bold text-slate-800 focus:border-primary focus:outline-none">
                         <option value="">-- اختر الدور الوظيفي --</option>
                         @foreach($roles as $r)
@@ -399,8 +397,10 @@
                             <option value="{{ $r->role_id }}"
                                     data-role-code="{{ $r->role_code }}"
                                     data-summary="{{ $rProf['summary'] ?? $r->description }}"
-                                    data-requires-unit="{{ !empty($rProf['requires_unit']) ? '1' : '0' }}"
-                                    data-requires-emp="{{ !empty($rProf['requires_employee']) ? '1' : '0' }}">
+                                    data-scope-level="{{ $r->effectiveScopeLevel() }}"
+                                    data-staff-types='@json($r->effectiveStaffTypes())'
+                                    data-requires-unit="{{ in_array($r->effectiveScopeLevel(), ['faculty', 'department'], true) ? '1' : '0' }}"
+                                    data-requires-emp="{{ ($r->effectiveScopeLevel() === 'self' || !empty($rProf['requires_employee'])) ? '1' : '0' }}">
                                 {{ $r->role_name }}
                             </option>
                         @endforeach
@@ -408,10 +408,31 @@
                     <div id="create_role_summary" class="hidden mt-1.5 px-2.5 py-1.5 rounded bg-primary-surface border border-primary/20 text-primary text-[11px] font-semibold"></div>
                 </div>
 
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">النطاق المكاني</label>
+                    <select name="scope_level" id="create_scope_level" onchange="syncScopeUnitField('create')" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:border-primary focus:outline-none">
+                        @foreach(\App\Support\StaffConstants::SCOPE_LEVELS as $sKey => $sLabel)
+                            <option value="{{ $sKey }}">{{ $sLabel }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الفئات النوعية المسموحة (اختيار متعدد)</label>
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                        @foreach(\App\Support\StaffConstants::STAFF_CATEGORY_OPTIONS as $catKey => $catLabel)
+                            <label class="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 cursor-pointer">
+                                <input type="checkbox" name="allowed_staff_types[]" value="{{ $catKey }}" checked class="create-staff-type-chk rounded text-primary focus:ring-primary">
+                                <span class="font-bold text-slate-700">{{ $catLabel }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                </div>
+
                 <div id="create_unit_wrapper" class="sm:col-span-2 hidden">
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الكلية / الوحدة التنظيمية المسندة <span class="text-rose-600">*</span></label>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الكلية / القسم / الوحدة التنظيمية <span class="text-rose-600">*</span></label>
                     <select name="scope_unit_id" id="create_scope_unit_id" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:border-primary focus:outline-none">
-                        <option value="">-- حدد الكلية --</option>
+                        <option value="">-- حدد الوحدة التنظيمية --</option>
                         @foreach($units as $u)
                             <option value="{{ $u->organizational_unit_id }}">{{ $u->unit_name_ar }}</option>
                         @endforeach
@@ -457,7 +478,7 @@
         <form id="form-edit-user" method="POST" action="" class="p-3.5 space-y-3 text-xs overflow-y-auto flex-1">
             @csrf
             @method('PUT')
-            <input type="hidden" name="role_driven" value="1">
+            <input type="hidden" name="role_driven" value="0">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                     <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم الدخول <span class="text-rose-600">*</span></label>
@@ -472,7 +493,7 @@
                 </div>
 
                 <div class="sm:col-span-2">
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الدور الوظيفي (يحدد الصلاحيات والنطاق تلقائياً) <span class="text-rose-600">*</span></label>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الدور الوظيفي (يضبط الصلاحيات والنطاق الافتراضي) <span class="text-rose-600">*</span></label>
                     <select name="role_id" id="edit_role_id" required onchange="syncRoleFormFields('edit')" class="w-full bg-white border border-slate-300 rounded px-2.5 py-2 font-bold text-slate-800 focus:border-primary focus:outline-none">
                         <option value="">-- اختر الدور الوظيفي --</option>
                         @foreach($roles as $r)
@@ -480,8 +501,10 @@
                             <option value="{{ $r->role_id }}"
                                     data-role-code="{{ $r->role_code }}"
                                     data-summary="{{ $rProf['summary'] ?? $r->description }}"
-                                    data-requires-unit="{{ !empty($rProf['requires_unit']) ? '1' : '0' }}"
-                                    data-requires-emp="{{ !empty($rProf['requires_employee']) ? '1' : '0' }}">
+                                    data-scope-level="{{ $r->effectiveScopeLevel() }}"
+                                    data-staff-types='@json($r->effectiveStaffTypes())'
+                                    data-requires-unit="{{ in_array($r->effectiveScopeLevel(), ['faculty', 'department'], true) ? '1' : '0' }}"
+                                    data-requires-emp="{{ ($r->effectiveScopeLevel() === 'self' || !empty($rProf['requires_employee'])) ? '1' : '0' }}">
                                 {{ $r->role_name }}
                             </option>
                         @endforeach
@@ -489,10 +512,31 @@
                     <div id="edit_role_summary" class="hidden mt-1.5 px-2.5 py-1.5 rounded bg-primary-surface border border-primary/20 text-primary text-[11px] font-semibold"></div>
                 </div>
 
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">النطاق المكاني</label>
+                    <select name="scope_level" id="edit_scope_level" onchange="syncScopeUnitField('edit')" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:border-primary focus:outline-none">
+                        @foreach(\App\Support\StaffConstants::SCOPE_LEVELS as $sKey => $sLabel)
+                            <option value="{{ $sKey }}">{{ $sLabel }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الفئات النوعية المسموحة (اختيار متعدد)</label>
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                        @foreach(\App\Support\StaffConstants::STAFF_CATEGORY_OPTIONS as $catKey => $catLabel)
+                            <label class="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 cursor-pointer">
+                                <input type="checkbox" name="allowed_staff_types[]" value="{{ $catKey }}" class="edit-staff-type-chk rounded text-primary focus:ring-primary">
+                                <span class="font-bold text-slate-700">{{ $catLabel }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                </div>
+
                 <div id="edit_unit_wrapper" class="sm:col-span-2 hidden">
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الكلية / الوحدة التنظيمية المسندة <span class="text-rose-600">*</span></label>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">الكلية / القسم / الوحدة التنظيمية <span class="text-rose-600">*</span></label>
                     <select name="scope_unit_id" id="edit_scope_unit_id" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:border-primary focus:outline-none">
-                        <option value="">-- حدد الكلية --</option>
+                        <option value="">-- حدد الوحدة التنظيمية --</option>
                         @foreach($units as $u)
                             <option value="{{ $u->organizational_unit_id }}">{{ $u->unit_name_ar }}</option>
                         @endforeach
@@ -606,10 +650,37 @@
         if (m) m.classList.add('hidden');
     }
 
-    function syncRoleFormFields(prefix) {
-        const selectEl = document.getElementById(prefix + '_role_id');
+    function syncScopeUnitField(prefix) {
+        const scopeSel = document.getElementById(prefix + '_scope_level');
         const unitWrap = document.getElementById(prefix + '_unit_wrapper');
         const unitSel = document.getElementById(prefix + '_scope_unit_id');
+        if (!scopeSel || !unitWrap || !unitSel) return;
+
+        const requiresUnit = scopeSel.value === 'faculty' || scopeSel.value === 'department';
+        unitWrap.classList.toggle('hidden', !requiresUnit);
+        unitSel.required = requiresUnit;
+        if (!requiresUnit) {
+            unitSel.value = '';
+        }
+    }
+
+    function toggleMatrixScopeUnit(scopeVal) {
+        const unitSel = document.getElementById('matrix-scope-unit-id');
+        if (!unitSel) return;
+        unitSel.classList.toggle('hidden', !(scopeVal === 'faculty' || scopeVal === 'department'));
+    }
+
+    function applyStaffTypeCheckboxes(prefix, types) {
+        const list = Array.isArray(types) ? types : [];
+        const isAll = list.includes('all');
+        document.querySelectorAll('.' + prefix + '-staff-type-chk').forEach(chk => {
+            chk.checked = isAll || list.includes(chk.value);
+        });
+    }
+
+    function syncRoleFormFields(prefix, preserveExplicit) {
+        const selectEl = document.getElementById(prefix + '_role_id');
+        const scopeSel = document.getElementById(prefix + '_scope_level');
         const summaryEl = document.getElementById(prefix + '_role_summary');
         const empHint = document.getElementById(prefix + '_emp_hint');
         const empSel = document.getElementById(prefix + '_employee_id');
@@ -617,20 +688,20 @@
 
         const opt = selectEl.options[selectEl.selectedIndex];
         const summary = opt ? (opt.getAttribute('data-summary') || '') : '';
-        const requiresUnit = opt && opt.getAttribute('data-requires-unit') === '1';
+        const defaultScope = opt ? (opt.getAttribute('data-scope-level') || 'university') : 'university';
+        const defaultTypes = opt ? JSON.parse(opt.getAttribute('data-staff-types') || '["all"]') : ['all'];
         const requiresEmp = opt && opt.getAttribute('data-requires-emp') === '1';
 
         if (summaryEl) {
             summaryEl.textContent = summary;
             summaryEl.classList.toggle('hidden', summary === '');
         }
-        if (unitWrap && unitSel) {
-            unitWrap.classList.toggle('hidden', !requiresUnit);
-            unitSel.required = !!requiresUnit;
-            if (!requiresUnit) {
-                unitSel.value = '';
-            }
+        if (!preserveExplicit && scopeSel && opt && opt.value) {
+            scopeSel.value = defaultScope;
+            applyStaffTypeCheckboxes(prefix, defaultTypes);
         }
+        syncScopeUnitField(prefix);
+
         if (empHint && empSel) {
             empHint.textContent = requiresEmp
                 ? '(مطلوب لهذا الدور ليعرض الموظف ملفه الشخصي)'
@@ -648,6 +719,7 @@
             document.getElementById('form-edit-user').action = updateUrl;
         }
         document.getElementById('edit_username').value = user.username || '';
+        document.getElementById('edit_scope_level').value = user.scope_level || 'university';
         document.getElementById('edit_scope_unit_id').value = user.scope_unit_id || '';
         document.getElementById('edit_employee_id').value = user.employee_id || '';
         document.getElementById('edit_is_active').checked = !!user.is_active;
@@ -657,7 +729,15 @@
         if (editRoleSel) {
             editRoleSel.value = primaryRoleId;
         }
-        syncRoleFormFields('edit');
+
+        const userTypes = Array.isArray(user.allowed_staff_types) && user.allowed_staff_types.length > 0
+            ? user.allowed_staff_types
+            : (user.data_domain === 'academic' || user.data_domain === 'academic_and_contractor'
+                ? ['academic']
+                : (user.data_domain === 'administrative' ? ['administrative'] : ['all']));
+        applyStaffTypeCheckboxes('edit', userTypes);
+
+        syncRoleFormFields('edit', true);
 
         openModal('modal-edit-user');
     }

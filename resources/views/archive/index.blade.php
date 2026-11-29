@@ -111,18 +111,17 @@
             @endforelse
         </div>
 
-        <div id="archive-scroll-container" class="hidden md:block flex-1 overflow-x-auto overflow-y-auto min-h-0 relative">
-            <table class="w-full min-w-[760px] text-right text-xs border-collapse">
+        <div id="archive-scroll-container" class="hidden md:block flex-1 overflow-x-hidden overflow-y-auto min-h-0 relative">
+            <table class="w-full table-fixed text-right text-xs border-collapse">
                 <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
                     <tr>
-                        <th class="py-2.5 px-3 w-12 text-center font-mono text-slate-500 font-bold">#</th>
-                        <th class="py-2.5 px-3 min-w-[220px] text-slate-900">عنوان الوثيقة</th>
-                        <th class="py-2.5 px-3 w-40 text-slate-700">التصنيف</th>
-                        <th class="py-2.5 px-3 w-52 text-slate-700">الكادر المعني</th>
-                        <th class="py-2.5 px-3 w-28 text-center font-mono text-slate-700">رقم القيد</th>
-                        <th class="py-2.5 px-3 w-36 text-center text-slate-700">حالة الملف</th>
-                        <th class="py-2.5 px-3 w-28 text-center text-slate-700">تاريخ الأرشفة</th>
-                        <th class="py-2.5 px-3 w-36 text-center text-slate-700">الإجراءات</th>
+                        <th class="py-2.5 px-2 w-9 text-center font-mono text-slate-500 font-bold">#</th>
+                        <th class="py-2.5 px-2 w-[24%] text-slate-900">عنوان الوثيقة</th>
+                        <th class="py-2.5 px-2 w-[13%] text-slate-700">التصنيف</th>
+                        <th class="py-2.5 px-2 w-[20%] text-slate-700">الكادر المعني</th>
+                        <th class="py-2.5 px-2 w-[13%] text-center text-slate-700">حالة الملف</th>
+                        <th class="py-2.5 px-2 w-[10%] text-center text-slate-700">تاريخ الأرشفة</th>
+                        <th class="py-2.5 px-2 w-[18%] text-center text-slate-700">الإجراءات</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
@@ -132,39 +131,36 @@
                             $hasFile = $v && $v->file_size_bytes > 0;
                         @endphp
                         <tr class="hover:bg-slate-50/80 transition {{ $index % 2 == 0 ? 'bg-white' : 'bg-slate-50/30' }}">
-                            <td class="py-2.5 px-3 text-center text-slate-400 font-mono text-xs">{{ $documents->firstItem() + $index }}</td>
-                            <td class="py-2.5 px-3">
-                                <span class="font-bold text-slate-800 flex items-center gap-2">
+                            <td class="py-2.5 px-2 text-center text-slate-400 font-mono text-xs">{{ $documents->firstItem() + $index }}</td>
+                            <td class="py-2.5 px-2 min-w-0">
+                                <span class="font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
                                     <i class="fa-regular fa-file-lines text-slate-400 text-sm shrink-0"></i>
-                                    <span class="truncate max-w-[260px]" title="{{ $doc->document_title }}">{{ $doc->document_title }}</span>
+                                    <span class="truncate" title="{{ $doc->document_title }}">{{ $doc->document_title }}</span>
                                     @if($doc->is_confidential)
                                         <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9.5px] font-bold shrink-0">سري</span>
                                     @endif
                                 </span>
                             </td>
-                            <td class="py-2.5 px-3 text-slate-700 font-medium whitespace-nowrap">
-                                <span class="bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded text-[11px] border border-slate-200">
+                            <td class="py-2.5 px-2 text-slate-700 font-medium min-w-0">
+                                <span class="inline-block max-w-full truncate bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px] border border-slate-200" title="{{ $doc->documentType?->type_name_ar ?? 'عام' }}">
                                     {{ $doc->documentType?->type_name_ar ?? 'عام' }}
                                 </span>
                             </td>
-                            <td class="py-2.5 px-3">
+                            <td class="py-2.5 px-2 min-w-0">
                                 @if($doc->employee)
-                                    <a href="{{ route('employees.show', $doc->employee->employee_id) }}" class="font-bold text-primary hover:underline flex items-center gap-1.5">
-                                        <span class="truncate max-w-[170px]">{{ $doc->employee->full_name_ar }}</span>
-                                        <span class="text-[11px] text-slate-400 font-mono font-normal">({{ $doc->employee->employee_number }})</span>
+                                    <a href="{{ route('employees.show', $doc->employee->employee_id) }}" class="font-bold text-primary hover:underline flex items-center gap-1 min-w-0" title="{{ $doc->employee->full_name_ar }} ({{ $doc->employee->employee_number }})">
+                                        <span class="truncate">{{ $doc->employee->full_name_ar }}</span>
+                                        <span class="text-[10.5px] text-slate-400 font-mono font-normal shrink-0">({{ $doc->employee->employee_number }})</span>
                                     </a>
                                 @else
                                     <span class="text-slate-400 font-normal">سجل عام</span>
                                 @endif
                             </td>
-                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap">
-                                {{ $doc->auto_link_number ?? '—' }}
-                            </td>
-                            <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                            <td class="py-2.5 px-2 text-center min-w-0">
                                 @if($hasFile)
-                                    <span class="inline-flex items-center gap-1.5 bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[11px] font-medium" title="بصمة التحقق الرقمية: {{ $v?->checksum_sha256 }}">
-                                        <i class="fa-solid fa-check text-slate-500 text-[10px]"></i>
-                                        <span>مؤرشف ({{ number_format($v->file_size_bytes / 1024, 0) }} KB)</span>
+                                    <span class="inline-flex items-center gap-1 max-w-full bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[11px] font-medium" title="بصمة التحقق الرقمية: {{ $v?->checksum_sha256 }}">
+                                        <i class="fa-solid fa-check text-slate-500 text-[10px] shrink-0"></i>
+                                        <span class="truncate">مؤرشف ({{ number_format($v->file_size_bytes / 1024, 0) }} KB)</span>
                                     </span>
                                 @else
                                     <span class="inline-flex items-center gap-1 bg-slate-50 text-slate-400 border border-slate-200 px-2 py-0.5 rounded text-[11px]">
@@ -172,11 +168,11 @@
                                     </span>
                                 @endif
                             </td>
-                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 text-xs whitespace-nowrap">
+                            <td class="py-2.5 px-2 text-center font-mono text-slate-600 text-[11px] whitespace-nowrap">
                                 {{ $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—') }}
                             </td>
-                            <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <div class="flex items-center justify-center gap-1">
+                            <td class="py-2.5 px-2 text-center">
+                                <div class="flex flex-nowrap items-center justify-center gap-1">
                                     @if($v)
                                         @php
                                             $viewerRowData = [
@@ -198,13 +194,13 @@
                                         @endphp
                                         <a href="{{ route('archive.preview', $v->document_version_id) }}"
                                            data-doc-viewer="{{ json_encode($viewerRowData, JSON_UNESCAPED_UNICODE) }}"
-                                           class="bg-white hover:bg-slate-50 text-slate-700 hover:text-primary px-2 py-1 rounded-md border border-slate-300 transition text-xs font-bold inline-flex items-center shadow-2xs cursor-pointer" 
+                                           class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
                                            title="معاينة الوثيقة">
                                             <i class="fa-regular fa-eye"></i>
                                         </a>
                                         @if($hasFile)
-                                            <a href="{{ route('archive.download', $v->document_version_id) }}" 
-                                               class="bg-white hover:bg-slate-50 text-slate-700 hover:text-primary px-2 py-1 rounded-md border border-slate-300 transition text-xs font-bold inline-flex items-center shadow-2xs cursor-pointer" 
+                                            <a href="{{ route('archive.download', $v->document_version_id) }}"
+                                               class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
                                                title="تنزيل الملف">
                                                 <i class="fa-solid fa-download text-slate-500"></i>
                                             </a>
@@ -212,27 +208,25 @@
                                     @endif
                                     @if($canManageArchive)
                                         <button type="button" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" data-doc='@json($doc)' onclick="openArchiveEditMetaModal(this)"
-                                                class="bg-white hover:bg-slate-50 text-slate-700 hover:text-primary px-2 py-1 rounded-md border border-slate-300 transition text-xs font-bold inline-flex items-center cursor-pointer shadow-2xs"
+                                                class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
                                                 title="تعديل بيانات وربط الوثيقة">
                                             <i class="fa-solid fa-pen-to-square text-slate-600"></i>
                                         </button>
-                                        <button type="button" data-upgrade-url="{{ route('archive.versions.store', $doc->document_id) }}" data-doc='@json($doc)' onclick="upgradeDocVersion(this)" 
-                                                class="bg-white hover:bg-slate-50 text-slate-700 hover:text-primary px-2 py-1 rounded-md border border-slate-300 transition text-xs font-bold inline-flex items-center gap-1 cursor-pointer shadow-2xs" 
+                                        <button type="button" data-upgrade-url="{{ route('archive.versions.store', $doc->document_id) }}" data-doc='@json($doc)' onclick="upgradeDocVersion(this)"
+                                                class="w-6 h-6 bg-white hover:bg-slate-50 text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
                                                 title="تحديث أو ترقية إصدار الوثيقة">
-                                            <i class="fa-solid fa-cloud-arrow-up text-primary text-[10px]"></i>
-                                            <span class="text-[11px]">ترقية</span>
+                                            <i class="fa-solid fa-cloud-arrow-up"></i>
                                         </button>
                                     @endif
                                     <button type="button" data-doc='@json($doc)' onclick="openVersionsModal(this)"
-                                            class="bg-white hover:bg-slate-50 text-slate-700 hover:text-primary px-2 py-1 rounded-md border border-slate-300 transition text-xs font-bold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                                            class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-600 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
                                             title="عرض وإدارة إصدارات الوثيقة ({{ $doc->versions->count() }})">
-                                        <i class="fa-solid fa-layer-group text-slate-500 text-[10px]"></i>
-                                        <span class="font-mono text-[11px]">v{{ $doc->versions->count() }}</span>
+                                        <i class="fa-solid fa-layer-group"></i>
                                     </button>
                                     @if($canDeleteArchive)
-                                        <form method="POST" action="{{ route('archive.destroy', $doc->document_id) }}" onsubmit="return confirm('تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟')" class="inline">
+                                        <form method="POST" action="{{ route('archive.destroy', $doc->document_id) }}" onsubmit="return confirm('تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟')" class="inline-flex shrink-0">
                                             @csrf @method('DELETE')
-                                            <button type="submit" class="bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 px-2 py-1 rounded-md border border-slate-300 transition text-xs cursor-pointer shadow-2xs" title="حذف الوثيقة">
+                                            <button type="submit" class="w-6 h-6 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center cursor-pointer shadow-2xs" title="حذف الوثيقة">
                                                 <i class="fa-solid fa-trash-can"></i>
                                             </button>
                                         </form>
@@ -242,7 +236,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="py-12 text-center text-slate-400 font-medium bg-white">
+                            <td colspan="7" class="py-12 text-center text-slate-400 font-medium bg-white">
                                 <i class="fa-solid fa-inbox text-3xl text-slate-300 mb-2 block"></i>
                                 لا توجد وثائق مؤرشفة مطابقة للبحث أو التصفية.
                             </td>

@@ -49,11 +49,7 @@ class ApiAuthController extends Controller
         }
 
         $requestedAbility = strtolower(trim((string) $request->input('abilities', '')));
-        $canWrite = $user->isSuperAdmin()
-            || $user->hasPermission('employees.create|employees.update')
-            || $user->hasPermission('change_requests.create')
-            || $user->hasPermission('decisions.create|decisions.update')
-            || $user->hasPermission('archive.create|archive.update');
+        $canWrite = $user->canIssueWriteToken();
 
         if ($requestedAbility === 'read') {
             $abilities = 'read';
@@ -161,9 +157,11 @@ class ApiAuthController extends Controller
                 'username'         => $user->username,
                 'display_name'     => $user->display_name,
                 'scope_level'      => $user->scope_level,
-                'scope_unit_id'    => $user->scope_unit_id,
-                'scope_unit_name'  => $user->scopeUnit?->unit_name_ar,
-                'data_domain'      => $user->data_domain ?? 'all',
+                'scope_unit_id'       => $user->scope_unit_id,
+                'scope_unit_name'     => $user->scopeUnit?->unit_name_ar,
+                'data_domain'         => $user->data_domain ?? 'all',
+                'allowed_staff_types' => $user->effectiveStaffTypes(),
+                'staff_types_label'   => $user->staff_types_label,
                 'roles'            => $user->roles->pluck('role_code')->values(),
                 'permissions'      => $user->effectivePermissions(),
                 'employee_id'      => $user->employee_id,

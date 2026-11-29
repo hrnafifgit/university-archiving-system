@@ -234,20 +234,24 @@
                                                 'versionsUrl' => route('archive.viewer_meta', $decDocRow->document_id, false),
                                             ];
                                         @endphp
-                                        <a href="{{ route('archive.preview', $decVerRow->document_version_id) }}" data-doc-viewer="{{ json_encode($decViewerDesk, JSON_UNESCAPED_UNICODE) }}" class="p-1 px-1.5 text-slate-600 hover:text-primary hover:bg-slate-100 rounded border border-slate-200 transition text-xs" title="معاينة وثيقة القرار">
+                                        <a href="{{ route('archive.preview', $decVerRow->document_version_id) }}" data-doc-viewer="{{ json_encode($decViewerDesk, JSON_UNESCAPED_UNICODE) }}" class="w-7 h-7 inline-flex items-center justify-center text-slate-600 hover:text-primary hover:bg-slate-100 rounded border border-slate-200 transition text-xs" title="معاينة وثيقة القرار">
                                             <i class="fa-solid fa-file-pdf"></i>
                                         </a>
+                                    @else
+                                        <span class="w-7 h-7 inline-flex items-center justify-center text-slate-300 rounded border border-dashed border-slate-200 text-xs select-none" title="لا توجد وثيقة مرفقة">
+                                            <i class="fa-solid fa-minus text-[9px]"></i>
+                                        </span>
                                     @endif
                                     @if($canManageDecisions)
-                                        <button type="button" data-update-url="{{ route('decisions.update', $dec->decision_id) }}" data-dec='@json($dec)' onclick="editDecision(this)" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل القرار">
+                                        <button type="button" data-update-url="{{ route('decisions.update', $dec->decision_id) }}" data-dec='@json($dec)' onclick="editDecision(this)" class="w-7 h-7 inline-flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل القرار">
                                             <i class="fa-solid fa-pen-to-square"></i>
                                         </button>
                                     @endif
                                     @if($canDeleteDecisions)
-                                        <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" class="inline" onsubmit="return confirm('تأكيد حذف هذا القرار؟');">
+                                        <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" class="inline-flex" onsubmit="return confirm('تأكيد حذف هذا القرار؟');">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="p-1 px-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded border border-slate-200 transition text-xs cursor-pointer" title="حذف القرار">
+                                            <button type="submit" class="w-7 h-7 inline-flex items-center justify-center text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded border border-slate-200 transition text-xs cursor-pointer" title="حذف القرار">
                                                 <i class="fa-solid fa-trash-can"></i>
                                             </button>
                                         </form>
@@ -314,16 +318,16 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block font-bold mb-1 text-slate-700">رقم القرار الرسمي:</label>
-                    <input type="text" name="decision_number" required placeholder="مثال: {{ $suggestedAnnualNumber ?? '1' }}/{{ date('Y') }}" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono font-medium rounded-md">
+                    <label class="block font-bold mb-1 text-slate-700">رقم القرار الرسمي (تلقائي):</label>
+                    <input type="text" value="{{ $suggestedAnnualNumber ?? '' }}" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono font-medium rounded-md">
                 </div>
                 <div>
                     <label class="block font-bold mb-1 text-slate-700">الرقم السنوي (المسلسل):</label>
-                    <input type="text" name="annual_number" value="{{ $suggestedAnnualNumber ?? '' }}" placeholder="تلقائي: {{ $suggestedAnnualNumber ?? '1' }}" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
+                    <input type="text" value="{{ explode('-', $suggestedAnnualNumber ?? '')[1] ?? '' }}" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono rounded-md">
                 </div>
                 <div>
                     <label class="block font-bold mb-1 text-slate-700">سنة القرار:</label>
-                    <input type="number" name="decision_year" min="1950" max="2100" value="{{ date('Y') }}" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
+                    <input type="number" value="{{ date('Y') }}" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono rounded-md">
                 </div>
             </div>
 
@@ -396,16 +400,16 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block font-bold mb-1 text-slate-700">رقم القرار الرسمي:</label>
-                    <input type="text" name="decision_number" id="edit_dec_number" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono font-medium rounded-md">
+                    <label class="block font-bold mb-1 text-slate-700">رقم القرار الرسمي (غير قابل للتعديل):</label>
+                    <input type="text" id="edit_dec_number" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono font-medium rounded-md">
                 </div>
                 <div>
                     <label class="block font-bold mb-1 text-slate-700">الرقم السنوي:</label>
-                    <input type="text" name="annual_number" id="edit_dec_annual_number" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
+                    <input type="text" id="edit_dec_annual_number" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono rounded-md">
                 </div>
                 <div>
                     <label class="block font-bold mb-1 text-slate-700">سنة القرار:</label>
-                    <input type="number" name="decision_year" id="edit_dec_year" min="1950" max="2100" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
+                    <input type="number" id="edit_dec_year" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono rounded-md">
                 </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">

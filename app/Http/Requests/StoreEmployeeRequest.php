@@ -50,10 +50,20 @@ class StoreEmployeeRequest extends FormRequest
             'academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
             'academic_appointment_date' => 'nullable|date',
             'is_department_head' => 'nullable|boolean',
+            'rank_histories' => 'nullable|array',
+            'rank_histories.*.academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
+            'rank_histories.*.start_date' => 'nullable|date',
+            'rank_histories.*.end_date' => 'nullable|date',
+            'rank_histories.*.is_current' => 'nullable|boolean',
 
             // بيانات المسار الإداري (administrative_staff)
             'admin_appointment_date' => 'nullable|date',
             'contract_type' => 'nullable|string|max:50',
+            'grade_histories' => 'nullable|array',
+            'grade_histories.*.job_grade_id' => 'nullable|exists:job_grades,job_grade_id',
+            'grade_histories.*.start_date' => 'nullable|date',
+            'grade_histories.*.end_date' => 'nullable|date',
+            'grade_histories.*.is_current' => 'nullable|boolean',
 
             // بيانات المتعاقد (hourly_contractors + عقد متعاقد contractor_contracts)
             'first_contract_date' => 'nullable|date',
@@ -105,6 +115,11 @@ class StoreEmployeeRequest extends FormRequest
             'document_type_id' => 'nullable|exists:document_types,document_type_id',
             'document_title' => 'nullable|string|max:250',
             'auto_link_number' => 'nullable|string|max:100',
+            'documents' => 'nullable|array',
+            'documents.*.document_type_id' => 'nullable|exists:document_types,document_type_id',
+            'documents.*.document_title' => 'nullable|string|max:250',
+            'documents.*.auto_link_number' => 'nullable|string|max:100',
+            'documents.*.document_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
         ];
     }
 }

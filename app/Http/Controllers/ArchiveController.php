@@ -233,6 +233,10 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بترقية وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
+        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
+        }
+
         $uploadedFile = $request->file('document_file');
         if ($uploadedFile instanceof UploadedFile && ! $uploadedFile->isValid()) {
             return back()->withErrors([
@@ -437,6 +441,10 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بتعديل إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
+        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
+        }
+
         $version = DocumentVersion::where('document_id', $document->document_id)
             ->where('document_version_id', $versionId)
             ->firstOrFail();
@@ -510,6 +518,10 @@ class ArchiveController extends Controller
 
         if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
             abort(403, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        }
+
+        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
         DocumentStorageService::deleteDocument($document);

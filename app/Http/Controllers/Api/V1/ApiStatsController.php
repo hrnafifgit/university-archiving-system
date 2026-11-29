@@ -29,11 +29,14 @@ class ApiStatsController extends Controller
 
     public function dashboard(Request $request): JsonResponse
     {
-        $user         = AppUser::current($request);
-        $scopeUnitIds = $user->accessibleUnitIds(); // null for university/system, array of unit + children for faculty/dept
+        $user              = AppUser::current($request);
+        $scopeUnitIds      = $user->accessibleUnitIds(); // null for university/system, array of unit + children for faculty/dept
+        $allowedStaffTypes = $user->effectiveStaffTypes();
+        $dataDomain        = (!$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
 
         $filters = [
-            'data_domain' => (!$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all',
+            'data_domain'         => $dataDomain,
+            'allowed_staff_types' => $allowedStaffTypes,
         ];
         if ($scopeUnitIds !== null) {
             $filters['scope_unit_ids'] = $scopeUnitIds;
@@ -159,20 +162,22 @@ class ApiStatsController extends Controller
 
     public function matrix(Request $request, string $matrix): JsonResponse
     {
-        $user         = AppUser::current($request);
-        $scopeUnitIds = $user->accessibleUnitIds();
-        $code         = strtolower(trim($matrix));
+        $user              = AppUser::current($request);
+        $scopeUnitIds      = $user->accessibleUnitIds();
+        $allowedStaffTypes = $user->effectiveStaffTypes();
+        $dataDomain        = (!$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
+        $code              = strtolower(trim($matrix));
 
         $data = match ($code) {
-            'eh1'      => $this->matrices->getMatrixEh1($scopeUnitIds),
-            'eh2'      => $this->matrices->getMatrixEh2($scopeUnitIds),
-            'eh3'      => $this->matrices->getMatrixEh3($scopeUnitIds),
-            'eh4'      => $this->matrices->getMatrixEh4($scopeUnitIds),
-            'eh5'      => $this->matrices->getMatrixEh5($scopeUnitIds),
-            'eh6'      => $this->matrices->getMatrixEh6($scopeUnitIds),
-            'eh7'      => $this->matrices->getMatrixEh7($scopeUnitIds),
-            'eh8'      => $this->matrices->getMatrixEh8($scopeUnitIds),
-            'official' => $this->stats->computeOfficialMatrices($request->input('college_id'), $scopeUnitIds),
+            'eh1'      => $this->matrices->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh2'      => $this->matrices->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh3'      => $this->matrices->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh4'      => $this->matrices->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh5'      => $this->matrices->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh6'      => $this->matrices->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh7'      => $this->matrices->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh8'      => $this->matrices->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'official' => $this->stats->computeOfficialMatrices($request->input('college_id'), $scopeUnitIds, $allowedStaffTypes, $dataDomain),
             default    => null,
         };
 

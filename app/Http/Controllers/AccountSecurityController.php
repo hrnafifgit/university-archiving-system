@@ -152,14 +152,6 @@ class AccountSecurityController extends Controller
      */
     private function canIssueWriteToken(AppUser $user): bool
     {
-        if ($user->isSelfOnly()) {
-            return false;
-        }
-
-        return $user->isSuperAdmin()
-            || $user->hasPermission('employees.create|employees.update')
-            || $user->hasPermission('change_requests.create')
-            || $user->hasPermission('decisions.create|decisions.update')
-            || $user->hasPermission('archive.create|archive.update');
+        return $user->canIssueWriteToken();
     }
 }

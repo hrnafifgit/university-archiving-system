@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class EmployeeDecision extends Model
 {
@@ -84,9 +85,41 @@ class EmployeeDecision extends Model
     }
 
     /**
+     * توليد رقم القرار التسلسلي السنوي تلقائياً من السيرفر (مثال: 2026-1).
+     *
+     * @return array{decision_year: int, annual_number: string, decision_number: string}
+     */
+    public static function generateNextNumber(?int $year = null): array
+    {
+        $targetYear = $year ?? (int) now()->year;
+
+        return DB::transaction(function () use ($targetYear) {
+            $numbers = self::where('decision_year', $targetYear)
+                ->whereNotNull('annual_number')
+                ->lockForUpdate()
+                ->pluck('annual_number');
+
+            $max = 0;
+            foreach ($numbers as $num) {
+                if (preg_match('/^\d+$/', trim((string) $num))) {
+                    $max = max($max, (int) $num);
+                }
+            }
+
+            $next = $max + 1;
+
+            return [
+                'decision_year' => $targetYear,
+                'annual_number' => (string) $next,
+                'decision_number' => "{$targetYear}-{$next}",
+            ];
+        });
+    }
+
+    /**
      * إنشاء قرار إداري مرتبط بحركة تعيين أو تكليف وظيفي بشكل موحد.
      */
-    public static function createForAssignment(Employee $employee, string $decisionNumber, array $attributes = []): self
+    public static function createForAssignment(Employee $employee, string $decisionNumber = '', array $attributes = []): self
     {
         $decType = !empty($attributes['decision_type_id'])
             ? DecisionType::find($attributes['decision_type_id'])
@@ -99,13 +132,14 @@ class EmployeeDecision extends Model
                 'is_active' => true,
             ]);
 
+        $generated = self::generateNextNumber();
         $issueDate = $attributes['issue_date'] ?? ($attributes['effective_start_date'] ?? now()->toDateString());
         $decision = self::create([
             'employee_id' => $employee->employee_id,
             'decision_type_id' => $decType->decision_type_id,
-            'decision_number' => trim($decisionNumber),
-            'annual_number' => $attributes['annual_number'] ?? null,
-            'decision_year' => $attributes['decision_year'] ?? (int) date('Y', strtotime($issueDate)),
+            'decision_number' => $generated['decision_number'],
+            'annual_number' => $generated['annual_number'],
+            'decision_year' => $generated['decision_year'],
             'issue_date' => $issueDate,
             'effective_start_date' => $attributes['effective_start_date'] ?? now()->toDateString(),
             'effective_end_date' => $attributes['effective_end_date'] ?? null,

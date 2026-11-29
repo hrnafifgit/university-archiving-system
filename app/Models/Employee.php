@@ -291,28 +291,27 @@ class Employee extends Model
                 : $query->whereRaw('1 = 0');
         }
 
-        if (! $user->isSuperAdmin() && ! empty($user->data_domain) && $user->data_domain !== 'all') {
-            $applyDomainFilter = function (Builder $domQ) use ($user): void {
-                match ($user->data_domain) {
-                    'academic' => $domQ->whereHas('academicStaff'),
-                    'administrative' => $domQ->where(function (Builder $dq) {
-                        $dq->whereHas('administrativeStaff')
-                            ->orWhereHas('hourlyContractor', fn (Builder $hc) => $hc->whereIn('job_classification', ['إداري', 'فني', 'administrative', 'technical']));
-                    }),
-                    'contractor' => $domQ->whereHas('hourlyContractor'),
-                    'academic_and_contractor' => $domQ->where(fn (Builder $dq) => $dq->whereHas('academicStaff')->orWhereHas('hourlyContractor')),
-                    'dispatched' => $domQ->whereHas('qualifications', fn (Builder $q) => $q->whereNotNull('dispatch_decision_id')),
-                    default => null,
-                };
-            };
+        if (! $user->isSuperAdmin()) {
+            $staffTypes = $user->effectiveStaffTypes();
+            $legacyDomain = $user->data_domain ?? 'all';
 
-            if ($user->employee_id) {
-                $query->where(function (Builder $sub) use ($user, $applyDomainFilter) {
-                    $sub->where('employees.employee_id', $user->employee_id)
-                        ->orWhere($applyDomainFilter);
-                });
+            if ($legacyDomain === 'dispatched') {
+                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('qualifications', fn (Builder $q) => $q->whereNotNull('dispatch_decision_id'));
+            } elseif (! in_array('all', $staffTypes, true)) {
+                $applyDomainFilter = fn (Builder $domQ) => $this->applyCategoryFilterToEloquent($domQ, $staffTypes);
             } else {
-                $applyDomainFilter($query);
+                $applyDomainFilter = null;
+            }
+
+            if ($applyDomainFilter !== null) {
+                if ($user->employee_id) {
+                    $query->where(function (Builder $sub) use ($user, $applyDomainFilter) {
+                        $sub->where('employees.employee_id', $user->employee_id)
+                            ->orWhere($applyDomainFilter);
+                    });
+                } else {
+                    $applyDomainFilter($query);
+                }
             }
         }
 
@@ -343,6 +342,72 @@ class Employee extends Model
                     });
             });
         });
+    }
+
+    public function scopeOfStaffCategories(Builder $query, array $staffTypes): Builder
+    {
+        return $this->applyCategoryFilterToEloquent($query, $staffTypes);
+    }
+
+    private function applyCategoryFilterToEloquent(Builder $query, array $staffTypes): Builder
+    {
+        $normalized = StaffConstants::normalizeStaffTypes($staffTypes);
+        if (in_array('all', $normalized, true)) {
+            return $query;
+        }
+        if (empty($normalized)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $catQ) use ($normalized) {
+            $retiredClause = function (Builder $rq): void {
+                $rq->whereHas('employmentRecords.employmentStatus', fn (Builder $es) => $es->where('status_code', 'RETIRED'))
+                    ->orWhereHas('payrollRecords.payrollStatus', fn (Builder $ps) => $ps->where('status_code', 'RETIREMENT_TERM'));
+            };
+
+            if (in_array('retired', $normalized, true)) {
+                $catQ->orWhere($retiredClause);
+            }
+
+            if (in_array('academic', $normalized, true)) {
+                $catQ->orWhere(function (Builder $aq) use ($retiredClause) {
+                    $aq->where('employees.is_active_record', true)
+                        ->whereNot($retiredClause)
+                        ->where(function (Builder $sub) {
+                            $sub->whereHas('academicStaff')
+                                ->orWhereHas('hourlyContractor', fn (Builder $hc) => $hc->where(function (Builder $h) {
+                                    $h->whereNull('job_classification')
+                                        ->orWhereNotIn('job_classification', ['إداري', 'فني', 'administrative', 'technical']);
+                                }));
+                        });
+                });
+            }
+
+            if (in_array('administrative', $normalized, true)) {
+                $catQ->orWhere(function (Builder $adq) use ($retiredClause) {
+                    $adq->where('employees.is_active_record', true)
+                        ->whereNot($retiredClause)
+                        ->where(function (Builder $sub) {
+                            $sub->whereHas('administrativeStaff')
+                                ->orWhereHas('hourlyContractor', fn (Builder $hc) => $hc->whereIn('job_classification', ['إداري', 'فني', 'administrative', 'technical']));
+                        });
+                });
+            }
+        });
+    }
+
+    public function isRetired(): bool
+    {
+        $hasRetiredEmployment = $this->employmentRecords()
+            ->whereHas('employmentStatus', fn (Builder $q) => $q->where('status_code', 'RETIRED'))
+            ->exists();
+        if ($hasRetiredEmployment) {
+            return true;
+        }
+
+        return $this->payrollRecords()
+            ->whereHas('payrollStatus', fn (Builder $q) => $q->where('status_code', 'RETIREMENT_TERM'))
+            ->exists();
     }
 
     public function isAcademic(): bool

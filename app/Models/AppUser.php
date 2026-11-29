@@ -37,6 +37,7 @@ class AppUser extends Model
         'scope_level', // self, department, faculty, university, system
         'scope_unit_id',
         'data_domain', // all, self, academic, administrative, dispatched, legal
+        'allowed_staff_types', // ['academic', 'administrative', 'retired'] or ['all']
         'last_login_at',
     ];
 
@@ -47,6 +48,7 @@ class AppUser extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'last_login_at' => 'datetime',
+        'allowed_staff_types' => 'array',
     ];
 
     public function employee(): BelongsTo
@@ -254,6 +256,10 @@ class AppUser extends Model
 
     public function isSelfOnly(): bool
     {
+        if ($this->isSuperAdmin() || $this->isUniversityAdmin() || $this->isFacultyAdmin() || $this->isDeptAdmin()) {
+            return false;
+        }
+
         return $this->scope_level === 'self' || $this->hasRole('EMPLOYEE_SELF');
     }
 
@@ -356,7 +362,7 @@ class AppUser extends Model
 
     public function hasUnrestrictedDomain(): bool
     {
-        return in_array($this->data_domain ?? 'all', ['all', 'legal'], true);
+        return $this->hasAllStaffTypes() && in_array($this->data_domain ?? 'all', ['all', 'legal'], true);
     }
 
     public function hasGlobalUnrestrictedAccess(): bool
@@ -370,30 +376,156 @@ class AppUser extends Model
     public function canViewConfidentialDocuments(): bool
     {
         return $this->hasGlobalUnrestrictedAccess()
-            || ($this->scope_level === 'university' && $this->hasUnrestrictedDomain() && $this->hasPermission('manage_archive'));
+            || ($this->scope_level === 'university' && $this->hasUnrestrictedDomain() && $this->hasPermission('archive.view|archive.create|archive.update'));
+    }
+
+    /**
+     * التحقق من أهلية المستخدم لإصدار رمز API بصلاحية الكتابة (ممنوع على الحسابات الذاتية self).
+     */
+    public function canIssueWriteToken(): bool
+    {
+        if ($this->isSelfOnly()) {
+            return false;
+        }
+
+        return $this->isSuperAdmin()
+            || $this->hasPermission('employees.create|employees.update')
+            || $this->hasPermission('change_requests.create')
+            || $this->hasPermission('decisions.create|decisions.update')
+            || $this->hasPermission('archive.create|archive.update');
+    }
+
+    /**
+     * الفئات النوعية الفعلية المسموحة للمستخدم (أكاديمي، إداري، متقاعدين، أو الكل).
+     *
+     * @return list<string>
+     */
+    public function effectiveStaffTypes(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return ['all'];
+        }
+
+        if ($this->isSelfOnly() || ($this->data_domain ?? 'all') === 'self') {
+            return [];
+        }
+
+        if (is_array($this->allowed_staff_types) && ! empty($this->allowed_staff_types)) {
+            return StaffConstants::normalizeStaffTypes($this->allowed_staff_types);
+        }
+
+        if (! empty($this->data_domain) && ! in_array($this->data_domain, ['all', 'legal'], true)) {
+            return StaffConstants::normalizeStaffTypes(null, $this->data_domain);
+        }
+
+        $roles = $this->relationLoaded('roles') ? $this->roles : $this->roles()->get();
+        if ($roles->isNotEmpty()) {
+            $combined = [];
+            foreach ($roles as $role) {
+                $rTypes = $role->effectiveStaffTypes();
+                if (in_array('all', $rTypes, true)) {
+                    return ['all'];
+                }
+                $combined = array_merge($combined, $rTypes);
+            }
+            if (! empty($combined)) {
+                return StaffConstants::normalizeStaffTypes($combined);
+            }
+        }
+
+        return ['all'];
+    }
+
+    public function hasAllStaffTypes(): bool
+    {
+        return in_array('all', $this->effectiveStaffTypes(), true);
+    }
+
+    public function getStaffTypesLabelAttribute(): string
+    {
+        return StaffConstants::staffTypesLabel($this->effectiveStaffTypes());
     }
 
     public function getDataDomainLabelAttribute(): string
     {
+        if (is_array($this->allowed_staff_types) && ! empty($this->allowed_staff_types)) {
+            return $this->staff_types_label;
+        }
+
         return StaffConstants::DATA_DOMAINS[$this->data_domain ?? 'all'] ?? ($this->data_domain ?? 'all');
+    }
+
+    public function canAccessStaffType(string $staffType, ?string $hourlyClassification = null, bool $isRetired = false): bool
+    {
+        if ($this->isSuperAdmin() || $this->hasAllStaffTypes()) {
+            return true;
+        }
+
+        $types = $this->effectiveStaffTypes();
+        if ($isRetired) {
+            return in_array('retired', $types, true);
+        }
+
+        return match ($staffType) {
+            'academic' => in_array('academic', $types, true),
+            'administrative' => in_array('administrative', $types, true),
+            'dual' => in_array('academic', $types, true) || in_array('administrative', $types, true),
+            'hourly' => match (true) {
+                in_array($hourlyClassification, ['إداري', 'فني', 'administrative', 'technical'], true) => in_array('administrative', $types, true),
+                default => in_array('academic', $types, true),
+            },
+            default => false,
+        };
     }
 
     public function matchesDataDomain(Employee $employee): bool
     {
-        $domain = $this->data_domain ?? 'all';
-        if ($domain === 'all' || $domain === 'legal') {
+        if ($this->isSuperAdmin()) {
             return true;
         }
 
-        return match ($domain) {
-            'self' => ! empty($this->employee_id) && $this->employee_id === $employee->employee_id,
-            'academic' => $employee->isAcademic(),
-            'administrative' => $employee->isAdministrative()
-                || ($employee->isHourly() && in_array($employee->hourlyContractor?->job_classification, ['إداري', 'فني', 'administrative', 'technical'], true)),
-            'contractor' => $employee->isHourly(),
-            'academic_and_contractor' => $employee->isAcademic() || $employee->isHourly(),
-            'dispatched' => $employee->qualifications()->whereNotNull('dispatch_decision_id')->exists(),
-            default => true,
-        };
+        $domain = $this->data_domain ?? 'all';
+        if ($domain === 'self') {
+            return ! empty($this->employee_id) && $this->employee_id === $employee->employee_id;
+        }
+        if ($domain === 'dispatched') {
+            return $employee->qualifications()->whereNotNull('dispatch_decision_id')->exists();
+        }
+
+        $types = $this->effectiveStaffTypes();
+        if (in_array('all', $types, true)) {
+            return true;
+        }
+        if (empty($types)) {
+            return ! empty($this->employee_id) && $this->employee_id === $employee->employee_id;
+        }
+
+        $isRetired = $employee->isRetired();
+
+        if (in_array('retired', $types, true) && $isRetired) {
+            return true;
+        }
+
+        if ($isRetired) {
+            return false;
+        }
+
+        if (in_array('academic', $types, true)) {
+            $isAcademicHourly = $employee->isHourly()
+                && ! in_array($employee->hourlyContractor?->job_classification, ['إداري', 'فني', 'administrative', 'technical'], true);
+            if ($employee->isAcademic() || $isAcademicHourly) {
+                return true;
+            }
+        }
+
+        if (in_array('administrative', $types, true)) {
+            $isAdminHourly = $employee->isHourly()
+                && in_array($employee->hourlyContractor?->job_classification, ['إداري', 'فني', 'administrative', 'technical'], true);
+            if ($employee->isAdministrative() || $isAdminHourly) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -110,6 +110,8 @@ class UserController extends Controller
             'scope_level' => 'nullable|in:self,department,faculty,university,system',
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'allowed_staff_types' => 'nullable|array',
+            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
             'employee_id' => 'nullable|exists:employees,employee_id|unique:app_users,employee_id',
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
@@ -120,11 +122,12 @@ class UserController extends Controller
             ? [$validated['role_id']]
             : array_values($validated['role_ids'] ?? []);
 
-        [$scopeLevel, $dataDomain, $scopeUnitId] = $this->resolveRoleScopeAndDomain(
+        [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->resolveRoleScopeAndDomain(
             $roleIds,
             $validated['scope_level'] ?? null,
             $validated['data_domain'] ?? null,
             $validated['scope_unit_id'] ?? null,
+            $request->has('allowed_staff_types') ? ($validated['allowed_staff_types'] ?? []) : null,
             $request->boolean('role_driven')
         );
 
@@ -142,6 +145,7 @@ class UserController extends Controller
                 'scope_level' => $scopeLevel,
                 'scope_unit_id' => $scopeUnitId,
                 'data_domain' => $dataDomain,
+                'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'is_active' => $request->boolean('is_active', true),
             ]);
@@ -180,6 +184,8 @@ class UserController extends Controller
             'scope_level' => 'nullable|in:self,department,faculty,university,system',
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'allowed_staff_types' => 'nullable|array',
+            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
             'employee_id' => "nullable|exists:employees,employee_id|unique:app_users,employee_id,{$user->user_id},user_id",
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
@@ -190,11 +196,12 @@ class UserController extends Controller
             ? [$validated['role_id']]
             : array_values($validated['role_ids'] ?? []);
 
-        [$scopeLevel, $dataDomain, $scopeUnitId] = $this->resolveRoleScopeAndDomain(
+        [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->resolveRoleScopeAndDomain(
             $roleIds,
             $validated['scope_level'] ?? null,
             $validated['data_domain'] ?? null,
             $validated['scope_unit_id'] ?? null,
+            $request->has('allowed_staff_types') ? ($validated['allowed_staff_types'] ?? []) : null,
             $request->boolean('role_driven')
         );
 
@@ -211,6 +218,7 @@ class UserController extends Controller
                 'scope_level' => $scopeLevel,
                 'scope_unit_id' => $scopeUnitId,
                 'data_domain' => $dataDomain,
+                'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'is_active' => $request->boolean('is_active', true),
             ];
@@ -252,10 +260,37 @@ class UserController extends Controller
         $validated = $request->validate([
             'permissions' => 'nullable|array',
             'permissions.*' => 'exists:app_permissions,permission_id',
+            'scope_level' => 'nullable|in:self,department,faculty,university,system',
+            'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
+            'allowed_staff_types' => 'nullable|array',
+            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
         ]);
 
-        $permissionIds = $validated['permissions'] ?? [];
+        if ($request->boolean('scope_configured')) {
+            $newScope = $validated['scope_level'] ?? $user->scope_level;
+            $newUnit = in_array($newScope, ['faculty', 'department'], true)
+                ? ($validated['scope_unit_id'] ?? $user->scope_unit_id)
+                : null;
+
+            if (in_array($newScope, ['faculty', 'department'], true) && empty($newUnit)) {
+                return back()->withInput()->with('error', 'يجب تحديد الوحدة التنظيمية (الكلية/القسم) لهذا النطاق المكاني.');
+            }
+
+            $staffTypes = $newScope === 'self'
+                ? []
+                : StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'] ?? ['all']);
+
+            $user->update([
+                'scope_level' => $newScope,
+                'scope_unit_id' => $newUnit,
+                'allowed_staff_types' => $staffTypes,
+                'data_domain' => $this->deriveLegacyDomain($newScope, $staffTypes),
+            ]);
+        }
+
+        $permissionIds = $this->filterOutSystemOnlyPermissions($validated['permissions'] ?? []);
         $user->directPermissions()->sync($permissionIds);
+        StaffConstants::clearStatsCache();
 
         AuditLogService::log('UPDATE_USER_DIRECT_PERMISSIONS', 'user_permissions', $user->user_id, null, [
             'username' => $user->username,
@@ -337,21 +372,58 @@ class UserController extends Controller
             'role_id' => 'required|exists:app_roles,role_id',
             'permissions' => 'nullable|array',
             'permissions.*' => 'exists:app_permissions,permission_id',
+            'default_scope_level' => 'nullable|in:self,department,faculty,university,system',
+            'allowed_staff_types' => 'nullable|array',
+            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
         ]);
 
         $role = AppRole::findOrFail($validated['role_id']);
-        $permissionIds = $validated['permissions'] ?? [];
+        $permissionIds = $this->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], $role);
 
         $role->permissions()->sync($permissionIds);
+
+        if ($request->boolean('scope_configured') || $request->has('default_scope_level') || $request->has('allowed_staff_types')) {
+            $scopeLevel = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
+            $staffTypes = $scopeLevel === 'self'
+                ? []
+                : StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'] ?? $role->effectiveStaffTypes());
+            $legacyDomain = $this->deriveLegacyDomain($scopeLevel, $staffTypes);
+
+            $role->update([
+                'default_scope_level' => $scopeLevel,
+                'allowed_staff_types' => $staffTypes,
+            ]);
+
+            // مزامنة النطاق المكاني والنوعي للمستخدمين المرتبطين بهذا الدور
+            $roleUsers = $role->users()->withCount('roles')->get();
+            foreach ($roleUsers as $rUser) {
+                if ((int) $rUser->roles_count > 1) {
+                    continue;
+                }
+                $userUpdates = [
+                    'scope_level' => $scopeLevel,
+                    'allowed_staff_types' => $staffTypes,
+                    'data_domain' => $legacyDomain,
+                ];
+                if (! in_array($scopeLevel, ['faculty', 'department'], true)) {
+                    $userUpdates['scope_unit_id'] = null;
+                }
+                $rUser->update($userUpdates);
+            }
+        }
+
+        StaffConstants::clearStatsCache();
 
         AuditLogService::log('UPDATE_ROLE_PERMISSIONS', 'app_roles', $role->role_id, null, [
             'role_code' => $role->role_code,
             'permissions_count' => count($permissionIds),
+            'default_scope_level' => $role->default_scope_level,
+            'allowed_staff_types' => $role->allowed_staff_types,
         ]);
 
         return redirect()
             ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-            ->with('success', "تم تحديث مصفوفة الصلاحيات للدور [{$role->role_name}] بنجاح.");
+            ->with('success', "تم تحديث مصفوفة الصلاحيات والنطاق للدور [{$role->role_name}] بنجاح.");
     }
 
     public function storeRole(Request $request)
@@ -384,7 +456,10 @@ class UserController extends Controller
             if (! empty($validated['copy_from_role_id'])) {
                 $sourceRole = AppRole::with('permissions')->find($validated['copy_from_role_id']);
                 if ($sourceRole) {
-                    $role->permissions()->sync($sourceRole->permissions->pluck('permission_id')->all());
+                    $copyIds = $this->filterOutSystemOnlyPermissions(
+                        $sourceRole->permissions->pluck('permission_id')->all()
+                    );
+                    $role->permissions()->sync($copyIds);
                 }
             }
 
@@ -420,10 +495,10 @@ class UserController extends Controller
         ]);
 
         $newCode = strtoupper(trim($validated['role_code']));
-        if ($role->role_code === 'SUPER_ADMIN' && $newCode !== 'SUPER_ADMIN') {
+        if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES) && $newCode !== $role->role_code) {
             return redirect()
                 ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', 'لا يمكن تغيير رمز الدور الأساسي للنظام (SUPER_ADMIN).');
+                ->with('error', "لا يمكن تغيير رمز الدور الأساسي للنظام ({$role->role_code}).");
         }
 
         $role->update([
@@ -483,32 +558,85 @@ class UserController extends Controller
     }
 
     /**
-     * اشتقاق النطاق ومجال البيانات تلقائياً من الدور المعتمد في StaffConstants::ROLE_PROFILES.
+     * اشتقاق النطاق المكاني والنوعي (متعدد الفئات) مع التوافق مع الأدوار المحددة في قاعدة البيانات وStaffConstants.
      *
-     * @return array{0: string, 1: string, 2: ?string}
+     * @return array{0: string, 1: string, 2: ?string, 3: list<string>}
      */
+    private function filterOutSystemOnlyPermissions(array $permissionIds, ?AppRole $role = null): array
+    {
+        $systemOnlyIds = AppPermission::where(function ($q) {
+            $q->whereIn('screen_key', StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS);
+            foreach (StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS as $prefix) {
+                $q->orWhere('permission_code', 'like', $prefix.'.%');
+            }
+        })->pluck('permission_id')->all();
+
+        $filtered = array_values(array_diff($permissionIds, $systemOnlyIds));
+
+        if ($role && $role->role_code === 'SUPER_ADMIN') {
+            $existingSystemIds = $role->permissions()
+                ->whereIn('app_permissions.permission_id', $systemOnlyIds)
+                ->pluck('app_permissions.permission_id')
+                ->all();
+
+            return array_values(array_unique(array_merge($filtered, $existingSystemIds)));
+        }
+
+        return $filtered;
+    }
+
     private function resolveRoleScopeAndDomain(
         array $roleIds,
         ?string $requestedScope,
         ?string $requestedDomain,
         ?string $requestedUnitId,
+        ?array $requestedStaffTypes,
         bool $roleDriven
     ): array {
         $primaryRole = ! empty($roleIds) ? AppRole::find($roleIds[0]) : null;
         $profile = $primaryRole ? (StaffConstants::ROLE_PROFILES[$primaryRole->role_code] ?? null) : null;
 
-        if ($profile && ($roleDriven || empty($requestedScope))) {
-            $scopeLevel = $profile['scope_level'];
-            $dataDomain = $profile['data_domain'];
-            $scopeUnitId = $profile['requires_unit'] ? ($requestedUnitId ?: null) : null;
+        $defaultScope = $primaryRole ? $primaryRole->effectiveScopeLevel() : ($profile['scope_level'] ?? 'self');
+        $defaultTypes = $primaryRole ? $primaryRole->effectiveStaffTypes() : StaffConstants::normalizeStaffTypes(null, $profile['data_domain'] ?? 'all');
 
-            return [$scopeLevel, $dataDomain, $scopeUnitId];
+        $scopeLevel = ! empty($requestedScope) ? $requestedScope : $defaultScope;
+
+        if ($scopeLevel === 'self') {
+            return ['self', 'self', null, []];
         }
 
-        $scopeLevel = $requestedScope ?: ($profile['scope_level'] ?? 'self');
-        $dataDomain = $requestedDomain ?: ($profile['data_domain'] ?? 'all');
+        if ($requestedStaffTypes !== null && ! empty($requestedStaffTypes)) {
+            $staffTypes = StaffConstants::normalizeStaffTypes($requestedStaffTypes);
+        } elseif (! empty($requestedDomain) && ! $roleDriven) {
+            $staffTypes = StaffConstants::normalizeStaffTypes(null, $requestedDomain);
+        } else {
+            $staffTypes = $defaultTypes;
+        }
+
+        $dataDomain = ($requestedDomain && ! $roleDriven)
+            ? $requestedDomain
+            : $this->deriveLegacyDomain($scopeLevel, $staffTypes);
+
         $scopeUnitId = in_array($scopeLevel, ['faculty', 'department'], true) ? ($requestedUnitId ?: null) : null;
 
-        return [$scopeLevel, $dataDomain, $scopeUnitId];
+        return [$scopeLevel, $dataDomain, $scopeUnitId, $staffTypes];
+    }
+
+    private function deriveLegacyDomain(string $scopeLevel, array $staffTypes): string
+    {
+        if ($scopeLevel === 'self' || empty($staffTypes)) {
+            return 'self';
+        }
+        if (in_array('all', $staffTypes, true)) {
+            return 'all';
+        }
+        if ($staffTypes === ['academic']) {
+            return 'academic';
+        }
+        if ($staffTypes === ['administrative']) {
+            return 'administrative';
+        }
+
+        return 'all';
     }
 }

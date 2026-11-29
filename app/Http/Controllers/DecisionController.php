@@ -73,7 +73,7 @@ class DecisionController extends Controller
             ->sortDesc()
             ->values();
 
-        $suggestedAnnualNumber = (string) ($this->nextAnnualNumberForYear($currentYear));
+        $suggestedAnnualNumber = EmployeeDecision::generateNextNumber($currentYear)['decision_number'];
 
         return view('decisions.index', compact(
             'decisions',
@@ -91,7 +91,7 @@ class DecisionController extends Controller
             'employee_ids' => 'nullable|array|min:1',
             'employee_ids.*' => 'uuid|exists:employees,employee_id',
             'decision_type_id' => 'required|exists:decision_types,decision_type_id',
-            'decision_number' => 'required|string|max:100',
+            'decision_number' => 'nullable|string|max:100',
             'annual_number' => 'nullable|string|max:60',
             'decision_year' => 'nullable|integer|min:1950|max:2100',
             'issue_date' => 'required|date',
@@ -124,17 +124,14 @@ class DecisionController extends Controller
             ]);
         }
 
-        $decisionYear = (int) ($validated['decision_year'] ?? date('Y', strtotime($validated['issue_date'])));
-        $annualNumber = ! empty($validated['annual_number'])
-            ? trim((string) $validated['annual_number'])
-            : (string) $this->nextAnnualNumberForYear($decisionYear);
+        $generated = EmployeeDecision::generateNextNumber();
 
         $decision = EmployeeDecision::create([
             'employee_id' => $employee?->employee_id,
             'decision_type_id' => $validated['decision_type_id'],
-            'decision_number' => $validated['decision_number'],
-            'annual_number' => $annualNumber,
-            'decision_year' => $decisionYear,
+            'decision_number' => $generated['decision_number'],
+            'annual_number' => $generated['annual_number'],
+            'decision_year' => $generated['decision_year'],
             'issue_date' => $validated['issue_date'],
             'effective_start_date' => $validated['effective_start_date'],
             'effective_end_date' => $validated['effective_end_date'] ?? null,
@@ -190,7 +187,7 @@ class DecisionController extends Controller
 
         $validated = $request->validate([
             'decision_type_id' => 'required|exists:decision_types,decision_type_id',
-            'decision_number' => 'required|string|max:100',
+            'decision_number' => 'nullable|string|max:100',
             'annual_number' => 'nullable|string|max:60',
             'decision_year' => 'nullable|integer|min:1950|max:2100',
             'issue_date' => 'required|date',
@@ -214,9 +211,6 @@ class DecisionController extends Controller
 
         $decision->update([
             'decision_type_id' => $validated['decision_type_id'],
-            'decision_number' => $validated['decision_number'],
-            'annual_number' => $validated['annual_number'] ?? null,
-            'decision_year' => $validated['decision_year'] ?? (int) date('Y', strtotime($validated['issue_date'])),
             'issue_date' => $validated['issue_date'],
             'effective_start_date' => $validated['effective_start_date'],
             'effective_end_date' => $validated['effective_end_date'] ?? null,

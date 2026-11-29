@@ -123,6 +123,8 @@
             $isAdmin = session('logged_scope_level') === 'system' || session('logged_role_code') === 'SUPER_ADMIN';
             $perms = session('logged_permissions', []);
             $loggedEmpId = session('logged_employee_id');
+            $isOwnProfileRoute = $loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId;
+            $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute;
         ?>
 
         <div class="flex items-center justify-between px-3 sm:px-4 lg:px-5 h-[52px] lg:h-[60px] gap-2 sm:gap-3">
@@ -168,8 +170,6 @@
 
             
             <nav class="hidden lg:flex items-center gap-1 lg:gap-1.5 font-semibold text-sm text-gray-700 flex-1 min-w-0 justify-center overflow-x-auto no-scrollbar" id="desktop-header-nav">
-
-                <?php if($isSelf): ?>
                     
                     <a href="<?php echo e(route('dashboard')); ?>"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
@@ -178,55 +178,24 @@
                         <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
                                      <?php echo e(request()->routeIs('dashboard') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
                     </a>
+
                     <?php if($loggedEmpId): ?>
                     <a href="<?php echo e(route('employees.show', $loggedEmpId)); ?>"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('employees.show') ? 'text-dark font-bold' : 'text-gray-600'); ?>">
+                              <?php echo e($isOwnProfileRoute ? 'text-dark font-bold' : 'text-gray-600'); ?>">
                         ملفي الشخصي
                         <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('employees.show') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
+                                     <?php echo e($isOwnProfileRoute ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
                     </a>
                     <?php endif; ?>
-                    <a href="<?php echo e(route('decisions.index')); ?>"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('decisions.*') ? 'text-dark font-bold' : 'text-gray-600'); ?>">
-                        القرارات
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('decisions.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
-                    </a>
-                    <a href="<?php echo e(route('archive.index')); ?>"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('archive.*') ? 'text-dark font-bold' : 'text-gray-600'); ?>">
-                        الأرشيف
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('archive.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
-                    </a>
-                    <?php if(in_array('change_requests.view', $perms) || in_array('change_requests.create', $perms)): ?>
-                    <a href="<?php echo e(route('change_requests.index')); ?>"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('change_requests.*') ? 'text-dark font-bold' : 'text-gray-600'); ?>">
-                        الاعتمادات
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('change_requests.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
-                    </a>
-                    <?php endif; ?>
-                <?php else: ?>
-                    
-                    <a href="<?php echo e(route('dashboard')); ?>"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('dashboard') ? 'text-dark font-bold' : 'text-gray-600'); ?>">
-                        الرئيسية
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('dashboard') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
-                    </a>
 
                     <?php if($isAdmin || in_array('employees.view', $perms)): ?>
                     <a href="<?php echo e(route('employees.index')); ?>"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('employees.*') ? 'text-dark font-bold' : 'text-gray-600'); ?>">
+                              <?php echo e($isEmployeesNavActive ? 'text-dark font-bold' : 'text-gray-600'); ?>">
                         الكادر
                         <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('employees.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
+                                     <?php echo e($isEmployeesNavActive ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
                     </a>
                     <?php endif; ?>
 
@@ -234,7 +203,7 @@
                     <a href="<?php echo e(route('decisions.index')); ?>"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               <?php echo e(request()->routeIs('decisions.*') ? 'text-dark font-bold' : 'text-gray-600'); ?>">
-                        القرارات
+                        الشؤون القانونية
                         <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
                                      <?php echo e(request()->routeIs('decisions.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
                     </a>
@@ -280,51 +249,20 @@
                     </a>
                     <?php endif; ?>
 
-                    <?php if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('audit_logs.view', $perms)): ?>
-                    
-                    <span class="w-px h-3.5 bg-gray-300 mx-0.5 hidden lg:inline-block"></span>
-                    <?php if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms)): ?>
-                    <a href="<?php echo e(route('users.index')); ?>"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('users.*') ? 'text-dark font-bold' : 'text-gray-500'); ?>">
-                        المستخدمين
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('users.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
-                    </a>
-                    <?php endif; ?>
-                    <?php if($isAdmin || in_array('audit_logs.view', $perms)): ?>
-                    <a href="<?php echo e(route('audit_logs.index')); ?>"
-                       class="relative hidden 2xl:inline-flex items-center px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('audit_logs.*') ? 'text-dark font-bold' : 'text-gray-500'); ?>">
-                        التدقيق
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('audit_logs.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
-                    </a>
-                    <a href="<?php echo e(route('maintenance.backups.index')); ?>"
-                       class="relative hidden 2xl:inline-flex items-center px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              <?php echo e(request()->routeIs('maintenance.backups.*') ? 'text-dark font-bold' : 'text-gray-500'); ?>">
-                        النسخ
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     <?php echo e(request()->routeIs('maintenance.backups.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40'); ?>"></span>
-                    </a>
-                    <?php endif; ?>
-                    <?php endif; ?>
-
-                    <?php if($isAdmin || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms)): ?>
+                    <?php if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms)): ?>
                     <div class="relative inline-flex items-center" id="header-tools-dropdown-wrapper">
                         <button type="button"
                                 id="header-tools-dropdown-btn"
                                 onclick="toggleHeaderToolsMenu(event)"
                                 aria-expanded="false"
                                 aria-controls="header-tools-dropdown"
-                                class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary inline-flex items-center gap-1 cursor-pointer <?php echo e(request()->routeIs('archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'text-dark font-bold' : 'text-gray-500'); ?>">
+                                class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary inline-flex items-center gap-1 cursor-pointer <?php echo e(request()->routeIs('users.*', 'archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'text-dark font-bold' : 'text-gray-500'); ?>">
                             <span>أدوات</span>
                             <i id="header-tools-chevron" class="fa-solid fa-chevron-down text-[9px] text-slate-400 transition-transform duration-150"></i>
-                            <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all <?php echo e(request()->routeIs('archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'bg-gold' : 'bg-transparent'); ?>"></span>
+                            <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all <?php echo e(request()->routeIs('users.*', 'archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'bg-gold' : 'bg-transparent'); ?>"></span>
                         </button>
                     </div>
                     <?php endif; ?>
-                <?php endif; ?>
 
             </nav>
 
@@ -408,14 +346,20 @@
         </div>
 
         
-        <?php if(!$isSelf && ($isAdmin || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))): ?>
+        <?php if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms)): ?>
         <div id="header-tools-dropdown" class="hidden fixed left-6 top-[52px] lg:top-[60px] w-60 lg:w-64 bg-white border border-slate-200 rounded-b-xl shadow-xl py-1.5 z-50 text-xs lg:text-sm">
+            <?php if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms)): ?>
+            <a href="<?php echo e(route('users.index')); ?>" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors <?php echo e(request()->routeIs('users.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold'); ?>">
+                <i class="fa-solid fa-users-gear text-gold w-4 text-center"></i>
+                <span>إدارة المستخدمين</span>
+            </a>
+            <?php endif; ?>
             <?php if($isAdmin || in_array('audit_logs.view', $perms)): ?>
-            <a href="<?php echo e(route('audit_logs.index')); ?>" class="flex 2xl:hidden items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors <?php echo e(request()->routeIs('audit_logs.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold'); ?>">
+            <a href="<?php echo e(route('audit_logs.index')); ?>" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors <?php echo e(request()->routeIs('audit_logs.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold'); ?>">
                 <i class="fa-solid fa-clipboard-list text-slate-600 w-4 text-center"></i>
                 <span>سجل التدقيق والرقابة</span>
             </a>
-            <a href="<?php echo e(route('maintenance.backups.index')); ?>" class="flex 2xl:hidden items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors <?php echo e(request()->routeIs('maintenance.backups.*') ? 'bg-primary-surface text-primary font-bold' : 'text-slate-700 font-semibold'); ?>">
+            <a href="<?php echo e(route('maintenance.backups.index')); ?>" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors <?php echo e(request()->routeIs('maintenance.backups.*') ? 'bg-primary-surface text-primary font-bold' : 'text-slate-700 font-semibold'); ?>">
                 <i class="fa-solid fa-database text-primary w-4 text-center"></i>
                 <span>النسخ الاحتياطي للأرشيف</span>
             </a>
@@ -470,46 +414,22 @@
         <nav id="mobile-nav-menu"
              class="lg:hidden hidden border-t border-gray-200 bg-white px-2.5 py-2.5 flex-col gap-1 max-h-[calc(100vh-92px)] overflow-y-auto shadow-lg"
              style="-webkit-overflow-scrolling: touch;">
-            <?php if($isSelf): ?>
-                <a href="<?php echo e(route('dashboard')); ?>"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          <?php echo e(request()->routeIs('dashboard') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
-                    <i class="fa-solid fa-house-chimney text-xs text-gold w-4 text-center"></i> الرئيسية
-                </a>
-                <?php if($loggedEmpId): ?>
-                <a href="<?php echo e(route('employees.show', $loggedEmpId)); ?>"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          <?php echo e(request()->routeIs('employees.show') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
-                    <i class="fa-solid fa-address-card text-xs text-gold w-4 text-center"></i> ملفي الشخصي
-                </a>
-                <?php endif; ?>
-                <a href="<?php echo e(route('decisions.index')); ?>"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          <?php echo e(request()->routeIs('decisions.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
-                    <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> القرارات
-                </a>
-                <a href="<?php echo e(route('archive.index')); ?>"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          <?php echo e(request()->routeIs('archive.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
-                    <i class="fa-solid fa-box-archive text-xs text-gold w-4 text-center"></i> الأرشيف
-                </a>
-                <?php if(in_array('change_requests.view', $perms) || in_array('change_requests.create', $perms)): ?>
-                <a href="<?php echo e(route('change_requests.index')); ?>"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          <?php echo e(request()->routeIs('change_requests.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
-                    <i class="fa-solid fa-code-pull-request text-xs text-gold w-4 text-center"></i> الاعتمادات
-                </a>
-                <?php endif; ?>
-            <?php else: ?>
                 <a href="<?php echo e(route('dashboard')); ?>"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           <?php echo e(request()->routeIs('dashboard') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
                     <i class="fa-solid fa-chart-pie text-xs text-gold w-4 text-center"></i> الرئيسية
                 </a>
+                <?php if($loggedEmpId): ?>
+                <a href="<?php echo e(route('employees.show', $loggedEmpId)); ?>"
+                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
+                          <?php echo e($isOwnProfileRoute ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
+                    <i class="fa-solid fa-address-card text-xs text-gold w-4 text-center"></i> ملفي الشخصي
+                </a>
+                <?php endif; ?>
                 <?php if($isAdmin || in_array('employees.view', $perms)): ?>
                 <a href="<?php echo e(route('employees.index')); ?>"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          <?php echo e(request()->routeIs('employees.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
+                          <?php echo e($isEmployeesNavActive ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
                     <i class="fa-solid fa-users text-xs text-gold w-4 text-center"></i> الكادر
                 </a>
                 <?php endif; ?>
@@ -517,7 +437,7 @@
                 <a href="<?php echo e(route('decisions.index')); ?>"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           <?php echo e(request()->routeIs('decisions.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50'); ?>">
-                    <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> القرارات
+                    <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> الشؤون القانونية
                 </a>
                 <?php endif; ?>
                 <?php if($isAdmin || in_array('reports.view', $perms)): ?>
@@ -580,7 +500,6 @@
                     <i class="fa-solid fa-terminal text-xs text-indigo-600 w-4 text-center"></i> توثيق واجهة API
                 </a>
                 <?php endif; ?>
-            <?php endif; ?>
 
             
             <div class="h-px bg-gray-100 my-1"></div>

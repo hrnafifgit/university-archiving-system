@@ -123,6 +123,8 @@
             $isAdmin = session('logged_scope_level') === 'system' || session('logged_role_code') === 'SUPER_ADMIN';
             $perms = session('logged_permissions', []);
             $loggedEmpId = session('logged_employee_id');
+            $isOwnProfileRoute = $loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId;
+            $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute;
         @endphp
 
         <div class="flex items-center justify-between px-3 sm:px-4 lg:px-5 h-[52px] lg:h-[60px] gap-2 sm:gap-3">
@@ -151,49 +153,6 @@
 
             {{-- ===== وسط: روابط التنقل (شاشات الحاسوب) ===== --}}
             <nav class="hidden lg:flex items-center gap-1 lg:gap-1.5 font-semibold text-sm text-gray-700 flex-1 min-w-0 justify-center overflow-x-auto no-scrollbar" id="desktop-header-nav">
-
-                @if($isSelf)
-                    {{-- روابط الموظف (الرئيسية، ملفه، قراراته، أرشيف وثائقه) --}}
-                    <a href="{{ route('dashboard') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('dashboard') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الرئيسية
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('dashboard') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @if($loggedEmpId)
-                    <a href="{{ route('employees.show', $loggedEmpId) }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('employees.show') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        ملفي الشخصي
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('employees.show') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-                    <a href="{{ route('decisions.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('decisions.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        القرارات
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('decisions.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    <a href="{{ route('archive.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('archive.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الأرشيف
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('archive.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @if(in_array('change_requests.view', $perms) || in_array('change_requests.create', $perms))
-                    <a href="{{ route('change_requests.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('change_requests.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الاعتمادات
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('change_requests.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-                @else
                     {{-- الرئيسية --}}
                     <a href="{{ route('dashboard') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
@@ -203,13 +162,23 @@
                                      {{ request()->routeIs('dashboard') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
                     </a>
 
+                    @if($loggedEmpId)
+                    <a href="{{ route('employees.show', $loggedEmpId) }}"
+                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
+                              {{ $isOwnProfileRoute ? 'text-dark font-bold' : 'text-gray-600' }}">
+                        ملفي الشخصي
+                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
+                                     {{ $isOwnProfileRoute ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
+                    </a>
+                    @endif
+
                     @if($isAdmin || in_array('employees.view', $perms))
                     <a href="{{ route('employees.index') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('employees.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
+                              {{ $isEmployeesNavActive ? 'text-dark font-bold' : 'text-gray-600' }}">
                         الكادر
                         <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('employees.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
+                                     {{ $isEmployeesNavActive ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
                     </a>
                     @endif
 
@@ -217,7 +186,7 @@
                     <a href="{{ route('decisions.index') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ request()->routeIs('decisions.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        القرارات
+                        الشؤون القانونية
                         <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
                                      {{ request()->routeIs('decisions.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
                     </a>
@@ -263,51 +232,20 @@
                     </a>
                     @endif
 
-                    @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('audit_logs.view', $perms))
-                    {{-- فاصل خفيف قبل إدارة النظام --}}
-                    <span class="w-px h-3.5 bg-gray-300 mx-0.5 hidden lg:inline-block"></span>
-                    @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms))
-                    <a href="{{ route('users.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('users.*') ? 'text-dark font-bold' : 'text-gray-500' }}">
-                        المستخدمين
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('users.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-                    @if($isAdmin || in_array('audit_logs.view', $perms))
-                    <a href="{{ route('audit_logs.index') }}"
-                       class="relative hidden 2xl:inline-flex items-center px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('audit_logs.*') ? 'text-dark font-bold' : 'text-gray-500' }}">
-                        التدقيق
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('audit_logs.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    <a href="{{ route('maintenance.backups.index') }}"
-                       class="relative hidden 2xl:inline-flex items-center px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('maintenance.backups.*') ? 'text-dark font-bold' : 'text-gray-500' }}">
-                        النسخ
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('maintenance.backups.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-                    @endif
-
-                    @if($isAdmin || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))
+                    @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))
                     <div class="relative inline-flex items-center" id="header-tools-dropdown-wrapper">
                         <button type="button"
                                 id="header-tools-dropdown-btn"
                                 onclick="toggleHeaderToolsMenu(event)"
                                 aria-expanded="false"
                                 aria-controls="header-tools-dropdown"
-                                class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary inline-flex items-center gap-1 cursor-pointer {{ request()->routeIs('archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'text-dark font-bold' : 'text-gray-500' }}">
+                                class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary inline-flex items-center gap-1 cursor-pointer {{ request()->routeIs('users.*', 'archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'text-dark font-bold' : 'text-gray-500' }}">
                             <span>أدوات</span>
                             <i id="header-tools-chevron" class="fa-solid fa-chevron-down text-[9px] text-slate-400 transition-transform duration-150"></i>
-                            <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all {{ request()->routeIs('archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'bg-gold' : 'bg-transparent' }}"></span>
+                            <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all {{ request()->routeIs('users.*', 'archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'bg-gold' : 'bg-transparent' }}"></span>
                         </button>
                     </div>
                     @endif
-                @endif
 
             </nav>
 
@@ -372,14 +310,20 @@
         </div>{{-- end flex row --}}
 
         {{-- ===== قائمة الأدوات الإضافية العائمة للديسكتوب (خارج overflow-x-auto لعدم قصها) ===== --}}
-        @if(!$isSelf && ($isAdmin || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms)))
+        @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))
         <div id="header-tools-dropdown" class="hidden fixed left-6 top-[52px] lg:top-[60px] w-60 lg:w-64 bg-white border border-slate-200 rounded-b-xl shadow-xl py-1.5 z-50 text-xs lg:text-sm">
+            @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms))
+            <a href="{{ route('users.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('users.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold' }}">
+                <i class="fa-solid fa-users-gear text-gold w-4 text-center"></i>
+                <span>إدارة المستخدمين</span>
+            </a>
+            @endif
             @if($isAdmin || in_array('audit_logs.view', $perms))
-            <a href="{{ route('audit_logs.index') }}" class="flex 2xl:hidden items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('audit_logs.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold' }}">
+            <a href="{{ route('audit_logs.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('audit_logs.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold' }}">
                 <i class="fa-solid fa-clipboard-list text-slate-600 w-4 text-center"></i>
                 <span>سجل التدقيق والرقابة</span>
             </a>
-            <a href="{{ route('maintenance.backups.index') }}" class="flex 2xl:hidden items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('maintenance.backups.*') ? 'bg-primary-surface text-primary font-bold' : 'text-slate-700 font-semibold' }}">
+            <a href="{{ route('maintenance.backups.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('maintenance.backups.*') ? 'bg-primary-surface text-primary font-bold' : 'text-slate-700 font-semibold' }}">
                 <i class="fa-solid fa-database text-primary w-4 text-center"></i>
                 <span>النسخ الاحتياطي للأرشيف</span>
             </a>
@@ -434,46 +378,22 @@
         <nav id="mobile-nav-menu"
              class="lg:hidden hidden border-t border-gray-200 bg-white px-2.5 py-2.5 flex-col gap-1 max-h-[calc(100vh-92px)] overflow-y-auto shadow-lg"
              style="-webkit-overflow-scrolling: touch;">
-            @if($isSelf)
-                <a href="{{ route('dashboard') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('dashboard') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-house-chimney text-xs text-gold w-4 text-center"></i> الرئيسية
-                </a>
-                @if($loggedEmpId)
-                <a href="{{ route('employees.show', $loggedEmpId) }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('employees.show') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-address-card text-xs text-gold w-4 text-center"></i> ملفي الشخصي
-                </a>
-                @endif
-                <a href="{{ route('decisions.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('decisions.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> القرارات
-                </a>
-                <a href="{{ route('archive.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('archive.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-box-archive text-xs text-gold w-4 text-center"></i> الأرشيف
-                </a>
-                @if(in_array('change_requests.view', $perms) || in_array('change_requests.create', $perms))
-                <a href="{{ route('change_requests.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('change_requests.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-code-pull-request text-xs text-gold w-4 text-center"></i> الاعتمادات
-                </a>
-                @endif
-            @else
                 <a href="{{ route('dashboard') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ request()->routeIs('dashboard') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
                     <i class="fa-solid fa-chart-pie text-xs text-gold w-4 text-center"></i> الرئيسية
                 </a>
+                @if($loggedEmpId)
+                <a href="{{ route('employees.show', $loggedEmpId) }}"
+                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
+                          {{ $isOwnProfileRoute ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
+                    <i class="fa-solid fa-address-card text-xs text-gold w-4 text-center"></i> ملفي الشخصي
+                </a>
+                @endif
                 @if($isAdmin || in_array('employees.view', $perms))
                 <a href="{{ route('employees.index') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('employees.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
+                          {{ $isEmployeesNavActive ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
                     <i class="fa-solid fa-users text-xs text-gold w-4 text-center"></i> الكادر
                 </a>
                 @endif
@@ -481,7 +401,7 @@
                 <a href="{{ route('decisions.index') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ request()->routeIs('decisions.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> القرارات
+                    <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> الشؤون القانونية
                 </a>
                 @endif
                 @if($isAdmin || in_array('reports.view', $perms))
@@ -544,7 +464,6 @@
                     <i class="fa-solid fa-terminal text-xs text-indigo-600 w-4 text-center"></i> توثيق واجهة API
                 </a>
                 @endif
-            @endif
 
             {{-- رابط الحساب والأمان وزر الخروج (موبايل) --}}
             <div class="h-px bg-gray-100 my-1"></div>

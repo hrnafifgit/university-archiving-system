@@ -20,9 +20,11 @@
                 </div>
                 <button type="button" onclick="toggleAllOrgNodes(true)" class="bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition" title="توسيع الكل">توسيع</button>
                 <button type="button" onclick="toggleAllOrgNodes(false)" class="bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition" title="طي الكل">طي</button>
-                <button type="button" onclick="openModal('modal-add-unit')" class="bg-primary hover:bg-primary-dark text-white px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1 cursor-pointer transition shrink-0">
-                    <i class="fa-solid fa-plus text-[10px]"></i> إضافة جهة
-                </button>
+                @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.create'))
+                    <button type="button" onclick="openModal('modal-add-unit')" class="bg-primary hover:bg-primary-dark text-white px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1 cursor-pointer transition shrink-0">
+                        <i class="fa-solid fa-plus text-[10px]"></i> إضافة جهة
+                    </button>
+                @endif
             </div>
         </div>
 
@@ -85,18 +87,30 @@
                                     <span class="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0">معطلة</span>
                                 @endif
                                 <div class="mr-auto flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" onclick="event.stopPropagation()">
-                                    <button type="button"
-                                            onclick="openAddDepartmentModal('{{ $fac->organizational_unit_id }}')"
-                                            class="px-2 py-0.5 rounded bg-primary hover:bg-primary-dark text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
-                                            title="إضافة قسم فرعي">
-                                        <i class="fa-solid fa-plus text-[9px]"></i> قسم
-                                    </button>
-                                    <button type="button"
-                                            onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
-                                            class="p-1 px-1.5 rounded bg-white hover:bg-slate-100 text-slate-600 hover:text-primary border border-slate-200 text-[11px] cursor-pointer transition"
-                                            title="تعديل">
-                                        <i class="fa-solid fa-pen-to-square"></i>
-                                    </button>
+                                    @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.create'))
+                                        <button type="button"
+                                                onclick="openAddDepartmentModal('{{ $fac->organizational_unit_id }}')"
+                                                class="px-2 py-0.5 rounded bg-primary hover:bg-primary-dark text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
+                                                title="إضافة قسم فرعي">
+                                            <i class="fa-solid fa-plus text-[9px]"></i> قسم
+                                        </button>
+                                    @endif
+                                    @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
+                                        <button type="button"
+                                                onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
+                                                class="p-1 px-1.5 rounded bg-white hover:bg-slate-100 text-slate-600 hover:text-primary border border-slate-200 text-[11px] cursor-pointer transition"
+                                                title="تعديل">
+                                            <i class="fa-solid fa-pen-to-square"></i>
+                                        </button>
+                                    @endif
+                                    @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
+                                        <button type="button"
+                                                onclick="deleteOrgUnitRow(this.closest('.org-row'))"
+                                                class="p-1 px-1.5 rounded bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-300 text-[11px] cursor-pointer transition"
+                                                title="حذف">
+                                            <i class="fa-solid fa-trash-can"></i>
+                                        </button>
+                                    @endif
                                 </div>
                             </div>
 
@@ -141,6 +155,24 @@
                                             @if(!$dept->is_active)
                                                 <span class="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0">معطل</span>
                                             @endif
+                                            <div class="mr-auto flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" onclick="event.stopPropagation()">
+                                                @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
+                                                    <button type="button"
+                                                            onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
+                                                            class="p-1 px-1.5 rounded bg-white hover:bg-slate-100 text-slate-600 hover:text-primary border border-slate-200 text-[11px] cursor-pointer transition"
+                                                            title="تعديل القسم">
+                                                        <i class="fa-solid fa-pen-to-square"></i>
+                                                    </button>
+                                                @endif
+                                                @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
+                                                    <button type="button"
+                                                            onclick="deleteOrgUnitRow(this.closest('.org-row'))"
+                                                            class="p-1 px-1.5 rounded bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-300 text-[11px] cursor-pointer transition"
+                                                            title="حذف القسم">
+                                                        <i class="fa-solid fa-trash-can"></i>
+                                                    </button>
+                                                @endif
+                                            </div>
                                         </div>
 
                                         {{-- إحصائيات مباشرة للقسم (تظهر عند التوسيع أو التحديد) --}}
@@ -269,26 +301,32 @@
         </div>
 
         {{-- أيقونات التعديل والحذف البسيطة أسفل اللوحة --}}
-        <div class="mt-auto pt-2.5 border-t border-slate-100 flex items-center justify-end gap-1.5">
-            <button type="button"
-                    id="od-btn-edit"
-                    onclick="openEditUnitFromDetail()"
-                    title="تعديل بيانات الوحدة"
-                    aria-label="تعديل بيانات الوحدة"
-                    class="w-8 h-8 rounded-md bg-white border border-slate-200 hover:border-primary hover:text-primary text-slate-600 flex items-center justify-center transition cursor-pointer">
-                <i class="fa-regular fa-pen-to-square text-sm"></i>
-            </button>
+        @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update') || ($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
+            <div class="mt-auto pt-2.5 border-t border-slate-100 flex items-center justify-end gap-1.5">
+                @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
+                    <button type="button"
+                            id="od-btn-edit"
+                            onclick="openEditUnitFromDetail()"
+                            title="تعديل بيانات الوحدة"
+                            aria-label="تعديل بيانات الوحدة"
+                            class="w-8 h-8 rounded-md bg-white border border-slate-200 hover:border-primary hover:text-primary text-slate-600 flex items-center justify-center transition cursor-pointer">
+                        <i class="fa-regular fa-pen-to-square text-sm"></i>
+                    </button>
+                @endif
 
-            <form id="od-form-delete" method="POST" action="#" class="inline" onsubmit="return confirm('تأكيد حذف هذه الوحدة؟')">
-                @csrf @method('DELETE')
-                <button type="submit"
-                        title="حذف الوحدة"
-                        aria-label="حذف الوحدة"
-                        class="w-8 h-8 rounded-md bg-white border border-slate-200 hover:border-rose-400 hover:text-rose-600 hover:bg-rose-50 text-slate-500 flex items-center justify-center transition cursor-pointer">
-                    <i class="fa-regular fa-trash-can text-sm"></i>
-                </button>
-            </form>
-        </div>
+                @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
+                    <form id="od-form-delete" method="POST" action="#" class="inline" onsubmit="return confirm('تأكيد حذف هذه الوحدة؟')">
+                        @csrf @method('DELETE')
+                        <button type="submit"
+                                title="حذف الوحدة"
+                                aria-label="حذف الوحدة"
+                                class="w-8 h-8 rounded-md bg-white border border-slate-200 hover:border-rose-400 hover:text-rose-600 hover:bg-rose-50 text-slate-500 flex items-center justify-center transition cursor-pointer">
+                            <i class="fa-regular fa-trash-can text-sm"></i>
+                        </button>
+                    </form>
+                @endif
+            </div>
+        @endif
     </div>
 
 </div>
@@ -523,6 +561,16 @@
     function openEditUnitFromDetail() {
         const btn = document.getElementById('od-btn-edit');
         if (btn) openEditUnit(btn);
+    }
+
+    function deleteOrgUnitRow(rowEl) {
+        if (!rowEl) return;
+        selectOrgUnit(rowEl);
+        const form = document.getElementById('od-form-delete');
+        const name = (_orgSelected && _orgSelected.unit_name_ar) ? _orgSelected.unit_name_ar : 'هذه الوحدة';
+        if (form && confirm('تأكيد حذف [' + name + ']؟')) {
+            form.submit();
+        }
     }
 
     function clearOrgSelection() {

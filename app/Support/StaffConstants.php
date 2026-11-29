@@ -32,6 +32,20 @@ final class StaffConstants
         self::STAFF_TYPE_CONTRACTOR => 'متعاقد',
     ];
 
+    public const SCOPE_LEVELS = [
+        'university' => 'الجامعة ككل',
+        'faculty' => 'على مستوى كلية / مركز',
+        'department' => 'على مستوى قسم',
+        'self' => 'الملف الشخصي فقط (ذاتي)',
+        'system' => 'إدارة النظام الشاملة',
+    ];
+
+    public const STAFF_CATEGORY_OPTIONS = [
+        'academic' => 'أكاديمي',
+        'administrative' => 'إداري',
+        'retired' => 'متقاعدين',
+    ];
+
     public const DATA_DOMAINS = [
         'all' => 'كافة البيانات',
         'academic' => 'الأكاديميون فقط',
@@ -42,6 +56,63 @@ final class StaffConstants
         'legal' => 'الشؤون القانونية (القرارات)',
         'self' => 'الملف الشخصي فقط',
     ];
+
+    /**
+     * تطبيع مصفوفة الفئات المسموحة (أكاديمي، إداري، متقاعدين، أو الكل) مع دعم التوافق مع مجال البيانات القديم.
+     *
+     * @return list<string>
+     */
+    public static function normalizeStaffTypes(mixed $types, ?string $legacyDomain = null): array
+    {
+        if (is_string($types)) {
+            $decoded = json_decode($types, true);
+            $types = is_array($decoded) ? $decoded : array_filter(array_map('trim', explode(',', $types)));
+        }
+
+        if (is_array($types) && ! empty($types)) {
+            $clean = [];
+            foreach ($types as $t) {
+                $t = strtolower(trim((string) $t));
+                if ($t === 'all') {
+                    return ['all'];
+                }
+                if (in_array($t, ['academic', 'administrative', 'retired'], true) && ! in_array($t, $clean, true)) {
+                    $clean[] = $t;
+                }
+            }
+            if (! empty($clean)) {
+                if (count($clean) === 3) {
+                    return ['all'];
+                }
+
+                return $clean;
+            }
+        }
+
+        if ($legacyDomain !== null && $legacyDomain !== '') {
+            return match ($legacyDomain) {
+                'academic', 'academic_and_contractor', 'contractor', 'dispatched' => ['academic'],
+                'administrative' => ['administrative'],
+                'self' => [],
+                default => ['all'],
+            };
+        }
+
+        return ['all'];
+    }
+
+    public static function staffTypesLabel(array $types): string
+    {
+        $normalized = self::normalizeStaffTypes($types);
+        if (in_array('all', $normalized, true)) {
+            return 'الكل (أكاديمي + إداري + متقاعدين)';
+        }
+        if (empty($normalized)) {
+            return 'الملف الشخصي فقط';
+        }
+
+        return implode(' + ', array_map(fn ($t) => self::STAFF_CATEGORY_OPTIONS[$t] ?? $t, $normalized));
+    }
 
     /**
      * ملف التعريف القياسي لكل دور: يربط الدور تلقائياً بنطاقه ومجال بياناته ومتطلباته.
@@ -177,6 +248,8 @@ final class StaffConstants
     /**
      * شاشات النظام بالترتيب المعتمد في مصفوفة الصلاحيات.
      */
+    public const SYSTEM_ADMIN_ONLY_SCREENS = ['users', 'roles', 'audit_logs'];
+
     public const PERMISSION_SCREENS = [
         'dashboard' => [
             'name' => 'الشاشة الرئيسية',
@@ -602,6 +675,7 @@ final class StaffConstants
             'employees.view',
             'archive.view',
             'change_requests.view',
+            'change_requests.create',
         ],
     ];
 

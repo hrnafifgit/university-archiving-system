@@ -68,6 +68,9 @@ class StatisticsService
         $period = $filters['period'] ?? 'all';
         $scopeUnitIds = array_key_exists('scope_unit_ids', $filters) ? $filters['scope_unit_ids'] : null;
         $dataDomain = $filters['data_domain'] ?? 'all';
+        $allowedStaffTypes = ! empty($filters['allowed_staff_types'])
+            ? StaffConstants::normalizeStaffTypes($filters['allowed_staff_types'])
+            : StaffConstants::normalizeStaffTypes(null, $dataDomain);
 
         $unitIds = $this->resolveUnitFilter($collegeId, $scopeUnitIds);
         $periodStart = match ($period) {
@@ -79,54 +82,9 @@ class StatisticsService
         };
 
         // 1. المحور الأول: الكادر البشري والأكاديمي وفق علاقة يعمل_في والتدرج العلمي
-        $empQuery = DB::table('employees as e')
-            ->leftJoin('employee_organizational_units as eou', function ($j) {
-                $j->on('e.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', '=', true)
-                    ->whereNull('eou.end_date');
-            })
-            ->leftJoin('employment_records as er', function ($j) {
-                $j->on('e.employee_id', '=', 'er.employee_id')
-                    ->where('er.is_primary', '=', true)
-                    ->whereNull('er.end_date');
-            })
-            ->leftJoin('employment_statuses as es', 'er.employment_status_id', '=', 'es.employment_status_id')
-            ->leftJoin('academic_staff as acs', 'e.employee_id', '=', 'acs.employee_id')
-            ->leftJoin('academic_rank_histories as arh', function ($j) {
-                $j->on('acs.employee_id', '=', 'arh.employee_id')
-                    ->where('arh.is_current', '=', true)
-                    ->whereNull('arh.end_date');
-            })
-            ->leftJoin('administrative_staff as adm', 'e.employee_id', '=', 'adm.employee_id')
-            ->leftJoin('hourly_contractors as hrc', 'e.employee_id', '=', 'hrc.employee_id')
-            ->where('e.is_active_record', true);
-
-        if ($unitIds !== null) {
-            if (empty($unitIds)) {
-                $empQuery->whereRaw('1 = 0');
-            } else {
-                $empQuery->whereIn('eou.organizational_unit_id', $unitIds);
-            }
-        }
-
-        if ($rankId) {
-            $empQuery->where('arh.academic_rank_id', $rankId);
-        }
-
-        if (! in_array($dataDomain, ['all', 'legal', ''], true)) {
-            match ($dataDomain) {
-                'academic' => $empQuery->whereNotNull('acs.employee_id'),
-                'administrative' => $empQuery->whereNotNull('adm.employee_id'),
-                'contractor' => $empQuery->whereNotNull('hrc.employee_id'),
-                'academic_and_contractor' => $empQuery->where(fn ($q) => $q->whereNotNull('acs.employee_id')->orWhereNotNull('hrc.employee_id')),
-                'dispatched' => $empQuery->whereExists(function ($q) {
-                    $q->select(DB::raw(1))
-                        ->from('employee_qualifications as eqd')
-                        ->whereColumn('eqd.employee_id', 'e.employee_id')
-                        ->whereNotNull('eqd.dispatch_decision_id');
-                }),
-                default => null,
-            };
+        $empQuery = $this->buildScopedEmployeeQuery($unitIds, $allowedStaffTypes, $dataDomain, $rankId);
+        if (! empty($filters['employee_id'])) {
+            $empQuery->where('e.employee_id', $filters['employee_id']);
         }
 
         $empStats = (clone $empQuery)->selectRaw('
@@ -147,61 +105,45 @@ class StatisticsService
         $femaleCount = (clone $empQuery)->whereIn('e.gender', ['female', 'F', 'f', 'أنثى', 'انثى'])->count();
         $maleCount = max(0, $totalEmployees - $femaleCount);
 
-        // توزيع الرتب العلمية عبر يتدرج_برتبة
+        $scopedEmpIdsSub = (clone $empQuery)->select('e.employee_id');
+
+        // توزيع الرتب العلمية عبر يتدرج_برتبة (مقيد بالنطاق المكاني والنوعي)
         $ranksDistribution = DB::table('academic_ranks as ar')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
                     ->where('arh.is_current', '=', true)
                     ->whereNull('arh.end_date');
             })
-            ->leftJoin('employees as e', function ($j) {
-                $j->on('arh.employee_id', '=', 'e.employee_id')
-                    ->where('e.is_active_record', true);
-            })
-            ->leftJoin('employee_organizational_units as eou', function ($j) {
-                $j->on('e.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', '=', true)
-                    ->whereNull('eou.end_date');
-            })
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'arh.employee_id', '=', 'se.employee_id')
             ->select(
                 'ar.academic_rank_id',
                 'ar.rank_name_ar',
                 'ar.rank_order',
-                DB::raw($this->scopedCountExpression($unitIds, 'e.employee_id', 'eou.organizational_unit_id').' as total')
+                DB::raw('COUNT(se.employee_id) as total')
             )
             ->groupBy('ar.academic_rank_id', 'ar.rank_name_ar', 'ar.rank_order')
             ->orderBy('ar.rank_order')
             ->get();
 
-        // توزيع المؤهلات العلمية
+        // توزيع المؤهلات العلمية (مقيد بالنطاق المكاني والنوعي)
         $qualificationsDistribution = DB::table('qualification_levels as ql')
             ->leftJoin('employee_qualifications as eq', 'ql.qualification_level_id', '=', 'eq.qualification_level_id')
-            ->leftJoin('employees as e', function ($j) {
-                $j->on('eq.employee_id', '=', 'e.employee_id')
-                    ->where('e.is_active_record', true);
-            })
-            ->leftJoin('employee_organizational_units as eou', function ($j) {
-                $j->on('e.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', '=', true)
-                    ->whereNull('eou.end_date');
-            })
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'eq.employee_id', '=', 'se.employee_id')
             ->select(
                 'ql.qualification_level_id',
                 'ql.level_name_ar',
                 'ql.level_order',
-                DB::raw($this->scopedDistinctCountExpression($unitIds, 'e.employee_id', 'eou.organizational_unit_id').' as total')
+                DB::raw('COUNT(DISTINCT se.employee_id) as total')
             )
             ->groupBy('ql.qualification_level_id', 'ql.level_name_ar', 'ql.level_order')
             ->orderBy('ql.level_order')
             ->get();
 
         // 2. المحور الثاني: الأرشيف والمستودع الرقمي
-        $scopedEmpIdsSub = (clone $empQuery)->select('e.employee_id');
-
-        $hasDomainFilter = ! in_array($dataDomain, ['all', 'legal', ''], true);
+        $hasCategoryRestriction = $this->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
         $docQuery = DB::table('documents as d');
-        if ($unitIds !== null || $hasDomainFilter) {
+        if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
             $docQuery->whereIn('d.employee_id', clone $scopedEmpIdsSub);
         }
         if ($periodStart) {
@@ -211,9 +153,9 @@ class StatisticsService
         $totalDocuments = (clone $docQuery)->count();
 
         $documentsByType = DB::table('document_types as dt')
-            ->leftJoin('documents as d', function ($j) use ($unitIds, $hasDomainFilter, $scopedEmpIdsSub, $periodStart) {
+            ->leftJoin('documents as d', function ($j) use ($unitIds, $hasCategoryRestriction, $rankId, $scopedEmpIdsSub, $periodStart) {
                 $j->on('dt.document_type_id', '=', 'd.document_type_id');
-                if ($unitIds !== null || $hasDomainFilter) {
+                if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
                     $j->whereIn('d.employee_id', clone $scopedEmpIdsSub);
                 }
                 if ($periodStart) {
@@ -231,7 +173,7 @@ class StatisticsService
 
         $versionQuery = DB::table('document_versions as dv')
             ->join('documents as d', 'dv.document_id', '=', 'd.document_id');
-        if ($unitIds !== null || $hasDomainFilter) {
+        if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
             $versionQuery->whereIn('d.employee_id', clone $scopedEmpIdsSub);
         }
         if ($periodStart) {
@@ -274,7 +216,7 @@ class StatisticsService
         $documentsWithoutFilesQuery = DB::table('documents as d')
             ->leftJoin('document_versions as dv', 'd.document_id', '=', 'dv.document_id')
             ->whereNull('dv.document_version_id');
-        if ($unitIds !== null || $hasDomainFilter) {
+        if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
             $documentsWithoutFilesQuery->whereIn('d.employee_id', clone $scopedEmpIdsSub);
         }
         $documentsWithoutFilesCount = $documentsWithoutFilesQuery->count();
@@ -346,7 +288,7 @@ class StatisticsService
                 })->orWhereNull('e.national_id')->orWhere('e.national_id', '');
             });
 
-        if ($unitIds !== null || $hasDomainFilter) {
+        if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
             $incompleteQuery->whereIn('e.employee_id', clone $scopedEmpIdsSub);
         }
 
@@ -365,7 +307,7 @@ class StatisticsService
             ->limit(10)
             ->get();
 
-        // 4. المحور الرابع: الكليات وسعة الهيكل التنظيمي
+        // 4. المحور الرابع: الكليات وسعة الهيكل التنظيمي (مقيد بالنطاق المكاني والنوعي)
         $collegesStatsQuery = DB::table('organizational_units as ou')
             ->whereIn('ou.unit_type', ['faculty', 'college', 'center', 'institute'])
             ->leftJoin('organizational_units as children', 'ou.organizational_unit_id', '=', 'children.parent_unit_id')
@@ -375,12 +317,18 @@ class StatisticsService
                         ->orOn('children.organizational_unit_id', '=', 'eou.organizational_unit_id');
                 })
                     ->where('eou.is_primary_unit', true)
-                    ->whereNull('eou.end_date');
+                    ->where(function ($activeOrFinal) {
+                        $activeOrFinal->whereNull('eou.end_date')
+                            ->orWhereNotExists(function ($open) {
+                                $open->select(DB::raw(1))
+                                    ->from('employee_organizational_units as eou_o')
+                                    ->whereColumn('eou_o.employee_id', 'eou.employee_id')
+                                    ->where('eou_o.is_primary_unit', true)
+                                    ->whereNull('eou_o.end_date');
+                            });
+                    });
             })
-            ->leftJoin('employees as e', function ($j) {
-                $j->on('eou.employee_id', '=', 'e.employee_id')
-                    ->where('e.is_active_record', true);
-            });
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'eou.employee_id', '=', 'se.employee_id');
 
         if ($unitIds !== null) {
             if (empty($unitIds)) {
@@ -398,7 +346,7 @@ class StatisticsService
                 'ou.organizational_unit_id',
                 'ou.unit_name_ar',
                 DB::raw('COUNT(DISTINCT children.organizational_unit_id) as departments_count'),
-                DB::raw('COUNT(DISTINCT e.employee_id) as staff_count')
+                DB::raw('COUNT(DISTINCT se.employee_id) as staff_count')
             )
             ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar')
             ->orderByDesc('staff_count')
@@ -406,8 +354,16 @@ class StatisticsService
 
         // 5. المحور الخامس: القرارات الإدارية (حالة ساري 0/1)
         $decisionScopeQuery = DB::table('employee_decisions as ed');
-        if ($unitIds !== null || $hasDomainFilter) {
-            $decisionScopeQuery->whereIn('ed.employee_id', clone $scopedEmpIdsSub);
+        if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
+            $decisionScopeQuery->where(function ($q) use ($scopedEmpIdsSub) {
+                $q->whereIn('ed.employee_id', clone $scopedEmpIdsSub)
+                    ->orWhereExists(function ($sub) use ($scopedEmpIdsSub) {
+                        $sub->select(DB::raw(1))
+                            ->from('employee_decision_members as edm')
+                            ->whereColumn('edm.decision_id', 'ed.decision_id')
+                            ->whereIn('edm.employee_id', clone $scopedEmpIdsSub);
+                    });
+            });
         }
         if ($periodStart) {
             $decisionScopeQuery->where('ed.issue_date', '>=', $periodStart->toDateString());
@@ -423,10 +379,18 @@ class StatisticsService
             ->get();
 
         $decisionsByType = DB::table('decision_types as dt')
-            ->leftJoin('employee_decisions as ed', function ($j) use ($unitIds, $hasDomainFilter, $scopedEmpIdsSub, $periodStart) {
+            ->leftJoin('employee_decisions as ed', function ($j) use ($unitIds, $hasCategoryRestriction, $rankId, $scopedEmpIdsSub, $periodStart) {
                 $j->on('dt.decision_type_id', '=', 'ed.decision_type_id');
-                if ($unitIds !== null || $hasDomainFilter) {
-                    $j->whereIn('ed.employee_id', clone $scopedEmpIdsSub);
+                if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
+                    $j->where(function ($q) use ($scopedEmpIdsSub) {
+                        $q->whereIn('ed.employee_id', clone $scopedEmpIdsSub)
+                            ->orWhereExists(function ($sub) use ($scopedEmpIdsSub) {
+                                $sub->select(DB::raw(1))
+                                    ->from('employee_decision_members as edm')
+                                    ->whereColumn('edm.decision_id', 'ed.decision_id')
+                                    ->whereIn('edm.employee_id', clone $scopedEmpIdsSub);
+                            });
+                    });
                 }
                 if ($periodStart) {
                     $j->where('ed.issue_date', '>=', $periodStart->toDateString());
@@ -483,14 +447,14 @@ class StatisticsService
                 return (array) $log;
             })->toArray();
 
-        // 7. أحدث السجلات المضافة ضمن النطاق
+        // 7. أحدث السجلات المضافة ضمن النطاق المكاني والنوعي
         $recentEmployeesQuery = Employee::with([
             'currentUnitAssignment.organizationalUnit',
             'academicStaff.currentRankAssignment.academicRank',
             'currentEmployment.jobTitle',
             'currentEmployment.employmentStatus',
         ])
-            ->where('is_active_record', true)
+            ->ofStaffCategories($allowedStaffTypes)
             ->latest('created_at')
             ->limit(8);
 
@@ -498,13 +462,22 @@ class StatisticsService
             if (empty($unitIds)) {
                 $recentEmployeesQuery->whereRaw('1 = 0');
             } else {
-                $recentEmployeesQuery->whereHas('currentUnitAssignment', fn ($eq) => $eq->whereIn('organizational_unit_id', $unitIds));
+                $recentEmployeesQuery->whereHas('unitAssignments', function ($rec) use ($unitIds) {
+                    $rec->whereIn('organizational_unit_id', $unitIds)
+                        ->where(function ($activeOrFinal) {
+                            $activeOrFinal->whereNull('end_date')
+                                ->orWhere(function ($finalPrimary) {
+                                    $finalPrimary->where('is_primary_unit', true)
+                                        ->whereDoesntHave('employee.unitAssignments', fn ($open) => $open->whereNull('end_date'));
+                                });
+                        });
+                });
             }
         }
         $recentEmployees = $recentEmployeesQuery->get();
 
-        // 8. المصفوفات الإحصائية الستة
-        $excelMatrices = $this->computeOfficialMatrices($collegeId, $scopeUnitIds);
+        // 8. المصفوفات الإحصائية الستة (مقيدة بالنطاق المكاني والنوعي)
+        $excelMatrices = $this->computeOfficialMatrices($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain);
 
         $allCollegesQuery = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'institute']);
         if ($scopeUnitIds !== null) {
@@ -567,10 +540,11 @@ class StatisticsService
         );
     }
 
-    public function computeOfficialMatrices(?string $collegeId = null, ?array $scopeUnitIds = null): array
+    public function computeOfficialMatrices(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all', ?string $employeeId = null): array
     {
+        $normalizedTypes = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
         $version = (int) Cache::get('uas_stats_version', 1);
-        $cacheKey = 'uas_v'.$version.'_official_matrices_'.md5(json_encode([$collegeId, $scopeUnitIds]));
+        $cacheKey = 'uas_v'.$version.'_official_matrices_'.md5(json_encode([$collegeId, $scopeUnitIds, $normalizedTypes, $dataDomain, $employeeId]));
 
         try {
             $cached = Cache::get($cacheKey);
@@ -583,30 +557,11 @@ class StatisticsService
 
         $unitIds = $this->resolveUnitFilter($collegeId, $scopeUnitIds);
 
-        $baseQuery = DB::table('employees as e')
-            ->leftJoin('employee_organizational_units as eou', function ($j) {
-                $j->on('e.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', true)
-                    ->whereNull('eou.end_date');
-            })
-            ->leftJoin('employment_records as er', function ($j) {
-                $j->on('e.employee_id', '=', 'er.employee_id')
-                    ->where('er.is_primary', true)
-                    ->whereNull('er.end_date');
-            })
-            ->leftJoin('job_positions as jp', 'er.job_position_id', '=', 'jp.job_position_id')
-            ->leftJoin('academic_staff as acs', 'e.employee_id', '=', 'acs.employee_id')
-            ->leftJoin('administrative_staff as adm', 'e.employee_id', '=', 'adm.employee_id')
-            ->leftJoin('hourly_contractors as hrc', 'e.employee_id', '=', 'hrc.employee_id')
-            ->where('e.is_active_record', true);
-
-        if ($unitIds !== null) {
-            if (empty($unitIds)) {
-                $baseQuery->whereRaw('1 = 0');
-            } else {
-                $baseQuery->whereIn('eou.organizational_unit_id', $unitIds);
-            }
+        $baseQuery = $this->buildScopedEmployeeQuery($unitIds, $normalizedTypes, $dataDomain);
+        if ($employeeId !== null) {
+            $baseQuery->where('e.employee_id', $employeeId);
         }
+        $scopedEmpIdsSub = (clone $baseQuery)->select('e.employee_id');
 
         // 1. الجنس
         $genderRows = (clone $baseQuery)
@@ -636,25 +591,17 @@ class StatisticsService
             'colors' => ['#4682b4', '#d9534f', '#a0aec0'],
         ];
 
-        // 2. الدرجة الحالية (الرتبة العلمية عبر يتدرج_برتبة)
+        // 2. الدرجة الحالية (الرتبة العلمية عبر يتدرج_برتبة — مقيد بالنطاق المكاني والنوعي)
         $rankQuery = DB::table('academic_ranks as ar')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
                     ->where('arh.is_current', true)
                     ->whereNull('arh.end_date');
             })
-            ->leftJoin('employees as e', function ($j) {
-                $j->on('arh.employee_id', '=', 'e.employee_id')
-                    ->where('e.is_active_record', true);
-            })
-            ->leftJoin('employee_organizational_units as eou', function ($j) {
-                $j->on('e.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', true)
-                    ->whereNull('eou.end_date');
-            })
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'arh.employee_id', '=', 'se.employee_id')
             ->select(
                 'ar.rank_name_ar as name',
-                DB::raw($this->scopedCountExpression($unitIds, 'e.employee_id', 'eou.organizational_unit_id').' as count')
+                DB::raw('COUNT(se.employee_id) as count')
             )
             ->groupBy('ar.academic_rank_id', 'ar.rank_name_ar', 'ar.rank_order')
             ->orderBy('ar.rank_order')
@@ -724,21 +671,13 @@ class StatisticsService
             'color' => '#cc4c39',
         ];
 
-        // 5. المؤهل العلمي
+        // 5. المؤهل العلمي (مقيد بالنطاق المكاني والنوعي)
         $qualQuery = DB::table('qualification_levels as ql')
             ->leftJoin('employee_qualifications as eq', 'ql.qualification_level_id', '=', 'eq.qualification_level_id')
-            ->leftJoin('employees as e', function ($j) {
-                $j->on('eq.employee_id', '=', 'e.employee_id')
-                    ->where('e.is_active_record', true);
-            })
-            ->leftJoin('employee_organizational_units as eou', function ($j) {
-                $j->on('e.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', true)
-                    ->whereNull('eou.end_date');
-            })
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'eq.employee_id', '=', 'se.employee_id')
             ->select(
                 'ql.level_name_ar as name',
-                DB::raw($this->scopedDistinctCountExpression($unitIds, 'e.employee_id', 'eou.organizational_unit_id').' as count')
+                DB::raw('COUNT(DISTINCT se.employee_id) as count')
             )
             ->groupBy('ql.qualification_level_id', 'ql.level_name_ar', 'ql.level_order')
             ->orderBy('ql.level_order')
@@ -758,25 +697,17 @@ class StatisticsService
             'color' => '#b82e24',
         ];
 
-        // 6. الحالة شؤون أكاديمية
+        // 6. الحالة شؤون أكاديمية (مقيد بالنطاق المكاني والنوعي)
         $acadQuery = DB::table('employment_statuses as es')
             ->leftJoin('employment_records as er', function ($j) {
                 $j->on('es.employment_status_id', '=', 'er.employment_status_id')
                     ->where('er.is_primary', true)
                     ->whereNull('er.end_date');
             })
-            ->leftJoin('employees as e', function ($j) {
-                $j->on('er.employee_id', '=', 'e.employee_id')
-                    ->where('e.is_active_record', true);
-            })
-            ->leftJoin('employee_organizational_units as eou', function ($j) {
-                $j->on('e.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', true)
-                    ->whereNull('eou.end_date');
-            })
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'er.employee_id', '=', 'se.employee_id')
             ->select(
                 'es.status_name_ar as name',
-                DB::raw($this->scopedCountExpression($unitIds, 'e.employee_id', 'eou.organizational_unit_id').' as count')
+                DB::raw('COUNT(se.employee_id) as count')
             )
             ->groupBy('es.employment_status_id', 'es.status_name_ar')
             ->orderByDesc('count')
@@ -807,13 +738,186 @@ class StatisticsService
 
         try {
             $version = (int) Cache::get('uas_stats_version', 1);
-            $cacheKey = 'uas_v'.$version.'_official_matrices_'.md5(json_encode([$collegeId, $scopeUnitIds]));
+            $cacheKey = 'uas_v'.$version.'_official_matrices_'.md5(json_encode([$collegeId, $scopeUnitIds, $normalizedTypes, $dataDomain, $employeeId]));
             Cache::put($cacheKey, $result, 180);
         } catch (\Throwable) {
             // ignore cache write failure
         }
 
         return $result;
+    }
+
+    public function hasCategoryRestriction(array $allowedStaffTypes, string $dataDomain = 'all'): bool
+    {
+        if (in_array($dataDomain, ['dispatched', 'contractor'], true)) {
+            return true;
+        }
+
+        $normalized = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
+
+        return ! in_array('all', $normalized, true);
+    }
+
+    public function buildScopedEmployeeQuery(
+        ?array $unitIds,
+        array $allowedStaffTypes = ['all'],
+        string $dataDomain = 'all',
+        ?string $rankId = null
+    ) {
+        $query = DB::table('employees as e')
+            ->leftJoin('employment_records as er', function ($j) {
+                $j->on('e.employee_id', '=', 'er.employee_id')
+                    ->where('er.is_primary', '=', true)
+                    ->whereNull('er.end_date');
+            })
+            ->leftJoin('employment_statuses as es', 'er.employment_status_id', '=', 'es.employment_status_id')
+            ->leftJoin('job_positions as jp', 'er.job_position_id', '=', 'jp.job_position_id')
+            ->leftJoin('academic_staff as acs', 'e.employee_id', '=', 'acs.employee_id')
+            ->leftJoin('academic_rank_histories as arh', function ($j) {
+                $j->on('acs.employee_id', '=', 'arh.employee_id')
+                    ->where('arh.is_current', '=', true)
+                    ->whereNull('arh.end_date');
+            })
+            ->leftJoin('administrative_staff as adm', 'e.employee_id', '=', 'adm.employee_id')
+            ->leftJoin('hourly_contractors as hrc', 'e.employee_id', '=', 'hrc.employee_id');
+
+        if ($unitIds !== null) {
+            if (empty($unitIds)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereExists(function ($q) use ($unitIds) {
+                    $q->select(DB::raw(1))
+                        ->from('employee_organizational_units as eou_f')
+                        ->whereColumn('eou_f.employee_id', 'e.employee_id')
+                        ->whereIn('eou_f.organizational_unit_id', $unitIds)
+                        ->where(function ($activeOrFinal) {
+                            $activeOrFinal->whereNull('eou_f.end_date')
+                                ->orWhere(function ($finalPrimary) {
+                                    $finalPrimary->where('eou_f.is_primary_unit', true)
+                                        ->whereNotExists(function ($open) {
+                                            $open->select(DB::raw(1))
+                                                ->from('employee_organizational_units as eou_o')
+                                                ->whereColumn('eou_o.employee_id', 'e.employee_id')
+                                                ->whereNull('eou_o.end_date');
+                                        });
+                                });
+                        });
+                });
+            }
+        }
+
+        if ($rankId) {
+            $query->where('arh.academic_rank_id', $rankId);
+        }
+
+        $this->applyCategoryFilterToBuilder($query, $allowedStaffTypes, $dataDomain);
+
+        return $query;
+    }
+
+    public function applyCategoryFilterToBuilder($query, array $allowedStaffTypes, string $dataDomain = 'all', string $empAlias = 'e'): void
+    {
+        if ($dataDomain === 'dispatched') {
+            $query->where("{$empAlias}.is_active_record", true)
+                ->whereExists(function ($q) use ($empAlias) {
+                    $q->select(DB::raw(1))
+                        ->from('employee_qualifications as eqd')
+                        ->whereColumn('eqd.employee_id', "{$empAlias}.employee_id")
+                        ->whereNotNull('eqd.dispatch_decision_id');
+                });
+
+            return;
+        }
+
+        if ($dataDomain === 'contractor') {
+            $query->where("{$empAlias}.is_active_record", true)
+                ->whereExists(function ($q) use ($empAlias) {
+                    $q->select(DB::raw(1))
+                        ->from('hourly_contractors as hrc_d')
+                        ->whereColumn('hrc_d.employee_id', "{$empAlias}.employee_id");
+                });
+
+            return;
+        }
+
+        $normalized = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
+        if (empty($normalized)) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $retiredExists = function ($rq) use ($empAlias): void {
+            $rq->whereExists(function ($sub) use ($empAlias) {
+                $sub->select(DB::raw(1))
+                    ->from('employment_records as er_r')
+                    ->join('employment_statuses as es_r', 'er_r.employment_status_id', '=', 'es_r.employment_status_id')
+                    ->whereColumn('er_r.employee_id', "{$empAlias}.employee_id")
+                    ->where('es_r.status_code', 'RETIRED');
+            })->orWhereExists(function ($sub) use ($empAlias) {
+                $sub->select(DB::raw(1))
+                    ->from('payroll_records as pr_r')
+                    ->join('payroll_statuses as ps_r', 'pr_r.payroll_status_id', '=', 'ps_r.payroll_status_id')
+                    ->whereColumn('pr_r.employee_id', "{$empAlias}.employee_id")
+                    ->where('ps_r.status_code', 'RETIREMENT_TERM');
+            });
+        };
+
+        if (in_array('all', $normalized, true)) {
+            $query->where(function ($q) use ($empAlias, $retiredExists) {
+                $q->where("{$empAlias}.is_active_record", true)
+                    ->orWhere($retiredExists);
+            });
+
+            return;
+        }
+
+        $query->where(function ($catQ) use ($normalized, $empAlias, $retiredExists) {
+            if (in_array('retired', $normalized, true)) {
+                $catQ->orWhere($retiredExists);
+            }
+
+            if (in_array('academic', $normalized, true)) {
+                $catQ->orWhere(function ($aq) use ($empAlias, $retiredExists) {
+                    $aq->where("{$empAlias}.is_active_record", true)
+                        ->whereNot($retiredExists)
+                        ->where(function ($sub) use ($empAlias) {
+                            $sub->whereExists(function ($s) use ($empAlias) {
+                                $s->select(DB::raw(1))
+                                    ->from('academic_staff as acs_f')
+                                    ->whereColumn('acs_f.employee_id', "{$empAlias}.employee_id");
+                            })->orWhereExists(function ($s) use ($empAlias) {
+                                $s->select(DB::raw(1))
+                                    ->from('hourly_contractors as hrc_f')
+                                    ->whereColumn('hrc_f.employee_id', "{$empAlias}.employee_id")
+                                    ->where(function ($h) {
+                                        $h->whereNull('hrc_f.job_classification')
+                                            ->orWhereNotIn('hrc_f.job_classification', ['إداري', 'فني', 'administrative', 'technical']);
+                                    });
+                            });
+                        });
+                });
+            }
+
+            if (in_array('administrative', $normalized, true)) {
+                $catQ->orWhere(function ($adq) use ($empAlias, $retiredExists) {
+                    $adq->where("{$empAlias}.is_active_record", true)
+                        ->whereNot($retiredExists)
+                        ->where(function ($sub) use ($empAlias) {
+                            $sub->whereExists(function ($s) use ($empAlias) {
+                                $s->select(DB::raw(1))
+                                    ->from('administrative_staff as adm_f')
+                                    ->whereColumn('adm_f.employee_id', "{$empAlias}.employee_id");
+                            })->orWhereExists(function ($s) use ($empAlias) {
+                                $s->select(DB::raw(1))
+                                    ->from('hourly_contractors as hrc_f')
+                                    ->whereColumn('hrc_f.employee_id', "{$empAlias}.employee_id")
+                                    ->whereIn('hrc_f.job_classification', ['إداري', 'فني', 'administrative', 'technical']);
+                            });
+                        });
+                });
+            }
+        });
     }
 
     public function resolveUnitFilter(?string $collegeId, ?array $scopeUnitIds): ?array

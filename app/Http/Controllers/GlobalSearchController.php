@@ -93,7 +93,7 @@ class GlobalSearchController extends Controller
 
         // 3. الوثائق المؤرشفة (مع حماية السرية الصارمة)
         $documents = [];
-        if ($canArchive || $user->hasPermission('view_reports')) {
+        if ($canArchive || $user->hasPermission('reports.view')) {
             $docQuery = Document::visibleTo($user)
                 ->with(['employee', 'documentType', 'currentVersion']);
 
@@ -167,7 +167,7 @@ class GlobalSearchController extends Controller
                 ->map(function ($u) use ($canManageEmployees, $user): array {
                     $targetUrl = $canManageEmployees
                         ? route('employees.index', ['unit_id' => $u->organizational_unit_id], false)
-                        : ($user->hasPermission('manage_archive')
+                        : ($user->hasPermission('archive.view|archive.create|archive.update')
                             ? route('archive.compliance', ['unit_id' => $u->organizational_unit_id], false)
                             : route('reports.index', ['type' => 'roster_19'], false));
 

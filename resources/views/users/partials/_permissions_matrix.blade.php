@@ -1,6 +1,9 @@
 @php
     $actions = \App\Support\StaffConstants::PERMISSION_ACTIONS;
-    $screens = \App\Support\StaffConstants::PERMISSION_SCREENS;
+    $screens = array_diff_key(
+        \App\Support\StaffConstants::PERMISSION_SCREENS,
+        array_flip(\App\Support\StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS)
+    );
 
     // فهرسة الصلاحيات حسب (screen_key => [action_key => AppPermission])
     $permsByMatrix = [];
@@ -32,39 +35,86 @@
 <!-- مصفوفة الصلاحيات الاحترافية (الشاشة × الإجراء) -->
 <div class="flex-1 bg-white border border-slate-200 rounded-lg shadow-xs flex flex-col lg:min-h-0 overflow-hidden">
     @if(($matrixMode === 'roles' && $activeRole) || ($matrixMode === 'users' && $activeMatrixUser))
-        {{-- شريط معلومات الدور/المستخدم وزر تحديد الكل --}}
-        <div class="px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 select-none">
-            <div class="flex items-center gap-2 min-w-0">
-                <i class="fa-solid fa-table-cells text-primary text-xs"></i>
-                @if($matrixMode === 'roles')
-                    <span class="text-slate-500 font-semibold">صلاحيات الدور:</span>
-                    <span class="font-extrabold text-primary truncate">{{ $activeRole->role_name }}</span>
-                @else
-                    <span class="text-slate-500 font-semibold">الصلاحيات الاستثنائية للمستخدم:</span>
-                    <span class="font-extrabold text-primary font-mono truncate">{{ $activeMatrixUser->username }}</span>
-                @endif
-                <span id="matrix-selected-count" class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10.5px]"></span>
-            </div>
-
-            <button type="button" onclick="toggleMatrixAll()" id="btn-matrix-select-all"
-                    class="inline-flex items-center gap-1.5 text-primary hover:text-primary-dark font-bold cursor-pointer transition"
-                    title="تحديد / إلغاء تحديد كافة الصلاحيات">
-                <i class="fa-solid fa-check-double text-[11px]"></i>
-                <span>تحديد الكل</span>
-            </button>
-        </div>
+        @php
+            $currentScopeLevel = $matrixMode === 'roles'
+                ? $activeRole->effectiveScopeLevel()
+                : ($activeMatrixUser->scope_level ?? 'university');
+            $currentStaffTypes = $matrixMode === 'roles'
+                ? $activeRole->effectiveStaffTypes()
+                : $activeMatrixUser->effectiveStaffTypes();
+            $isAllTypes = in_array('all', $currentStaffTypes, true);
+        @endphp
 
         <form id="matrix-permissions-form"
               method="POST"
               action="{{ $matrixMode === 'roles' ? route('users.role_permissions.update') : route('users.direct_permissions.update', $activeMatrixUser->user_id) }}"
-              class="flex-1 overflow-x-auto overflow-y-auto min-h-0">
+              class="flex-1 flex flex-col min-h-0">
             @csrf
             @if($matrixMode === 'roles')
                 <input type="hidden" name="role_id" value="{{ $activeRole->role_id }}">
             @else
                 <input type="hidden" name="redirect_tab" value="matrix">
             @endif
+            <input type="hidden" name="scope_configured" value="1">
 
+            {{-- شريط موحّد ومختصر: اسم الدور/المستخدم + النطاق المكاني والنوعي + تحديد الكل --}}
+            <div class="px-3 py-1.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 select-none">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i class="fa-solid fa-table-cells text-primary text-xs"></i>
+                    @if($matrixMode === 'roles')
+                        <span class="font-extrabold text-primary truncate">{{ $activeRole->role_name }}</span>
+                    @else
+                        <span class="font-extrabold text-primary font-mono truncate">{{ $activeMatrixUser->username }}</span>
+                    @endif
+                    <span id="matrix-selected-count" class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10.5px]"></span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <select name="{{ $matrixMode === 'roles' ? 'default_scope_level' : 'scope_level' }}"
+                            id="matrix-scope-level"
+                            onchange="toggleMatrixScopeUnit(this.value)"
+                            title="النطاق المكاني"
+                            class="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
+                        @foreach(\App\Support\StaffConstants::SCOPE_LEVELS as $sKey => $sLabel)
+                            <option value="{{ $sKey }}" {{ $currentScopeLevel === $sKey ? 'selected' : '' }}>{{ $sLabel }}</option>
+                        @endforeach
+                    </select>
+
+                    @if($matrixMode === 'users')
+                        <select name="scope_unit_id" id="matrix-scope-unit-id"
+                                title="الوحدة التنظيمية"
+                                class="{{ in_array($currentScopeLevel, ['faculty', 'department'], true) ? '' : 'hidden' }} bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800 focus:border-primary focus:outline-none">
+                            <option value="">-- الوحدة التنظيمية --</option>
+                            @foreach($units as $u)
+                                <option value="{{ $u->organizational_unit_id }}" {{ $activeMatrixUser->scope_unit_id === $u->organizational_unit_id ? 'selected' : '' }}>{{ $u->unit_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    @endif
+
+                    <div class="flex items-center gap-1.5">
+                        @foreach(\App\Support\StaffConstants::STAFF_CATEGORY_OPTIONS as $catKey => $catLabel)
+                            @php $catChecked = $isAllTypes || in_array($catKey, $currentStaffTypes, true); @endphp
+                            <label class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded px-2 py-1 cursor-pointer hover:border-primary transition">
+                                <input type="checkbox"
+                                       name="allowed_staff_types[]"
+                                       value="{{ $catKey }}"
+                                       {{ $catChecked ? 'checked' : '' }}
+                                       class="matrix-staff-type-chk rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
+                                <span class="font-bold text-slate-700">{{ $catLabel }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+
+                    <button type="button" onclick="toggleMatrixAll()" id="btn-matrix-select-all"
+                            class="inline-flex items-center gap-1 text-primary hover:text-primary-dark font-bold cursor-pointer transition px-1.5 py-1"
+                            title="تحديد / إلغاء تحديد كافة الصلاحيات">
+                        <i class="fa-solid fa-check-double text-[11px]"></i>
+                        <span>تحديد الكل</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-x-auto overflow-y-auto min-h-0">
             <table class="w-full min-w-[760px] text-right text-xs border-collapse">
                 <thead class="bg-slate-50/90 text-slate-700 font-bold sticky top-0 z-10 border-b border-slate-200 select-none">
                     <tr>
@@ -144,6 +194,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
         </form>
     @else
         <div class="py-12 text-center text-slate-400 text-xs">
@@ -180,7 +231,7 @@
                 <select name="copy_from_role_id" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:border-primary focus:outline-none">
                     <option value="">-- بدء بدون صلاحيات --</option>
                     @foreach($roles as $r)
-                        <option value="{{ $r->role_id }}">{{ $r->role_name }} ({{ $r->role_code }})</option>
+                        <option value="{{ $r->role_id }}">{{ $r->role_name }}</option>
                     @endforeach
                 </select>
             </div>

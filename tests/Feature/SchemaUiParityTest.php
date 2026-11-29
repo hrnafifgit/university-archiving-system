@@ -152,7 +152,7 @@ class SchemaUiParityTest extends TestCase
         $lookups = $this->ensureLookupFixtures();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
 
-        // التحقق من شاشة الإنشاء: البيانات الأساسية المشتركة + الأنواع الأربعة وصفة كل كيان مرتبط دون ازدحام بسجلات ما بعد الإنشاء
+        // التحقق من شاشة الإنشاء: البيانات الأساسية المشتركة + الأنواع الأربعة + البيانات المرتبطة (الوحدة، الوضع الوظيفي، المؤهل، الراتب، المرفقات)
         $this->get(route('employees.create'))
             ->assertStatus(200)
             ->assertSee('value="academic"', false)
@@ -171,11 +171,11 @@ class SchemaUiParityTest extends TestCase
             ->assertSee('contract_number')
             ->assertSee('wage_system')
             ->assertSee('approved_wage')
-            ->assertDontSee('dual_role_notes')
-            ->assertDontSee('organizational_unit_id')
-            ->assertDontSee('employment_status_id')
-            ->assertDontSee('payroll_status_id')
-            ->assertDontSee('qualification_level_id');
+            ->assertSee('organizational_unit_id')
+            ->assertSee('employment_status_id')
+            ->assertSee('payroll_status_id')
+            ->assertSee('qualification_level_id')
+            ->assertDontSee('dual_role_notes');
 
         // إنشاء كادر مزدوج (أكاديمي وإداري) مع حالة اعتماد pending وتسكين تنظيمي
         $minNum = 'MIN-DUAL-'.random_int(1000, 9999);

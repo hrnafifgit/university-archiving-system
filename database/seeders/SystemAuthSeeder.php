@@ -15,18 +15,18 @@ class SystemAuthSeeder extends Seeder
      */
     public function run(): void
     {
-        // 1. تعريف الأدوار المعتمدة للنظام (8 أدوار واضحة)
+        // 1. تعريف الأدوار المعتمدة للنظام (9 أدوار واضحة)
         $roles = [
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'SUPER_ADMIN',
-                'role_name' => 'مدير النظام (Super Admin)',
+                'role_name' => 'مدير النظام',
                 'description' => 'صلاحيات تقنية وإدارية كاملة وشاملة على كل مكونات النظام وقواعد البيانات',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'UNIVERSITY_LEADERSHIP',
-                'role_name' => 'قيادة الجامعة (رئيس الجامعة)',
+                'role_name' => 'قيادة الجامعة',
                 'description' => 'استعراض كافة الإحصائيات والتقارير التفصيلية على مستوى الجامعة دون تعديل أو إدخال',
             ],
             [
@@ -38,19 +38,19 @@ class SystemAuthSeeder extends Seeder
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'COLLEGE_DATA_ENTRY',
-                'role_name' => 'مدخل بيانات الكلية (مسؤول نافذة)',
+                'role_name' => 'مدخل بيانات الكلية',
                 'description' => 'إدخال بيانات موظفي ومتعاقدي الكلية ووثائقهم ورفع طلبات التعديل للمراجعة من الجهات المختصة دون اعتماد نهائي',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'HR_MANAGER',
-                'role_name' => 'الموارد البشرية (الإداريون)',
+                'role_name' => 'الموارد البشرية',
                 'description' => 'إدارة بيانات الموظفين الإداريين وقراراتهم وأرشيفهم بشكل كامل على مستوى الجامعة',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'ACADEMIC_AFFAIRS_MANAGER',
-                'role_name' => 'الشؤون الأكاديمية (الأكاديميون والمتعاقدون)',
+                'role_name' => 'الشؤون الأكاديمية',
                 'description' => 'إدارة بيانات الأكاديميين والمتعاقدين وقراراتهم وأرشيفهم بشكل كامل على مستوى الجامعة',
             ],
             [
@@ -62,13 +62,13 @@ class SystemAuthSeeder extends Seeder
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'LEGAL_AFFAIRS',
-                'role_name' => 'الشؤون القانونية (القرارات)',
+                'role_name' => 'الشؤون القانونية',
                 'description' => 'إصدار وتعديل وحذف القرارات الإدارية واستعراض تقاريرها على مستوى الجامعة',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'EMPLOYEE_SELF',
-                'role_name' => 'الموظف (عرض الملف الشخصي فقط)',
+                'role_name' => 'الموظف',
                 'description' => 'الاطلاع على بيانات الملف الشخصي للموظف فقط دون أي صلاحيات تعديل أو إضافة',
             ],
         ];

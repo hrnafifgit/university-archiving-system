@@ -8,10 +8,11 @@ use Illuminate\Support\Facades\DB;
 
 class ReportMatrixService
 {
-    private function rememberMatrix(string $matrixCode, ?array $scopeUnitIds, callable $resolver): array
+    private function rememberMatrix(string $matrixCode, ?array $scopeUnitIds, callable $resolver, array $allowedStaffTypes = ['all'], string $dataDomain = 'all'): array
     {
+        $normalizedTypes = \App\Support\StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
         $version = (int) Cache::get('uas_stats_version', 1);
-        $cacheKey = 'uas_v' . $version . '_matrix_' . $matrixCode . '_' . md5(json_encode($scopeUnitIds));
+        $cacheKey = 'uas_v' . $version . '_matrix_' . $matrixCode . '_' . md5(json_encode([$scopeUnitIds, $normalizedTypes, $dataDomain]));
 
         try {
             return Cache::remember($cacheKey, 600, $resolver);
@@ -142,17 +143,25 @@ class ReportMatrixService
     }
 
     /**
-     * الاستعلام الأساسي الموحد لبناء المصفوفات وفق علاقة يعمل_في التاريخية
+     * الاستعلام الأساسي الموحد لبناء المصفوفات وفق علاقة يعمل_في التاريخية والنطاق المزدوج
      */
-    private function baseMatrixQuery(?array $scopeUnitIds = null)
+    private function baseMatrixQuery(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
         $query = DB::table('employee_organizational_units as eou')
             ->join('employees as e', 'eou.employee_id', '=', 'e.employee_id')
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->leftJoin('organizational_units as parent', 'ou.parent_unit_id', '=', 'parent.organizational_unit_id')
             ->where('eou.is_primary_unit', true)
-            ->whereNull('eou.end_date')
-            ->where('e.is_active_record', true);
+            ->where(function ($activeOrFinal) {
+                $activeOrFinal->whereNull('eou.end_date')
+                    ->orWhereNotExists(function ($open) {
+                        $open->select(DB::raw(1))
+                            ->from('employee_organizational_units as eou_o')
+                            ->whereColumn('eou_o.employee_id', 'e.employee_id')
+                            ->where('eou_o.is_primary_unit', true)
+                            ->whereNull('eou_o.end_date');
+                    });
+            });
 
         if ($scopeUnitIds !== null) {
             if (empty($scopeUnitIds)) {
@@ -161,6 +170,8 @@ class ReportMatrixService
                 $query->whereIn('eou.organizational_unit_id', $scopeUnitIds);
             }
         }
+
+        app(\App\Services\StatisticsService::class)->applyCategoryFilterToBuilder($query, $allowedStaffTypes, $dataDomain);
 
         return $query;
     }
@@ -174,12 +185,12 @@ class ReportMatrixService
         END as raw_faculty_name";
     }
 
-    public function getMatrixEh1(?array $scopeUnitIds = null)
+    public function getMatrixEh1(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh1', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh1', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->select([
                     DB::raw($this->facultyNameSql()),
                     'ou.unit_name_ar as dept_name',
@@ -206,15 +217,15 @@ class ReportMatrixService
             }
 
             return $this->formatMatrix('eh1', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب القسم', 'القسم', $records, $faculties, $allDepts, 'dept_name');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh2(?array $scopeUnitIds = null)
+    public function getMatrixEh2(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh2', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh2', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin(DB::raw('(SELECT DISTINCT ON (employee_id) employee_id, payroll_status_id FROM payroll_records ORDER BY employee_id, payroll_month DESC NULLS LAST, created_at DESC) lp'), 'e.employee_id', '=', 'lp.employee_id')
                 ->leftJoin('payroll_statuses as ps', 'lp.payroll_status_id', '=', 'ps.payroll_status_id')
                 ->select([
@@ -231,15 +242,15 @@ class ReportMatrixService
             ];
 
             return $this->formatMatrix('eh2', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الحالة بكشف الراتب', 'الحالة بكشف الراتب', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh3(?array $scopeUnitIds = null)
+    public function getMatrixEh3(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh3', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh3', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin('employment_records as er', function ($j) {
                     $j->on('e.employee_id', '=', 'er.employee_id')
                         ->where('er.is_primary', true)
@@ -262,15 +273,15 @@ class ReportMatrixService
             ];
 
             return $this->formatMatrix('eh3', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الحالة ش اكاديمية', 'الحالة ش اكاديمية', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh4(?array $scopeUnitIds = null)
+    public function getMatrixEh4(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh4', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh4', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin(DB::raw('(SELECT DISTINCT ON (employee_id) employee_id, job_grade_id FROM payroll_records ORDER BY employee_id, payroll_month DESC NULLS LAST, created_at DESC) lp'), 'e.employee_id', '=', 'lp.employee_id')
                 ->leftJoin('job_grades as jg', 'lp.job_grade_id', '=', 'jg.job_grade_id')
                 ->select([
@@ -284,15 +295,15 @@ class ReportMatrixService
             $columns = ['نائب وزير', 'استاذ', 'استاذ مشارك', 'استاذ مساعد', 'مدرس', 'معيد', 'باحث', 'غير محدد'];
 
             return $this->formatMatrix('eh4', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الدرجة بكشف الراتب', 'الدرجة بكشف الراتب', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh5(?array $scopeUnitIds = null)
+    public function getMatrixEh5(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh5', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh5', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin('academic_rank_histories as arh', function ($j) {
                     $j->on('e.employee_id', '=', 'arh.employee_id')
                         ->where('arh.is_current', true)
@@ -310,15 +321,15 @@ class ReportMatrixService
             $columns = ['أستاذ', 'أستاذ مشارك', 'أستاذ مساعد', 'مدرس', 'معيد', 'باحث', 'غير محدد'];
 
             return $this->formatMatrix('eh5', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الدرجة ش اكاديمية', 'الدرجة ش اكاديمية', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh6(?array $scopeUnitIds = null)
+    public function getMatrixEh6(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh6', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh6', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin('qualification_levels as aql', 'e.appointment_qual_level_id', '=', 'aql.qualification_level_id')
                 ->select([
                     DB::raw($this->facultyNameSql()),
@@ -342,15 +353,15 @@ class ReportMatrixService
             $columns = ['دكتوراه', 'دكتوراه مهنية', 'ماجستير', 'ماجستير مهني', 'بورد', 'بكالوريوس', 'غير محدد'];
 
             return $this->formatMatrix('eh6', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب المؤهل', 'المؤهل', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh7(?array $scopeUnitIds = null)
+    public function getMatrixEh7(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh7', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh7', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin('employment_records as er', function ($j) {
                     $j->on('e.employee_id', '=', 'er.employee_id')
                         ->where('er.is_primary', true)
@@ -368,15 +379,15 @@ class ReportMatrixService
             $columns = ['مثبت', 'بدون راتب', 'خفض واضافة', 'احلال', 'بدل', 'غير محدد'];
 
             return $this->formatMatrix('eh7', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الموقف الوظيفي', 'الموقف الوظيفي', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh8(?array $scopeUnitIds = null)
+    public function getMatrixEh8(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh8', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh8', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->select([
                     DB::raw($this->facultyNameSql()),
                     DB::raw("CASE
@@ -391,15 +402,15 @@ class ReportMatrixService
             $columns = ['ذكر', 'انثى'];
 
             return $this->formatMatrix('eh8', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الجنس', 'الجنس', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getMatrixEh9(?array $scopeUnitIds = null)
+    public function getMatrixEh9(?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all')
     {
-        return $this->rememberMatrix('eh9', $scopeUnitIds, function () use ($scopeUnitIds) {
+        return $this->rememberMatrix('eh9', $scopeUnitIds, function () use ($scopeUnitIds, $allowedStaffTypes, $dataDomain) {
             $faculties = $this->getFaculties($scopeUnitIds);
 
-            $records = $this->baseMatrixQuery($scopeUnitIds)
+            $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->join('hourly_contractors as hc', 'e.employee_id', '=', 'hc.employee_id')
                 ->select([
                     DB::raw($this->facultyNameSql()),
@@ -417,13 +428,13 @@ class ReportMatrixService
             $columns = ['أكاديمي', 'إداري', 'فني', 'غير محدد'];
 
             return $this->formatMatrix('eh9', 'احصائية المتعاقدين في الكليات والمراكز بحسب تصنيف الوظيفة', 'تصنيف الوظيفة', $records, $faculties, $columns, 'col_val');
-        });
+        }, $allowedStaffTypes, $dataDomain);
     }
 
-    public function getSummaryStar1(?string $collegeId = null, ?array $scopeUnitIds = null)
+    public function getSummaryStar1(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all', ?string $employeeId = null)
     {
         $statsService = app(\App\Services\StatisticsService::class);
-        $officialMatrices = $statsService->computeOfficialMatrices($collegeId, $scopeUnitIds);
+        $officialMatrices = $statsService->computeOfficialMatrices($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain, $employeeId);
         $totalStaff = (int) ($officialMatrices['gender']['total'] ?? 0);
 
         $genderStats = [];
@@ -463,6 +474,287 @@ class ReportMatrixService
             'academicStatusStats' => $academicStatusStats,
             'appointmentBasisStats' => $appointmentBasisStats,
             'qualificationStats' => $qualificationStats,
+        ];
+    }
+
+    /**
+     * بناء كتلة جدول ومخطط بياني موحدة متوافقة مع واجهة star1.
+     */
+    private function buildStar1MatrixBlock(string $colLabel, string $chartTitle, iterable $items): array
+    {
+        $rows = [];
+        $labels = [];
+        $data = [];
+        $total = 0;
+
+        foreach ($items as $item) {
+            $name = (string) ($item->name ?? 'غير محدد');
+            $count = (int) ($item->total ?? 0);
+            $rows[] = ['name' => $name, 'count' => $count];
+            $labels[] = $name;
+            $data[] = $count;
+            $total += $count;
+        }
+
+        return [
+            'col_label' => $colLabel,
+            'chart_title' => $chartTitle,
+            'rows' => $rows,
+            'labels' => $labels,
+            'data' => $data,
+            'total' => $total,
+        ];
+    }
+
+    /**
+     * لوحة المؤشرات المركزية المخصصة لدور الشؤون القانونية (القرارات الإدارية).
+     */
+    public function getLegalAffairsStar1(?string $collegeId = null, ?array $scopeUnitIds = null): array
+    {
+        $statsService = app(\App\Services\StatisticsService::class);
+        $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
+
+        $scopedDecisionIds = null;
+        if ($unitIds !== null) {
+            $empInUnits = DB::table('employee_organizational_units')
+                ->whereIn('organizational_unit_id', $unitIds)
+                ->whereNull('end_date')
+                ->select('employee_id');
+
+            $scopedDecisionIds = DB::table('employee_decisions as ed')
+                ->where(function ($q) use ($empInUnits) {
+                    $q->whereIn('ed.employee_id', clone $empInUnits)
+                        ->orWhereExists(function ($sub) use ($empInUnits) {
+                            $sub->select(DB::raw(1))
+                                ->from('employee_decision_members as edm')
+                                ->whereColumn('edm.decision_id', 'ed.decision_id')
+                                ->whereIn('edm.employee_id', clone $empInUnits);
+                        });
+                })
+                ->select('ed.decision_id');
+        }
+
+        $applyScope = function ($query, string $alias = 'ed') use ($scopedDecisionIds) {
+            if ($scopedDecisionIds !== null) {
+                $query->whereIn("{$alias}.decision_id", clone $scopedDecisionIds);
+            }
+            return $query;
+        };
+
+        $totalDecisions = $applyScope(DB::table('employee_decisions as ed'))->count();
+
+        // 1. سريان القرارات (بديل الجنس)
+        $validityItems = $applyScope(DB::table('employee_decisions as ed'))
+            ->select(
+                DB::raw("CASE WHEN ed.is_valid THEN 'سارٍ ونافذ' ELSE 'غير سارٍ / منتهٍ' END as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy('ed.is_valid')
+            ->orderByDesc('total')
+            ->get();
+
+        // 2. أنواع القرارات (بديل الدرجة الحالية)
+        $typeItems = DB::table('decision_types as dt')
+            ->leftJoin('employee_decisions as ed', function ($j) use ($scopedDecisionIds) {
+                $j->on('dt.decision_type_id', '=', 'ed.decision_type_id');
+                if ($scopedDecisionIds !== null) {
+                    $j->whereIn('ed.decision_id', clone $scopedDecisionIds);
+                }
+            })
+            ->select('dt.type_name_ar as name', DB::raw('COUNT(ed.decision_id) as total'))
+            ->groupBy('dt.decision_type_id', 'dt.type_name_ar')
+            ->orderByDesc('total')
+            ->limit(10)
+            ->get();
+
+        // 3. سنوات الإصدار (بديل الموقف الوظيفي)
+        $yearItems = $applyScope(DB::table('employee_decisions as ed'))
+            ->select(
+                DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM ed.issue_date) AS TEXT), 'غير محدد') as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy(DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM ed.issue_date) AS TEXT), 'غير محدد')"))
+            ->orderByDesc('name')
+            ->limit(8)
+            ->get();
+
+        // 4. توثيق القرارات بالملفات (بديل الحالة بكشف الراتب)
+        $docLinkItems = $applyScope(DB::table('employee_decisions as ed'))
+            ->select(
+                DB::raw("CASE WHEN EXISTS (SELECT 1 FROM documents d WHERE d.decision_id = ed.decision_id) THEN 'موثق بوثيقة' ELSE 'بدون وثيقة' END as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy(DB::raw("CASE WHEN EXISTS (SELECT 1 FROM documents d WHERE d.decision_id = ed.decision_id) THEN 'موثق بوثيقة' ELSE 'بدون وثيقة' END"))
+            ->orderByDesc('total')
+            ->get();
+
+        // 5. الكليات / الجهات المشمولة بالقرارات (بديل المؤهل العلمي)
+        $unitItems = DB::table('organizational_units as ou')
+            ->join('employee_organizational_units as eou', function ($j) {
+                $j->on('ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
+                    ->whereNull('eou.end_date');
+            })
+            ->join('employee_decisions as ed', 'eou.employee_id', '=', 'ed.employee_id')
+            ->when($scopedDecisionIds !== null, fn ($q) => $q->whereIn('ed.decision_id', clone $scopedDecisionIds))
+            ->select('ou.unit_name_ar as name', DB::raw('COUNT(DISTINCT ed.decision_id) as total'))
+            ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar')
+            ->orderByDesc('total')
+            ->limit(8)
+            ->get();
+
+        // 6. فئة الكادر المشمول بالقرارات (بديل الحالة شؤون أكاديمية)
+        $staffCatItems = $applyScope(DB::table('employee_decisions as ed'))
+            ->leftJoin('academic_staff as acs', 'ed.employee_id', '=', 'acs.employee_id')
+            ->leftJoin('administrative_staff as adm', 'ed.employee_id', '=', 'adm.employee_id')
+            ->leftJoin('hourly_contractors as hrc', 'ed.employee_id', '=', 'hrc.employee_id')
+            ->select(
+                DB::raw("CASE
+                    WHEN acs.employee_id IS NOT NULL THEN 'كادر أكاديمي'
+                    WHEN adm.employee_id IS NOT NULL THEN 'كادر إداري'
+                    WHEN hrc.employee_id IS NOT NULL THEN 'متعاقد بالساعة'
+                    ELSE 'قرارات عامة / جماعية'
+                END as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy(DB::raw("CASE
+                WHEN acs.employee_id IS NOT NULL THEN 'كادر أكاديمي'
+                WHEN adm.employee_id IS NOT NULL THEN 'كادر إداري'
+                WHEN hrc.employee_id IS NOT NULL THEN 'متعاقد بالساعة'
+                ELSE 'قرارات عامة / جماعية'
+            END"))
+            ->orderByDesc('total')
+            ->get();
+
+        $matrices = [
+            'gender' => $this->buildStar1MatrixBlock('سريان القرار', 'إحصائية القرارات حسب السريان', $validityItems),
+            'ranks' => $this->buildStar1MatrixBlock('نوع القرار', 'إحصائية بحسب نوع القرار', $typeItems),
+            'position' => $this->buildStar1MatrixBlock('سنة الإصدار', 'إحصائية القرارات حسب السنة', $yearItems),
+            'payroll' => $this->buildStar1MatrixBlock('التوثيق', 'حالة توثيق القرارات بالوثائق', $docLinkItems),
+            'qualifications' => $this->buildStar1MatrixBlock('الجهة / الكلية', 'توزيع القرارات حسب الجهات', $unitItems),
+            'academicStatus' => $this->buildStar1MatrixBlock('فئة الكادر', 'توزيع القرارات حسب فئة الكادر', $staffCatItems),
+        ];
+
+        return [
+            'id' => 'star1',
+            'code' => 'star1',
+            'title' => 'إحصائيات القرارات والشؤون القانونية',
+            'totalLabel' => 'إجمالي القرارات:',
+            'totalStaff' => $totalDecisions,
+            'matrices' => $matrices,
+        ];
+    }
+
+    /**
+     * لوحة المؤشرات المركزية المخصصة لدور مسؤول الأرشيف.
+     */
+    public function getArchiveOfficerStar1(?string $collegeId = null, ?array $scopeUnitIds = null): array
+    {
+        $statsService = app(\App\Services\StatisticsService::class);
+        $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
+
+        $scopedDocQuery = DB::table('documents as d');
+        if ($unitIds !== null) {
+            $empInUnits = DB::table('employee_organizational_units')
+                ->whereIn('organizational_unit_id', $unitIds)
+                ->whereNull('end_date')
+                ->select('employee_id');
+            $scopedDocQuery->whereIn('d.employee_id', $empInUnits);
+        }
+
+        $totalDocuments = (clone $scopedDocQuery)->count();
+
+        // 1. الارتباط بقرار (بديل الجنس)
+        $decisionLinkItems = (clone $scopedDocQuery)
+            ->select(
+                DB::raw("CASE WHEN d.decision_id IS NOT NULL THEN 'مرتبطة بقرار' ELSE 'وثيقة ملف شخصي' END as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy(DB::raw("CASE WHEN d.decision_id IS NOT NULL THEN 'مرتبطة بقرار' ELSE 'وثيقة ملف شخصي' END"))
+            ->orderByDesc('total')
+            ->get();
+
+        // 2. أنواع الوثائق (بديل الدرجة الحالية)
+        $typeItems = DB::table('document_types as dt')
+            ->leftJoin('documents as d', 'dt.document_type_id', '=', 'd.document_type_id')
+            ->select('dt.type_name_ar as name', DB::raw('COUNT(d.document_id) as total'))
+            ->groupBy('dt.document_type_id', 'dt.type_name_ar')
+            ->orderByDesc('total')
+            ->limit(10)
+            ->get();
+
+        // 3. اكتمال الملفات (بديل الموقف الوظيفي)
+        $fileStatusItems = (clone $scopedDocQuery)
+            ->select(
+                DB::raw("CASE WHEN EXISTS (SELECT 1 FROM document_versions dv WHERE dv.document_id = d.document_id) THEN 'تحتوي ملفات' ELSE 'بدون ملف مرفق' END as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy(DB::raw("CASE WHEN EXISTS (SELECT 1 FROM document_versions dv WHERE dv.document_id = d.document_id) THEN 'تحتوي ملفات' ELSE 'بدون ملف مرفق' END"))
+            ->orderByDesc('total')
+            ->get();
+
+        // 4. سنوات الأرشفة (بديل الحالة بكشف الراتب)
+        $yearItems = (clone $scopedDocQuery)
+            ->select(
+                DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM d.created_at) AS TEXT), 'غير محدد') as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy(DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM d.created_at) AS TEXT), 'غير محدد')"))
+            ->orderByDesc('name')
+            ->limit(8)
+            ->get();
+
+        // 5. الجهات / الكليات (بديل المؤهل العلمي)
+        $unitItems = DB::table('organizational_units as ou')
+            ->join('employee_organizational_units as eou', function ($j) {
+                $j->on('ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
+                    ->whereNull('eou.end_date');
+            })
+            ->join('documents as d', 'eou.employee_id', '=', 'd.employee_id')
+            ->select('ou.unit_name_ar as name', DB::raw('COUNT(DISTINCT d.document_id) as total'))
+            ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar')
+            ->orderByDesc('total')
+            ->limit(8)
+            ->get();
+
+        // 6. فئة الكادر للوثائق (بديل الحالة شؤون أكاديمية)
+        $staffCatItems = (clone $scopedDocQuery)
+            ->leftJoin('academic_staff as acs', 'd.employee_id', '=', 'acs.employee_id')
+            ->leftJoin('administrative_staff as adm', 'd.employee_id', '=', 'adm.employee_id')
+            ->leftJoin('hourly_contractors as hrc', 'd.employee_id', '=', 'hrc.employee_id')
+            ->select(
+                DB::raw("CASE
+                    WHEN acs.employee_id IS NOT NULL THEN 'وثائق أكاديميين'
+                    WHEN adm.employee_id IS NOT NULL THEN 'وثائق إداريين'
+                    WHEN hrc.employee_id IS NOT NULL THEN 'وثائق متعاقدين'
+                    ELSE 'وثائق أخرى'
+                END as name"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy(DB::raw("CASE
+                WHEN acs.employee_id IS NOT NULL THEN 'وثائق أكاديميين'
+                WHEN adm.employee_id IS NOT NULL THEN 'وثائق إداريين'
+                WHEN hrc.employee_id IS NOT NULL THEN 'وثائق متعاقدين'
+                ELSE 'وثائق أخرى'
+            END"))
+            ->orderByDesc('total')
+            ->get();
+
+        $matrices = [
+            'gender' => $this->buildStar1MatrixBlock('الارتباط', 'توزيع الوثائق حسب الارتباط', $decisionLinkItems),
+            'ranks' => $this->buildStar1MatrixBlock('نوع الوثيقة', 'إحصائية بحسب نوع الوثيقة', $typeItems),
+            'position' => $this->buildStar1MatrixBlock('المرفقات', 'اكتمال الملفات المرفقة', $fileStatusItems),
+            'payroll' => $this->buildStar1MatrixBlock('سنة الأرشفة', 'الوثائق المؤرشفة حسب السنة', $yearItems),
+            'qualifications' => $this->buildStar1MatrixBlock('الجهة / الكلية', 'توزيع الوثائق حسب الجهات', $unitItems),
+            'academicStatus' => $this->buildStar1MatrixBlock('فئة الكادر', 'توزيع الوثائق حسب فئة الكادر', $staffCatItems),
+        ];
+
+        return [
+            'id' => 'star1',
+            'code' => 'star1',
+            'title' => 'إحصائيات الأرشيف الرقمي والوثائق',
+            'totalLabel' => 'إجمالي الوثائق:',
+            'totalStaff' => $totalDocuments,
+            'matrices' => $matrices,
         ];
     }
 

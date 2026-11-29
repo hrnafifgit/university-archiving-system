@@ -216,18 +216,20 @@ class ReportController extends Controller
             $collegeId = ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
                 ? $request->input('faculty_id')
                 : null;
+            $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
+            $dataDomain = ($user && !$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
 
             $matrixData = match ($matrixCode) {
-                'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds),
-                'eh2' => $this->matrixService->getMatrixEh2($scopeUnitIds),
-                'eh3' => $this->matrixService->getMatrixEh3($scopeUnitIds),
-                'eh4' => $this->matrixService->getMatrixEh4($scopeUnitIds),
-                'eh5' => $this->matrixService->getMatrixEh5($scopeUnitIds),
-                'eh6' => $this->matrixService->getMatrixEh6($scopeUnitIds),
-                'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds),
-                'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds),
-                'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds),
-                default => $this->matrixService->getSummaryStar1($collegeId, $scopeUnitIds),
+                'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh2' => $this->matrixService->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh3' => $this->matrixService->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh4' => $this->matrixService->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh5' => $this->matrixService->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh6' => $this->matrixService->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                default => $this->matrixService->getSummaryStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain),
             };
 
             if ($matrixCode !== 'star1' && !empty($matrixData)) {
@@ -311,17 +313,19 @@ class ReportController extends Controller
         $scopeUnitIds = ($user && !$user->isSuperAdmin() && !$user->isUniversityAdmin())
             ? $user->accessibleUnitIds()
             : null;
+        $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
+        $dataDomain = ($user && !$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
 
         $matrixData = match ($matrix) {
-            'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds),
-            'eh2' => $this->matrixService->getMatrixEh2($scopeUnitIds),
-            'eh3' => $this->matrixService->getMatrixEh3($scopeUnitIds),
-            'eh4' => $this->matrixService->getMatrixEh4($scopeUnitIds),
-            'eh5' => $this->matrixService->getMatrixEh5($scopeUnitIds),
-            'eh6' => $this->matrixService->getMatrixEh6($scopeUnitIds),
-            'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds),
-            'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds),
-            'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds),
+            'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh2' => $this->matrixService->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh3' => $this->matrixService->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh4' => $this->matrixService->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh5' => $this->matrixService->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh6' => $this->matrixService->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
             default => abort(404, 'المصفوفة المطلوبة غير موجودة.'),
         };
 

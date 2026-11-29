@@ -23,10 +23,11 @@ class RolePermissionsMatrixTest extends TestCase
             ->assertSee('إضافة دور')
             ->assertSee('الشاشة الرئيسية')
             ->assertSee('شاشة الكادر')
-            ->assertSee('شاشة الصلاحيات')
+            ->assertDontSee('شاشة المستخدمين —')
+            ->assertDontSee('شاشة الصلاحيات —')
+            ->assertDontSee('سجل التدقيق والصيانة —')
             ->assertSee('تحديد الكل')
-            ->assertSee('employees.view')
-            ->assertSee('roles.update');
+            ->assertSee('employees.view');
 
         $this->get(route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $admin->user_id]))
             ->assertOk()

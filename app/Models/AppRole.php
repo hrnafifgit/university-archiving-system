@@ -20,8 +20,38 @@ class AppRole extends Model
     protected $fillable = [
         'role_code',
         'role_name',
+        'default_scope_level',
+        'allowed_staff_types',
         'description',
     ];
+
+    protected $casts = [
+        'allowed_staff_types' => 'array',
+    ];
+
+    public function effectiveScopeLevel(): string
+    {
+        if (! empty($this->default_scope_level)) {
+            return $this->default_scope_level;
+        }
+
+        return \App\Support\StaffConstants::ROLE_PROFILES[$this->role_code]['scope_level'] ?? 'university';
+    }
+
+    public function effectiveStaffTypes(): array
+    {
+        $types = $this->allowed_staff_types;
+        if (is_array($types) && ! empty($types)) {
+            return \App\Support\StaffConstants::normalizeStaffTypes($types);
+        }
+
+        $profile = \App\Support\StaffConstants::ROLE_PROFILES[$this->role_code] ?? null;
+        if ($profile) {
+            return $profile['allowed_staff_types'] ?? \App\Support\StaffConstants::normalizeStaffTypes(null, $profile['data_domain'] ?? 'all');
+        }
+
+        return ['all'];
+    }
 
     public function users(): BelongsToMany
     {
