@@ -106,8 +106,8 @@
                 </div>
             </div>
 
-            <!-- محتوى التبويبات -->
-            <div class="flex-1 lg:overflow-y-auto no-scrollbar p-2.5 sm:p-3 space-y-3">
+            <!-- محتوى ملف الكادر (عرض شامل بالتمرير المستمر) -->
+            <div id="profile-scroll-container" class="flex-1 lg:overflow-y-auto no-scrollbar scroll-smooth p-2.5 sm:p-3 space-y-4">
                 
                 <!-- ========================================== -->
                 <!-- التبويب 1: البيانات الأساسية والتسكين -->

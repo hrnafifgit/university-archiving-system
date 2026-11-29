@@ -26,8 +26,8 @@
         <!-- لوحة ملف الكادر الموحدة كاملة العرض -->
         <div id="col-profile-panel" class="flex-1 bg-white border border-slate-200 rounded-lg shadow-xs flex flex-col lg:min-h-0 overflow-hidden w-full">
             
-            <!-- شريط التبويبات والأفعال -->
-            <div class="bg-slate-50 border-b border-slate-200 p-1.5 sm:px-2.5 shrink-0 select-none flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
+            <!-- شريط التبويبات والأفعال (مخفي) -->
+            <div class="hidden bg-slate-50 border-b border-slate-200 p-1.5 sm:px-2.5 shrink-0 select-none flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
                 <div class="grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
                     <button type="button" onclick="switchProfileTab('tab-summary')" id="nav-tab-summary" class="profile-tab-btn active px-2 py-1 rounded text-xs font-bold transition flex items-center justify-center sm:justify-start gap-1 bg-primary text-white shadow-xs cursor-pointer whitespace-nowrap shrink-0">
                         <i class="fa-solid fa-id-card shrink-0 text-[11px]"></i>
@@ -105,8 +105,8 @@
                 </div>
             </div>
 
-            <!-- محتوى التبويبات -->
-            <div class="flex-1 lg:overflow-y-auto no-scrollbar p-2.5 sm:p-3 space-y-3">
+            <!-- محتوى ملف الكادر (عرض شامل بالتمرير المستمر) -->
+            <div id="profile-scroll-container" class="flex-1 lg:overflow-y-auto no-scrollbar scroll-smooth p-2.5 sm:p-3 space-y-4">
                 
                 <!-- ========================================== -->
                 <!-- التبويب 1: البيانات الأساسية والتسكين -->
