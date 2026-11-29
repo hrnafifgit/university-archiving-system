@@ -374,7 +374,7 @@ class SchemaUiParityTest extends TestCase
 
         $this->get(route('dashboard'))
             ->assertStatus(200)
-            ->assertSee(route('archive.compliance'))
+            ->assertDontSee(route('archive.compliance'))
             ->assertSee(route('maintenance.system.index'))
             ->assertSee(route('developer.api_docs'))
             ->assertSee(route('account.show'));
