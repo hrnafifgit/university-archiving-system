@@ -84,7 +84,7 @@ class PermissionService
         if ($overridePerms === null) {
             $username = strtolower((string) Session::get('logged_username', ''));
             $roleName = (string) Session::get('logged_role_name', '');
-            if ($username === 'admin' || $roleName === 'مدير نظام' || str_contains($roleName, 'مدير النظام') || str_contains(strtolower($roleName), 'super admin')) {
+            if ($username === 'ibbunv' || $roleName === 'مدير نظام' || str_contains($roleName, 'مدير النظام') || str_contains(strtolower($roleName), 'super admin')) {
                 return true;
             }
             $perms = Session::get('logged_permissions', []);
@@ -126,7 +126,7 @@ class PermissionService
     {
         $username = strtolower((string) Session::get('logged_username', ''));
         $roleName = (string) Session::get('logged_role_name', '');
-        if ($username === 'admin' || $roleName === 'مدير نظام' || str_contains($roleName, 'مدير النظام') || str_contains(strtolower($roleName), 'super admin')) {
+        if ($username === 'ibbunv' || $roleName === 'مدير نظام' || str_contains($roleName, 'مدير النظام') || str_contains(strtolower($roleName), 'super admin')) {
             return route('dashboard');
         }
 
@@ -309,20 +309,31 @@ class PermissionService
             }
         }
 
-        // 3. التأكد من وجود المستخدم الرئيسي (admin) فقط دون إعادة بذر مستخدمين تجريبيين عشوائيين
-        $adminUser = DB::table('app_users')->where('username', 'admin')->first();
+        // 3. التأكد من وجود المستخدم الرئيسي (ibbunv) وترقية أي حساب admin قديم تلقائياً
+        $adminUser = DB::table('app_users')->where('username', 'ibbunv')->first();
         if (!$adminUser) {
-            $adminId = (string) Str::uuid();
-            DB::table('app_users')->insert([
-                'user_id' => $adminId,
-                'username' => 'admin',
-                'display_name_ar' => 'م. مدير النظام',
-                'password_hash' => Hash::make('admin123'),
-                'is_active' => true,
-                'allow_direct_password_change' => true,
-                'require_confirm_sensitive_edit' => true,
-                'created_at' => now(),
-            ]);
+            $oldAdmin = DB::table('app_users')->where('username', 'admin')->first();
+            if ($oldAdmin) {
+                $adminId = $oldAdmin->user_id;
+                DB::table('app_users')->where('user_id', $adminId)->update([
+                    'username' => 'ibbunv',
+                    'display_name_ar' => 'م. مدير النظام',
+                    'password_hash' => Hash::make('ibbunv123'),
+                    'is_active' => true,
+                ]);
+            } else {
+                $adminId = (string) Str::uuid();
+                DB::table('app_users')->insert([
+                    'user_id' => $adminId,
+                    'username' => 'ibbunv',
+                    'display_name_ar' => 'م. مدير النظام',
+                    'password_hash' => Hash::make('ibbunv123'),
+                    'is_active' => true,
+                    'allow_direct_password_change' => true,
+                    'require_confirm_sensitive_edit' => true,
+                    'created_at' => now(),
+                ]);
+            }
         } else {
             $adminId = $adminUser->user_id;
             if (empty($adminUser->display_name_ar)) {

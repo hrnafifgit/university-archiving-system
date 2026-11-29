@@ -304,16 +304,26 @@ class PersonnelRecordsMasterSeeder extends Seeder
             DB::table('app_permissions')->insertOrIgnore($p);
         }
 
-        $existingAdmin = DB::table('app_users')->where('username', 'admin')->first();
+        $existingAdmin = DB::table('app_users')->where('username', 'ibbunv')->first();
         if (!$existingAdmin) {
-            $superUserId = Str::uuid()->toString();
-            DB::table('app_users')->insert([
-                'user_id' => $superUserId,
-                'username' => 'admin',
-                'password_hash' => bcrypt('admin123'),
-                'is_active' => true,
-                'created_at' => now(),
-            ]);
+            $oldAdmin = DB::table('app_users')->where('username', 'admin')->first();
+            if ($oldAdmin) {
+                $superUserId = $oldAdmin->user_id;
+                DB::table('app_users')->where('user_id', $superUserId)->update([
+                    'username' => 'ibbunv',
+                    'password_hash' => bcrypt('ibbunv123'),
+                    'is_active' => true,
+                ]);
+            } else {
+                $superUserId = Str::uuid()->toString();
+                DB::table('app_users')->insert([
+                    'user_id' => $superUserId,
+                    'username' => 'ibbunv',
+                    'password_hash' => bcrypt('ibbunv123'),
+                    'is_active' => true,
+                    'created_at' => now(),
+                ]);
+            }
         } else {
             $superUserId = $existingAdmin->user_id;
         }

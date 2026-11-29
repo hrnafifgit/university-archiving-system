@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تسجيل الدخول الموحد | جامعة إب</title>
+    <title>تسجيل الدخول الموحد | نظام الأرشفة الجامعي</title>
     
     <link rel="icon" type="image/png" href="{{ asset('images/official_web_logo.png') }}">
 
@@ -49,7 +49,7 @@
     <header class="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between">
         <div class="flex items-center space-x-2 space-x-reverse">
             <img src="{{ asset('images/official_web_logo.png') }}" alt="جامعة إب" class="h-8 w-auto object-contain">
-            <span class="text-xs font-bold text-slate-700 mr-2 border-r border-slate-200 pr-2">نظام أرشفة وإدارة بيانات الكادر</span>
+            <span class="text-xs font-bold text-slate-700 mr-2 border-r border-slate-200 pr-2">نظام الأرشفة الجامعي</span>
         </div>
         <a href="https://www.ibbuniv.edu.ye" target="_blank" class="text-xs text-slate-400 hover:text-brand-900 flex items-center transition">
             <span>ibbuniv.edu.ye</span>
@@ -65,7 +65,7 @@
             <div class="text-center space-y-2">
                 <img src="{{ asset('images/official_web_logo.png') }}" alt="جامعة إب" class="h-16 w-auto mx-auto object-contain mb-2">
                 <h1 class="text-lg font-bold text-slate-900">تسجيل الدخول الموحد</h1>
-                <p class="text-xs text-slate-500">منظومة أرشفة وإدارة الكادر الجامعي</p>
+                <p class="text-xs text-slate-500">نظام الأرشفة الجامعي — جامعة إب</p>
             </div>
 
             <!-- تنبيهات الأخطاء -->
@@ -84,7 +84,7 @@
             @endif
 
             <!-- نموذج تسجيل الدخول المباشر -->
-            <form method="POST" action="{{ route('login.post') }}" id="loginForm" class="space-y-4">
+            <form method="POST" action="{{ route('login.post') }}" id="loginForm" autocomplete="off" class="space-y-4">
                 @csrf
 
                 <!-- اسم المستخدم -->
@@ -94,8 +94,8 @@
                         <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
                             <i data-lucide="user" class="w-4 h-4"></i>
                         </div>
-                        <input type="text" id="username" name="username" value="{{ old('username', 'admin') }}" required autofocus
-                               placeholder="admin" 
+                        <input type="text" id="username" name="username" value="" autocomplete="off" required autofocus
+                               placeholder="أدخل اسم المستخدم" 
                                class="w-full pr-9 pl-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-brand-900 focus:ring-1 focus:ring-brand-900 transition">
                     </div>
                 </div>
@@ -107,7 +107,7 @@
                         <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
                             <i data-lucide="lock" class="w-4 h-4"></i>
                         </div>
-                        <input type="password" id="password" name="password" value="admin123" required 
+                        <input type="password" id="password" name="password" value="" autocomplete="new-password" required 
                                placeholder="••••••••" 
                                class="w-full pr-9 pl-9 py-2 bg-white border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:border-brand-900 focus:ring-1 focus:ring-brand-900 transition">
                         <button type="button" onclick="togglePasswordVisibility()" class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer">
@@ -123,15 +123,6 @@
                 </button>
             </form>
 
-            <!-- خيار الدخول السريع للاختبار والمناقشة -->
-            <div class="pt-4 border-t border-slate-100 text-center">
-                <span class="text-[11px] font-bold text-slate-400 block mb-2">دخول تجريبي سريع:</span>
-                <button type="button" onclick="fillAndSubmit('admin', 'admin123')" class="w-full p-2 rounded-xl border border-slate-200 hover:border-brand-900 hover:bg-brand-50 transition text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
-                    <i data-lucide="shield-check" class="w-4 h-4 text-brand-900"></i>
-                    <span>حساب مدير النظام (admin / admin123)</span>
-                </button>
-            </div>
-
         </div>
     </main>
 
@@ -144,6 +135,16 @@
     <script>
         lucide.createIcons();
 
+        function clearLoginInputs() {
+            const u = document.getElementById('username');
+            const p = document.getElementById('password');
+            if (u) u.value = '';
+            if (p) p.value = '';
+        }
+
+        window.addEventListener('DOMContentLoaded', clearLoginInputs);
+        window.addEventListener('pageshow', clearLoginInputs);
+
         function togglePasswordVisibility() {
             const input = document.getElementById('password');
             const icon = document.getElementById('eyeIcon');
@@ -155,12 +156,6 @@
                 icon.setAttribute('data-lucide', 'eye');
             }
             lucide.createIcons();
-        }
-
-        function fillAndSubmit(user, pass) {
-            document.getElementById('username').value = user;
-            document.getElementById('password').value = pass;
-            document.getElementById('loginForm').submit();
         }
     </script>
 </body>

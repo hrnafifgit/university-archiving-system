@@ -264,8 +264,8 @@ class RolePermissionController extends Controller
         if (!$user) {
             return back()->with('error', 'المستخدم غير موجود.');
         }
-        if (strtolower($user->username) === 'admin') {
-            return back()->with('error', 'لا يمكن حذف حساب مدير النظام الرئيسي (admin).');
+        if (strtolower($user->username) === 'ibbunv') {
+            return back()->with('error', 'لا يمكن حذف حساب مدير النظام الرئيسي (ibbunv).');
         }
 
         DB::table('app_users')->where('user_id', $userId)->delete();
@@ -280,13 +280,25 @@ class RolePermissionController extends Controller
      */
     public function switchRole(Request $request)
     {
+        $isAuthorized = PermissionService::hasPerm('system_settings.edit') || Session::has('impersonator_user_id');
+        if (!$isAuthorized) {
+            abort(403, 'غير مصرح لك بتبديل الأدوار أو الحسابات.');
+        }
+
         PermissionService::ensureSeeded();
 
         $userId = $request->input('user_id');
-        $user = DB::table('app_users')->where('user_id', $userId)->first();
+        $user = DB::table('app_users')->where('user_id', $userId)->where('is_active', true)->first();
 
         if (!$user) {
-            return back()->with('error', 'لم يتم العثور على المستخدم المطلوب.');
+            return back()->with('error', 'لم يتم العثور على المستخدم المطلوب أو أنه غير نشط.');
+        }
+
+        $currentUserId = Session::get('logged_user_id');
+        if (!Session::has('impersonator_user_id') && $currentUserId) {
+            Session::put('impersonator_user_id', $currentUserId);
+        } elseif (Session::get('impersonator_user_id') === $user->user_id) {
+            Session::forget('impersonator_user_id');
         }
 
         $role = DB::table('user_roles')

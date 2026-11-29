@@ -131,8 +131,8 @@ Route::post('/quick-add/decision-type', [\App\Http\Controllers\QuickAddControlle
     Route::delete('/security/users/{userId}', [\App\Http\Controllers\RolePermissionController::class, 'destroyUser'])->middleware(EnsureHasPermission::class . ':system_settings.delete')->name('security.users.destroy');
     Route::post('/security/switch-role', [\App\Http\Controllers\RolePermissionController::class, 'switchRole'])->name('security.switch_role');
 
-    Route::get('/workflow', [\App\Http\Controllers\ApprovalWorkflowController::class, 'index'])->name('workflow.index');
-    Route::post('/workflow', [\App\Http\Controllers\ApprovalWorkflowController::class, 'store'])->name('workflow.store');
-    Route::post('/workflow/{id}/act', [\App\Http\Controllers\ApprovalWorkflowController::class, 'act'])->name('workflow.act');
+    Route::get('/workflow', [\App\Http\Controllers\ApprovalWorkflowController::class, 'index'])->middleware(EnsureHasPermission::class . ':workflow.view')->name('workflow.index');
+    Route::post('/workflow', [\App\Http\Controllers\ApprovalWorkflowController::class, 'store'])->middleware(EnsureHasPermission::class . ':workflow.create')->name('workflow.store');
+    Route::post('/workflow/{id}/act', [\App\Http\Controllers\ApprovalWorkflowController::class, 'act'])->middleware(EnsureHasPermission::class . ':workflow.confirm')->name('workflow.act');
 
 });

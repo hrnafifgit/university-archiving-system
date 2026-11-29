@@ -393,6 +393,7 @@ class ReportController extends Controller
         $analyticsData = null;
         $countryUniStats = collect();
         $facultyDeptBreakdown = collect();
+        $contractorContractsList = collect();
         $analyticsCountries = collect();
         $analyticsUniversities = collect();
         $analyticsQualLevels = collect();

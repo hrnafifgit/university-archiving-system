@@ -17,7 +17,7 @@ class EnsureHasPermission
         // التحقق من الحساب المسجل في النظام
         if (auth()->check()) {
             $u = auth()->user();
-            if ($u && (strtolower($u->username ?? '') === 'admin' || str_contains(strtolower($u->email ?? ''), 'admin'))) {
+            if ($u && strtolower($u->username ?? '') === 'ibbunv') {
                 return $next($request);
             }
         }
@@ -26,7 +26,7 @@ class EnsureHasPermission
         $username = strtolower((string) Session::get('logged_username', ''));
         
         // مدير النظام فقط يمتلك الصلاحية المطلقة، بينما باقي الأدوار (مثل مدير الإدارة ورئيس القسم) تخضع للمصفوفة
-        if (empty($roleName) || $username === 'admin' || $roleName === 'مدير نظام' || str_contains($roleName, 'مدير النظام') || str_contains(strtolower($roleName), 'super admin')) {
+        if ($username === 'ibbunv' || $roleName === 'مدير نظام' || str_contains($roleName, 'مدير النظام') || str_contains(strtolower($roleName), 'super admin')) {
             return $next($request);
         }
 

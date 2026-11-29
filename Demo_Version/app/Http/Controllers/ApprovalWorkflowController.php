@@ -159,13 +159,8 @@ class ApprovalWorkflowController extends Controller
 
         // التحقق من الصلاحية والدور
         $isSuperAdmin = ($roleName === 'مدير نظام' || $roleName === 'مدير النظام');
-        $permModule = match ($tx->transaction_type) {
-            'budget' => 'budget',
-            'hourly_contract' => 'hourly_contracts',
-            default => 'employees',
-        };
 
-        if (!$isSuperAdmin && (!PermissionService::hasPerm("{$permModule}.confirm") || $roleName !== $stepRecord->required_role)) {
+        if (!$isSuperAdmin && (!PermissionService::hasPerm('workflow.confirm') || $roleName !== $stepRecord->required_role)) {
             return redirect()->route('workflow.index', ['tx' => $id])
                 ->with('error', "ليس لديك صلاحية تنفيذ هذا الإجراء في هذه المرحلة (المطلوب: {$stepRecord->required_role}).");
         }

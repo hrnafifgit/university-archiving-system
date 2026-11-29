@@ -6,48 +6,45 @@
 <div class="flex-1 flex flex-col min-h-0 gap-1 pb-0">
 
     <!-- 1. شريط العمليات والتبويبات الموحد المبسط النظيف -->
-    <div class="bg-white border border-slate-200 p-4 px-5 flex items-center justify-between gap-4 shadow-xs shrink-0 rounded-2xl select-none">
+    <div class="bg-white border border-slate-200 p-3.5 px-4 flex flex-wrap items-center justify-between gap-3 shadow-xs shrink-0 rounded-2xl select-none">
         
-        <!-- التبويبات الفرعية وحقول التصفية المدمجة في سطر واحد -->
-        <div class="flex items-center gap-3 flex-1 min-w-0 text-sm">
+        <!-- التبويبات الفرعية وحقول التصفية -->
+        <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 text-xs">
             
             <!-- أزرار التبويبات المكتبيّة -->
-            <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
+            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
                 <a href="{{ route('decisions.index', ['tab' => 'decisions']) }}" 
-                   class="px-4 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2 {{ $tab === 'decisions' ? 'bg-[#14532d] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white' }}">
+                   class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap {{ $tab === 'decisions' ? 'bg-[#14532d] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white' }}">
                     <span>الشؤون القانونية</span>
-                    <span class="text-xs px-2 py-0.5 rounded font-mono font-bold {{ $tab === 'decisions' ? 'bg-[#052e16] text-white' : 'bg-slate-200 text-slate-700' }}">
+                    <span class="text-[11px] px-1.5 py-0.5 rounded font-mono font-bold {{ $tab === 'decisions' ? 'bg-[#052e16] text-white' : 'bg-slate-200 text-slate-700' }}">
                         {{ $decisions->total() }}
                     </span>
                 </a>
                 <a href="{{ route('decisions.index', ['tab' => 'absences']) }}" 
-                   class="px-4 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2 {{ $tab === 'absences' ? 'bg-[#14532d] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white' }}">
+                   class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap {{ $tab === 'absences' ? 'bg-[#14532d] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white' }}">
                     <span>الإجازات والتفرغ</span>
-                    <span class="text-xs px-2 py-0.5 rounded font-mono font-bold {{ $tab === 'absences' ? 'bg-[#052e16] text-white' : 'bg-slate-200 text-slate-700' }}">
+                    <span class="text-[11px] px-1.5 py-0.5 rounded font-mono font-bold {{ $tab === 'absences' ? 'bg-[#052e16] text-white' : 'bg-slate-200 text-slate-700' }}">
                         {{ $absences->total() }}
                     </span>
                 </a>
             </div>
 
-            <!-- خط فاصل رأسي -->
-            <div class="h-8 w-px bg-slate-200 shrink-0"></div>
-
             <!-- نموذج البحث والتصفية المباشر -->
             @if($tab === 'decisions')
-                <form method="GET" action="{{ route('decisions.index') }}" class="flex items-center gap-2.5 flex-1 min-w-0">
+                <form method="GET" action="{{ route('decisions.index') }}" class="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
                     <input type="hidden" name="tab" value="decisions">
                     
-                    <!-- حقل البحث الموسع المريح -->
-                    <div class="relative w-80 md:w-96 lg:w-[420px] shrink-0">
-                        <input type="text" name="search" value="{{ request('search') }}" placeholder="بحث برقم القرار، الموضوع، أو اسم الكادر..." 
-                               class="w-full bg-slate-50/70 border border-slate-200 px-4 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#14532d] focus:bg-white pr-10 font-medium rounded-xl shadow-2xs transition">
-                        <i class="fa-solid fa-search absolute right-3.5 top-3.5 text-slate-400 text-sm"></i>
+                    <!-- حقل البحث المرن -->
+                    <div class="relative flex-1 min-w-[180px] max-w-xs">
+                        <input type="text" name="search" value="{{ request('search') }}" placeholder="بحث برقم القرار، الموضوع، أو الكادر..." 
+                               class="w-full bg-slate-50/70 border border-slate-200 px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#14532d] focus:bg-white pr-8 font-medium rounded-xl shadow-2xs transition">
+                        <i class="fa-solid fa-search absolute right-3 top-2.5 text-slate-400 text-xs"></i>
                     </div>
 
                     <!-- نوع القرار الأساسي -->
-                    <div class="w-48 md:w-52 shrink-0">
-                        <select name="type_id" class="w-full bg-slate-50/70 border border-slate-200 px-3.5 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-[#14532d] focus:bg-white font-medium rounded-xl shadow-2xs transition">
-                            <option value="">-- كافة أنواع القرارات --</option>
+                    <div class="w-40 shrink-0">
+                        <select name="type_id" class="w-full bg-slate-50/70 border border-slate-200 px-2.5 py-2 text-xs text-slate-700 focus:outline-none focus:border-[#14532d] focus:bg-white font-medium rounded-xl shadow-2xs transition">
+                            <option value="">-- كافة الأنواع --</option>
                             @foreach($decisionTypes as $dt)
                                 <option value="{{ $dt->decision_type_id }}" {{ request('type_id') == $dt->decision_type_id ? 'selected' : '' }}>
                                     {{ $dt->type_name_ar }}
@@ -57,9 +54,9 @@
                     </div>
 
                     <!-- تصفية السنة -->
-                    <div class="w-28 shrink-0">
-                        <select name="year" class="w-full bg-slate-50/70 border border-slate-200 px-3 py-2.5 text-sm font-mono text-slate-700 focus:outline-none focus:border-[#14532d] focus:bg-white font-bold rounded-xl shadow-2xs transition">
-                            <option value="">كل السنوات</option>
+                    <div class="w-24 shrink-0">
+                        <select name="year" class="w-full bg-slate-50/70 border border-slate-200 px-2.5 py-2 text-xs font-mono text-slate-700 focus:outline-none focus:border-[#14532d] focus:bg-white font-bold rounded-xl shadow-2xs transition">
+                            <option value="">السنوات</option>
                             @foreach($availableYears ?? [date('Y')] as $yr)
                                 <option value="{{ $yr }}" {{ request('year') == $yr ? 'selected' : '' }}>{{ $yr }}</option>
                             @endforeach
@@ -67,36 +64,36 @@
                     </div>
 
                     <!-- أزرار التصفية -->
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button type="submit" class="bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2.5 px-4 rounded-xl text-sm transition flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap">
-                            <i class="fa-solid fa-filter text-xs"></i> بحث
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="submit" class="bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2 px-3.5 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap">
+                            <i class="fa-solid fa-filter text-[11px]"></i> بحث
                         </button>
                         @if(request()->anyFilled(['search', 'type_id', 'year']))
-                            <a href="{{ route('decisions.index', ['tab' => 'decisions']) }}" class="bg-white hover:bg-slate-100 text-slate-600 font-bold py-2.5 px-3 rounded-xl text-sm transition border border-slate-200 text-center shrink-0 shadow-2xs" title="إلغاء التصفية">
-                                <i class="fa-solid fa-rotate-left text-xs"></i>
+                            <a href="{{ route('decisions.index', ['tab' => 'decisions']) }}" class="bg-white hover:bg-slate-100 text-slate-600 font-bold py-2 px-2.5 rounded-xl text-xs transition border border-slate-200 text-center shrink-0 shadow-2xs" title="إلغاء التصفية">
+                                <i class="fa-solid fa-rotate-left text-[11px]"></i>
                             </a>
                         @endif
                     </div>
                 </form>
             @else
-                <form method="GET" action="{{ route('decisions.index') }}" class="flex items-center gap-2.5 flex-1 min-w-0">
+                <form method="GET" action="{{ route('decisions.index') }}" class="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
                     <input type="hidden" name="tab" value="absences">
                     
-                    <!-- حقل البحث الموسع -->
-                    <div class="relative w-80 md:w-96 lg:w-[420px] shrink-0">
+                    <!-- حقل البحث المرن -->
+                    <div class="relative flex-1 min-w-[180px] max-w-sm">
                         <input type="text" name="search_abs" value="{{ request('search_abs') }}" placeholder="بحث باسم الكادر، الرقم الوظيفي، أو الجهة..." 
-                               class="w-full bg-slate-50/70 border border-slate-200 px-4 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#14532d] focus:bg-white pr-10 font-medium rounded-xl shadow-2xs transition">
-                        <i class="fa-solid fa-search absolute right-3.5 top-3.5 text-slate-400 text-sm"></i>
+                               class="w-full bg-slate-50/70 border border-slate-200 px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#14532d] focus:bg-white pr-8 font-medium rounded-xl shadow-2xs transition">
+                        <i class="fa-solid fa-search absolute right-3 top-2.5 text-slate-400 text-xs"></i>
                     </div>
 
                     <!-- أزرار التصفية -->
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button type="submit" class="bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2.5 px-4 rounded-xl text-sm transition flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap">
-                            <i class="fa-solid fa-filter text-xs"></i> بحث
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="submit" class="bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2 px-3.5 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap">
+                            <i class="fa-solid fa-filter text-[11px]"></i> بحث
                         </button>
                         @if(request()->filled('search_abs'))
-                            <a href="{{ route('decisions.index', ['tab' => 'absences']) }}" class="bg-white hover:bg-slate-100 text-slate-600 font-bold py-2.5 px-3 rounded-xl text-sm transition border border-slate-200 text-center shrink-0 shadow-2xs" title="إلغاء التصفية">
-                                <i class="fa-solid fa-rotate-left text-xs"></i>
+                            <a href="{{ route('decisions.index', ['tab' => 'absences']) }}" class="bg-white hover:bg-slate-100 text-slate-600 font-bold py-2 px-2.5 rounded-xl text-xs transition border border-slate-200 text-center shrink-0 shadow-2xs" title="إلغاء التصفية">
+                                <i class="fa-solid fa-rotate-left text-[11px]"></i>
                             </a>
                         @endif
                     </div>
@@ -107,16 +104,16 @@
 
         <!-- زر الإضافة والتسجيل المكتبي -->
         @if(\App\Services\PermissionService::hasPerm('decisions.create'))
-        <div class="flex items-center gap-2.5 shrink-0">
+        <div class="flex items-center gap-2 shrink-0">
             @if($tab === 'decisions')
                 <button onclick="document.getElementById('newDecisionModal').classList.remove('hidden')" 
-                        class="bg-[#14532d] hover:bg-[#166534] text-white font-bold px-5 py-2.5 rounded-xl text-sm transition flex items-center gap-2 shadow-xs cursor-pointer shrink-0">
-                    <i class="fa-solid fa-plus text-xs"></i> إصدار قرار
+                        class="bg-[#14532d] hover:bg-[#166534] text-white font-bold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0 whitespace-nowrap">
+                    <i class="fa-solid fa-plus text-[11px]"></i> إصدار قرار
                 </button>
             @else
                 <button onclick="document.getElementById('newAbsenceModal').classList.remove('hidden')" 
-                        class="bg-[#14532d] hover:bg-[#166534] text-white font-bold px-5 py-2.5 rounded-xl text-sm transition flex items-center gap-2 shadow-xs cursor-pointer shrink-0">
-                    <i class="fa-solid fa-plus text-xs"></i> تقييد تفرغ / إجازة
+                        class="bg-[#14532d] hover:bg-[#166534] text-white font-bold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0 whitespace-nowrap">
+                    <i class="fa-solid fa-plus text-[11px]"></i> تقييد تفرغ / إجازة
                 </button>
             @endif
         </div>
