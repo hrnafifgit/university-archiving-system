@@ -16,20 +16,20 @@
 <body class="bg-[#eaedf0] min-h-screen flex items-center justify-center p-3 select-none">
 
     <!-- بطاقة الدخول المدمجة النظيفة والخالية من أي حشو -->
-    <div class="w-full max-w-[360px] bg-white border border-slate-300 border-t-3 border-t-gold shadow-lg rounded-lg overflow-hidden">
+    <div class="w-full max-w-[380px] sm:max-w-[430px] md:max-w-[460px] bg-white border border-slate-300 border-t-3 border-t-gold shadow-lg rounded-lg overflow-hidden">
         
         <!-- الشعار والهوية المقتضبة -->
-        <div class="pt-5 pb-3 text-center bg-slate-50/60 border-b border-slate-100">
-            <x-university-logo class="w-14 h-14 mx-auto mb-1.5 p-0.5 rounded-full border border-gold/70 shadow-2xs bg-white" fallbackSize="text-2xl text-primary" />
-            <h1 class="text-sm font-black text-primary">جامعة إب</h1>
-            <h2 class="text-[11px] font-bold text-slate-500 mt-0.5">نظام إدارة وأرشفة الكادر</h2>
+        <div class="pt-6 pb-4 text-center bg-white border-b border-slate-100">
+            <x-university-logo class="h-16 w-auto max-w-[240px] mx-auto mb-2" imgClass="h-full w-auto object-contain" fallbackSize="text-2xl text-primary" />
+            <h1 class="text-base font-black text-primary">جامعة إب</h1>
+            <h2 class="text-xs font-bold text-slate-500 mt-0.5">نظام إدارة وأرشفة الكادر</h2>
         </div>
 
         <!-- إشعارات عائمة لا تؤثر على تخطيط البطاقة -->
         <x-flash-messages top="top-4" />
 
         <!-- النموذج المباشر عبر الأيقونات -->
-        <form method="POST" action="{{ route('login.post') }}" class="p-5 space-y-3">
+        <form method="POST" action="{{ route('login.post') }}" class="p-5 sm:p-6 md:p-7 space-y-3.5">
             @csrf
 
             <!-- اسم المستخدم مع أيقونة معبرة -->

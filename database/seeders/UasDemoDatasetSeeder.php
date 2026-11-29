@@ -769,7 +769,7 @@ class UasDemoDatasetSeeder extends Seeder
                 'data_domain' => 'all',
                 'unit_id' => $units['ENG_D1']->organizational_unit_id,
                 'employee_id' => null,
-                'direct_permissions' => ['manage_master_data'],
+                'direct_permissions' => ['master_data.view', 'master_data.create', 'master_data.update'],
             ],
         ];
 

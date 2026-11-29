@@ -1236,7 +1236,7 @@ class EmployeeOperationsController extends Controller
         $user = $this->currentUser();
 
         if ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin() && $user->employee_id !== $employee->employee_id) {
-            if (! $user->hasPermission('manage_archive') && ! $user->hasPermission('manage_employees') && ! $user->hasPermission('view_reports')) {
+            if (! $user->hasPermission('archive.view|employees.export|reports.view')) {
                 abort(403, 'غير مصرح لك بتنزيل حزمة وثائق الأرشيف.');
             }
         }

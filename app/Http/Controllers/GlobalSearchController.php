@@ -35,9 +35,9 @@ class GlobalSearchController extends Controller
         }
 
         $isGlobalPrivileged = $user->canViewConfidentialDocuments();
-        $canManageEmployees = $user->isSuperAdmin() || $user->hasPermission('manage_employees') || $user->isSelfOnly();
-        $canManageDecisions = $user->isSuperAdmin() || $user->hasPermission('manage_decisions');
-        $canArchive = $user->isSuperAdmin() || $user->hasPermission('manage_archive') || $user->isSelfOnly();
+        $canManageEmployees = $user->isSuperAdmin() || $user->hasPermission('employees.view|employees.create|employees.update') || $user->isSelfOnly();
+        $canManageDecisions = $user->isSuperAdmin() || $user->hasPermission('decisions.view|decisions.create|decisions.update');
+        $canArchive = $user->isSuperAdmin() || $user->hasPermission('archive.view|archive.create|archive.update') || $user->isSelfOnly();
 
         // 1. الكوادر
         $employees = Employee::visibleTo($user)
@@ -62,7 +62,7 @@ class GlobalSearchController extends Controller
 
         // 2. القرارات الإدارية
         $decisions = [];
-        if ($canManageDecisions || $user->hasPermission('view_reports') || $user->isSelfOnly()) {
+        if ($canManageDecisions || $user->hasPermission('reports.view') || $user->isSelfOnly()) {
             $decisions = EmployeeDecision::visibleTo($user)
                 ->with(['type', 'employee'])
                 ->where(function ($sub) use ($raw) {

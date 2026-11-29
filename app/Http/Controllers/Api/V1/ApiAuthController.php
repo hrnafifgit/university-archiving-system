@@ -50,10 +50,10 @@ class ApiAuthController extends Controller
 
         $requestedAbility = strtolower(trim((string) $request->input('abilities', '')));
         $canWrite = $user->isSuperAdmin()
-            || $user->hasPermission('manage_employees')
-            || $user->hasPermission('manage_change_requests')
-            || $user->hasPermission('manage_decisions')
-            || $user->hasPermission('manage_archive');
+            || $user->hasPermission('employees.create|employees.update')
+            || $user->hasPermission('change_requests.create')
+            || $user->hasPermission('decisions.create|decisions.update')
+            || $user->hasPermission('archive.create|archive.update');
 
         if ($requestedAbility === 'read') {
             $abilities = 'read';

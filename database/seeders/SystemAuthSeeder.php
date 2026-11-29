@@ -88,23 +88,27 @@ class SystemAuthSeeder extends Seeder
             }
         }
 
-        // 2. تعريف الصلاحيات الوظيفية الدقيقة (الشاشة + العملية + الرمز)
+        // 2. تعريف الصلاحيات الوظيفية الدقيقة (الشاشة × الإجراء)
+        $validCodes = array_keys(StaffConstants::PERMISSION_METADATA);
+        DB::table('app_permissions')->whereNotIn('permission_code', $validCodes)->delete();
+
         foreach (StaffConstants::PERMISSION_METADATA as $code => $meta) {
             $existing = DB::table('app_permissions')->where('permission_code', $code)->first();
+            $payload = [
+                'screen_key' => $meta['screen_key'] ?? null,
+                'action_key' => $meta['action_key'] ?? null,
+                'sort_order' => $meta['sort_order'] ?? 0,
+                'screen_name' => $meta['screen_name'],
+                'operation_name' => $meta['operation_name'],
+                'description' => $meta['description'],
+            ];
             if ($existing) {
-                DB::table('app_permissions')->where('permission_id', $existing->permission_id)->update([
-                    'screen_name' => $meta['screen_name'],
-                    'operation_name' => $meta['operation_name'],
-                    'description' => $meta['description'],
-                ]);
+                DB::table('app_permissions')->where('permission_id', $existing->permission_id)->update($payload);
             } else {
-                DB::table('app_permissions')->insert([
+                DB::table('app_permissions')->insert(array_merge([
                     'permission_id' => Str::uuid()->toString(),
                     'permission_code' => $code,
-                    'screen_name' => $meta['screen_name'],
-                    'operation_name' => $meta['operation_name'],
-                    'description' => $meta['description'],
-                ]);
+                ], $payload));
             }
         }
 

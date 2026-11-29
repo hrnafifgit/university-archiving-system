@@ -48,8 +48,28 @@ class UserController extends Controller
 
         $users = $query->latest('created_at')->paginate(20)->withQueryString();
 
-        $roles = AppRole::with('permissions')->get();
-        $permissions = AppPermission::orderBy('screen_name')->orderBy('operation_name')->get();
+        $roles = AppRole::with('permissions')
+            ->withCount('users')
+            ->orderBy('role_name')
+            ->get();
+        $permissions = AppPermission::orderBy('sort_order')->orderBy('screen_name')->orderBy('operation_name')->get();
+        $allUsersForMatrix = AppUser::with([
+            'roles.permissions',
+            'directPermissions',
+            'employee:employee_id,full_name_ar,employee_number',
+        ])->orderBy('username')->get();
+
+        $activeTab = $request->get('tab') === 'matrix' ? 'matrix' : 'users';
+        $matrixMode = $request->get('mode') === 'users' ? 'users' : 'roles';
+        $selectedRoleId = $request->get('role_id');
+        if (! $selectedRoleId || ! $roles->contains('role_id', $selectedRoleId)) {
+            $selectedRoleId = $roles->first()?->role_id;
+        }
+        $selectedUserId = $request->get('user_id');
+        if (! $selectedUserId || ! $allUsersForMatrix->contains('user_id', $selectedUserId)) {
+            $selectedUserId = $allUsersForMatrix->first()?->user_id;
+        }
+
         $units = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration', 'department'])
             ->orderBy('unit_name_ar')
             ->get();
@@ -68,6 +88,11 @@ class UserController extends Controller
             'users',
             'roles',
             'permissions',
+            'allUsersForMatrix',
+            'activeTab',
+            'matrixMode',
+            'selectedRoleId',
+            'selectedUserId',
             'units',
             'employees',
             'stats'
@@ -237,6 +262,12 @@ class UserController extends Controller
             'direct_permissions_count' => count($permissionIds),
         ]);
 
+        if ($request->input('redirect_tab') === 'matrix') {
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $user->user_id])
+                ->with('success', "تم تحديث الصلاحيات الاستثنائية للمستخدم [{$user->username}] بنجاح.");
+        }
+
         return back()->with('success', "تم تحديث الصلاحيات الاستثنائية للمستخدم [{$user->username}] بنجاح.");
     }
 
@@ -318,7 +349,137 @@ class UserController extends Controller
             'permissions_count' => count($permissionIds),
         ]);
 
-        return back()->with('success', "تم تحديث مصفوفة الصلاحيات للدور [{$role->role_name}] بنجاح.");
+        return redirect()
+            ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+            ->with('success', "تم تحديث مصفوفة الصلاحيات للدور [{$role->role_name}] بنجاح.");
+    }
+
+    public function storeRole(Request $request)
+    {
+        $validated = $request->validate([
+            'role_name' => 'required|string|max:100|unique:app_roles,role_name',
+            'role_code' => 'required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code',
+            'description' => 'nullable|string|max:500',
+            'copy_from_role_id' => 'nullable|exists:app_roles,role_id',
+        ], [
+            'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
+        ]);
+
+        $roleCode = strtoupper(trim($validated['role_code']));
+        if (AppRole::where('role_code', $roleCode)->exists()) {
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
+                ->withInput()
+                ->withErrors(['role_code' => 'رمز الدور مستخدم مسبقاً.']);
+        }
+
+        DB::beginTransaction();
+        try {
+            $role = AppRole::create([
+                'role_name' => trim($validated['role_name']),
+                'role_code' => $roleCode,
+                'description' => $validated['description'] ? trim($validated['description']) : null,
+            ]);
+
+            if (! empty($validated['copy_from_role_id'])) {
+                $sourceRole = AppRole::with('permissions')->find($validated['copy_from_role_id']);
+                if ($sourceRole) {
+                    $role->permissions()->sync($sourceRole->permissions->pluck('permission_id')->all());
+                }
+            }
+
+            AuditLogService::log('CREATE_APP_ROLE', 'app_roles', $role->role_id, null, [
+                'role_code' => $role->role_code,
+                'role_name' => $role->role_name,
+            ]);
+
+            DB::commit();
+
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+                ->with('success', "تم إنشاء الدور [{$role->role_name}] بنجاح. يمكنك الآن تحديد صلاحياته في المصفوفة.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
+                ->with('error', 'حدث خطأ أثناء إنشاء الدور: '.$e->getMessage());
+        }
+    }
+
+    public function updateRole(Request $request, string $roleId)
+    {
+        $role = AppRole::findOrFail($roleId);
+
+        $validated = $request->validate([
+            'role_name' => "required|string|max:100|unique:app_roles,role_name,{$role->role_id},role_id",
+            'role_code' => "required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code,{$role->role_id},role_id",
+            'description' => 'nullable|string|max:500',
+        ], [
+            'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
+        ]);
+
+        $newCode = strtoupper(trim($validated['role_code']));
+        if ($role->role_code === 'SUPER_ADMIN' && $newCode !== 'SUPER_ADMIN') {
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+                ->with('error', 'لا يمكن تغيير رمز الدور الأساسي للنظام (SUPER_ADMIN).');
+        }
+
+        $role->update([
+            'role_name' => trim($validated['role_name']),
+            'role_code' => $newCode,
+            'description' => $validated['description'] ? trim($validated['description']) : null,
+        ]);
+
+        AuditLogService::log('UPDATE_APP_ROLE', 'app_roles', $role->role_id, null, [
+            'role_code' => $role->role_code,
+            'role_name' => $role->role_name,
+        ]);
+
+        return redirect()
+            ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+            ->with('success', "تم تحديث بيانات الدور [{$role->role_name}] بنجاح.");
+    }
+
+    public function destroyRole(string $roleId)
+    {
+        $role = AppRole::withCount('users')->findOrFail($roleId);
+
+        if ($role->role_code === 'SUPER_ADMIN') {
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+                ->with('error', 'لا يمكن حذف دور مدير النظام الأساسي (SUPER_ADMIN).');
+        }
+
+        if ($role->users_count > 0) {
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+                ->with('error', "لا يمكن حذف الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.");
+        }
+
+        DB::beginTransaction();
+        try {
+            $roleName = $role->role_name;
+            $role->permissions()->detach();
+            $role->delete();
+
+            AuditLogService::log('DELETE_APP_ROLE', 'app_roles', $roleId, null, [
+                'role_name' => $roleName,
+            ]);
+
+            DB::commit();
+
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
+                ->with('success', "تم حذف الدور [{$roleName}] بنجاح.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return redirect()
+                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $roleId])
+                ->with('error', 'حدث خطأ أثناء حذف الدور: '.$e->getMessage());
+        }
     }
 
     /**

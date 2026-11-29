@@ -73,7 +73,7 @@ class OperationalAlertService
                     'employee_id' => $emp->employee_id,
                     'unit_ids' => $unitIds,
                     'eligible_domains' => $this->eligibleDomainsForEmployee($emp),
-                    'required_any_permission' => ['manage_employees'],
+                    'required_any_permission' => ['employees.view', 'employees.update'],
                     'allow_employee_self' => true,
                 ];
             }
@@ -128,7 +128,7 @@ class OperationalAlertService
                     'employee_id' => $emp->employee_id,
                     'unit_ids' => $unitIds,
                     'eligible_domains' => $this->eligibleDomainsForEmployee($emp),
-                    'required_any_permission' => ['manage_decisions', 'manage_employees'],
+                    'required_any_permission' => ['decisions.view', 'decisions.update', 'employees.update'],
                     'allow_employee_self' => true,
                 ];
             }
@@ -182,7 +182,7 @@ class OperationalAlertService
                     'current_stage' => $currentStage,
                     'competent_authority' => $cr->competent_authority,
                     'requested_by_user_id' => $cr->requested_by_user_id,
-                    'required_any_permission' => ['approve_change_requests'],
+                    'required_any_permission' => ['change_requests.approve'],
                     'allow_employee_self' => false,
                 ];
             }
@@ -204,7 +204,7 @@ class OperationalAlertService
                     'url' => route('employees.index', [], false),
                     'employee_id' => null,
                     'unit_ids' => null,
-                    'required_any_permission' => ['manage_employees'],
+                    'required_any_permission' => ['employees.view', 'employees.update'],
                     'allow_employee_self' => false,
                 ];
             }
@@ -221,7 +221,7 @@ class OperationalAlertService
                     'url' => route('maintenance.backups.index', [], false),
                     'employee_id' => null,
                     'unit_ids' => null,
-                    'required_any_permission' => ['manage_users'],
+                    'required_any_permission' => ['audit_logs.view'],
                     'allow_employee_self' => false,
                 ];
             }
@@ -236,7 +236,7 @@ class OperationalAlertService
                     'url' => route('maintenance.backups.index', [], false),
                     'employee_id' => null,
                     'unit_ids' => null,
-                    'required_any_permission' => ['manage_users'],
+                    'required_any_permission' => ['audit_logs.view'],
                     'allow_employee_self' => false,
                 ];
             }
@@ -368,7 +368,7 @@ class OperationalAlertService
 
         // التنبيهات الشاملة على مستوى النظام أو كشوف الرواتب لا تظهر إلا للإدارات الجامعية أو مدراء المستخدمين
         if ($item['unit_ids'] === null) {
-            return $isGlobalPrivileged || $user->hasPermission('manage_users');
+            return $isGlobalPrivileged || $user->hasPermission('users.view|audit_logs.view');
         }
 
         if ($isGlobalPrivileged) {

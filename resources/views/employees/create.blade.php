@@ -11,7 +11,7 @@
 
     $canApproveDirect = session('logged_scope_level') === 'system'
         || session('logged_role_code') === 'SUPER_ADMIN'
-        || in_array('approve_change_requests', session('logged_permissions', []));
+        || in_array('change_requests.approve', session('logged_permissions', []));
     $defaultApproval = $canApproveDirect ? 'approved' : 'pending';
     $inputCls = 'w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-800 focus:border-primary focus:outline-none';
     $labelCls = 'block text-[11px] font-bold text-slate-600 mb-0.5 truncate';

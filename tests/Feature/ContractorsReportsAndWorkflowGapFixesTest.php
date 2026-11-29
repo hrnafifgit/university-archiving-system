@@ -158,10 +158,10 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         $org = $this->createOrgHierarchy();
         $suffix = Str::upper(Str::random(4));
 
-        // 1. مدخل بيانات الكلية (COLLEGE_DATA_ENTRY) لا يملك approve_change_requests
+        // 1. مدخل بيانات الكلية (COLLEGE_DATA_ENTRY) لا يملك change_requests.approve أو employees.delete
         $entryUser = $this->createScopedUser('faculty', 'COLLEGE_DATA_ENTRY', $org['facultyA']->organizational_unit_id);
-        $this->assertFalse($entryUser->hasPermission('approve_change_requests'));
-        $this->assertFalse($entryUser->hasPermission('delete_employees'));
+        $this->assertFalse($entryUser->hasPermission('change_requests.approve'));
+        $this->assertFalse($entryUser->hasPermission('employees.delete'));
 
         $this->actingAsAppUser($entryUser);
         $this->post(route('employees.store'), [

@@ -118,6 +118,76 @@ class ChangeRequest extends Model
         return \App\Services\WorkflowService::levelLabel($stage, $this->competent_authority);
     }
 
+    /**
+     * ملخص مختصر ومباشر يوضح الإجراء أو التعديل المطلوب دون حشو أو تكرار.
+     */
+    public function getActionSummaryAttribute(): string
+    {
+        $requested = (array) $this->requested_values;
+
+        if ($this->request_type === 'document_attachment') {
+            $docTitle = $requested['document_title'] ?? $requested['title'] ?? null;
+            return $docTitle ? 'إرفاق: ' . $docTitle : ($this->notes ?: 'إرفاق وثيقة جديدة');
+        }
+
+        if ($this->request_type === 'accreditation') {
+            return $this->notes ?: 'إدراج كادر جديد في السجل الرسمي';
+        }
+
+        $changes = $this->formatted_changes;
+        if (count($changes) === 1) {
+            $first = $changes[0];
+            $val = mb_strlen($first['new']) > 35 ? mb_substr($first['new'], 0, 35) . '…' : $first['new'];
+            return $first['label'] . ': ' . $val;
+        }
+
+        if (count($changes) > 1) {
+            $labels = array_column(array_slice($changes, 0, 3), 'label');
+            $extra = count($changes) - count($labels);
+            $summary = implode('، ', $labels);
+            return $extra > 0 ? "{$summary} (+{$extra})" : $summary;
+        }
+
+        return $this->notes ?: $this->request_type_label;
+    }
+
+    /**
+     * قائمة منظمة بالتغييرات المطلوبة مع القيمة السابقة والقيمة الجديدة بصيغة مقروءة.
+     *
+     * @return array<int, array{field: string, label: string, old: string, new: string}>
+     */
+    public function getFormattedChangesAttribute(): array
+    {
+        $requested = (array) $this->requested_values;
+        $old = (array) $this->old_values;
+
+        $formatVal = static function ($val): string {
+            if (is_bool($val)) {
+                return $val ? 'نعم' : 'لا';
+            }
+            if (is_array($val)) {
+                return json_encode($val, JSON_UNESCAPED_UNICODE) ?: '—';
+            }
+            if ($val === null || $val === '') {
+                return '—';
+            }
+
+            return (string) $val;
+        };
+
+        $rows = [];
+        foreach ($requested as $key => $newVal) {
+            $rows[] = [
+                'field' => (string) $key,
+                'label' => \App\Support\StaffConstants::fieldLabel((string) $key),
+                'old' => array_key_exists($key, $old) ? $formatVal($old[$key]) : '—',
+                'new' => $formatVal($newVal),
+            ];
+        }
+
+        return $rows;
+    }
+
     public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, ?AppUser $user): \Illuminate\Database\Eloquent\Builder
     {
         if (! $user) {

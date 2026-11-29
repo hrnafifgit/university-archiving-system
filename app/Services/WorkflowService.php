@@ -665,7 +665,7 @@ class WorkflowService
             return ['dept', 'faculty', 'university', 'system'];
         }
 
-        if (! $user->hasPermission('approve_change_requests')) {
+        if (! $user->hasPermission('change_requests.approve')) {
             return [];
         }
 
@@ -687,7 +687,7 @@ class WorkflowService
             return 'system';
         }
 
-        if (! $user->hasPermission('approve_change_requests')) {
+        if (! $user->hasPermission('change_requests.approve')) {
             return null;
         }
 
@@ -751,7 +751,7 @@ class WorkflowService
             ->where('is_active', true)
             ->whereIn('scope_level', ['department', 'faculty', 'university'])
             ->get()
-            ->filter(fn (AppUser $u) => $u->hasPermission('approve_change_requests'))
+            ->filter(fn (AppUser $u) => $u->hasPermission('change_requests.approve'))
             ->values();
     }
 
@@ -812,7 +812,7 @@ class WorkflowService
         $cr->loadMissing(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals']);
         $requester = $cr->requestedBy;
         $reqScope = $requester?->scope_level ?? 'faculty';
-        $reqCanApprove = $requester ? $requester->hasPermission('approve_change_requests') : false;
+        $reqCanApprove = $requester ? $requester->hasPermission('change_requests.approve') : false;
 
         $recordedLevels = $cr->approvals->pluck('approval_level')->unique()->all();
         $pool = $candidates ?? self::activeApproverCandidates();

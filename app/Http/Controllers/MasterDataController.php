@@ -28,6 +28,7 @@ use App\Models\University;
 use App\Services\AuditLogService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class MasterDataController extends Controller
 {
@@ -89,6 +90,35 @@ class MasterDataController extends Controller
         }
         $faculties = $facultiesQuery->get();
 
+        $docCountsByUnit = Document::query()
+            ->join('employee_organizational_units as eua', function ($join) {
+                $join->on('documents.employee_id', '=', 'eua.employee_id')
+                    ->where('eua.is_primary_unit', true)
+                    ->whereNull('eua.end_date');
+            })
+            ->selectRaw('eua.organizational_unit_id, COUNT(DISTINCT documents.document_id) as docs_count')
+            ->groupBy('eua.organizational_unit_id')
+            ->pluck('docs_count', 'organizational_unit_id');
+
+        $staffStatsByUnit = DB::table('employee_organizational_units as eua')
+            ->join('employees as e', 'e.employee_id', '=', 'eua.employee_id')
+            ->leftJoin('academic_staff as ac', 'ac.employee_id', '=', 'e.employee_id')
+            ->leftJoin('administrative_staff as ad', 'ad.employee_id', '=', 'e.employee_id')
+            ->leftJoin('hourly_contractors as hc', 'hc.employee_id', '=', 'e.employee_id')
+            ->where('eua.is_primary_unit', true)
+            ->whereNull('eua.end_date')
+            ->where('e.is_active_record', true)
+            ->selectRaw('
+                eua.organizational_unit_id,
+                COUNT(DISTINCT e.employee_id) as active_total,
+                COUNT(DISTINCT ac.employee_id) as academic_count,
+                COUNT(DISTINCT ad.employee_id) as admin_count,
+                COUNT(DISTINCT hc.employee_id) as contractor_count
+            ')
+            ->groupBy('eua.organizational_unit_id')
+            ->get()
+            ->keyBy('organizational_unit_id');
+
         $allParentUnits = OrganizationalUnit::orderBy('unit_name_ar')->get();
 
         $ranks = AcademicRank::orderBy('rank_order')->get();
@@ -114,6 +144,8 @@ class MasterDataController extends Controller
             'tab',
             'rootUniv',
             'faculties',
+            'docCountsByUnit',
+            'staffStatsByUnit',
             'allParentUnits',
             'ranks',
             'grades',

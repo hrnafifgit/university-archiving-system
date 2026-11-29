@@ -64,21 +64,27 @@
 
         @if(!empty($integrityReport))
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div class="bg-slate-50 border border-slate-200 rounded p-2 px-2.5">
+                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
                     <div class="text-slate-500 text-[11px]">الإصدارات</div>
                     <div class="font-mono font-black text-base text-slate-900">{{ number_format($integrityReport['total_versions']) }}</div>
                 </div>
-                <div class="bg-emerald-50/70 border border-emerald-200 rounded p-2 px-2.5">
-                    <div class="text-emerald-700 text-[11px]">سليمة</div>
-                    <div class="font-mono font-black text-base text-emerald-800">{{ number_format($integrityReport['healthy_count']) }}</div>
+                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
+                    <div class="text-slate-500 text-[11px] flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span> سليمة
+                    </div>
+                    <div class="font-mono font-black text-base text-primary">{{ number_format($integrityReport['healthy_count']) }}</div>
                 </div>
-                <div class="bg-amber-50/70 border border-amber-200 rounded p-2 px-2.5">
-                    <div class="text-amber-800 text-[11px]">مفقودة</div>
-                    <div class="font-mono font-black text-base text-amber-900">{{ number_format($integrityReport['missing_count']) }}</div>
+                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
+                    <div class="text-slate-500 text-[11px] flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full {{ ($integrityReport['missing_count'] ?? 0) > 0 ? 'bg-amber-500' : 'bg-slate-300' }} inline-block"></span> مفقودة
+                    </div>
+                    <div class="font-mono font-black text-base {{ ($integrityReport['missing_count'] ?? 0) > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ number_format($integrityReport['missing_count']) }}</div>
                 </div>
-                <div class="bg-rose-50/70 border border-rose-200 rounded p-2 px-2.5">
-                    <div class="text-rose-800 text-[11px]">تضارب SHA-256</div>
-                    <div class="font-mono font-black text-base text-rose-900">{{ number_format($integrityReport['mismatch_count']) }}</div>
+                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
+                    <div class="text-slate-500 text-[11px] flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full {{ ($integrityReport['mismatch_count'] ?? 0) > 0 ? 'bg-rose-500' : 'bg-slate-300' }} inline-block"></span> تضارب SHA-256
+                    </div>
+                    <div class="font-mono font-black text-base {{ ($integrityReport['mismatch_count'] ?? 0) > 0 ? 'text-rose-700' : 'text-slate-400' }}">{{ number_format($integrityReport['mismatch_count']) }}</div>
                 </div>
             </div>
 

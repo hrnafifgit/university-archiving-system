@@ -175,7 +175,7 @@ class AuditAndSecurityFixesTest extends TestCase
         $cr = $latestTwo[0];
 
         $selfApprover = $this->createScopedUser('self', 'EMPLOYEE_SELF', $org['deptA1']->organizational_unit_id, $empA);
-        $approvePerm = AppPermission::where('permission_code', 'approve_change_requests')->firstOrFail();
+        $approvePerm = AppPermission::where('permission_code', 'change_requests.approve')->firstOrFail();
         $selfApprover->directPermissions()->sync([$approvePerm->permission_id]);
 
         $this->actingAsAppUser($selfApprover);

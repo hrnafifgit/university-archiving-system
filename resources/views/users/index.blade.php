@@ -3,69 +3,173 @@
 @section('title', 'جامعة إب - إدارة المستخدمين والصلاحيات الهرمية')
 
 @section('content')
-<div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
+@php
+    $activeRole = $roles->firstWhere('role_id', $selectedRoleId) ?? $roles->first();
+    $activeMatrixUser = $allUsersForMatrix->firstWhere('user_id', $selectedUserId) ?? $allUsersForMatrix->first();
+@endphp
+<div id="users-workspace" class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
 
-    <!-- 1. شريط البحث والعمليات -->
+    <!-- شريط واحد موحد: التبويبات + أدوات التبويب النشط -->
     <div class="bg-white border border-slate-200 p-2 px-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
 
-        <form method="GET" action="{{ route('users.index') }}" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 min-w-0 text-xs flex-wrap">
-            <div class="relative w-full sm:w-56 shrink-0">
-                <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                       placeholder="بحث باسم المستخدم أو الكادر..."
-                       class="w-full bg-slate-50 border border-slate-300 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-8 font-medium rounded-md shadow-2xs">
-                <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0 text-xs">
+            <!-- التبويبات الرئيسية (تبديل فوري للجزء المحدد دون إعادة تحميل الصفحة) -->
+            <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 shrink-0">
+                <button type="button" id="tab-btn-users" onclick="switchUsersTab('users')"
+                        class="px-2.5 py-1 rounded text-xs font-bold transition flex items-center gap-1.5 cursor-pointer {{ $activeTab === 'users' ? 'bg-primary text-white shadow-xs' : 'text-slate-700 hover:text-slate-900' }}">
+                    <i class="fa-solid fa-users text-[11px]"></i>
+                    <span>المستخدمون</span>
+                </button>
+                <button type="button" id="tab-btn-matrix" onclick="switchUsersTab('matrix')"
+                        class="px-2.5 py-1 rounded text-xs font-bold transition flex items-center gap-1.5 cursor-pointer {{ $activeTab === 'matrix' ? 'bg-primary text-white shadow-xs' : 'text-slate-700 hover:text-slate-900' }}">
+                    <i class="fa-solid fa-table-cells text-[11px]"></i>
+                    <span>مصفوفة الصلاحيات</span>
+                </button>
             </div>
 
-            <div class="flex items-center gap-2 flex-wrap">
-                <select name="role_code" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs w-36">
-                    <option value="">-- كافة الأدوار --</option>
-                    @foreach($roles as $r)
-                        <option value="{{ $r->role_code }}" {{ request('role_code') == $r->role_code ? 'selected' : '' }}>{{ $r->role_name }}</option>
-                    @endforeach
-                </select>
+            <!-- أدوات تبويب المستخدمين -->
+            <div id="toolbar-users-controls" class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0 {{ $activeTab === 'users' ? '' : 'hidden' }}">
+                <form method="GET" action="{{ route('users.index') }}" class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                    <div class="relative w-full sm:w-48 shrink-0">
+                        <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                               placeholder="بحث باسم المستخدم أو الكادر..."
+                               class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-7 font-medium rounded-md">
+                        <i class="fa-solid fa-search absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+                    </div>
 
-                <select name="scope_level" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs w-36">
-                    <option value="">-- كافة النطاقات --</option>
-                    <option value="system" {{ request('scope_level') == 'system' ? 'selected' : '' }}>نظام شامل</option>
-                    <option value="university" {{ request('scope_level') == 'university' ? 'selected' : '' }}>مستوى الجامعة</option>
-                    <option value="faculty" {{ request('scope_level') == 'faculty' ? 'selected' : '' }}>مستوى الكلية</option>
-                    <option value="department" {{ request('scope_level') == 'department' ? 'selected' : '' }}>مستوى القسم</option>
-                    <option value="self" {{ request('scope_level') == 'self' ? 'selected' : '' }}>ذاتي فقط</option>
-                </select>
+                    <select name="role_code" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-32">
+                        <option value="">كافة الأدوار</option>
+                        @foreach($roles as $r)
+                            <option value="{{ $r->role_code }}" {{ request('role_code') == $r->role_code ? 'selected' : '' }}>{{ $r->role_name }}</option>
+                        @endforeach
+                    </select>
 
-                <select name="status" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs w-32">
-                    <option value="">-- كل الحالات --</option>
-                    <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>الحسابات النشطة</option>
-                    <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>الحسابات المعطلة</option>
-                </select>
+                    <select name="scope_level" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-28">
+                        <option value="">كافة النطاقات</option>
+                        <option value="system" {{ request('scope_level') == 'system' ? 'selected' : '' }}>نظام شامل</option>
+                        <option value="university" {{ request('scope_level') == 'university' ? 'selected' : '' }}>الجامعة</option>
+                        <option value="faculty" {{ request('scope_level') == 'faculty' ? 'selected' : '' }}>الكلية</option>
+                        <option value="department" {{ request('scope_level') == 'department' ? 'selected' : '' }}>القسم</option>
+                        <option value="self" {{ request('scope_level') == 'self' ? 'selected' : '' }}>ذاتي</option>
+                    </select>
 
-                @if(request('search') || request('role_code') || request('scope_level') || request('status'))
-                    <a href="{{ route('users.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1.5 px-2.5 rounded-md text-xs transition border border-slate-300 text-center" title="إلغاء التصفية">
-                        <i class="fa-solid fa-rotate-left"></i>
+                    <select name="status" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-32">
+                        <option value="">كل الحالات</option>
+                        <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>الحسابات النشطة</option>
+                        <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>الحسابات المعطلة</option>
+                    </select>
+
+                    @if(request('search') || request('role_code') || request('scope_level') || request('status'))
+                        <a href="{{ route('users.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1 px-2 rounded-md text-xs transition border border-slate-300" title="إلغاء التصفية">
+                            <i class="fa-solid fa-rotate-left"></i>
+                        </a>
+                    @endif
+                </form>
+            </div>
+
+            <!-- أدوات تبويب مصفوفة الصلاحيات -->
+            <div id="toolbar-matrix-controls" class="flex flex-wrap items-center gap-2 {{ $activeTab === 'matrix' ? '' : 'hidden' }}">
+                <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 shrink-0">
+                    <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $activeRole?->role_id]) }}"
+                       onclick="event.preventDefault(); loadMatrixSection(this.href)"
+                       class="px-2.5 py-1 rounded font-bold transition {{ $matrixMode === 'roles' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                        الأدوار
                     </a>
+                    <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $activeMatrixUser?->user_id]) }}"
+                       onclick="event.preventDefault(); loadMatrixSection(this.href)"
+                       class="px-2.5 py-1 rounded font-bold transition {{ $matrixMode === 'users' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                        صلاحيات المستخدمين
+                    </a>
+                </div>
+
+                @if($matrixMode === 'roles')
+                    <select onchange="if(this.value) loadMatrixSection(this.value)"
+                            aria-label="اختر الدور الوظيفي"
+                            class="bg-slate-50 border border-slate-300 rounded-md px-2.5 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:border-primary min-w-52">
+                        @foreach($roles as $r)
+                            <option value="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $r->role_id]) }}"
+                                    {{ $activeRole && $activeRole->role_id === $r->role_id ? 'selected' : '' }}>
+                                {{ $r->role_name }} ({{ $r->role_code }})
+                            </option>
+                        @endforeach
+                    </select>
+                @else
+                    <select onchange="if(this.value) loadMatrixSection(this.value)"
+                            aria-label="اختر المستخدم"
+                            class="bg-slate-50 border border-slate-300 rounded-md px-2.5 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:border-primary min-w-56">
+                        @forelse($allUsersForMatrix as $mu)
+                            @php
+                                $muRoleLabel = $mu->roles->pluck('role_name')->implode('، ') ?: 'بدون دور';
+                            @endphp
+                            <option value="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $mu->user_id]) }}"
+                                    {{ $activeMatrixUser && $activeMatrixUser->user_id === $mu->user_id ? 'selected' : '' }}>
+                                {{ $mu->username }} — {{ $muRoleLabel }}
+                            </option>
+                        @empty
+                            <option value="">لا يوجد مستخدمون</option>
+                        @endforelse
+                    </select>
                 @endif
             </div>
-        </form>
+        </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 justify-between xl:justify-end shrink-0 text-xs">
-            <div class="flex items-center gap-1.5 font-mono text-[11px]">
-                <span class="bg-slate-100 border border-slate-200 text-slate-700 px-2 py-1 rounded-md" title="إجمالي المستخدمين">الكل: <strong class="text-slate-900">{{ $stats['total_users'] }}</strong></span>
-                <span class="bg-slate-50 border border-slate-200 text-slate-600 px-2 py-1 rounded-md hidden sm:inline-block" title="الحسابات النشطة">نشط: <strong class="text-slate-800">{{ $stats['active_users'] }}</strong></span>
-                <span class="bg-slate-50 border border-slate-200 text-slate-500 px-2 py-1 rounded-md hidden lg:inline-block" title="الأدوار المعتمدة">أدوار: <strong class="text-slate-700">{{ $stats['total_roles'] }}</strong></span>
-            </div>
-
-            <div class="flex items-center gap-1.5">
-                <button type="button" onclick="openModal('modal-role-permissions')" class="bg-slate-700 hover:bg-slate-800 text-white font-bold px-2.5 sm:px-3 py-1.5 rounded-md text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer">
-                    <i class="fa-solid fa-table-cells text-xs"></i> <span class="hidden sm:inline">مصفوفة الصلاحيات</span>
-                </button>
-
+        <!-- أزرار الإجراءات على اليسار -->
+        <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0 text-xs">
+            <div id="toolbar-users-actions" class="flex flex-wrap items-center gap-1.5 {{ $activeTab === 'users' ? '' : 'hidden' }}">
+                <div class="hidden sm:flex items-center gap-1 font-mono text-[11px]">
+                    <span class="bg-slate-100 border border-slate-200 text-slate-700 px-2 py-1 rounded-md">الكل: <strong>{{ $stats['total_users'] }}</strong></span>
+                    <span class="bg-slate-50 border border-slate-200 text-slate-600 px-2 py-1 rounded-md">نشط: <strong>{{ $stats['active_users'] }}</strong></span>
+                </div>
                 <button type="button" onclick="openModal('modal-create-user')" class="bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1.5 rounded-md text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer">
                     <i class="fa-solid fa-plus text-xs"></i> مستخدم جديد
                 </button>
             </div>
-        </div>
 
+            <div id="toolbar-matrix-actions" class="flex flex-wrap items-center gap-1.5 {{ $activeTab === 'matrix' ? '' : 'hidden' }}">
+                <button type="button" onclick="openModal('modal-create-role')"
+                        class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold px-2.5 py-1.5 rounded-md transition flex items-center gap-1 cursor-pointer">
+                    <i class="fa-solid fa-plus text-[11px] text-primary"></i>
+                    <span>إضافة دور</span>
+                </button>
+
+                @if($matrixMode === 'roles' && $activeRole)
+                    <button type="button"
+                            data-update-url="{{ route('users.roles.update', $activeRole->role_id) }}"
+                            data-role='@json($activeRole)'
+                            onclick="openEditRoleModal(this)"
+                            class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold px-2.5 py-1.5 rounded-md transition flex items-center gap-1 cursor-pointer">
+                        <i class="fa-solid fa-pen-to-square text-[11px]"></i>
+                        <span>تعديل الدور</span>
+                    </button>
+
+                    @if($activeRole->role_code !== 'SUPER_ADMIN')
+                        <form method="POST" action="{{ route('users.roles.destroy', $activeRole->role_id) }}"
+                              onsubmit="return confirm('تأكيد حذف الدور [{{ $activeRole->role_name }}] نهائياً؟')"
+                              class="inline">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit"
+                                    class="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold px-2.5 py-1.5 rounded-md transition flex items-center gap-1 cursor-pointer">
+                                <i class="fa-solid fa-trash-can text-[11px]"></i>
+                                <span>حذف</span>
+                            </button>
+                        </form>
+                    @endif
+                @endif
+
+                @if(($matrixMode === 'roles' && $activeRole) || ($matrixMode === 'users' && $activeMatrixUser))
+                    <button type="submit" form="matrix-permissions-form"
+                            class="bg-primary hover:bg-primary-dark text-white font-bold px-3.5 py-1.5 rounded-md transition flex items-center gap-1.5 shadow-xs cursor-pointer">
+                        <i class="fa-solid fa-floppy-disk text-[11px]"></i>
+                        <span>حفظ الصلاحيات</span>
+                    </button>
+                @endif
+            </div>
+        </div>
     </div>
+
+    <!-- لوحة جدول المستخدمين -->
+    <div id="panel-users" class="flex-1 flex flex-col lg:min-h-0 {{ $activeTab === 'users' ? '' : 'hidden' }}">
 
     <!-- 2. جدول المستخدمين -->
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
@@ -89,8 +193,8 @@
                                 @endif
                             </div>
                         </div>
-                        <span class="px-2 py-0.5 rounded text-[10.5px] font-semibold shrink-0 border {{ $u->is_active ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
-                            {{ $u->is_active ? 'نشط' : 'معطل' }}
+                        <span class="shrink-0" title="{{ $u->is_active ? 'نشط' : 'معطل' }}">
+                            <i class="fa-solid {{ $u->is_active ? 'fa-circle-check text-primary' : 'fa-circle-xmark text-rose-500' }} text-sm"></i>
                         </span>
                     </div>
 
@@ -150,7 +254,7 @@
                         <th class="py-2.5 px-3 text-slate-700">الوحدة التنظيمية</th>
                         <th class="py-2.5 px-3 w-20 text-center text-slate-700">الحالة</th>
                         <th class="py-2.5 px-3 w-32 text-center text-slate-700">آخر دخول</th>
-                        <th class="py-2.5 px-3 w-28 text-center text-slate-700">إجراءات</th>
+                        <th class="py-2.5 px-3 w-40 text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 font-semibold text-slate-800">
@@ -203,9 +307,7 @@
                                 {{ $u->scopeUnit?->unit_name_ar ?? '—' }}
                             </td>
                             <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <span class="px-2 py-0.5 rounded text-[11px] font-medium border {{ $u->is_active ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
-                                    {{ $u->is_active ? 'نشط' : 'معطل' }}
-                                </span>
+                                <i class="fa-solid {{ $u->is_active ? 'fa-circle-check text-primary' : 'fa-circle-xmark text-rose-500' }} text-sm" title="{{ $u->is_active ? 'نشط' : 'معطل' }}"></i>
                             </td>
                             <td class="py-2.5 px-3 text-center font-mono text-[11px] text-slate-500 whitespace-nowrap">
                                 {{ $u->last_login_at ? $u->last_login_at->format('Y-m-d H:i') : '—' }}
@@ -249,6 +351,12 @@
                 </tbody>
             </table>
         </div>
+    </div>
+    </div>
+
+    <!-- لوحة مصفوفة الصلاحيات -->
+    <div id="panel-matrix" class="flex-1 flex flex-col lg:min-h-0 {{ $activeTab === 'matrix' ? '' : 'hidden' }}">
+        @include('users.partials._permissions_matrix')
     </div>
 
 </div>
@@ -418,83 +526,8 @@
     </div>
 </div>
 
-<!-- نافذة مصفوفة الصلاحيات والأدوار -->
-<div id="modal-role-permissions" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 backdrop-blur-xs">
-    <div class="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
-        <div class="bg-slate-800 text-white p-3 px-4 flex justify-between items-center border-b border-slate-700 shrink-0">
-            <span class="font-bold text-xs sm:text-sm flex items-center gap-2">
-                <i class="fa-solid fa-table-cells text-slate-300"></i> مصفوفة الصلاحيات الدقيقة للأدوار
-            </span>
-            <button onclick="closeModal('modal-role-permissions')" class="text-white/80 hover:text-white text-base font-bold cursor-pointer">✕</button>
-        </div>
-
-        <div class="px-4 pt-3 pb-2 border-b border-slate-200 bg-slate-50 shrink-0">
-            <div class="relative">
-                <input type="text" placeholder="بحث في الشاشات أو الصلاحيات أو الرموز البرمجية..." oninput="filterPermissionCards('#modal-role-permissions', this.value)" class="w-full bg-white border border-slate-300 rounded-md pr-8 pl-3 py-1.5 text-xs focus:border-primary focus:outline-none">
-                <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-            </div>
-        </div>
-        
-        <div class="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4 text-xs">
-            @php $groupedPermissions = $permissions->groupBy(fn($p) => $p->screen_name ?: 'صلاحيات عامة'); @endphp
-            @foreach($roles as $role)
-                <div class="border border-slate-200 rounded-lg p-3 bg-slate-50/50">
-                    <form method="POST" action="{{ route('users.role_permissions.update') }}" class="space-y-3">
-                        @csrf
-                        <input type="hidden" name="role_id" value="{{ $role->role_id }}">
-                        
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                            <div>
-                                <span class="font-bold text-slate-900 text-sm">{{ $role->role_name }}</span>
-                                <span class="text-xs font-mono text-slate-500 mr-2">[{{ $role->role_code }}]</span>
-                                @if($role->description)
-                                    <span class="text-[11px] text-slate-500 block mt-0.5">{{ $role->description }}</span>
-                                @endif
-                            </div>
-                            <button type="submit" class="bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1 rounded text-xs transition cursor-pointer">
-                                حفظ صلاحيات الدور
-                            </button>
-                        </div>
-
-                        <div class="space-y-2.5 pt-1">
-                            @php $rolePermIds = $role->permissions->pluck('permission_id')->toArray(); @endphp
-                            @foreach($groupedPermissions as $screenName => $screenPerms)
-                                <div class="perm-screen-group space-y-1.5">
-                                    <div class="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                                        <span>{{ $screenName }}</span>
-                                    </div>
-                                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                        @foreach($screenPerms as $perm)
-                                            <label class="perm-item-card flex items-start gap-2 cursor-pointer bg-white p-2 rounded border border-slate-200 hover:border-slate-400" data-perm-search="{{ strtolower(($perm->screen_name ?? '') . ' ' . ($perm->operation_name ?? '') . ' ' . ($perm->description ?? '') . ' ' . $perm->permission_code) }}">
-                                                <input type="checkbox" name="permissions[]" value="{{ $perm->permission_id }}" 
-                                                       {{ in_array($perm->permission_id, $rolePermIds) ? 'checked' : '' }}
-                                                       class="rounded text-primary focus:ring-primary mt-0.5">
-                                                <div class="leading-tight min-w-0">
-                                                    <span class="font-bold text-slate-800 block text-[11px]">{{ $perm->operation_name ?: $perm->permission_code }}</span>
-                                                    @if($perm->description)
-                                                        <span class="text-[10px] text-slate-500 block">{{ $perm->description }}</span>
-                                                    @endif
-                                                    <span class="text-[9.5px] font-mono text-slate-400">{{ $perm->permission_code }}</span>
-                                                </div>
-                                            </label>
-                                        @endforeach
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
-                    </form>
-                </div>
-            @endforeach
-        </div>
-
-        <div class="p-3 bg-slate-100 border-t border-slate-200 flex justify-end shrink-0">
-            <button type="button" onclick="closeModal('modal-role-permissions')" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold px-4 py-1.5 rounded text-xs cursor-pointer">إغلاق</button>
-        </div>
-    </div>
-</div>
-
 <!-- نافذة الصلاحيات الاستثنائية للمستخدم (علاقة صلاحية_استثنائية — منح إضافي فقط) -->
+@php $groupedPermissions = $permissions->groupBy(fn($p) => $p->screen_name ?: 'صلاحيات عامة'); @endphp
 <div id="modal-direct-permissions" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 backdrop-blur-xs">
     <div class="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
         <div class="bg-slate-800 text-white p-3 px-4 flex justify-between items-center border-b border-slate-700 shrink-0">
@@ -652,5 +685,131 @@
             if (e.target === this) closeModal(this.id);
         });
     });
+
+    function openEditRoleModal(btn) {
+        const role = JSON.parse(btn.getAttribute('data-role') || '{}');
+        const updateUrl = btn.getAttribute('data-update-url') || '';
+        const form = document.getElementById('form-edit-role');
+        if (form && updateUrl) form.action = updateUrl;
+
+        const nameEl = document.getElementById('edit_role_name');
+        const codeEl = document.getElementById('edit_role_code');
+        const descEl = document.getElementById('edit_role_description');
+        if (nameEl) nameEl.value = role.role_name || '';
+        if (codeEl) {
+            codeEl.value = role.role_code || '';
+            codeEl.readOnly = role.role_code === 'SUPER_ADMIN';
+            codeEl.classList.toggle('bg-slate-100', role.role_code === 'SUPER_ADMIN');
+        }
+        if (descEl) descEl.value = role.description || '';
+        openModal('modal-edit-role');
+    }
+
+    function syncMatrixToggles() {
+        const allChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk'));
+        if (allChks.length === 0) return;
+
+        document.querySelectorAll('#matrix-permissions-form .matrix-row-toggle').forEach(rowToggle => {
+            const row = rowToggle.getAttribute('data-row');
+            const rowChks = allChks.filter(c => c.getAttribute('data-row') === row);
+            rowToggle.disabled = rowChks.length === 0;
+            rowToggle.checked = rowChks.length > 0 && rowChks.every(c => c.checked);
+        });
+
+        document.querySelectorAll('#matrix-permissions-form .matrix-col-toggle').forEach(colToggle => {
+            const col = colToggle.getAttribute('data-col');
+            const colChks = allChks.filter(c => c.getAttribute('data-col') === col);
+            colToggle.disabled = colChks.length === 0;
+            colToggle.checked = colChks.length > 0 && colChks.every(c => c.checked);
+        });
+
+        const checkedCount = allChks.filter(c => c.checked).length;
+        const countBadge = document.getElementById('matrix-selected-count');
+        if (countBadge) {
+            countBadge.textContent = checkedCount + ' / ' + allChks.length + ' محددة';
+        }
+    }
+
+    function toggleMatrixRow(rowIdx, checked) {
+        document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-row="' + rowIdx + '"]').forEach(c => {
+            c.checked = !!checked;
+        });
+        syncMatrixToggles();
+    }
+
+    function toggleMatrixCol(colKey, checked) {
+        document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-col="' + colKey + '"]').forEach(c => {
+            c.checked = !!checked;
+        });
+        syncMatrixToggles();
+    }
+
+    function toggleMatrixAll() {
+        const allChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk'));
+        if (allChks.length === 0) return;
+        const shouldCheck = !allChks.every(c => c.checked);
+        allChks.forEach(c => { c.checked = shouldCheck; });
+        syncMatrixToggles();
+    }
+
+    function switchUsersTab(tab) {
+        const isMatrix = tab === 'matrix';
+        const btnUsers = document.getElementById('tab-btn-users');
+        const btnMatrix = document.getElementById('tab-btn-matrix');
+        const activeCls = ['bg-primary', 'text-white', 'shadow-xs'];
+        const idleCls = ['text-slate-700', 'hover:text-slate-900'];
+
+        if (btnUsers && btnMatrix) {
+            activeCls.forEach(c => {
+                btnUsers.classList.toggle(c, !isMatrix);
+                btnMatrix.classList.toggle(c, isMatrix);
+            });
+            idleCls.forEach(c => {
+                btnUsers.classList.toggle(c, isMatrix);
+                btnMatrix.classList.toggle(c, !isMatrix);
+            });
+        }
+
+        document.getElementById('toolbar-users-controls')?.classList.toggle('hidden', isMatrix);
+        document.getElementById('toolbar-users-actions')?.classList.toggle('hidden', isMatrix);
+        document.getElementById('panel-users')?.classList.toggle('hidden', isMatrix);
+
+        document.getElementById('toolbar-matrix-controls')?.classList.toggle('hidden', !isMatrix);
+        document.getElementById('toolbar-matrix-actions')?.classList.toggle('hidden', !isMatrix);
+        document.getElementById('panel-matrix')?.classList.toggle('hidden', !isMatrix);
+
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', isMatrix ? 'matrix' : 'users');
+        window.history.replaceState({}, '', url.toString());
+
+        if (isMatrix) syncMatrixToggles();
+    }
+
+    async function loadMatrixSection(url) {
+        try {
+            const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!res.ok) {
+                window.location.href = url;
+                return;
+            }
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+
+            ['toolbar-matrix-controls', 'toolbar-matrix-actions', 'panel-matrix'].forEach(id => {
+                const nextEl = doc.getElementById(id);
+                const currEl = document.getElementById(id);
+                if (nextEl && currEl) {
+                    currEl.replaceWith(nextEl);
+                }
+            });
+
+            window.history.replaceState({}, '', url);
+            switchUsersTab('matrix');
+        } catch (e) {
+            window.location.href = url;
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', syncMatrixToggles);
 </script>
 @endsection

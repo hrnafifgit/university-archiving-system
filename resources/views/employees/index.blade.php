@@ -94,7 +94,7 @@
                 <span id="header-loaded-count" class="font-bold text-primary">{{ min(15, $totalMatched) }}</span>/<span id="header-total-count" class="text-slate-600">{{ $totalMatched }}</span>
             </span>
 
-            @if(in_array('view_reports', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
+            @if(in_array('employees.export', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
             <div class="inline-flex items-center rounded-md shadow-xs overflow-hidden shrink-0">
                 <a href="{{ route('employees.export', array_merge(request()->all(), ['format' => 'xlsx'])) }}" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2 py-1.5 text-xs transition flex items-center gap-1 cursor-pointer whitespace-nowrap" title="تصدير Excel (.xlsx)">
                     <i class="fa-solid fa-file-excel text-xs"></i> <span class="hidden sm:inline">Excel</span>
@@ -108,7 +108,7 @@
             </button>
             @endif
 
-            @if(in_array('manage_employees', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
+            @if(in_array('employees.create', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
             <a href="{{ route('employees.import.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-2 py-1.5 rounded-md text-xs transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap" title="استيراد Excel">
                 <i class="fa-solid fa-file-import text-xs"></i> <span class="hidden xl:inline">استيراد</span>
             </a>
@@ -131,27 +131,19 @@
         <!-- 2) جدول السجلات المكتبي للديسكتوب والطباعة -->
         <div id="table-scroll-container" class="hidden md:block print:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative">
             <table class="w-full min-w-[920px] text-right text-xs border-collapse">
-                <thead class="bg-slate-50/90 text-slate-700 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
+                <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
                     <tr>
                         <th class="py-2.5 px-2 w-8 text-center print:hidden">
                             <input type="checkbox" id="bulk-select-all" class="rounded border-slate-300 text-primary focus:ring-primary cursor-pointer" title="تحديد / إلغاء تحديد الكل">
                         </th>
-                        <th class="py-2.5 px-3 w-12 text-center text-slate-400 font-mono">#</th>
-                        <th class="py-2.5 px-3 w-28 text-center font-mono text-slate-700">الرقم الوظيفي</th>
+                        <th class="py-2.5 px-2.5 w-10 text-center text-slate-500 font-mono">#</th>
+                        <th class="py-2.5 px-3 w-28 text-center font-mono text-slate-700 whitespace-nowrap">الرقم الوظيفي</th>
                         <th class="py-2.5 px-3 text-slate-900">الاسم الرباعي</th>
-                        <th class="py-2.5 px-3 w-28 text-center text-slate-700">التصنيف</th>
-                        <th class="py-2.5 px-3 w-44 text-slate-700">الكلية / الجهة</th>
-                        <th class="py-2.5 px-3 w-40 text-slate-700">القسم</th>
+                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">التصنيف</th>
+                        <th class="py-2.5 px-3 w-48 text-slate-700">الجهة / القسم</th>
                         <th class="py-2.5 px-3 w-36 text-slate-700">الرتبة / المسمى</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700" title="الحالة الوظيفية والتسكين">
-                            <i class="fa-solid fa-circle-check text-gold/80 ml-1"></i>الحالة
-                        </th>
-                        <th class="py-2.5 px-3 w-20 text-center text-slate-700" title="الوثائق المؤرشفة بالأرشيف الرقمي">
-                            <i class="fa-solid fa-folder-closed text-gold/80 ml-1"></i>الوثائق
-                        </th>
-                        <th class="py-2.5 px-3 w-28 text-center text-slate-700" title="إجراءات الملف وبيان الحالة">
-                            <i class="fa-solid fa-bolt text-gold/80 ml-1"></i>إجراءات
-                        </th>
+                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
                 <tbody id="employees-tbody" class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
@@ -186,7 +178,7 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-1.5">
-        @if(in_array('manage_employees', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
+        @if(in_array('employees.update', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
             <button type="button" onclick="openBulkTransferModal()"
                     class="px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-dark text-white font-bold flex items-center gap-1 cursor-pointer transition">
                 <i class="fa-solid fa-people-arrows text-[11px]"></i>
@@ -194,7 +186,7 @@
             </button>
         @endif
 
-        @if(in_array('view_reports', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
+        @if(in_array('employees.export', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
             <button type="button" onclick="submitBulkExport('xlsx')"
                     class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1 cursor-pointer transition">
                 <i class="fa-solid fa-file-excel text-[11px]"></i>
@@ -202,7 +194,7 @@
             </button>
         @endif
 
-        @if(in_array('delete_employees', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
+        @if(in_array('employees.delete', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
             @if(empty($isArchivedView))
                 <button type="button" onclick="submitBulkStatus('archive')"
                         class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center gap-1 cursor-pointer transition">

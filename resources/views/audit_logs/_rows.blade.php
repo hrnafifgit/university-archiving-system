@@ -29,8 +29,8 @@
         @endif
     </td>
     <td class="p-2.5">
-        <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-bold border {{ $log->actionBadgeClass() }}">
-            {{ $log->action_code }}
+        <span class="text-xs font-bold {{ $log->actionBadgeClass() }}" title="{{ $log->action_code }}">
+            {{ $log->actionLabel() }}
         </span>
     </td>
     <td class="p-2.5">

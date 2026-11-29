@@ -1,17 +1,24 @@
 @extends('layouts.app')
 
-@section('title', 'جامعة إب - سجل الطلبات')
+@section('title', 'جامعة إب - سجل الاعتمادات')
 
 @section('content')
 @php
-    $canApproveCr = in_array('approve_change_requests', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN';
+    $canApproveCr = in_array('change_requests.approve', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN';
     $catLabels = \App\Support\StaffConstants::CHANGE_REQUEST_CATEGORIES;
     $statusClasses = [
-        'pending'   => 'bg-amber-50 text-amber-800 border-amber-200',
-        'in_review' => 'bg-sky-50 text-sky-800 border-sky-200',
-        'approved'  => 'bg-emerald-50 text-emerald-800 border-emerald-200',
-        'applied'   => 'bg-emerald-50 text-emerald-800 border-emerald-200',
-        'rejected'  => 'bg-rose-50 text-rose-800 border-rose-200',
+        'pending'   => 'bg-white text-slate-700 border-slate-200',
+        'in_review' => 'bg-white text-slate-700 border-slate-200',
+        'approved'  => 'bg-primary/5 text-primary border-primary/20',
+        'applied'   => 'bg-primary/5 text-primary border-primary/20',
+        'rejected'  => 'bg-white text-rose-700 border-rose-200',
+    ];
+    $statusDots = [
+        'pending'   => 'bg-amber-500',
+        'in_review' => 'bg-primary',
+        'approved'  => 'bg-primary',
+        'applied'   => 'bg-primary',
+        'rejected'  => 'bg-rose-500',
     ];
     $statusLabels = [
         'pending'   => 'بانتظار المراجعة',
@@ -36,100 +43,69 @@
 
 <div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
 
-    {{-- شريط التحكم والفلترة الموحد --}}
-    <div class="bg-white border border-slate-200 p-2 px-3 flex flex-col gap-2 shadow-xs shrink-0 rounded-lg select-none">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-xs">
-            <div class="flex flex-wrap items-center gap-1.5">
-                <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all'])) }}"
-                   class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'all' && !request('status') ? 'bg-slate-800 text-white border-slate-800' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
-                    الكل <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['total'] ?? 0 }}</span>
-                </a>
-                <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'page']), ['queue' => 'my_turn'])) }}"
-                   class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'my_turn' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
-                    بانتظار دوري <span class="font-mono text-[11px] opacity-80 mr-1">{{ $myTurnCount }}</span>
-                </a>
-                <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'page']), ['queue' => 'in_pipeline'])) }}"
-                   class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'in_pipeline' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
-                    في المسار <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['in_pipeline'] ?? 0 }}</span>
-                </a>
-                <a href="{{ route('change_requests.index', array_merge(request()->except(['status', 'page']), ['status' => 'pending'])) }}"
-                   class="px-2.5 py-1 rounded-md font-bold border transition {{ request('status') === 'pending' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
-                    جديدة <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['pending'] ?? 0 }}</span>
-                </a>
-            </div>
-            <span class="bg-slate-100 border border-slate-200 text-slate-700 font-mono text-[11px] px-2 py-1 rounded-md">
-                المعروض: <strong>{{ $requests->total() }}</strong>
-            </span>
+    {{-- شريط التحكم والفلترة الموحد (صف واحد مضغوط) --}}
+    <div class="bg-white border border-slate-200 p-2 px-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+            <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all'])) }}"
+               class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'all' && !request('status') ? 'bg-slate-800 text-white border-slate-800' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
+                الكل <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['total'] ?? 0 }}</span>
+            </a>
+            <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'page']), ['queue' => 'my_turn'])) }}"
+               class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'my_turn' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
+                بانتظار دوري <span class="font-mono text-[11px] opacity-80 mr-1">{{ $myTurnCount }}</span>
+            </a>
+            <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'page']), ['queue' => 'in_pipeline'])) }}"
+               class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'in_pipeline' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
+                في المسار <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['in_pipeline'] ?? 0 }}</span>
+            </a>
+            <a href="{{ route('change_requests.index', array_merge(request()->except(['status', 'page']), ['status' => 'pending'])) }}"
+               class="px-2.5 py-1 rounded-md font-bold border transition {{ request('status') === 'pending' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
+                جديدة <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['pending'] ?? 0 }}</span>
+            </a>
         </div>
 
-        <form method="GET" action="{{ route('change_requests.index') }}" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 min-w-0 text-xs flex-wrap">
+        <form method="GET" action="{{ route('change_requests.index') }}" class="flex flex-wrap items-center gap-1.5 flex-1 justify-end min-w-0 text-xs">
             <input type="hidden" name="queue" value="{{ $activeQueue }}">
 
-            <div class="relative w-full sm:w-52 shrink-0">
+            <div class="relative w-full sm:w-44 shrink-0">
                 <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
                        placeholder="بحث بالاسم أو الرقم..."
-                       class="w-full bg-slate-50 border border-slate-300 pr-8 pl-2 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md shadow-2xs">
-                <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                       class="w-full bg-slate-50 border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
+                <i class="fa-solid fa-search absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
             </div>
 
-            <div class="flex flex-wrap items-center gap-1.5">
-                <select name="status" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                    <option value="all" {{ request('status') === 'all' || !request('status') ? 'selected' : '' }}>-- كل الحالات --</option>
-                    <option value="pending" {{ request('status') === 'pending' ? 'selected' : '' }}>بانتظار المراجعة</option>
-                    <option value="in_review" {{ request('status') === 'in_review' ? 'selected' : '' }}>قيد المراجعة</option>
-                    <option value="applied" {{ request('status') === 'applied' ? 'selected' : '' }}>معتمد ومطبّق</option>
-                    <option value="rejected" {{ request('status') === 'rejected' ? 'selected' : '' }}>مرفوض</option>
-                </select>
+            <select name="status" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-32">
+                <option value="all" {{ request('status') === 'all' || !request('status') ? 'selected' : '' }}>كل الحالات</option>
+                <option value="pending" {{ request('status') === 'pending' ? 'selected' : '' }}>بانتظار المراجعة</option>
+                <option value="in_review" {{ request('status') === 'in_review' ? 'selected' : '' }}>قيد المراجعة</option>
+                <option value="applied" {{ request('status') === 'applied' ? 'selected' : '' }}>معتمد ومطبّق</option>
+                <option value="rejected" {{ request('status') === 'rejected' ? 'selected' : '' }}>مرفوض</option>
+            </select>
 
-                <select name="stage" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                    <option value="all">-- كل المراحل --</option>
-                    <option value="dept" {{ request('stage') === 'dept' ? 'selected' : '' }}>رئاسة القسم</option>
-                    <option value="faculty" {{ request('stage') === 'faculty' ? 'selected' : '' }}>عمادة الكلية</option>
-                    <option value="university" {{ request('stage') === 'university' ? 'selected' : '' }}>الجامعة</option>
-                    <option value="system" {{ request('stage') === 'system' ? 'selected' : '' }}>الاعتماد النهائي</option>
-                </select>
+            <select name="stage" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-32">
+                <option value="all">كل المراحل</option>
+                <option value="dept" {{ request('stage') === 'dept' ? 'selected' : '' }}>رئاسة القسم</option>
+                <option value="faculty" {{ request('stage') === 'faculty' ? 'selected' : '' }}>عمادة الكلية</option>
+                <option value="university" {{ request('stage') === 'university' ? 'selected' : '' }}>الجامعة</option>
+                <option value="system" {{ request('stage') === 'system' ? 'selected' : '' }}>الاعتماد النهائي</option>
+            </select>
 
-                <select name="category" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                    <option value="all">-- كل الفئات --</option>
-                    @foreach($catLabels as $cKey => $cLabel)
-                        <option value="{{ $cKey }}" {{ request('category') === $cKey ? 'selected' : '' }}>{{ $cLabel }}</option>
-                    @endforeach
-                </select>
+            <select name="request_type" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-36">
+                <option value="all">كل الأنواع</option>
+                @foreach(\App\Support\StaffConstants::CHANGE_REQUEST_TYPES as $tKey => $tLabel)
+                    <option value="{{ $tKey }}" {{ request('request_type') === $tKey ? 'selected' : '' }}>{{ $tLabel }}</option>
+                @endforeach
+            </select>
 
-                <select name="request_type" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                    <option value="all">-- كل الأنواع --</option>
-                    @foreach(\App\Support\StaffConstants::CHANGE_REQUEST_TYPES as $tKey => $tLabel)
-                        <option value="{{ $tKey }}" {{ request('request_type') === $tKey ? 'selected' : '' }}>{{ $tLabel }}</option>
-                    @endforeach
-                </select>
+            @if($hasCrFilters)
+                <a href="{{ route('change_requests.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1 px-2 rounded-md text-xs transition border border-slate-300 shrink-0" title="إلغاء التصفية">
+                    <i class="fa-solid fa-rotate-left"></i>
+                </a>
+            @endif
 
-                <select name="competent_authority" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                    <option value="all">-- كل الجهات --</option>
-                    @foreach(\App\Support\StaffConstants::COMPETENT_AUTHORITIES as $aKey => $aLabel)
-                        <option value="{{ $aKey }}" {{ request('competent_authority') === $aKey ? 'selected' : '' }}>{{ $aLabel }}</option>
-                    @endforeach
-                </select>
-
-                <select name="sender_id" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs max-w-[150px]">
-                    <option value="all">-- كل المرسلين --</option>
-                    @foreach($senders as $snd)
-                        <option value="{{ $snd->user_id }}" {{ request('sender_id') === $snd->user_id ? 'selected' : '' }}>
-                            {{ $snd->display_name }} ({{ $snd->username }})
-                        </option>
-                    @endforeach
-                </select>
-
-                <select name="sla" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                    <option value="">-- كل المهل --</option>
-                    <option value="overdue" {{ request('sla') === 'overdue' ? 'selected' : '' }}>متأخر (&gt; 48س)</option>
-                </select>
-
-                @if($hasCrFilters)
-                    <a href="{{ route('change_requests.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1.5 px-2.5 rounded-md text-xs transition border border-slate-300 text-center shrink-0" title="إلغاء التصفية">
-                        <i class="fa-solid fa-rotate-left"></i>
-                    </a>
-                @endif
-            </div>
+            <span class="bg-slate-100 border border-slate-200 text-slate-700 font-mono text-[11px] px-2 py-1 rounded-md shrink-0">
+                المعروض: <strong>{{ $requests->total() }}</strong>
+            </span>
         </form>
     </div>
 
@@ -182,17 +158,32 @@
                         @endif
                     </div>
 
-                    <details class="text-[11px]">
-                        <summary class="text-primary hover:underline font-semibold cursor-pointer select-none">التفاصيل ({{ count((array)$req->requested_values) }})</summary>
-                        <div class="bg-slate-50 border border-slate-200 rounded p-2 mt-1 space-y-1">
-                            @foreach((array)$req->requested_values as $k => $v)
-                                <div class="flex items-start justify-between gap-2 border-b border-slate-200/60 last:border-b-0 pb-0.5 last:pb-0">
-                                    <span class="text-slate-600 shrink-0">{{ \App\Support\StaffConstants::fieldLabel((string)$k) }}:</span>
-                                    <span class="font-mono text-slate-900 break-all">{{ is_bool($v) ? ($v ? 'نعم' : 'لا') : (is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : ($v === null || $v === '' ? '—' : $v)) }}</span>
+                    <div class="text-[11px] bg-slate-50 border border-slate-200 rounded p-2 space-y-1">
+                        <div class="font-bold text-slate-800">{{ $req->action_summary }}</div>
+                        @if($req->notes)
+                            <div class="text-slate-600">{{ $req->notes }}</div>
+                        @endif
+                        @php $formattedChanges = $req->formatted_changes; @endphp
+                        @if(count($formattedChanges) > 0)
+                            <details>
+                                <summary class="text-primary hover:underline font-semibold cursor-pointer select-none">مقارنة القيم ({{ count($formattedChanges) }})</summary>
+                                <div class="mt-1 space-y-1 pt-1 border-t border-slate-200">
+                                    @foreach($formattedChanges as $chg)
+                                        <div class="flex items-start justify-between gap-2 border-b border-slate-200/60 last:border-b-0 pb-0.5 last:pb-0">
+                                            <span class="text-slate-600 shrink-0">{{ $chg['label'] }}:</span>
+                                            <span class="font-mono text-slate-900 break-all">
+                                                @if($chg['old'] !== '—')
+                                                    <span class="text-slate-400 line-through ml-1">{{ $chg['old'] }}</span>
+                                                    <span class="text-slate-400 ml-1">←</span>
+                                                @endif
+                                                <span class="font-bold text-primary">{{ $chg['new'] }}</span>
+                                            </span>
+                                        </div>
+                                    @endforeach
                                 </div>
-                            @endforeach
-                        </div>
-                    </details>
+                            </details>
+                        @endif
+                    </div>
 
                     <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
                         <span class="text-[11px] text-slate-500">{{ $req->competent_authority_label }}</span>
@@ -218,7 +209,7 @@
 
         {{-- جدول الديسكتوب --}}
         <div class="hidden md:block flex-1 overflow-x-auto overflow-y-auto min-h-0 relative">
-            <table class="w-full table-fixed text-right text-xs border-collapse">
+            <table class="w-full min-w-[960px] table-fixed text-right text-xs border-collapse">
                 <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
                     <tr>
                         @if($canApproveCr)
@@ -226,15 +217,15 @@
                                 <input type="checkbox" id="cr-select-all" class="rounded border-slate-300 text-primary cursor-pointer" title="تحديد الكل">
                             </th>
                         @endif
-                        <th class="py-2.5 px-2.5 w-10 text-center text-slate-500">#</th>
-                        <th class="py-2.5 px-3 w-44 text-slate-900">الكادر المعني</th>
-                        <th class="py-2.5 px-3 w-36 text-slate-700">الفئة والنوع</th>
-                        <th class="py-2.5 px-3 w-28 text-slate-700">مقدم الطلب</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">التاريخ</th>
-                        <th class="py-2.5 px-3 text-slate-700">التفاصيل</th>
-                        <th class="py-2.5 px-3 w-28 text-center text-slate-700">المرحلة</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
-                        <th class="py-2.5 px-3 w-28 text-center text-slate-700">إجراءات</th>
+                        <th class="py-2.5 px-2 w-10 text-center text-slate-500">#</th>
+                        <th class="py-2.5 px-2.5 w-40 text-slate-900">الكادر المعني</th>
+                        <th class="py-2.5 px-2.5 w-32 text-slate-700">نوع الطلب</th>
+                        <th class="py-2.5 px-2.5 w-24 text-slate-700">مقدم الطلب</th>
+                        <th class="py-2.5 px-2 w-24 text-center text-slate-700">التاريخ</th>
+                        <th class="py-2.5 px-2.5 text-slate-700">التعديل المطلوب</th>
+                        <th class="py-2.5 px-2 w-28 text-center text-slate-700">المرحلة</th>
+                        <th class="py-2.5 px-2.5 w-32 text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-2.5 w-32 text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
@@ -263,39 +254,46 @@
                                 <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline block truncate" title="{{ $req->employee->full_name_ar ?? '' }}">
                                     {{ $req->employee->full_name_ar ?? 'غير محدد' }}
                                 </a>
-                                <span class="text-[10.5px] text-slate-400 font-mono font-normal block truncate">{{ $req->reference_code }}</span>
                             </td>
-                            <td class="py-2.5 px-3 max-w-0 truncate">
-                                <div class="text-slate-800 font-bold truncate" title="{{ $catLabels[$req->change_category] ?? $req->change_category }}">{{ $catLabels[$req->change_category] ?? $req->change_category }}</div>
-                                <div class="text-[10.5px] text-slate-500 font-normal truncate">{{ $req->request_type_label }}</div>
+                            <td class="py-2.5 px-2.5 max-w-0 truncate">
+                                <span class="text-slate-800 font-semibold block truncate" title="{{ $req->request_type_label }} — {{ $catLabels[$req->change_category] ?? $req->change_category }}">
+                                    {{ $req->request_type_label }}
+                                </span>
                             </td>
-                            <td class="py-2.5 px-3 max-w-0 truncate text-slate-700">
-                                <div class="font-semibold text-slate-800 truncate" title="{{ $req->requestedBy?->display_name }}">
+                            <td class="py-2.5 px-2.5 max-w-0 truncate text-slate-700">
+                                <span class="font-medium text-slate-700 block truncate" title="{{ $req->requestedBy?->display_name ?? $req->requestedBy?->username }}">
                                     {{ $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—' }}
-                                </div>
-                                <div class="text-[10.5px] text-slate-400 font-normal truncate">{{ $req->requestedBy?->username }}</div>
+                                </span>
                             </td>
-                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap font-normal">
+                            <td class="py-2.5 px-2 text-center font-mono whitespace-nowrap font-normal {{ $isSlaOverdueRow ? 'text-rose-700 font-semibold' : 'text-slate-600' }}" title="{{ $isSlaOverdueRow ? 'متأخر ' . $slaHoursRow . ' ساعة' : '' }}">
                                 {{ $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d') : '—' }}
-                                @if($isSlaOverdueRow)
-                                    <span class="block text-[10.5px] text-rose-700 font-semibold">متأخر {{ $slaHoursRow }}س</span>
-                                @endif
                             </td>
-                            <td class="py-2.5 px-3 max-w-0">
-                                <details class="text-xs font-normal">
-                                    <summary class="text-primary hover:underline font-semibold cursor-pointer select-none truncate">عرض التفاصيل ({{ count((array)$req->requested_values) }})</summary>
-                                    <div class="bg-slate-50 border border-slate-200 rounded p-2 mt-1 text-[11px] space-y-1 max-h-36 overflow-y-auto">
-                                        @foreach((array)$req->requested_values as $k => $v)
-                                            <div class="flex items-start justify-between gap-2 border-b border-slate-200/60 last:border-b-0 pb-0.5 last:pb-0">
-                                                <span class="text-slate-600 shrink-0">{{ \App\Support\StaffConstants::fieldLabel((string)$k) }}:</span>
-                                                <span class="font-mono text-slate-900 break-all">{{ is_bool($v) ? ($v ? 'نعم' : 'لا') : (is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : ($v === null || $v === '' ? '—' : $v)) }}</span>
+                            <td class="py-2.5 px-2.5 max-w-0">
+                                @php $formattedChanges = $req->formatted_changes; @endphp
+                                <div class="flex items-center justify-between gap-2 min-w-0">
+                                    <span class="text-xs font-medium text-slate-800 truncate" title="{{ $req->action_summary }}">
+                                        {{ $req->action_summary }}
+                                    </span>
+                                    @if(count($formattedChanges) > 1)
+                                        <details class="text-[11px] font-normal shrink-0">
+                                            <summary class="text-primary hover:underline font-semibold cursor-pointer select-none">التفاصيل ({{ count($formattedChanges) }})</summary>
+                                            <div class="bg-slate-50 border border-slate-200 rounded p-2 mt-1 text-[11px] space-y-1 max-h-40 overflow-y-auto">
+                                                @foreach($formattedChanges as $chg)
+                                                    <div class="flex items-start justify-between gap-2 border-b border-slate-200/60 last:border-b-0 pb-0.5 last:pb-0">
+                                                        <span class="text-slate-600 shrink-0 font-semibold">{{ $chg['label'] }}:</span>
+                                                        <span class="font-mono text-slate-900 break-all">
+                                                            @if($chg['old'] !== '—')
+                                                                <span class="text-slate-400 line-through ml-1">{{ $chg['old'] }}</span>
+                                                                <span class="text-slate-400 ml-1">←</span>
+                                                            @endif
+                                                            <span class="font-bold text-primary">{{ $chg['new'] }}</span>
+                                                        </span>
+                                                    </div>
+                                                @endforeach
                                             </div>
-                                        @endforeach
-                                    </div>
-                                </details>
-                                @if($req->notes)
-                                    <div class="text-[10.5px] text-slate-400 font-normal truncate mt-0.5" title="{{ $req->notes }}">{{ $req->notes }}</div>
-                                @endif
+                                        </details>
+                                    @endif
+                                </div>
                             </td>
                             <td class="py-2.5 px-3 text-center text-slate-600 font-normal truncate">
                                 @if($isOpenRow)
@@ -306,13 +304,14 @@
                                     <span class="text-slate-400">—</span>
                                 @endif
                             </td>
-                            <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <span class="px-2 py-0.5 rounded text-[11px] font-medium border {{ $statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200' }}">
+                            <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border {{ $statusClasses[$req->status] ?? 'bg-white text-slate-700 border-slate-200' }}">
+                                    <span class="w-1.5 h-1.5 rounded-full {{ $statusDots[$req->status] ?? 'bg-slate-400' }}"></span>
                                     {{ $statusLabels[$req->status] ?? $req->status }}
                                 </span>
                             </td>
-                            <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <div class="inline-flex items-center justify-center gap-1">
+                            <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
+                                <div class="inline-flex items-center justify-center gap-1.5">
                                     <a href="{{ route('change_requests.print', $req->request_id) }}" target="_blank"
                                        class="p-1 px-1.5 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition"
                                        title="طباعة">

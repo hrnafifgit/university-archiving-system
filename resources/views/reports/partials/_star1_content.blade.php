@@ -37,11 +37,11 @@
             <!-- 1. إحصائية الجنس ورسمها البياني الدائري -->
             <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-center justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-1/2 print:w-1/2">
-                        <table class="w-full text-center text-xs lg:text-xs print:text-[8pt] border border-slate-400 border-collapse">
+                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
+                        <table class="w-full table-fixed text-center text-xs lg:text-xs print:text-[8pt] border border-slate-400 border-collapse">
                             <thead class="bg-[#244c6b] text-white font-bold">
                                 <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400">العدد</th>
+                                    <th class="py-1 px-1.5 border border-slate-400 w-12">العدد</th>
                                     <th class="py-1 px-1.5 border border-slate-400">الجنس</th>
                                 </tr>
                             </thead>
@@ -49,7 +49,7 @@
                                 @foreach($m['gender']['rows'] ?? [] as $row)
                                     <tr class="bg-[#d9e6f2] font-bold text-slate-800">
                                         <td class="py-1 px-1.5 border border-slate-400 font-mono text-xs print:text-[8pt]">{{ $row['count'] }}</td>
-                                        <td class="py-1 px-1.5 border border-slate-400">{{ $row['name'] }}</td>
+                                        <td class="py-1 px-1.5 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
                                     </tr>
                                 @endforeach
                                 <tr class="bg-[#244c6b] text-white font-bold">
@@ -60,7 +60,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:w-1/2 print:w-1/2 flex flex-col items-center justify-center h-full">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center justify-center h-full">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-1 text-center">احصائية عدد الذكور والاناث</span>
                         <div class="w-36 h-36 sm:w-28 sm:h-28 lg:w-32 lg:h-32 print:w-20 print:h-20 relative">
                             <canvas id="chart-gender"></canvas>
@@ -72,11 +72,11 @@
             <!-- 2. إحصائية بحسب الدرجة الحالية ورسمها البياني -->
             <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-5/12 print:w-5/12">
-                        <table class="w-full text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
+                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
+                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
                             <thead class="bg-[#1c6b82] text-white font-bold">
                                 <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400">العدد</th>
+                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
                                     <th class="py-1 px-1.5 border border-slate-400">الدرجة الحالية</th>
                                 </tr>
                             </thead>
@@ -84,7 +84,7 @@
                                 @foreach($m['ranks']['rows'] ?? [] as $row)
                                     <tr class="bg-[#d2ebf2] font-bold text-slate-800">
                                         <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 sm:truncate">{{ $row['name'] }}</td>
+                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
                                     </tr>
                                 @endforeach
                                 <tr class="bg-[#1c6b82] text-white font-bold">
@@ -95,7 +95,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:w-7/12 print:w-7/12 flex flex-col items-center h-full">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center h-full">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">احصائية بحسب الدرجة الحالية</span>
                         <div class="w-full flex-1 min-h-[160px] sm:min-h-[120px] print:h-24 relative">
                             <canvas id="chart-rank"></canvas>
@@ -107,11 +107,11 @@
             <!-- 3. إحصائية بحسب الموقف الوظيفي ورسمها البياني -->
             <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-5/12 print:w-5/12">
-                        <table class="w-full text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
+                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
+                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
                             <thead class="bg-[#5c467d] text-white font-bold">
                                 <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400">العدد</th>
+                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
                                     <th class="py-1 px-1.5 border border-slate-400">الموقف الوظيفي</th>
                                 </tr>
                             </thead>
@@ -119,7 +119,7 @@
                                 @foreach($m['position']['rows'] ?? [] as $row)
                                     <tr class="bg-[#e4ddf0] font-bold text-slate-800">
                                         <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 sm:truncate">{{ $row['name'] }}</td>
+                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
                                     </tr>
                                 @endforeach
                                 <tr class="bg-[#5c467d] text-white font-bold">
@@ -130,7 +130,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:w-7/12 print:w-7/12 flex flex-col items-center h-full">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center h-full">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">احصائية بحسب الموقف الوظيفي</span>
                         <div class="w-full flex-1 min-h-[160px] sm:min-h-[120px] print:h-24 relative">
                             <canvas id="chart-appointment"></canvas>
@@ -147,11 +147,11 @@
             <!-- 4. إحصائية بحسب الحالة بكشف الراتب ورسمها البياني -->
             <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-5/12 print:w-5/12">
-                        <table class="w-full text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
+                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
+                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
                             <thead class="bg-[#4d6637] text-white font-bold">
                                 <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400">العدد</th>
+                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
                                     <th class="py-1 px-1.5 border border-slate-400">الحالة بكشف الراتب</th>
                                 </tr>
                             </thead>
@@ -159,7 +159,7 @@
                                 @foreach($m['payroll']['rows'] ?? [] as $row)
                                     <tr class="bg-[#c8deb3] font-bold text-slate-800">
                                         <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 sm:truncate">{{ $row['name'] }}</td>
+                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
                                     </tr>
                                 @endforeach
                                 <tr class="bg-[#4d6637] text-white font-bold">
@@ -170,7 +170,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:w-7/12 print:w-7/12 flex flex-col items-center bg-[#c8deb3]/60 p-2 sm:p-1.5 rounded border border-[#b2cf97] h-full">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#c8deb3]/60 p-2 sm:p-1.5 rounded border border-[#b2cf97] h-full">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">احصائية بحسب الحالة ك راتب</span>
                         <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
                             <canvas id="chart-payroll"></canvas>
@@ -182,11 +182,11 @@
             <!-- 5. إحصائية بحسب المؤهل العلمي ورسمها البياني -->
             <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-5/12 print:w-5/12">
-                        <table class="w-full text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
+                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
+                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
                             <thead class="bg-[#6b582b] text-white font-bold">
                                 <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400">العدد</th>
+                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
                                     <th class="py-1 px-1.5 border border-slate-400">المؤهل العلمي</th>
                                 </tr>
                             </thead>
@@ -194,7 +194,7 @@
                                 @foreach($m['qualifications']['rows'] ?? [] as $row)
                                     <tr class="bg-[#ded0ae] font-bold text-slate-800">
                                         <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 sm:truncate">{{ $row['name'] }}</td>
+                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
                                     </tr>
                                 @endforeach
                                 <tr class="bg-[#6b582b] text-white font-bold">
@@ -205,7 +205,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:w-7/12 print:w-7/12 flex flex-col items-center bg-[#ded0ae]/60 p-2 sm:p-1.5 rounded border border-[#cfbe95] h-full">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#ded0ae]/60 p-2 sm:p-1.5 rounded border border-[#cfbe95] h-full">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">احصائية بحسب المؤهل العلمي</span>
                         <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
                             <canvas id="chart-qualification"></canvas>
@@ -221,11 +221,11 @@
             
             <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-between">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-5/12 print:w-5/12 flex flex-col justify-between h-full">
-                        <table class="w-full text-center text-[11px] lg:text-[11px] print:text-[7pt] border border-slate-400 border-collapse">
+                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0 flex flex-col justify-between h-full">
+                        <table class="w-full table-fixed text-center text-[11px] lg:text-[11px] print:text-[7pt] border border-slate-400 border-collapse">
                             <thead class="bg-[#783636] text-white font-bold">
                                 <tr>
-                                    <th class="py-1 px-1 border border-slate-400">العدد</th>
+                                    <th class="py-1 px-1 border border-slate-400 w-10">العدد</th>
                                     <th class="py-1 px-1 border border-slate-400">الحالة شؤون اكاديمية</th>
                                 </tr>
                             </thead>
@@ -233,7 +233,7 @@
                                 @foreach($m['academicStatus']['rows'] ?? [] as $row)
                                     <tr class="bg-[#f0d8d8] font-bold text-slate-800">
                                         <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-[11px] print:text-[7pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 sm:truncate text-[11px] lg:text-[11px] print:text-[6.5pt]">{{ $row['name'] }}</td>
+                                        <td class="py-0.5 px-1 border border-slate-400 truncate text-[11px] lg:text-[11px] print:text-[6.5pt]" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
                                     </tr>
                                 @endforeach
                                 <tr class="bg-[#783636] text-white font-bold">
@@ -244,7 +244,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:w-7/12 print:w-7/12 flex flex-col items-center bg-[#f0d8d8]/50 p-2 sm:p-1 rounded border border-[#dfc2c2] h-full justify-between">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#f0d8d8]/50 p-2 sm:p-1 rounded border border-[#dfc2c2] h-full justify-between">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">احصائية بحسب الحالة ش اكاديمية</span>
                         <div class="w-full flex-1 relative min-h-[240px] sm:min-h-[300px] print:min-h-[260px]">
                             <canvas id="chart-academic"></canvas>

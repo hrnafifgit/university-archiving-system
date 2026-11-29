@@ -540,7 +540,7 @@ class ArchiveController extends Controller
         }
 
         if ($doc->is_confidential && ! $user->canViewConfidentialDocuments()) {
-            $canViewDecisionDoc = $doc->decision_id !== null && $user->hasPermission('manage_decisions');
+            $canViewDecisionDoc = $doc->decision_id !== null && $user->hasPermission('decisions.view|decisions.create|decisions.update');
             if (! $canViewDecisionDoc && $doc->employee_id !== $user->employee_id) {
                 abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا للمصرح لهم أو صاحب الملف.');
             }

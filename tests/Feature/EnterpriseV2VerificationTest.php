@@ -105,7 +105,7 @@ class EnterpriseV2VerificationTest extends TestCase
         $empA1 = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['phone_number' => '770000000']);
         $empB1 = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id);
 
-        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', $org['deptA1']->organizational_unit_id, $empA1, 'all', ['manage_change_requests']);
+        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', $org['deptA1']->organizational_unit_id, $empA1, 'all', ['change_requests.create']);
         $facultyAdminA = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $facultyAdminB = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyB']->organizational_unit_id);
         $univAdmin = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER');

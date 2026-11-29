@@ -19,9 +19,16 @@ class AppPermission extends Model
 
     protected $fillable = [
         'permission_code',
+        'screen_key',
+        'action_key',
+        'sort_order',
         'screen_name',
         'operation_name',
         'description',
+    ];
+
+    protected $casts = [
+        'sort_order' => 'integer',
     ];
 
     public function roles(): BelongsToMany

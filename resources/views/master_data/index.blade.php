@@ -6,9 +6,12 @@
 <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-1.5 lg:overflow-hidden pb-2 lg:pb-0">
     @include('master_data.partials._sidebar')
 
-    <div class="flex-1 min-w-0 min-h-0 w-full flex flex-col lg:h-full lg:overflow-y-auto no-scrollbar">
-        @include('master_data.partials._org_tree')
-        @include('master_data.partials._lookup_tables')
+    <div class="flex-1 min-w-0 min-h-0 w-full flex flex-col lg:flex-row gap-1.5 lg:h-full lg:overflow-hidden">
+        <div class="flex-1 min-w-0 min-h-0 flex flex-col lg:h-full lg:overflow-y-auto no-scrollbar">
+            @include('master_data.partials._org_tree')
+            @include('master_data.partials._lookup_tables')
+        </div>
+        @include('master_data.partials._lookup_stats_panel')
     </div>
 </div>
 
@@ -52,6 +55,10 @@ function switchMasterTab(tabKey) {
     const url = new URL(window.location.href);
     url.searchParams.set('tab', tabKey);
     window.history.replaceState({}, '', url.toString());
+
+    if (typeof updateLookupStatsPanel === 'function') {
+        updateLookupStatsPanel(tabKey);
+    }
 }
 
 function openEditModalFromBtn(btn, formId, modalId, fieldMap) {

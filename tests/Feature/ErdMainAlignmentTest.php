@@ -157,7 +157,7 @@ class ErdMainAlignmentTest extends TestCase
 
         // مدير النظام يمنح deptA فقط صلاحية استثنائية مباشرة (صلاحية_استثنائية — منح إضافي فقط)
         $this->actingAsSuperAdmin();
-        $perm = AppPermission::where('permission_code', 'manage_master_data')->firstOrFail();
+        $perm = AppPermission::where('permission_code', 'master_data.view')->firstOrFail();
         $this->post(route('users.direct_permissions.update', $deptA->user_id), [
             'permissions' => [$perm->permission_id],
         ])->assertRedirect();

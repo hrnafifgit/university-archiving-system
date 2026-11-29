@@ -46,27 +46,31 @@ Route::prefix('v1')
         Route::delete('/auth/token', [ApiAuthController::class, 'revokeToken']);
         Route::delete('/auth/tokens/{tokenId}', [ApiAuthController::class, 'revokeTokenById']);
 
-        // ── الكادر الوظيفي (مقيد بنطاق المستخدم عبر Employee::visibleTo) ─
-        Route::get('/employees', [ApiEmployeeController::class, 'index']);
-        Route::get('/employees/search', [ApiEmployeeController::class, 'search']);
-        Route::get('/employees/{id}', [ApiEmployeeController::class, 'show']);
-        Route::get('/employees/{id}/documents', [ApiEmployeeController::class, 'documents']);
-        Route::get('/employees/{id}/contracts', [ApiEmployeeController::class, 'contracts']);
+        // ── الكادر الوظيفي (مقيد بصلاحية العرض/الإضافة + نطاق المستخدم) ─
+        Route::middleware([EnsureApiHasPermission::class.':employees.view'])->group(function () {
+            Route::get('/employees', [ApiEmployeeController::class, 'index']);
+            Route::get('/employees/search', [ApiEmployeeController::class, 'search']);
+            Route::get('/employees/{id}', [ApiEmployeeController::class, 'show']);
+            Route::get('/employees/{id}/documents', [ApiEmployeeController::class, 'documents']);
+            Route::get('/employees/{id}/contracts', [ApiEmployeeController::class, 'contracts']);
+        });
         Route::post('/employees/{id}/contracts', [ApiEmployeeController::class, 'storeContract'])
-            ->middleware([EnsureApiHasPermission::class.':manage_employees']);
+            ->middleware([EnsureApiHasPermission::class.':employees.create']);
 
         // ── الوثائق والأرشيف (مسار versions/{versionId} قبل /{documentId}/versions) ─
-        Route::get('/documents', [ApiDocumentController::class, 'index']);
+        Route::middleware([EnsureApiHasPermission::class.':archive.view'])->group(function () {
+            Route::get('/documents', [ApiDocumentController::class, 'index']);
+            Route::get('/documents/versions/{versionId}', [ApiDocumentController::class, 'versionInfo']);
+            Route::get('/documents/versions/{versionId}/download', [ApiDocumentController::class, 'download']);
+            Route::get('/documents/{documentId}/versions', [ApiDocumentController::class, 'versions']);
+        });
         Route::post('/documents', [ApiDocumentController::class, 'store'])
-            ->middleware([EnsureApiHasPermission::class.':manage_archive']);
-        Route::get('/documents/versions/{versionId}', [ApiDocumentController::class, 'versionInfo']);
-        Route::get('/documents/versions/{versionId}/download', [ApiDocumentController::class, 'download']);
-        Route::get('/documents/{documentId}/versions', [ApiDocumentController::class, 'versions']);
+            ->middleware([EnsureApiHasPermission::class.':archive.create']);
         Route::post('/documents/{documentId}/versions', [ApiDocumentController::class, 'storeVersion'])
-            ->middleware([EnsureApiHasPermission::class.':manage_archive']);
+            ->middleware([EnsureApiHasPermission::class.':archive.create']);
 
-        // ── الإحصاءات والتقارير (تستلزم view_reports) ───────────────────
-        Route::middleware([EnsureApiHasPermission::class.':view_reports'])->group(function () {
+        // ── الإحصاءات والتقارير (تستلزم reports.view) ───────────────────
+        Route::middleware([EnsureApiHasPermission::class.':reports.view'])->group(function () {
             Route::get('/stats/dashboard', [ApiStatsController::class, 'dashboard']);
             Route::get('/stats/staff-by-unit', [ApiStatsController::class, 'staffByUnit']);
             Route::get('/stats/staff-by-type', [ApiStatsController::class, 'staffByType']);
@@ -74,19 +78,21 @@ Route::prefix('v1')
             Route::get('/stats/matrices/{matrix}', [ApiStatsController::class, 'matrix']);
         });
 
-        // ── القرارات الإدارية (تستلزم manage_decisions) ──────────────────
-        Route::middleware([EnsureApiHasPermission::class.':manage_decisions'])->group(function () {
+        // ── القرارات الإدارية (فصل العرض عن الإضافة) ──────────────────
+        Route::middleware([EnsureApiHasPermission::class.':decisions.view'])->group(function () {
             Route::get('/decisions', [ApiDecisionController::class, 'index']);
-            Route::post('/decisions', [ApiDecisionController::class, 'store']);
             Route::get('/decisions/{id}', [ApiDecisionController::class, 'show']);
         });
+        Route::post('/decisions', [ApiDecisionController::class, 'store'])
+            ->middleware([EnsureApiHasPermission::class.':decisions.create']);
 
         // ── طلبات التعديل وسير العمل ─────────────────────────────────────
-        Route::get('/change-requests', [ApiChangeRequestController::class, 'index']);
+        Route::get('/change-requests', [ApiChangeRequestController::class, 'index'])
+            ->middleware([EnsureApiHasPermission::class.':change_requests.view']);
         Route::post('/change-requests', [ApiChangeRequestController::class, 'store'])
-            ->middleware([EnsureApiHasPermission::class.':manage_change_requests']);
+            ->middleware([EnsureApiHasPermission::class.':change_requests.create']);
         Route::post('/change-requests/{id}/process', [ApiChangeRequestController::class, 'process'])
-            ->middleware([EnsureApiHasPermission::class.':approve_change_requests']);
+            ->middleware([EnsureApiHasPermission::class.':change_requests.approve']);
     });
 
 // ─── JSON 404 موحد لأي مسار غير موجود تحت /api/* ────────────────────────────

@@ -3,8 +3,8 @@
         <div class="flex items-start justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span class="font-mono text-slate-400 font-bold text-[11px]">#{{ $log->audit_log_id }}</span>
-                <span class="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-mono font-bold border {{ $log->actionBadgeClass() }}">
-                    {{ $log->action_code }}
+                <span class="text-[11px] font-bold {{ $log->actionBadgeClass() }}" title="{{ $log->action_code }}">
+                    {{ $log->actionLabel() }}
                 </span>
                 <span class="font-mono text-slate-800 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-[10.5px] font-semibold">
                     {{ $log->entity_name }}

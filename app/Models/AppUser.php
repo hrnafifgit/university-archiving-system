@@ -167,7 +167,33 @@ class AppUser extends Model
             return true;
         }
 
-        return in_array($permissionCode, $this->effectivePermissions(), true);
+        if (str_contains($permissionCode, '|')) {
+            foreach (explode('|', $permissionCode) as $candidate) {
+                $candidate = trim($candidate);
+                if ($candidate !== '' && $this->hasPermission($candidate)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        $effective = $this->effectivePermissions();
+        if (in_array($permissionCode, $effective, true)) {
+            return true;
+        }
+
+        // دعم التوافق مع الرموز القديمة أثناء الترحيل
+        $aliases = StaffConstants::LEGACY_PERMISSION_ALIASES[$permissionCode] ?? null;
+        if ($aliases) {
+            foreach ($aliases as $mapped) {
+                if (in_array($mapped, $effective, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public function isSuperAdmin(): bool

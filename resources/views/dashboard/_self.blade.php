@@ -5,7 +5,7 @@
     $parentUnit = $currUnit?->parent?->unit_name_ar;
     $statusName = $currEmp?->employmentStatus?->status_name_ar ?? 'غير محدد';
     $selfPerms = session('logged_permissions', []);
-    $canSubmitRequests = in_array('manage_change_requests', $selfPerms);
+    $canSubmitRequests = in_array('change_requests.create', $selfPerms);
     $selfPhotoVer = $selfEmployee?->photoDocument?->currentVersion;
 @endphp
 

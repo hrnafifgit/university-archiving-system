@@ -162,136 +162,447 @@ final class StaffConstants
         'api' => 'واجهة برمجية (API)',
     ];
 
-    public const ALL_PERMISSIONS = [
-        'manage_employees',
-        'delete_employees',
-        'manage_decisions',
-        'delete_decisions',
-        'manage_archive',
-        'delete_archive',
-        'manage_master_data',
-        'view_reports',
-        'manage_change_requests',
-        'approve_change_requests',
-        'manage_users',
+    /**
+     * أعمدة الإجراءات القياسية في مصفوفة الصلاحيات (الشاشة × الإجراء).
+     */
+    public const PERMISSION_ACTIONS = [
+        'view'    => ['label' => 'عرض',    'icon' => 'fa-eye'],
+        'create'  => ['label' => 'إضافة',  'icon' => 'fa-plus'],
+        'update'  => ['label' => 'تعديل',  'icon' => 'fa-pen'],
+        'delete'  => ['label' => 'حذف',    'icon' => 'fa-trash'],
+        'export'  => ['label' => 'تصدير',  'icon' => 'fa-file-export'],
+        'approve' => ['label' => 'اعتماد', 'icon' => 'fa-circle-check'],
     ];
 
     /**
-     * تعريف الشاشة والعملية لكل صلاحية في المخطط (الشاشة / العملية).
+     * شاشات النظام بالترتيب المعتمد في مصفوفة الصلاحيات.
+     */
+    public const PERMISSION_SCREENS = [
+        'dashboard' => [
+            'name' => 'الشاشة الرئيسية',
+            'icon' => 'fa-chart-pie',
+            'actions' => ['view'],
+        ],
+        'employees' => [
+            'name' => 'شاشة الكادر',
+            'icon' => 'fa-users',
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
+        ],
+        'decisions' => [
+            'name' => 'شاشة الشؤون القانونية',
+            'icon' => 'fa-gavel',
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
+        ],
+        'archive' => [
+            'name' => 'شاشة الأرشيف',
+            'icon' => 'fa-folder-tree',
+            'actions' => ['view', 'create', 'update', 'delete'],
+        ],
+        'master_data' => [
+            'name' => 'شاشة الهيكل',
+            'icon' => 'fa-sitemap',
+            'actions' => ['view', 'create', 'update', 'delete'],
+        ],
+        'reports' => [
+            'name' => 'شاشة التقارير',
+            'icon' => 'fa-file-lines',
+            'actions' => ['view', 'export'],
+        ],
+        'change_requests' => [
+            'name' => 'شاشة الاعتمادات',
+            'icon' => 'fa-clipboard-check',
+            'actions' => ['view', 'create', 'approve'],
+        ],
+        'users' => [
+            'name' => 'شاشة المستخدمين',
+            'icon' => 'fa-users-gear',
+            'actions' => ['view', 'create', 'update', 'delete'],
+        ],
+        'roles' => [
+            'name' => 'شاشة الصلاحيات',
+            'icon' => 'fa-user-shield',
+            'actions' => ['view', 'create', 'update', 'delete'],
+        ],
+        'audit_logs' => [
+            'name' => 'سجل التدقيق والصيانة',
+            'icon' => 'fa-clipboard-list',
+            'actions' => ['view', 'create', 'delete', 'export'],
+        ],
+    ];
+
+    public const ALL_PERMISSIONS = [
+        'dashboard.view',
+        'employees.view',
+        'employees.create',
+        'employees.update',
+        'employees.delete',
+        'employees.export',
+        'decisions.view',
+        'decisions.create',
+        'decisions.update',
+        'decisions.delete',
+        'decisions.export',
+        'archive.view',
+        'archive.create',
+        'archive.update',
+        'archive.delete',
+        'master_data.view',
+        'master_data.create',
+        'master_data.update',
+        'master_data.delete',
+        'reports.view',
+        'reports.export',
+        'change_requests.view',
+        'change_requests.create',
+        'change_requests.approve',
+        'users.view',
+        'users.create',
+        'users.update',
+        'users.delete',
+        'roles.view',
+        'roles.create',
+        'roles.update',
+        'roles.delete',
+        'audit_logs.view',
+        'audit_logs.create',
+        'audit_logs.delete',
+        'audit_logs.export',
+    ];
+
+    /**
+     * خريطة توافق انتقالية للرموز القديمة (Legacy aliases -> Granular codes).
+     */
+    public const LEGACY_PERMISSION_ALIASES = [
+        'manage_employees'        => ['employees.create', 'employees.update'],
+        'delete_employees'        => ['employees.delete'],
+        'manage_decisions'        => ['decisions.create', 'decisions.update'],
+        'delete_decisions'        => ['decisions.delete'],
+        'manage_archive'          => ['archive.create', 'archive.update'],
+        'delete_archive'          => ['archive.delete'],
+        'manage_master_data'      => ['master_data.view', 'master_data.create', 'master_data.update', 'master_data.delete'],
+        'view_reports'            => ['reports.view'],
+        'manage_change_requests'  => ['change_requests.create'],
+        'approve_change_requests' => ['change_requests.approve'],
+        'manage_users'            => ['users.view', 'users.create', 'users.update', 'users.delete', 'roles.view', 'audit_logs.view'],
+    ];
+
+    /**
+     * تعريف الشاشة والعملية لكل صلاحية في المصفوفة التفصيلية (الشاشة × الإجراء).
      */
     public const PERMISSION_METADATA = [
-        'manage_employees' => [
-            'screen_name' => 'دليل وملف الكادر',
-            'operation_name' => 'إضافة وتعديل السجلات',
-            'description' => 'إضافة وتعديل بيانات الكادر والوحدات والرتب وكشوف الراتب والمؤهلات',
+        // 1. الشاشة الرئيسية
+        'dashboard.view' => [
+            'screen_key' => 'dashboard', 'action_key' => 'view', 'sort_order' => 10,
+            'screen_name' => 'الشاشة الرئيسية', 'operation_name' => 'عرض',
+            'description' => 'الدخول إلى لوحة المؤشرات والإحصائيات المركزية',
         ],
-        'delete_employees' => [
-            'screen_name' => 'دليل وملف الكادر',
-            'operation_name' => 'أرشفة وتنشيط الملف',
-            'description' => 'أرشفة وتعطيل ملفات الكادر وإعادة تنشيطها',
+        // 2. شاشة الكادر
+        'employees.view' => [
+            'screen_key' => 'employees', 'action_key' => 'view', 'sort_order' => 20,
+            'screen_name' => 'شاشة الكادر', 'operation_name' => 'عرض',
+            'description' => 'استعراض دليل الكادر والملف الوظيفي التفصيلي',
         ],
-        'manage_decisions' => [
-            'screen_name' => 'القرارات الإدارية',
-            'operation_name' => 'إصدار وتعديل القرارات',
-            'description' => 'إصدار وتعديل القرارات الإدارية',
+        'employees.create' => [
+            'screen_key' => 'employees', 'action_key' => 'create', 'sort_order' => 21,
+            'screen_name' => 'شاشة الكادر', 'operation_name' => 'إضافة',
+            'description' => 'إضافة كادر جديد واستيراد السجلات وإضافة العقود والمؤهلات',
         ],
-        'delete_decisions' => [
-            'screen_name' => 'القرارات الإدارية',
-            'operation_name' => 'حذف القرارات',
+        'employees.update' => [
+            'screen_key' => 'employees', 'action_key' => 'update', 'sort_order' => 22,
+            'screen_name' => 'شاشة الكادر', 'operation_name' => 'تعديل',
+            'description' => 'تعديل بيانات الكادر والرتب والوحدات وكشوف الراتب',
+        ],
+        'employees.delete' => [
+            'screen_key' => 'employees', 'action_key' => 'delete', 'sort_order' => 23,
+            'screen_name' => 'شاشة الكادر', 'operation_name' => 'حذف',
+            'description' => 'أرشفة وتعطيل وإعادة تنشيط ملفات الكادر وحذف السجلات الفرعية',
+        ],
+        'employees.export' => [
+            'screen_key' => 'employees', 'action_key' => 'export', 'sort_order' => 24,
+            'screen_name' => 'شاشة الكادر', 'operation_name' => 'تصدير',
+            'description' => 'تصدير بيانات الكادر إلى Excel وطباعة العقود',
+        ],
+        // 3. شاشة الشؤون القانونية (القرارات)
+        'decisions.view' => [
+            'screen_key' => 'decisions', 'action_key' => 'view', 'sort_order' => 30,
+            'screen_name' => 'شاشة الشؤون القانونية', 'operation_name' => 'عرض',
+            'description' => 'الاطلاع على سجل القرارات الإدارية',
+        ],
+        'decisions.create' => [
+            'screen_key' => 'decisions', 'action_key' => 'create', 'sort_order' => 31,
+            'screen_name' => 'شاشة الشؤون القانونية', 'operation_name' => 'إضافة',
+            'description' => 'إصدار قرار إداري جديد',
+        ],
+        'decisions.update' => [
+            'screen_key' => 'decisions', 'action_key' => 'update', 'sort_order' => 32,
+            'screen_name' => 'شاشة الشؤون القانونية', 'operation_name' => 'تعديل',
+            'description' => 'تعديل بيانات وسريان القرارات الإدارية',
+        ],
+        'decisions.delete' => [
+            'screen_key' => 'decisions', 'action_key' => 'delete', 'sort_order' => 33,
+            'screen_name' => 'شاشة الشؤون القانونية', 'operation_name' => 'حذف',
             'description' => 'حذف وإلغاء القرارات الإدارية',
         ],
-        'manage_archive' => [
-            'screen_name' => 'المستودع الرقمي والأرشيف',
-            'operation_name' => 'رفع وترقية الوثائق',
-            'description' => 'رفع وترقية الوثائق بالأرشيف الرقمي',
+        'decisions.export' => [
+            'screen_key' => 'decisions', 'action_key' => 'export', 'sort_order' => 34,
+            'screen_name' => 'شاشة الشؤون القانونية', 'operation_name' => 'تصدير',
+            'description' => 'تصدير وطباعة تقارير القرارات والمتعاقدين',
         ],
-        'delete_archive' => [
-            'screen_name' => 'المستودع الرقمي والأرشيف',
-            'operation_name' => 'حذف الوثائق',
+        // 4. شاشة الأرشيف
+        'archive.view' => [
+            'screen_key' => 'archive', 'action_key' => 'view', 'sort_order' => 40,
+            'screen_name' => 'شاشة الأرشيف', 'operation_name' => 'عرض',
+            'description' => 'استعراض ومعاينة وتنزيل وثائق الأرشيف الرقمي',
+        ],
+        'archive.create' => [
+            'screen_key' => 'archive', 'action_key' => 'create', 'sort_order' => 41,
+            'screen_name' => 'شاشة الأرشيف', 'operation_name' => 'إضافة',
+            'description' => 'رفع وثائق وإصدارات جديدة في الأرشيف الرقمي',
+        ],
+        'archive.update' => [
+            'screen_key' => 'archive', 'action_key' => 'update', 'sort_order' => 42,
+            'screen_name' => 'شاشة الأرشيف', 'operation_name' => 'تعديل',
+            'description' => 'تحديث بيانات الوثائق واعتماد الإصدار النشط',
+        ],
+        'archive.delete' => [
+            'screen_key' => 'archive', 'action_key' => 'delete', 'sort_order' => 43,
+            'screen_name' => 'شاشة الأرشيف', 'operation_name' => 'حذف',
             'description' => 'حذف وثائق الأرشيف وإصداراتها',
         ],
-        'manage_master_data' => [
-            'screen_name' => 'الهيكل والبيانات المرجعية',
-            'operation_name' => 'إدارة المراجع والوحدات',
-            'description' => 'إدارة الهيكل التنظيمي والبيانات المرجعية',
+        // 5. شاشة الهيكل
+        'master_data.view' => [
+            'screen_key' => 'master_data', 'action_key' => 'view', 'sort_order' => 50,
+            'screen_name' => 'شاشة الهيكل', 'operation_name' => 'عرض',
+            'description' => 'عرض الهيكل التنظيمي والبيانات المرجعية',
         ],
-        'view_reports' => [
-            'screen_name' => 'مركز التقارير والإحصائيات',
-            'operation_name' => 'استعراض وتصدير التقارير',
-            'description' => 'استعراض وتصدير التقارير والمصفوفات الإحصائية',
+        'master_data.create' => [
+            'screen_key' => 'master_data', 'action_key' => 'create', 'sort_order' => 51,
+            'screen_name' => 'شاشة الهيكل', 'operation_name' => 'إضافة',
+            'description' => 'إضافة وحدات تنظيمية أو بيانات مرجعية جديدة',
         ],
-        'manage_change_requests' => [
-            'screen_name' => 'طلبات التعديل وسير العمل',
-            'operation_name' => 'تقديم ومتابعة الطلبات',
-            'description' => 'إنشاء ومتابعة طلبات التعديل الرقمية',
+        'master_data.update' => [
+            'screen_key' => 'master_data', 'action_key' => 'update', 'sort_order' => 52,
+            'screen_name' => 'شاشة الهيكل', 'operation_name' => 'تعديل',
+            'description' => 'تعديل بيانات الوحدات التنظيمية والمراجع',
         ],
-        'approve_change_requests' => [
-            'screen_name' => 'طلبات التعديل وسير العمل',
-            'operation_name' => 'اعتماد وتوقيع الطلبات',
-            'description' => 'اعتماد وتوقيع طلبات التعديل وسير العمل',
+        'master_data.delete' => [
+            'screen_key' => 'master_data', 'action_key' => 'delete', 'sort_order' => 53,
+            'screen_name' => 'شاشة الهيكل', 'operation_name' => 'حذف',
+            'description' => 'حذف الوحدات التنظيمية والبيانات المرجعية',
         ],
-        'manage_users' => [
-            'screen_name' => 'إدارة المستخدمين والتدقيق',
-            'operation_name' => 'إدارة الحسابات والصلاحيات',
-            'description' => 'إدارة حسابات المستخدمين والأدوار والصلاحيات الاستثنائية وسجل التدقيق',
+        // 6. شاشة التقارير
+        'reports.view' => [
+            'screen_key' => 'reports', 'action_key' => 'view', 'sort_order' => 60,
+            'screen_name' => 'شاشة التقارير', 'operation_name' => 'عرض',
+            'description' => 'استعراض التقارير الإحصائية والمصفوفات وبيان الحالة',
+        ],
+        'reports.export' => [
+            'screen_key' => 'reports', 'action_key' => 'export', 'sort_order' => 61,
+            'screen_name' => 'شاشة التقارير', 'operation_name' => 'تصدير',
+            'description' => 'تصدير التقارير والمصفوفات إلى Excel / طباعة',
+        ],
+        // 7. شاشة الاعتمادات
+        'change_requests.view' => [
+            'screen_key' => 'change_requests', 'action_key' => 'view', 'sort_order' => 70,
+            'screen_name' => 'شاشة الاعتمادات', 'operation_name' => 'عرض',
+            'description' => 'استعراض طلبات التعديل وسير العمل',
+        ],
+        'change_requests.create' => [
+            'screen_key' => 'change_requests', 'action_key' => 'create', 'sort_order' => 71,
+            'screen_name' => 'شاشة الاعتمادات', 'operation_name' => 'إضافة',
+            'description' => 'تقديم ورفع طلبات تعديل جديدة',
+        ],
+        'change_requests.approve' => [
+            'screen_key' => 'change_requests', 'action_key' => 'approve', 'sort_order' => 72,
+            'screen_name' => 'شاشة الاعتمادات', 'operation_name' => 'اعتماد',
+            'description' => 'اعتماد أو رفض طلبات التعديل وتطبيقها',
+        ],
+        // 8. شاشة المستخدمين
+        'users.view' => [
+            'screen_key' => 'users', 'action_key' => 'view', 'sort_order' => 80,
+            'screen_name' => 'شاشة المستخدمين', 'operation_name' => 'عرض',
+            'description' => 'استعراض قائمة حسابات المستخدمين ونطاقاتهم',
+        ],
+        'users.create' => [
+            'screen_key' => 'users', 'action_key' => 'create', 'sort_order' => 81,
+            'screen_name' => 'شاشة المستخدمين', 'operation_name' => 'إضافة',
+            'description' => 'إنشاء حسابات مستخدمين جديدة وربطها بالكادر',
+        ],
+        'users.update' => [
+            'screen_key' => 'users', 'action_key' => 'update', 'sort_order' => 82,
+            'screen_name' => 'شاشة المستخدمين', 'operation_name' => 'تعديل',
+            'description' => 'تعديل بيانات الحسابات وتفعيلها/تعطيلها ومنح صلاحيات استثنائية',
+        ],
+        'users.delete' => [
+            'screen_key' => 'users', 'action_key' => 'delete', 'sort_order' => 83,
+            'screen_name' => 'شاشة المستخدمين', 'operation_name' => 'حذف',
+            'description' => 'حذف حسابات المستخدمين نهائياً',
+        ],
+        // 9. شاشة الصلاحيات
+        'roles.view' => [
+            'screen_key' => 'roles', 'action_key' => 'view', 'sort_order' => 90,
+            'screen_name' => 'شاشة الصلاحيات', 'operation_name' => 'عرض',
+            'description' => 'استعراض الأدوار الوظيفية ومصفوفة الصلاحيات',
+        ],
+        'roles.create' => [
+            'screen_key' => 'roles', 'action_key' => 'create', 'sort_order' => 91,
+            'screen_name' => 'شاشة الصلاحيات', 'operation_name' => 'إضافة',
+            'description' => 'إنشاء أدوار وظيفية جديدة',
+        ],
+        'roles.update' => [
+            'screen_key' => 'roles', 'action_key' => 'update', 'sort_order' => 92,
+            'screen_name' => 'شاشة الصلاحيات', 'operation_name' => 'تعديل',
+            'description' => 'تعديل بيانات الأدوار وتحديث مصفوفة الصلاحيات',
+        ],
+        'roles.delete' => [
+            'screen_key' => 'roles', 'action_key' => 'delete', 'sort_order' => 93,
+            'screen_name' => 'شاشة الصلاحيات', 'operation_name' => 'حذف',
+            'description' => 'حذف الأدوار الوظيفية غير المرتبطة بمستخدمين',
+        ],
+        // 10. سجل التدقيق والصيانة
+        'audit_logs.view' => [
+            'screen_key' => 'audit_logs', 'action_key' => 'view', 'sort_order' => 100,
+            'screen_name' => 'سجل التدقيق والصيانة', 'operation_name' => 'عرض',
+            'description' => 'عرض سجل الرقابة والتدقيق وحالة النظام والنسخ الاحتياطية',
+        ],
+        'audit_logs.create' => [
+            'screen_key' => 'audit_logs', 'action_key' => 'create', 'sort_order' => 101,
+            'screen_name' => 'سجل التدقيق والصيانة', 'operation_name' => 'إضافة',
+            'description' => 'إنشاء نسخ احتياطية وتشغيل فحص السلامة ومهام الصيانة',
+        ],
+        'audit_logs.delete' => [
+            'screen_key' => 'audit_logs', 'action_key' => 'delete', 'sort_order' => 102,
+            'screen_name' => 'سجل التدقيق والصيانة', 'operation_name' => 'حذف',
+            'description' => 'حذف النسخ الاحتياطية أو تفريغ المهام الفاشلة',
+        ],
+        'audit_logs.export' => [
+            'screen_key' => 'audit_logs', 'action_key' => 'export', 'sort_order' => 103,
+            'screen_name' => 'سجل التدقيق والصيانة', 'operation_name' => 'تصدير',
+            'description' => 'تنزيل حزم النسخ الاحتياطي',
         ],
     ];
 
     public const ROLE_DEFAULT_PERMISSIONS = [
         'SUPER_ADMIN' => self::ALL_PERMISSIONS,
         'UNIVERSITY_LEADERSHIP' => [
-            'view_reports',
+            'dashboard.view',
+            'employees.view',
+            'employees.export',
+            'decisions.view',
+            'decisions.export',
+            'archive.view',
+            'reports.view',
+            'reports.export',
+            'change_requests.view',
         ],
         'FACULTY_ADMIN' => [
-            'manage_employees',
-            'delete_employees',
-            'manage_decisions',
-            'delete_decisions',
-            'manage_archive',
-            'delete_archive',
-            'view_reports',
-            'manage_change_requests',
-            'approve_change_requests',
+            'dashboard.view',
+            'employees.view',
+            'employees.create',
+            'employees.update',
+            'employees.delete',
+            'employees.export',
+            'decisions.view',
+            'decisions.create',
+            'decisions.update',
+            'decisions.delete',
+            'decisions.export',
+            'archive.view',
+            'archive.create',
+            'archive.update',
+            'archive.delete',
+            'reports.view',
+            'reports.export',
+            'change_requests.view',
+            'change_requests.create',
+            'change_requests.approve',
         ],
         'COLLEGE_DATA_ENTRY' => [
-            'manage_employees',
-            'manage_archive',
-            'view_reports',
-            'manage_change_requests',
+            'dashboard.view',
+            'employees.view',
+            'employees.create',
+            'employees.update',
+            'employees.export',
+            'decisions.view',
+            'archive.view',
+            'archive.create',
+            'archive.update',
+            'reports.view',
+            'reports.export',
+            'change_requests.view',
+            'change_requests.create',
         ],
         'HR_MANAGER' => [
-            'manage_employees',
-            'delete_employees',
-            'manage_decisions',
-            'delete_decisions',
-            'manage_archive',
-            'delete_archive',
-            'view_reports',
-            'manage_change_requests',
-            'approve_change_requests',
+            'dashboard.view',
+            'employees.view',
+            'employees.create',
+            'employees.update',
+            'employees.delete',
+            'employees.export',
+            'decisions.view',
+            'decisions.create',
+            'decisions.update',
+            'decisions.delete',
+            'decisions.export',
+            'archive.view',
+            'archive.create',
+            'archive.update',
+            'archive.delete',
+            'reports.view',
+            'reports.export',
+            'change_requests.view',
+            'change_requests.create',
+            'change_requests.approve',
         ],
         'ACADEMIC_AFFAIRS_MANAGER' => [
-            'manage_employees',
-            'delete_employees',
-            'manage_decisions',
-            'delete_decisions',
-            'manage_archive',
-            'delete_archive',
-            'view_reports',
-            'manage_change_requests',
-            'approve_change_requests',
+            'dashboard.view',
+            'employees.view',
+            'employees.create',
+            'employees.update',
+            'employees.delete',
+            'employees.export',
+            'decisions.view',
+            'decisions.create',
+            'decisions.update',
+            'decisions.delete',
+            'decisions.export',
+            'archive.view',
+            'archive.create',
+            'archive.update',
+            'archive.delete',
+            'reports.view',
+            'reports.export',
+            'change_requests.view',
+            'change_requests.create',
+            'change_requests.approve',
         ],
         'ARCHIVE_OFFICER' => [
-            'manage_archive',
-            'delete_archive',
-            'view_reports',
+            'dashboard.view',
+            'employees.view',
+            'archive.view',
+            'archive.create',
+            'archive.update',
+            'archive.delete',
+            'reports.view',
+            'reports.export',
         ],
         'LEGAL_AFFAIRS' => [
-            'manage_decisions',
-            'delete_decisions',
-            'view_reports',
+            'dashboard.view',
+            'employees.view',
+            'decisions.view',
+            'decisions.create',
+            'decisions.update',
+            'decisions.delete',
+            'decisions.export',
+            'reports.view',
+            'reports.export',
         ],
-        'EMPLOYEE_SELF' => [],
+        'EMPLOYEE_SELF' => [
+            'dashboard.view',
+            'employees.view',
+            'archive.view',
+            'change_requests.view',
+        ],
     ];
 
     /**
@@ -460,6 +771,10 @@ final class StaffConstants
         'gender' => 'النوع الاجتماعي',
         'date_of_birth' => 'تاريخ الميلاد',
         'place_of_birth' => 'محل الميلاد',
+        'address' => 'عنوان السكن',
+        'email' => 'البريد الإلكتروني',
+        'notes' => 'ملاحظات',
+        'document_title' => 'عنوان الوثيقة',
         'phone_number' => 'رقم الهاتف',
         'first_appointment_date' => 'تاريخ التعيين أول مرة',
         'initial_appointing_entity' => 'الجهة المعين بها أول مرة',

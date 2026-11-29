@@ -6,8 +6,8 @@
 @php
     $isSuperDec = session('logged_scope_level') === 'system' || session('logged_role_code') === 'SUPER_ADMIN';
     $decPerms = session('logged_permissions', []);
-    $canManageDecisions = $isSuperDec || in_array('manage_decisions', $decPerms);
-    $canDeleteDecisions = $isSuperDec || in_array('delete_decisions', $decPerms);
+    $canManageDecisions = $isSuperDec || in_array('decisions.create', $decPerms) || in_array('decisions.update', $decPerms);
+    $canDeleteDecisions = $isSuperDec || in_array('decisions.delete', $decPerms);
 @endphp
 <div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
 
@@ -164,65 +164,50 @@
                 <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
                     <tr>
                         <th class="py-2.5 px-3 w-10 text-center text-slate-500 font-bold">#</th>
-                        <th class="py-2.5 px-3 w-28 text-center font-mono text-slate-700">رقم القرار</th>
-                        <th class="py-2.5 px-3 w-32 text-slate-700">نوع القرار</th>
-                        <th class="py-2.5 px-3 w-44 text-slate-900">صادر بحق الكادر</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">تاريخ الإصدار</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">تاريخ النفاذ</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">تاريخ الانتهاء</th>
-                        <th class="py-2.5 px-3 w-20 text-center text-slate-700">سارٍ</th>
-                        <th class="py-2.5 px-3 text-slate-700">ملاحظات القرار</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">إجراءات</th>
+                        <th class="py-2.5 px-3 w-36 text-center font-mono text-slate-700">رقم القرار</th>
+                        <th class="py-2.5 px-3 w-36 text-slate-700">نوع القرار</th>
+                        <th class="py-2.5 px-3 w-52 text-slate-900">الكادر المعني</th>
+                        <th class="py-2.5 px-3 w-28 text-center text-slate-700">تاريخ الإصدار</th>
+                        <th class="py-2.5 px-3 w-28 text-center text-slate-700">تاريخ الانتهاء</th>
+                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-3 text-slate-700">ملاحظات</th>
+                        <th class="py-2.5 px-3 w-36 text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
                     @forelse($decisions as $index => $dec)
                         <tr class="hover:bg-slate-50/80 transition {{ $index % 2 == 0 ? 'bg-white' : 'bg-slate-50/30' }}">
                             <td class="py-2.5 px-3 text-center text-slate-400 font-mono text-xs">{{ $decisions->firstItem() + $index }}</td>
-                            <td class="py-2.5 px-3 font-mono font-bold text-primary text-center text-xs whitespace-nowrap">
+                            <td class="py-2.5 px-3 font-mono font-bold text-primary text-center text-xs truncate" title="{{ $dec->decision_number ?: '—' }}">
                                 {{ $dec->decision_number ?: '—' }}
-                                @if($dec->annual_number || $dec->decision_year)
-                                    <span class="block text-[10px] text-slate-500 font-normal">
-                                        ({{ $dec->annual_number ?: '—' }}/{{ $dec->decision_year ?: '—' }})
-                                    </span>
-                                @endif
                             </td>
-                            <td class="py-2.5 px-3 text-slate-800 font-bold whitespace-nowrap">
+                            <td class="py-2.5 px-3 text-slate-800 font-bold truncate" title="{{ $dec->type?->type_name_ar ?? 'عام' }}">
                                 {{ $dec->type?->type_name_ar ?? 'عام' }}
                             </td>
-                            <td class="py-2.5 px-3">
+                            <td class="py-2.5 px-3 max-w-0 truncate">
                                 @if($dec->employees->count() > 1)
-                                    <span class="font-bold text-slate-900">قرار جماعي ({{ $dec->employees->count() }} كوادر)</span>
-                                    <span class="block text-[10px] text-slate-500 truncate max-w-[210px]" title="{{ $dec->employees->pluck('full_name_ar')->implode('، ') }}">
-                                        {{ $dec->employees->take(2)->pluck('full_name_ar')->implode('، ') }}...
+                                    <span class="font-bold text-slate-900 block truncate" title="{{ $dec->employees->pluck('full_name_ar')->implode('، ') }}">
+                                        قرار جماعي ({{ $dec->employees->count() }} كوادر)
                                     </span>
                                 @elseif($dec->employee)
-                                    <a href="{{ route('employees.show', $dec->employee->employee_id) }}" class="font-bold text-primary hover:underline flex items-center gap-1.5">
-                                        <span>{{ $dec->employee->full_name_ar }}</span>
-                                        <span class="text-[11px] text-slate-400 font-mono font-normal">({{ $dec->employee->employee_number }})</span>
+                                    <a href="{{ route('employees.show', $dec->employee->employee_id) }}" class="font-bold text-primary hover:underline block truncate" title="{{ $dec->employee->full_name_ar }} ({{ $dec->employee->employee_number }})">
+                                        {{ $dec->employee->full_name_ar }}
                                     </a>
                                 @else
                                     <span class="text-slate-300">—</span>
                                 @endif
                             </td>
-                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap">
+                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap font-normal">
                                 {{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}
                             </td>
-                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap">
-                                {{ $dec->effective_start_date ? $dec->effective_start_date->format('Y-m-d') : '—' }}
-                            </td>
-                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap">
+                            <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap font-normal">
                                 {{ $dec->effective_end_date ? $dec->effective_end_date->format('Y-m-d') : 'مفتوح' }}
                             </td>
                             <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <span class="px-2 py-0.5 rounded text-[11px] font-medium border {{ $dec->is_valid ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border {{ $dec->is_valid ? 'bg-primary/5 text-primary border-primary/20' : 'bg-white text-slate-600 border-slate-200' }}">
+                                    <span class="w-1.5 h-1.5 rounded-full {{ $dec->is_valid ? 'bg-primary' : 'bg-slate-400' }}"></span>
                                     {{ $dec->is_valid ? 'سارٍ' : 'غير سارٍ' }}
                                 </span>
-                                @if($dec->is_valid && $dec->effective_end_date && $dec->effective_end_date->lte(now()->addDays(30)))
-                                    <span class="block mt-0.5 text-[10px] font-bold font-mono {{ $dec->effective_end_date->isPast() ? 'text-rose-600' : 'text-amber-700' }}">
-                                        {{ $dec->effective_end_date->isPast() ? 'منتهٍ' : 'ينتهي ' . $dec->effective_end_date->format('Y-m-d') }}
-                                    </span>
-                                @endif
                             </td>
                             <td class="py-2.5 px-3 text-slate-700 max-w-0 truncate overflow-hidden" title="{{ $dec->statement ?: $dec->notes }}">
                                 {{ $dec->statement ?: ($dec->notes ?: '—') }}
@@ -272,7 +257,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="10" class="py-12 text-center text-slate-400 font-medium bg-white">
+                            <td colspan="9" class="py-12 text-center text-slate-400 font-medium bg-white">
                                 <i class="fa-solid fa-folder-open text-3xl text-slate-300 mb-2 block"></i>
                                 لا توجد قرارات مطابقة لمعايير البحث.
                             </td>

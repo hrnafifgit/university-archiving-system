@@ -109,32 +109,33 @@ if (!window.__uasCoreBound) {
         if (alerts.length === 0) {
             const emptyBox = document.createElement('div');
             emptyBox.className = 'p-6 text-center text-slate-400';
-            emptyBox.innerHTML = '<i class="fa-regular fa-circle-check text-2xl text-emerald-500 mb-1.5 block"></i>'
-                + '<p class="font-bold text-slate-600">لا توجد تنبيهات نشطة حالياً</p>'
-                + '<p class="text-[11px] mt-0.5">جميع السجلات والعقود والطلبات محدثة.</p>';
+            emptyBox.innerHTML = '<i class="fa-regular fa-circle-check text-xl text-emerald-500 mb-1 block"></i>'
+                + '<p class="font-semibold text-slate-600">لا توجد تنبيهات حالياً</p>';
             listEl.appendChild(emptyBox);
         } else {
             alerts.forEach(function (alert) {
                 const tone = renderAlertTone(alert.severity);
                 const row = document.createElement('div');
-                row.className = 'p-2.5 px-3 hover:bg-slate-50/90 transition flex items-start justify-between gap-2';
+                row.className = 'px-3.5 py-2.5 hover:bg-slate-50 transition flex items-start justify-between gap-2';
 
                 const body = document.createElement('div');
                 body.className = 'flex items-start gap-2 min-w-0 flex-1';
 
                 const dot = document.createElement('span');
-                dot.className = `w-2 h-2 rounded-full ${tone.dot} mt-1.5 shrink-0`;
+                dot.className = `w-1.5 h-1.5 rounded-full ${tone.dot} mt-1.5 shrink-0`;
 
                 const textWrap = document.createElement('div');
                 textWrap.className = 'min-w-0 flex-1';
 
                 const link = document.createElement('a');
                 link.href = alert.url || '#';
-                link.className = `font-bold ${tone.text} hover:text-primary hover:underline block leading-snug`;
+                link.className = 'font-semibold text-slate-800 hover:text-primary hover:underline block truncate leading-snug';
+                link.title = alert.title || '';
                 link.textContent = alert.title || '';
 
                 const summary = document.createElement('p');
-                summary.className = 'text-[11px] text-slate-600 mt-0.5 leading-snug';
+                summary.className = 'text-[11px] text-slate-500 mt-0.5 truncate leading-snug';
+                summary.title = alert.summary || '';
                 summary.textContent = alert.summary || '';
 
                 textWrap.appendChild(link);

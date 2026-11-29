@@ -5,14 +5,22 @@
 
 @php
     $classes = match ($tone) {
-        'success' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        'warning' => 'bg-amber-50 text-amber-700 border-amber-200',
-        'danger' => 'bg-rose-50 text-rose-700 border-rose-200',
-        'info' => 'bg-sky-50 text-sky-700 border-sky-200',
-        default => 'bg-slate-100 text-slate-700 border-slate-200',
+        'success' => 'bg-primary/5 text-primary border-primary/20',
+        'warning' => 'bg-white text-slate-700 border-slate-200',
+        'danger'  => 'bg-white text-rose-700 border-rose-200',
+        'info'    => 'bg-white text-slate-700 border-slate-200',
+        default   => 'bg-white text-slate-700 border-slate-200',
+    };
+    $dot = match ($tone) {
+        'success' => 'bg-primary',
+        'warning' => 'bg-amber-500',
+        'danger'  => 'bg-rose-500',
+        'info'    => 'bg-primary',
+        default   => 'bg-slate-400',
     };
 @endphp
 
-<span {{ $attributes->merge(['class' => "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border {$classes}"]) }}>
+<span {{ $attributes->merge(['class' => "inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border {$classes}"]) }}>
+    <span class="w-1.5 h-1.5 rounded-full {{ $dot }}"></span>
     {{ $label }}
 </span>

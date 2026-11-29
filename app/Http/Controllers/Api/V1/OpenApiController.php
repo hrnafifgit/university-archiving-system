@@ -128,13 +128,13 @@ class OpenApiController extends Controller
                     'get' => [
                         'tags' => ['Decisions'],
                         'security' => [['BearerAuth' => []]],
-                        'summary' => 'قائمة القرارات الإدارية (manage_decisions)',
+                        'summary' => 'قائمة القرارات الإدارية (decisions.view)',
                         'responses' => ['200' => ['description' => 'سجل القرارات']],
                     ],
                     'post' => [
                         'tags' => ['Decisions'],
                         'security' => [['BearerAuth' => []]],
-                        'summary' => 'إصدار قرار إداري جديد وإرفاق وثيقته (يتطلب ability: write + manage_decisions)',
+                        'summary' => 'إصدار قرار إداري جديد وإرفاق وثيقته (يتطلب ability: write + decisions.create)',
                         'requestBody' => [
                             'required' => true,
                             'content' => [
@@ -181,7 +181,7 @@ class OpenApiController extends Controller
                     'post' => [
                         'tags' => ['Archive'],
                         'security' => [['BearerAuth' => []]],
-                        'summary' => 'رفع وترقية إصدار جديد لوثيقة مع حساب SHA-256 (يتطلب ability: write + manage_archive)',
+                        'summary' => 'رفع وترقية إصدار جديد لوثيقة مع حساب SHA-256 (يتطلب ability: write + archive.create)',
                         'parameters' => [
                             ['name' => 'documentId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
                         ],
@@ -220,7 +220,7 @@ class OpenApiController extends Controller
                     'post' => [
                         'tags' => ['Workflow'],
                         'security' => [['BearerAuth' => []]],
-                        'summary' => 'اعتماد أو رفض طلب تعديل (يتطلب ability: write + approve_change_requests)',
+                        'summary' => 'اعتماد أو رفض طلب تعديل (يتطلب ability: write + change_requests.approve)',
                         'parameters' => [
                             ['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
                         ],
@@ -248,7 +248,7 @@ class OpenApiController extends Controller
                     'get' => [
                         'tags' => ['Analytics'],
                         'security' => [['BearerAuth' => []]],
-                        'summary' => 'ملخص إحصائيات لوحة المؤشرات (view_reports)',
+                        'summary' => 'ملخص إحصائيات لوحة المؤشرات (reports.view)',
                         'responses' => ['200' => ['description' => 'بيانات المؤشرات']],
                     ],
                 ],
