@@ -73,7 +73,8 @@ class UserController extends Controller
         $units = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration', 'department'])
             ->orderBy('unit_name_ar')
             ->get();
-        $employees = Employee::where('is_active_record', true)
+        $employees = Employee::approvedOnly()
+            ->where('is_active_record', true)
             ->orderBy('full_name_ar')
             ->get(['employee_id', 'full_name_ar', 'employee_number']);
 
@@ -122,6 +123,15 @@ class UserController extends Controller
             ? [$validated['role_id']]
             : array_values($validated['role_ids'] ?? []);
 
+        $hasSuperRole = $this->hasSuperAdminRoleId($roleIds);
+        $hasSelfRole = $this->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
+
+        if ($hasSuperRole && $hasSelfRole) {
+            return back()->withInput()->withErrors([
+                'role_ids' => 'لا يمكن الجمع بين دور مدير النظام (SUPER_ADMIN) ودور الخدمة الذاتية للموظف.',
+            ]);
+        }
+
         [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->resolveRoleScopeAndDomain(
             $roleIds,
             $validated['scope_level'] ?? null,
@@ -137,6 +147,30 @@ class UserController extends Controller
             ]);
         }
 
+        if ($hasSuperRole && $request->filled('scope_level') && $validated['scope_level'] !== 'system') {
+            return back()->withInput()->withErrors([
+                'scope_level' => 'دور مدير النظام (SUPER_ADMIN) يرتبط حصراً بنطاق إدارة النظام الشاملة (system).',
+            ]);
+        }
+
+        if ($hasSuperRole) {
+            $scopeLevel = 'system';
+            $dataDomain = 'all';
+            $scopeUnitId = null;
+            $allowedStaffTypes = ['all'];
+        }
+
+        if ($scopeLevel === 'system' && ! $hasSuperRole) {
+            return back()->withInput()->withErrors([
+                'scope_level' => 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.',
+            ]);
+        }
+
+        $selfRoleModel = $hasSelfRole && ! $hasSuperRole ? AppRole::where('role_code', 'EMPLOYEE_SELF')->first() : null;
+        $directPermissionIds = $hasSuperRole
+            ? ($validated['direct_permission_ids'] ?? [])
+            : $this->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], $selfRoleModel);
+
         DB::beginTransaction();
         try {
             $user = AppUser::create([
@@ -151,14 +185,14 @@ class UserController extends Controller
             ]);
 
             $user->roles()->sync($roleIds);
-            $user->directPermissions()->sync($validated['direct_permission_ids'] ?? []);
+            $user->directPermissions()->sync($directPermissionIds);
 
             AuditLogService::log('CREATE_APP_USER', 'app_users', $user->user_id, null, [
                 'username' => $user->username,
                 'scope_level' => $user->scope_level,
                 'data_domain' => $user->data_domain,
                 'roles' => $roleIds,
-                'direct_permissions' => $validated['direct_permission_ids'] ?? [],
+                'direct_permissions' => $directPermissionIds,
             ]);
 
             DB::commit();
@@ -196,6 +230,31 @@ class UserController extends Controller
             ? [$validated['role_id']]
             : array_values($validated['role_ids'] ?? []);
 
+        $hasSuperRole = $this->hasSuperAdminRoleId($roleIds);
+        $hasSelfRole = $this->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
+        $isActive = $request->boolean('is_active', true);
+
+        if ($user->username === 'admin') {
+            if (! $isActive) {
+                return back()->withInput()->with('error', 'لا يمكن تعطيل حساب المدير العام الأساسي للمنظومة.');
+            }
+            if (! $hasSuperRole) {
+                return back()->withInput()->withErrors([
+                    'role_ids' => 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) عن الحساب الرئيسي admin.',
+                ]);
+            }
+        }
+
+        if ($user->user_id === Session::get('logged_user_id') && ! $isActive) {
+            return back()->withInput()->with('error', 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
+        }
+
+        if ($hasSuperRole && $hasSelfRole) {
+            return back()->withInput()->withErrors([
+                'role_ids' => 'لا يمكن الجمع بين دور مدير النظام (SUPER_ADMIN) ودور الخدمة الذاتية للموظف.',
+            ]);
+        }
+
         [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->resolveRoleScopeAndDomain(
             $roleIds,
             $validated['scope_level'] ?? null,
@@ -211,6 +270,25 @@ class UserController extends Controller
             ]);
         }
 
+        if ($hasSuperRole && $request->filled('scope_level') && $validated['scope_level'] !== 'system') {
+            return back()->withInput()->withErrors([
+                'scope_level' => 'دور مدير النظام (SUPER_ADMIN) يرتبط حصراً بنطاق إدارة النظام الشاملة (system).',
+            ]);
+        }
+
+        if ($hasSuperRole) {
+            $scopeLevel = 'system';
+            $dataDomain = 'all';
+            $scopeUnitId = null;
+            $allowedStaffTypes = ['all'];
+        }
+
+        if ($scopeLevel === 'system' && ! $hasSuperRole) {
+            return back()->withInput()->withErrors([
+                'scope_level' => 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.',
+            ]);
+        }
+
         DB::beginTransaction();
         try {
             $data = [
@@ -220,7 +298,7 @@ class UserController extends Controller
                 'data_domain' => $dataDomain,
                 'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
-                'is_active' => $request->boolean('is_active', true),
+                'is_active' => $isActive,
             ];
 
             if ($request->filled('password')) {
@@ -229,8 +307,21 @@ class UserController extends Controller
 
             $user->update($data);
             $user->roles()->sync($roleIds);
+            $freshUser = $user->fresh('roles');
+
             if ($request->has('direct_permission_ids') || $request->boolean('sync_direct_permissions')) {
-                $user->directPermissions()->sync($validated['direct_permission_ids'] ?? []);
+                $directPermissionIds = $hasSuperRole
+                    ? ($validated['direct_permission_ids'] ?? [])
+                    : $this->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], null, $freshUser);
+                $user->directPermissions()->sync($directPermissionIds);
+            } elseif (! $hasSuperRole) {
+                $existingDirectIds = $user->directPermissions()->pluck('app_permissions.permission_id')->all();
+                if (! empty($existingDirectIds)) {
+                    $cleanedIds = $this->filterOutSystemOnlyPermissions($existingDirectIds, null, $freshUser);
+                    if (count($cleanedIds) !== count($existingDirectIds)) {
+                        $user->directPermissions()->sync($cleanedIds);
+                    }
+                }
             }
 
             AuditLogService::log('UPDATE_APP_USER', 'app_users', $user->user_id, null, [
@@ -268,6 +359,12 @@ class UserController extends Controller
 
         if ($request->boolean('scope_configured')) {
             $newScope = $validated['scope_level'] ?? $user->scope_level;
+            if ($user->username === 'admin' && $newScope !== 'system') {
+                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الإداري لحساب المدير العام الأساسي عن مستوى النظام.');
+            }
+            if ($newScope === 'system' && ! $user->hasRole('SUPER_ADMIN')) {
+                return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+            }
             $newUnit = in_array($newScope, ['faculty', 'department'], true)
                 ? ($validated['scope_unit_id'] ?? $user->scope_unit_id)
                 : null;
@@ -288,7 +385,7 @@ class UserController extends Controller
             ]);
         }
 
-        $permissionIds = $this->filterOutSystemOnlyPermissions($validated['permissions'] ?? []);
+        $permissionIds = $this->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], null, $user);
         $user->directPermissions()->sync($permissionIds);
         StaffConstants::clearStatsCache();
 
@@ -384,6 +481,12 @@ class UserController extends Controller
 
         if ($request->boolean('scope_configured') || $request->has('default_scope_level') || $request->has('allowed_staff_types')) {
             $scopeLevel = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
+            if ($role->role_code === 'SUPER_ADMIN' && $scopeLevel !== 'system') {
+                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى النظام.');
+            }
+            if ($scopeLevel === 'system' && $role->role_code !== 'SUPER_ADMIN') {
+                return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+            }
             $staffTypes = $scopeLevel === 'self'
                 ? []
                 : StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'] ?? $role->effectiveStaffTypes());
@@ -394,21 +497,23 @@ class UserController extends Controller
                 'allowed_staff_types' => $staffTypes,
             ]);
 
-            // مزامنة النطاق المكاني والنوعي للمستخدمين المرتبطين بهذا الدور
-            $roleUsers = $role->users()->withCount('roles')->get();
-            foreach ($roleUsers as $rUser) {
-                if ((int) $rUser->roles_count > 1) {
-                    continue;
+            // عدم طمس النطاقات الفردية (مثل نطاق القسم لرئيس قسم) إلا عند طلب المزامنة صراحة
+            if ($request->boolean('apply_scope_to_users')) {
+                $roleUsers = $role->users()->withCount('roles')->get();
+                foreach ($roleUsers as $rUser) {
+                    if ((int) $rUser->roles_count > 1) {
+                        continue;
+                    }
+                    $userUpdates = [
+                        'scope_level' => $scopeLevel,
+                        'allowed_staff_types' => $staffTypes,
+                        'data_domain' => $legacyDomain,
+                    ];
+                    if (! in_array($scopeLevel, ['faculty', 'department'], true)) {
+                        $userUpdates['scope_unit_id'] = null;
+                    }
+                    $rUser->update($userUpdates);
                 }
-                $userUpdates = [
-                    'scope_level' => $scopeLevel,
-                    'allowed_staff_types' => $staffTypes,
-                    'data_domain' => $legacyDomain,
-                ];
-                if (! in_array($scopeLevel, ['faculty', 'department'], true)) {
-                    $userUpdates['scope_unit_id'] = null;
-                }
-                $rUser->update($userUpdates);
             }
         }
 
@@ -521,10 +626,10 @@ class UserController extends Controller
     {
         $role = AppRole::withCount('users')->findOrFail($roleId);
 
-        if ($role->role_code === 'SUPER_ADMIN') {
+        if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES)) {
             return redirect()
                 ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', 'لا يمكن حذف دور مدير النظام الأساسي (SUPER_ADMIN).');
+                ->with('error', "لا يمكن حذف الدور القياسي الأساسي ({$role->role_name}).");
         }
 
         if ($role->users_count > 0) {
@@ -562,7 +667,7 @@ class UserController extends Controller
      *
      * @return array{0: string, 1: string, 2: ?string, 3: list<string>}
      */
-    private function filterOutSystemOnlyPermissions(array $permissionIds, ?AppRole $role = null): array
+    private function filterOutSystemOnlyPermissions(array $permissionIds, ?AppRole $role = null, ?AppUser $targetUser = null): array
     {
         $systemOnlyIds = AppPermission::where(function ($q) {
             $q->whereIn('screen_key', StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS);
@@ -572,6 +677,19 @@ class UserController extends Controller
         })->pluck('permission_id')->all();
 
         $filtered = array_values(array_diff($permissionIds, $systemOnlyIds));
+
+        $isSelfTarget = ($role && $role->role_code === 'EMPLOYEE_SELF')
+            || ($targetUser && $targetUser->isSelfOnly());
+        if ($isSelfTarget) {
+            $selfExcludedIds = AppPermission::where(function ($q) {
+                $q->whereIn('screen_key', StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS);
+                foreach (StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS as $prefix) {
+                    $q->orWhere('permission_code', 'like', $prefix.'.%');
+                }
+            })->pluck('permission_id')->all();
+
+            $filtered = array_values(array_diff($filtered, $selfExcludedIds));
+        }
 
         if ($role && $role->role_code === 'SUPER_ADMIN') {
             $existingSystemIds = $role->permissions()
@@ -622,6 +740,22 @@ class UserController extends Controller
         return [$scopeLevel, $dataDomain, $scopeUnitId, $staffTypes];
     }
 
+    private function hasSuperAdminRoleId(array $roleIds): bool
+    {
+        return $this->hasRoleCodeInIds($roleIds, 'SUPER_ADMIN');
+    }
+
+    private function hasRoleCodeInIds(array $roleIds, string $roleCode): bool
+    {
+        if (empty($roleIds)) {
+            return false;
+        }
+
+        return AppRole::whereIn('role_id', $roleIds)
+            ->where('role_code', $roleCode)
+            ->exists();
+    }
+
     private function deriveLegacyDomain(string $scopeLevel, array $staffTypes): string
     {
         if ($scopeLevel === 'self' || empty($staffTypes)) {
@@ -637,6 +771,6 @@ class UserController extends Controller
             return 'administrative';
         }
 
-        return 'all';
+        return $staffTypes[0];
     }
 }

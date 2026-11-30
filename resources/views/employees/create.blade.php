@@ -9,9 +9,8 @@
         $selectedType = 'academic';
     }
 
-    $canApproveDirect = session('logged_scope_level') === 'system'
-        || session('logged_role_code') === 'SUPER_ADMIN'
-        || in_array('change_requests.approve', session('logged_permissions', []));
+    $canApproveDirect = (bool) (session('logged_is_super_admin')
+        ?? (in_array('SUPER_ADMIN', session('logged_role_codes', []), true) || session('logged_role_code') === 'SUPER_ADMIN'));
     $defaultApproval = $canApproveDirect ? 'approved' : 'pending';
 
     $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';

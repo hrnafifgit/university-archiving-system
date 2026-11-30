@@ -40,17 +40,46 @@
         }
 
         body { 
-            font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; 
+            font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif; 
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
             user-select: auto;
-            line-height: 1.45;
+            line-height: 1.5;
             font-feature-settings: "locl" 0, "numr" 0, "tnum" 1;
             font-variant-numeric: tabular-nums lining-nums;
         }
 
         /* توحيد أسلوب الأرقام في الجداول ليكون متطابقاً دون تباين في جميع المتصفحات */
         .font-mono, td.font-mono, th.font-mono, table td, table th {
+            font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif !important;
             font-variant-numeric: tabular-nums lining-nums;
             font-feature-settings: "tnum" 1, "locl" 0, "numr" 0;
+        }
+
+        /* توحيد مبدأ القالب: خلفية بيضاء واحدة متصلة، حدود خطية رفيعة كأنها بقلم بدون ظلال أو فروقات خلفيات */
+        body, #system-main-container {
+            background-color: #ffffff !important;
+        }
+        #system-main-container .shadow-xs,
+        #system-main-container .shadow-2xs,
+        #system-main-container .shadow-sm,
+        #system-main-container .shadow {
+            box-shadow: none !important;
+        }
+        #system-main-container .border,
+        #system-main-container .border-slate-200,
+        #system-main-container .border-slate-100 {
+            border-color: #cbd5e1 !important;
+        }
+        #system-main-container .bg-slate-50,
+        #system-main-container .bg-slate-50\/50,
+        #system-main-container .bg-slate-50\/60,
+        #system-main-container .bg-slate-50\/30 {
+            background-color: #ffffff !important;
+        }
+        #system-main-container table thead th {
+            border-bottom: 1px solid #94a3b8 !important;
+            background-color: #ffffff !important;
         }
 
         /* السماح بالزوم التفاعلي للأجزاء المخصصة فقط (مثل بيان الحالة وعارض الوثائق) */
@@ -59,7 +88,7 @@
         }
         /* توحيد خط حقول الإدخال مع احترام زوايا Tailwind المحددة */
         input:not([type="checkbox"]):not([type="radio"]), select, textarea {
-            font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
+            font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif;
         }
         /* إخفاء شريط التمرير بصرياً في جميع المتصفحات مع إبقاء التمرير العمودي والأفقي فعّالاً */
         * {
@@ -110,7 +139,7 @@
         }
     </style>
 </head>
-<body class="bg-[#f4f6f8] text-dark min-h-screen lg:h-full flex flex-col overflow-y-auto lg:overflow-hidden overflow-x-hidden w-full max-w-full text-sm leading-normal">
+<body class="bg-white text-dark min-h-screen lg:h-full flex flex-col overflow-y-auto lg:overflow-hidden overflow-x-hidden w-full max-w-full text-sm leading-normal">
 
     <!-- شريط تقدم التحميل المتدرج العلوي فائق الخفة والسرعة (Progressive Navigation Top Bar) -->
     <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-all duration-200 opacity-0" style="background: linear-gradient(90deg, #c69a47, #0a6168, #10b981, #c69a47); width: 0%;"></div>
@@ -119,11 +148,15 @@
     <header class="bg-white border-b border-gray-200 select-none shrink-0 z-50 shadow-sm sticky top-0" id="main-header">
 
         @php
-            $isSelf = session('logged_scope_level') === 'self' || session('logged_role_code') === 'EMPLOYEE_SELF';
-            $isAdmin = session('logged_scope_level') === 'system' || session('logged_role_code') === 'SUPER_ADMIN';
+            $isSelf = (bool) (session('logged_is_self') ?? (session('logged_scope_level') === 'self' || session('logged_role_code') === 'EMPLOYEE_SELF'));
+            $isAdmin = (bool) (session('logged_is_super_admin') ?? (in_array('SUPER_ADMIN', session('logged_role_codes', []), true) || session('logged_role_code') === 'SUPER_ADMIN'));
             $perms = session('logged_permissions', []);
             $loggedEmpId = session('logged_employee_id');
-            $isOwnProfileRoute = $loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId;
+            $homeRoute = $isSelf
+                ? ($loggedEmpId ? route('profile.self') : route('account.show'))
+                : route('dashboard');
+            $isOwnProfileRoute = request()->routeIs('profile.self')
+                || ($loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId);
             $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute;
         @endphp
 
@@ -143,7 +176,7 @@
                     <span class="block w-4 h-[2px] bg-gray-700 rounded transition-all group-hover:bg-primary"></span>
                 </button>
 
-                <a href="{{ route('dashboard') }}" class="flex items-center gap-2 shrink-0 group" title="الرئيسية">
+                <a href="{{ $homeRoute }}" class="flex items-center gap-2 shrink-0 group" title="{{ $isSelf ? 'ملفي الشخصي' : 'الرئيسية' }}">
                     <x-university-logo
                         class="w-8 h-8 lg:w-9 lg:h-9 rounded-full border border-gold/70 bg-white p-0.5 shrink-0"
                         fallbackSize="text-xs text-primary" />
@@ -154,6 +187,7 @@
             {{-- ===== وسط: روابط التنقل (شاشات الحاسوب) ===== --}}
             <nav class="hidden lg:flex items-center gap-1 lg:gap-1.5 font-semibold text-sm text-gray-700 flex-1 min-w-0 justify-center overflow-x-auto no-scrollbar" id="desktop-header-nav">
                     {{-- الرئيسية --}}
+                    @if(!$isSelf)
                     <a href="{{ route('dashboard') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ request()->routeIs('dashboard') ? 'text-dark font-bold' : 'text-gray-600' }}">
@@ -161,9 +195,10 @@
                         <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
                                      {{ request()->routeIs('dashboard') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
                     </a>
+                    @endif
 
                     @if($loggedEmpId)
-                    <a href="{{ route('employees.show', $loggedEmpId) }}"
+                    <a href="{{ route('profile.self') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ $isOwnProfileRoute ? 'text-dark font-bold' : 'text-gray-600' }}">
                         ملفي الشخصي
@@ -172,7 +207,7 @@
                     </a>
                     @endif
 
-                    @if($isAdmin || in_array('employees.view', $perms))
+                    @if(!$isSelf && ($isAdmin || in_array('employees.view', $perms)))
                     <a href="{{ route('employees.index') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ $isEmployeesNavActive ? 'text-dark font-bold' : 'text-gray-600' }}">
@@ -182,7 +217,7 @@
                     </a>
                     @endif
 
-                    @if($isAdmin || in_array('decisions.view', $perms))
+                    @if(!$isSelf && ($isAdmin || in_array('decisions.view', $perms)))
                     <a href="{{ route('decisions.index') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ request()->routeIs('decisions.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
@@ -192,7 +227,7 @@
                     </a>
                     @endif
 
-                    @if($isAdmin || in_array('reports.view', $perms))
+                    @if(!$isSelf && ($isAdmin || in_array('reports.view', $perms)))
                     <a href="{{ route('reports.index') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ request()->routeIs('reports.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
@@ -202,7 +237,7 @@
                     </a>
                     @endif
 
-                    @if($isAdmin || in_array('archive.view', $perms))
+                    @if(!$isSelf && ($isAdmin || in_array('archive.view', $perms)))
                     <a href="{{ route('archive.index') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ request()->routeIs('archive.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
@@ -222,7 +257,7 @@
                     </a>
                     @endif
 
-                    @if($isAdmin || in_array('master_data.view', $perms))
+                    @if(!$isSelf && ($isAdmin || in_array('master_data.view', $perms)))
                     <a href="{{ route('master_data.index') }}"
                        class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
                               {{ request()->routeIs('master_data.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
@@ -232,7 +267,7 @@
                     </a>
                     @endif
 
-                    @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))
+                    @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('audit_logs.view', $perms) || (!$isSelf && (in_array('archive.view', $perms) || in_array('reports.view', $perms))) || $isSelf)
                     <div class="relative inline-flex items-center" id="header-tools-dropdown-wrapper">
                         <button type="button"
                                 id="header-tools-dropdown-btn"
@@ -252,7 +287,7 @@
             {{-- ===== يسار RTL: البحث المباشر + الإشعارات + بادج المستخدم + الخروج ===== --}}
             <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
 
-                @if(!$isSelf || !empty($perms))
+                @if(!$isSelf)
                 {{-- شريط البحث الرئيسي المباشر --}}
                 <div id="header-global-search-wrapper"
                      data-global-search-wrapper
@@ -310,7 +345,7 @@
         </div>{{-- end flex row --}}
 
         {{-- ===== قائمة الأدوات الإضافية العائمة للديسكتوب (خارج overflow-x-auto لعدم قصها) ===== --}}
-        @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))
+        @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('audit_logs.view', $perms) || (!$isSelf && (in_array('archive.view', $perms) || in_array('reports.view', $perms))) || $isSelf)
         <div id="header-tools-dropdown" class="hidden fixed left-6 top-[52px] lg:top-[60px] w-60 lg:w-64 bg-white border border-slate-200 rounded-b-xl shadow-xl py-1.5 z-50 text-xs lg:text-sm">
             @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms))
             <a href="{{ route('users.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('users.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold' }}">
@@ -346,7 +381,7 @@
         </div>
         @endif
 
-        @if(!$isSelf || !empty($perms))
+        @if(!$isSelf)
         {{-- حقل البحث الرئيسي المباشر للشاشات الصغيرة --}}
         <div id="mobile-header-global-search-bar"
              data-global-search-wrapper
@@ -378,40 +413,42 @@
         <nav id="mobile-nav-menu"
              class="lg:hidden hidden border-t border-gray-200 bg-white px-2.5 py-2.5 flex-col gap-1 max-h-[calc(100vh-92px)] overflow-y-auto shadow-lg"
              style="-webkit-overflow-scrolling: touch;">
+                @if(!$isSelf)
                 <a href="{{ route('dashboard') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ request()->routeIs('dashboard') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
                     <i class="fa-solid fa-chart-pie text-xs text-gold w-4 text-center"></i> الرئيسية
                 </a>
+                @endif
                 @if($loggedEmpId)
-                <a href="{{ route('employees.show', $loggedEmpId) }}"
+                <a href="{{ route('profile.self') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ $isOwnProfileRoute ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
                     <i class="fa-solid fa-address-card text-xs text-gold w-4 text-center"></i> ملفي الشخصي
                 </a>
                 @endif
-                @if($isAdmin || in_array('employees.view', $perms))
+                @if(!$isSelf && ($isAdmin || in_array('employees.view', $perms)))
                 <a href="{{ route('employees.index') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ $isEmployeesNavActive ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
                     <i class="fa-solid fa-users text-xs text-gold w-4 text-center"></i> الكادر
                 </a>
                 @endif
-                @if($isAdmin || in_array('decisions.view', $perms))
+                @if(!$isSelf && ($isAdmin || in_array('decisions.view', $perms)))
                 <a href="{{ route('decisions.index') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ request()->routeIs('decisions.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
                     <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> الشؤون القانونية
                 </a>
                 @endif
-                @if($isAdmin || in_array('reports.view', $perms))
+                @if(!$isSelf && ($isAdmin || in_array('reports.view', $perms)))
                 <a href="{{ route('reports.index') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ request()->routeIs('reports.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
                     <i class="fa-solid fa-file-lines text-xs text-gold w-4 text-center"></i> التقارير
                 </a>
                 @endif
-                @if($isAdmin || in_array('archive.view', $perms))
+                @if(!$isSelf && ($isAdmin || in_array('archive.view', $perms)))
                 <a href="{{ route('archive.index') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
                           {{ request()->routeIs('archive.index') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
@@ -425,7 +462,7 @@
                     <i class="fa-solid fa-code-pull-request text-xs text-gold w-4 text-center"></i> الاعتمادات
                 </a>
                 @endif
-                @if($isAdmin || in_array('master_data.view', $perms))
+                @if(!$isSelf && ($isAdmin || in_array('master_data.view', $perms)))
                 <div class="h-px bg-gray-100 my-1"></div>
                 <a href="{{ route('master_data.index') }}"
                    class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
@@ -540,8 +577,8 @@
         })();
     </script>
 
-    <!-- 2. مساحة العمل الرئيسية (طبيعية الانسياب على الهاتف، وثابتة كاملة الارتفاع على الشاشات الكبيرة) -->
-    <main id="system-main-container" class="flex-1 lg:overflow-y-auto no-scrollbar p-1.5 sm:p-2 lg:p-3 flex flex-col lg:min-h-0 bg-[#eaedf0] w-full max-w-full overflow-x-hidden">
+    <!-- 2. مساحة العمل الرئيسية (قالب أبيض موحد بحدود خطية نظيفة) -->
+    <main id="system-main-container" class="flex-1 lg:overflow-y-auto no-scrollbar p-2 sm:p-3 flex flex-col lg:min-h-0 bg-white w-full max-w-full overflow-x-hidden">
         <x-flash-messages />
 
         @yield('content')

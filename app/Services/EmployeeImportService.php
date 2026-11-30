@@ -170,6 +170,14 @@ class EmployeeImportService
             $subtypes = $this->resolveSubtypes($staffTypeRaw !== '' ? $staffTypeRaw : $defaultStaffType);
             if (empty($subtypes)) {
                 $errors[] = 'تصنيف الكادر (Total ISA) مفقود أو غير معروف (يجب تحديد: أكاديمي / إداري / مزدوج / متعاقد بالساعة).';
+            } elseif ($user) {
+                $classForCheck = $jobClassification !== '' ? $jobClassification : null;
+                foreach ($subtypes as $st) {
+                    if (! $user->canAccessStaffType($st, $classForCheck)) {
+                        $errors[] = "لا تملك صلاحية استيراد كوادر من فئة ({$st}) ضمن نطاقك النوعي المحدد.";
+                        break;
+                    }
+                }
             }
 
             if ($empNumber !== '') {
@@ -188,11 +196,20 @@ class EmployeeImportService
                 $seenNatIds[$lowerNat] = true;
             }
 
-            $matchedEmployeeId = null;
+            $matchedEmployee = null;
             if ($empNumber !== '' && $existingByEmpNum->has(mb_strtolower($empNumber))) {
-                $matchedEmployeeId = $existingByEmpNum->get(mb_strtolower($empNumber))->employee_id;
+                $matchedEmployee = $existingByEmpNum->get(mb_strtolower($empNumber));
             } elseif ($nationalId !== '' && $existingByNatId->has(mb_strtolower($nationalId))) {
-                $matchedEmployeeId = $existingByNatId->get(mb_strtolower($nationalId))->employee_id;
+                $matchedEmployee = $existingByNatId->get(mb_strtolower($nationalId));
+            }
+            $matchedEmployeeId = $matchedEmployee?->employee_id;
+
+            if ($matchedEmployee && $mode === 'update_existing' && $user) {
+                if (! $user->hasPermission('employees.update')) {
+                    $errors[] = 'لا تملك صلاحية التعديل المباشر (employees.update) لتحديث كادر قائم عبر الاستيراد.';
+                } elseif (! $user->canAccessEmployee($matchedEmployee)) {
+                    $errors[] = 'الكادر المطابق للتحديث يقع خارج نطاق صلاحيتك الإدارية أو النوعية.';
+                }
             }
 
             // فحص نطاق الوحدة التنظيمية للمستخدمين المقيدين بنطاق كلية/قسم
@@ -353,8 +370,12 @@ class EmployeeImportService
                 $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
 
                 if ($action === 'update' && !empty($row['matched_employee_id'])) {
+                    if (! $user->hasPermission('employees.update')) {
+                        $skipped++;
+                        continue;
+                    }
                     $employee = Employee::find($row['matched_employee_id']);
-                    if (!$employee) {
+                    if (!$employee || ! $user->canAccessEmployee($employee)) {
                         $skipped++;
                         continue;
                     }
@@ -373,6 +394,7 @@ class EmployeeImportService
                     $updated++;
                 } else {
                     $empNumber = $p['employee_number'] ?: ('EMP-' . now()->format('y') . '-' . strtoupper(Str::random(5)));
+                    $requiresAccreditation = ! $user->isSuperAdmin();
 
                     $employee = Employee::create([
                         'employee_number' => $empNumber,
@@ -383,6 +405,7 @@ class EmployeeImportService
                         'first_appointment_date' => $p['first_appointment_date'] ?? now()->toDateString(),
                         'initial_appointing_entity' => $p['faculty'] !== '' ? $p['faculty'] : $rootUnit->unit_name_ar,
                         'exact_specialization_id' => $specId,
+                        'approval_status' => $requiresAccreditation ? 'pending' : 'approved',
                         'is_active_record' => $isActive,
                     ]);
 
@@ -462,6 +485,25 @@ class EmployeeImportService
                             'job_grade_id' => $gradeObj?->job_grade_id,
                             'notes' => 'كشف راتب ابتدائي من استيراد Excel',
                         ]);
+                    }
+
+                    if ($requiresAccreditation) {
+                        $authority = (in_array('academic', $p['subtypes'], true) && ! in_array('hourly', $p['subtypes'], true))
+                            ? 'academic_affairs'
+                            : 'hr';
+                        WorkflowService::submitChangeRequest(
+                            $user,
+                            $employee,
+                            'personal_data',
+                            ['approval_status' => 'approved'],
+                            'employees',
+                            $employee->employee_id,
+                            ['approval_status' => 'pending'],
+                            'طلب اعتماد كادر وارد من الاستيراد الجماعي عبر Excel',
+                            'accreditation',
+                            $authority,
+                            'web_portal'
+                        );
                     }
 
                     $created++;

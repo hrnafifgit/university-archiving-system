@@ -16,8 +16,8 @@ class EmployeeDetailResource extends JsonResource
     {
         $user = AppUser::current($request);
         $canViewConfidential = $user && (
-            $user->hasGlobalUnrestrictedAccess()
-            || ($user->employee_id && $user->employee_id === $this->employee_id)
+            $user->canViewConfidentialDocuments()
+            || ($user->employee_id && (string) $user->employee_id === (string) $this->employee_id)
         );
 
         $staffTypes = [];

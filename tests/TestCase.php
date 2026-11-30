@@ -52,6 +52,8 @@ abstract class TestCase extends BaseTestCase
 
         if (
             AppRole::count() < 8
+            || ! AppPermission::where('permission_code', 'employees.update')->exists()
+            || ! AppRole::where('role_code', 'EMPLOYEE_SELF')->where('default_scope_level', 'self')->exists()
             || JobGrade::count() < 15
             || OrganizationalUnit::count() === 0
             || DecisionType::count() === 0
@@ -81,6 +83,9 @@ abstract class TestCase extends BaseTestCase
             'logged_user_id' => $user->user_id,
             'logged_username' => $user->username,
             'logged_role_code' => $user->roles->first()?->role_code ?? 'EMPLOYEE_SELF',
+            'logged_role_codes' => $user->roles->pluck('role_code')->values()->all(),
+            'logged_is_super_admin' => $user->isSuperAdmin(),
+            'logged_is_self' => $user->isSelfOnly(),
             'logged_scope_level' => $user->scope_level,
             'logged_scope_unit_id' => $user->scope_unit_id,
             'logged_employee_id' => $user->employee_id,

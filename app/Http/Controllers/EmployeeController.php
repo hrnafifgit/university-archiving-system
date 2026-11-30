@@ -57,10 +57,16 @@ class EmployeeController extends Controller
     public function index(Request $request)
     {
         $user = $this->currentUser();
+        if ($user && $user->isSelfOnly() && ! $request->expectsJson() && ! $request->ajax()) {
+            return $user->employee_id
+                ? redirect()->route('profile.self')
+                : redirect()->route('account.show');
+        }
 
         $isArchivedView = $request->boolean('archived');
 
         $query = Employee::visibleTo($user)
+            ->approvedOnly()
             ->withCount('documents')
             ->with([
                 'currentUnitAssignment.organizationalUnit.parent',
@@ -119,14 +125,17 @@ class EmployeeController extends Controller
 
         $units = $unitsQuery->orderBy('unit_name_ar')->get();
         $colleges = OrganizationalUnit::where('is_active', true)
-            ->where(fn ($q) => $q->whereNull('parent_unit_id')->orWhere('unit_type', 'college'))
+            ->whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
             ->when($user, function ($q) use ($user) {
                 $ids = $user->accessibleUnitIds();
                 if ($ids !== null) {
                     if (empty($ids)) {
                         $q->whereRaw('1 = 0');
                     } else {
-                        $q->whereIn('organizational_unit_id', $ids);
+                        $q->where(function ($sub) use ($ids) {
+                            $sub->whereIn('organizational_unit_id', $ids)
+                                ->orWhereHas('children', fn ($c) => $c->whereIn('organizational_unit_id', $ids));
+                        });
                     }
                 }
             })
@@ -164,6 +173,7 @@ class EmployeeController extends Controller
         }
 
         $items = Employee::visibleTo($user)
+            ->approvedOnly()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -606,11 +616,9 @@ class EmployeeController extends Controller
             ]);
 
             if ($requiresAccreditation && $user) {
-                $isNonAcademicContractor = $staffType === 'hourly'
-                    && in_array($validated['job_classification'] ?? null, ['إداري', 'فني', 'administrative', 'technical'], true);
-                $authority = (! $isNonAcademicContractor && in_array($staffType, ['academic', 'dual', 'hourly'], true))
-                    ? 'academic_affairs'
-                    : 'hr';
+                $authority = $staffType === 'hourly'
+                    ? 'hr'
+                    : (in_array($staffType, ['academic', 'dual'], true) ? 'academic_affairs' : 'hr');
                 WorkflowService::submitChangeRequest(
                     $user,
                     $employee,
@@ -635,6 +643,19 @@ class EmployeeController extends Controller
             ->with('success', $requiresAccreditation
                 ? 'تم تسجيل الملف بانتظار المراجعة وإرسال طلب الاعتماد إلى الجهة المختصة.'
                 : 'تم فتح ملف الكادر وإنشاء جميع السجلات والروابط بنجاح.');
+    }
+
+    /**
+     * عرض الملف الشخصي للمستخدم نفسه دون اشتراط صلاحية الاطلاع على دليل الكادر.
+     */
+    public function myProfile()
+    {
+        $user = $this->currentUser();
+        if (! $user || ! $user->employee_id) {
+            return redirect()->route('account.show')
+                ->with('error', 'حسابك غير مرتبط بسجل كادر لعرض الملف الشخصي.');
+        }
+        return $this->show($user->employee_id);
     }
 
     /**
@@ -704,7 +725,7 @@ class EmployeeController extends Controller
         $user = $this->currentUser();
         $canViewConfidential = $user && (
             $user->canViewConfidentialDocuments()
-            || ($user->employee_id && $user->employee_id === $employee->employee_id)
+            || ($user->employee_id && (string) $user->employee_id === (string) $employee->employee_id)
         );
         if (! $canViewConfidential) {
             $employee->setRelation(
@@ -1063,14 +1084,11 @@ class EmployeeController extends Controller
         }
 
         if ($request->filled('college_id')) {
-            $collegeId = $request->input('college_id');
-            $query->whereHas('unitAssignments', function (Builder $u) use ($collegeId) {
+            $unitIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('college_id'));
+            $query->whereHas('unitAssignments', function (Builder $u) use ($unitIds) {
                 $u->where('is_primary_unit', true)
                     ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
-                    ->where(function (Builder $match) use ($collegeId) {
-                        $match->where('organizational_unit_id', $collegeId)
-                            ->orWhereHas('organizationalUnit', fn ($p) => $p->where('parent_unit_id', $collegeId));
-                    });
+                    ->whereIn('organizational_unit_id', $unitIds);
             });
         }
 

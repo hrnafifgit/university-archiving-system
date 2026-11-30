@@ -153,7 +153,12 @@ class ApiDecisionController extends Controller
         }
 
         $decision = DB::transaction(function () use ($validated, $employee, $memberIds, $request) {
-            $generated = EmployeeDecision::generateNextNumber();
+            $generated = EmployeeDecision::resolveNumbering(
+                $validated['decision_number'] ?? null,
+                $validated['annual_number'] ?? null,
+                isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
+                $validated['issue_date'] ?? null
+            );
 
             $decision = EmployeeDecision::create([
                 'employee_id' => $employee?->employee_id,

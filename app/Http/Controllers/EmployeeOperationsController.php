@@ -27,6 +27,7 @@ use App\Models\University;
 use App\Rules\ValidFileSignature;
 use App\Services\AuditLogService;
 use App\Services\DocumentStorageService;
+use App\Services\WorkflowService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -49,6 +50,24 @@ class EmployeeOperationsController extends Controller
         return $employee;
     }
 
+    private function authorizeStaffTypeAccess(string $staffType): void
+    {
+        $user = $this->currentUser();
+        if ($user && ! $user->canAccessStaffType($staffType)) {
+            abort(403, 'لا تملك صلاحية إدارة هذا التصنيف الوظيفي ضمن نطاقك النوعي.');
+        }
+    }
+
+    /**
+     * التحقق مما إذا كان المستخدم الحالي غير مدير النظام، وبالتالي يجب توجيه تعديلاته لمسار الاعتماد.
+     */
+    private function shouldQueueWorkflow(): bool
+    {
+        $user = $this->currentUser();
+
+        return $user !== null && ! $user->isSuperAdmin();
+    }
+
     /**
      * تحديث البيانات الشخصية والأساسية للكيان الأب (employees)
      */
@@ -58,9 +77,8 @@ class EmployeeOperationsController extends Controller
         $validated = $request->validated();
         $oldValues = $employee->toArray();
 
-        $employee->update([
+        $newValues = [
             'full_name_ar' => $validated['full_name_ar'],
-            'employee_number' => $validated['employee_number'] ?? $employee->employee_number,
             'national_id' => $validated['national_id'] ?? null,
             'gender' => StaffConstants::normalizeGender($validated['gender']) ?? $employee->gender,
             'phone_number' => $validated['phone_number'] ?? null,
@@ -73,7 +91,48 @@ class EmployeeOperationsController extends Controller
             'exact_specialization_id' => $validated['exact_specialization_id'] ?? null,
             'appointment_qual_level_id' => $validated['appointment_qual_level_id'] ?? null,
             'notes' => $validated['notes'] ?? null,
-        ]);
+        ];
+
+        if ($this->shouldQueueWorkflow()) {
+            $user = $this->currentUser();
+            $diffNew = [];
+            $diffOld = [];
+            foreach ($newValues as $field => $val) {
+                $oldVal = $employee->{$field} instanceof \Carbon\CarbonInterface
+                    ? $employee->{$field}->toDateString()
+                    : $employee->{$field};
+                if ((string) ($oldVal ?? '') !== (string) ($val ?? '')) {
+                    $diffNew[$field] = $val;
+                    $diffOld[$field] = $oldVal;
+                }
+            }
+
+            if (empty($diffNew)) {
+                return redirect()->route('employees.show', $employee->employee_id)
+                    ->with('info', 'لم يتم رصد أي تغييرات جديدة لإرسالها للاعتماد.');
+            }
+
+            WorkflowService::submitChangeRequest(
+                $user,
+                $employee,
+                'personal_data',
+                $diffNew,
+                'employees',
+                $employee->employee_id,
+                $diffOld,
+                'طلب تعديل البيانات الأساسية للكادر',
+                'modification',
+                null,
+                $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+            );
+
+            return redirect()->route('employees.show', $employee->employee_id)
+                ->with('success', 'تم إرسال طلب تعديل البيانات الأساسية إلى مسار الاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+        }
+
+        $employee->update(array_merge($newValues, [
+            'employee_number' => $validated['employee_number'] ?? $employee->employee_number,
+        ]));
 
         if ($request->hasFile('photo_file')) {
             DocumentStorageService::storeEmployeePhoto($employee, $request->file('photo_file'));
@@ -91,6 +150,7 @@ class EmployeeOperationsController extends Controller
      */
     public function updateAcademic(UpdateAcademicStaffRequest $request, string $id)
     {
+        $this->authorizeStaffTypeAccess('academic');
         $employee = $this->findVisibleEmployeeOrFail($id);
         $validated = $request->validated();
 
@@ -170,6 +230,7 @@ class EmployeeOperationsController extends Controller
      */
     public function updateAdministrative(UpdateAdministrativeStaffRequest $request, string $id)
     {
+        $this->authorizeStaffTypeAccess('administrative');
         $employee = $this->findVisibleEmployeeOrFail($id);
         $validated = $request->validated();
 
@@ -256,6 +317,7 @@ class EmployeeOperationsController extends Controller
      */
     public function updateHourly(UpdateHourlyContractorRequest $request, string $id)
     {
+        $this->authorizeStaffTypeAccess('hourly');
         $employee = $this->findVisibleEmployeeOrFail($id);
         $validated = $request->validated();
 
@@ -316,6 +378,7 @@ class EmployeeOperationsController extends Controller
      */
     public function storeContract(StoreContractorContractRequest $request, string $id)
     {
+        $this->authorizeStaffTypeAccess('hourly');
         $employee = $this->findVisibleEmployeeOrFail($id);
         $validated = $request->validated();
 
@@ -366,6 +429,7 @@ class EmployeeOperationsController extends Controller
      */
     public function updateContract(StoreContractorContractRequest $request, string $id, string $contractId)
     {
+        $this->authorizeStaffTypeAccess('hourly');
         $employee = $this->findVisibleEmployeeOrFail($id);
         $contract = ContractorContract::where('employee_id', $employee->employee_id)
             ->where('contract_id', $contractId)
@@ -396,6 +460,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteContract(string $id, string $contractId)
     {
+        $this->authorizeStaffTypeAccess('hourly');
         $employee = $this->findVisibleEmployeeOrFail($id);
         $contract = ContractorContract::where('employee_id', $employee->employee_id)
             ->where('contract_id', $contractId)
@@ -554,6 +619,7 @@ class EmployeeOperationsController extends Controller
         // Resolve CareerProgressionService
         $careerService = app(\App\Services\CareerProgressionService::class);
 
+        $this->authorizeStaffTypeAccess('academic');
         $employee = $this->findVisibleEmployeeOrFail($id);
 
         if (! $employee->isAcademic()) {
@@ -603,6 +669,7 @@ class EmployeeOperationsController extends Controller
      */
     public function updateRankHistory(Request $request, string $id, string $rankHistoryId)
     {
+        $this->authorizeStaffTypeAccess('academic');
         $employee = $this->findVisibleEmployeeOrFail($id);
 
         $history = AcademicRankHistory::where('employee_id', $employee->employee_id)
@@ -916,27 +983,51 @@ class EmployeeOperationsController extends Controller
             return back()->withErrors(['qualification_level_id' => $qualError]);
         }
 
-        $qualification = DB::transaction(function () use ($employee, $validated, $univId, $isHighest) {
+        $qualPayload = [
+            'qualification_level_id' => (int) $validated['qualification_level_id'],
+            'specialization_id' => $validated['specialization_id'] ?? null,
+            'university_id' => $univId,
+            'country_id' => $validated['country_id'] ?? null,
+            'degree_title' => $validated['degree_title'],
+            'grade_or_gpa' => $validated['grade_or_gpa'] ?? null,
+            'study_mode' => $validated['study_mode'] ?? null,
+            'dispatch_decision_id' => $validated['dispatch_decision_id'] ?? null,
+            'graduation_date' => $validated['graduation_date'] ?? null,
+            'award_date' => $validated['award_date'] ?? null,
+            'is_highest_qualification' => $isHighest,
+            'verification_status' => $validated['verification_status'] ?? 'pending',
+        ];
+
+        if ($this->shouldQueueWorkflow()) {
+            $user = $this->currentUser();
+            WorkflowService::submitChangeRequest(
+                $user,
+                $employee,
+                'qualification',
+                $qualPayload,
+                'employee_qualifications',
+                null,
+                null,
+                'طلب إضافة مؤهل علمي جديد: ' . $validated['degree_title'],
+                'modification',
+                null,
+                $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+            );
+
+            return redirect()->route('employees.show', $employee->employee_id)
+                ->with('success', 'تم إرسال طلب إضافة المؤهل العلمي للاعتماد التسلسلي، ولن يُدرج في السجل إلا بعد موافقة مدير النظام.');
+        }
+
+        $qualification = DB::transaction(function () use ($employee, $qualPayload, $validated, $isHighest) {
             if ($isHighest) {
                 EmployeeQualification::where('employee_id', $employee->employee_id)
                     ->update(['is_highest_qualification' => false]);
             }
 
-            return EmployeeQualification::create([
+            return EmployeeQualification::create(array_merge($qualPayload, [
                 'employee_id' => $employee->employee_id,
-                'qualification_level_id' => $validated['qualification_level_id'],
-                'specialization_id' => $validated['specialization_id'] ?? null,
-                'university_id' => $univId,
-                'country_id' => $validated['country_id'] ?? null,
-                'degree_title' => $validated['degree_title'],
-                'grade_or_gpa' => $validated['grade_or_gpa'] ?? null,
-                'study_mode' => $validated['study_mode'] ?? null,
-                'dispatch_decision_id' => $validated['dispatch_decision_id'] ?? null,
-                'graduation_date' => $validated['graduation_date'] ?? null,
-                'award_date' => $validated['award_date'] ?? null,
-                'is_highest_qualification' => $isHighest,
                 'verification_status' => $validated['verification_status'] ?? 'verified',
-            ]);
+            ]));
         });
 
         AuditLogService::log('QUALIFICATION_CREATE', 'employee_qualifications', $qualification->qualification_id, null, $qualification->toArray());
@@ -985,27 +1076,50 @@ class EmployeeOperationsController extends Controller
             return back()->withErrors(['qualification_level_id' => $qualError]);
         }
 
-        DB::transaction(function () use ($employee, $qualification, $validated, $univId, $isHighest) {
+        $qualPayload = [
+            'qualification_level_id' => (int) $validated['qualification_level_id'],
+            'specialization_id' => $validated['specialization_id'] ?? null,
+            'university_id' => $univId,
+            'country_id' => $validated['country_id'] ?? null,
+            'degree_title' => $validated['degree_title'],
+            'grade_or_gpa' => $validated['grade_or_gpa'] ?? null,
+            'study_mode' => $validated['study_mode'] ?? null,
+            'dispatch_decision_id' => $validated['dispatch_decision_id'] ?? null,
+            'graduation_date' => $validated['graduation_date'] ?? null,
+            'award_date' => $validated['award_date'] ?? null,
+            'is_highest_qualification' => $isHighest,
+            'verification_status' => $validated['verification_status'] ?? $qualification->verification_status,
+        ];
+
+        if ($this->shouldQueueWorkflow()) {
+            $user = $this->currentUser();
+            $oldPayload = array_intersect_key($old, $qualPayload);
+            WorkflowService::submitChangeRequest(
+                $user,
+                $employee,
+                'qualification',
+                $qualPayload,
+                'employee_qualifications',
+                $qualification->qualification_id,
+                $oldPayload,
+                'طلب تعديل بيانات المؤهل العلمي: ' . $validated['degree_title'],
+                'modification',
+                null,
+                $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+            );
+
+            return redirect()->route('employees.show', $employee->employee_id)
+                ->with('success', 'تم إرسال طلب تعديل المؤهل العلمي للاعتماد التسلسلي، ولن يُطبق إلا بعد موافقة مدير النظام.');
+        }
+
+        DB::transaction(function () use ($employee, $qualification, $qualPayload, $isHighest) {
             if ($isHighest) {
                 EmployeeQualification::where('employee_id', $employee->employee_id)
                     ->where('qualification_id', '!=', $qualification->qualification_id)
                     ->update(['is_highest_qualification' => false]);
             }
 
-            $qualification->update([
-                'qualification_level_id' => $validated['qualification_level_id'],
-                'specialization_id' => $validated['specialization_id'] ?? null,
-                'university_id' => $univId,
-                'country_id' => $validated['country_id'] ?? null,
-                'degree_title' => $validated['degree_title'],
-                'grade_or_gpa' => $validated['grade_or_gpa'] ?? null,
-                'study_mode' => $validated['study_mode'] ?? null,
-                'dispatch_decision_id' => $validated['dispatch_decision_id'] ?? null,
-                'graduation_date' => $validated['graduation_date'] ?? null,
-                'award_date' => $validated['award_date'] ?? null,
-                'is_highest_qualification' => $isHighest,
-                'verification_status' => $validated['verification_status'] ?? $qualification->verification_status,
-            ]);
+            $qualification->update($qualPayload);
         });
 
         AuditLogService::log('QUALIFICATION_UPDATE', 'employee_qualifications', $qualification->qualification_id, $old, $qualification->fresh()->toArray());
@@ -1099,11 +1213,16 @@ class EmployeeOperationsController extends Controller
     public function deleteDocument(string $employeeId, string $docId)
     {
         $employee = $this->findVisibleEmployeeOrFail($employeeId);
+        $user = $this->currentUser();
 
         $document = Document::with('versions')
             ->where('employee_id', $employee->employee_id)
             ->where('document_id', $docId)
             ->firstOrFail();
+
+        if ($user && ! $user->canAccessConfidentialDocument($document)) {
+            abort(403, 'غير مصرح لك بحذف وثيقة سرية.');
+        }
 
         DocumentStorageService::deleteDocument($document);
 
@@ -1156,6 +1275,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteRankHistory(string $id, string $rankHistoryId)
     {
+        $this->authorizeStaffTypeAccess('academic');
         $employee = $this->findVisibleEmployeeOrFail($id);
 
         $history = AcademicRankHistory::where('employee_id', $employee->employee_id)
@@ -1232,14 +1352,16 @@ class EmployeeOperationsController extends Controller
      */
     public function downloadDocumentsZip(Request $request, string $id)
     {
-        $employee = $this->findVisibleEmployeeOrFail($id);
         $user = $this->currentUser();
+        $isOwnProfile = $user && $user->employee_id && (string) $user->employee_id === (string) $id;
 
-        if ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin() && $user->employee_id !== $employee->employee_id) {
-            if (! $user->hasPermission('archive.view|employees.export|reports.view')) {
-                abort(403, 'غير مصرح لك بتنزيل حزمة وثائق الأرشيف.');
-            }
+        if (! $isOwnProfile && (! $user || ! $user->hasPermission('archive.view|employees.export|reports.view'))) {
+            abort(403, 'غير مصرح لك بتنزيل حزمة وثائق الأرشيف.');
         }
+
+        $employee = $isOwnProfile
+            ? Employee::findOrFail($id)
+            : $this->findVisibleEmployeeOrFail($id);
 
         $bundle = DocumentStorageService::buildEmployeeArchiveZip($employee, $user);
 

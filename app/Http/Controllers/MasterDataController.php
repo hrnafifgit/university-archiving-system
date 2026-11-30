@@ -108,6 +108,7 @@ class MasterDataController extends Controller
             ->where('eua.is_primary_unit', true)
             ->whereNull('eua.end_date')
             ->where('e.is_active_record', true)
+            ->where('e.approval_status', 'approved')
             ->selectRaw('
                 eua.organizational_unit_id,
                 COUNT(DISTINCT e.employee_id) as active_total,

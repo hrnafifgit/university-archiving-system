@@ -104,10 +104,21 @@ class GlobalSearchTest extends TestCase
         $this->assertStringNotContainsString($secretDoc->document_id, $resA->getContent());
         $this->assertStringNotContainsString($empB->employee_id, $resA->getContent());
 
-        // 2. مسؤول الأرشيف الجامعي يرى كلا الكادرين + القرارين + الوثيقتين بما فيها السرية
+        // 2. مسؤول الأرشيف الجامعي يرى كلا الكادرين + القرارين + الوثيقة العامة فقط (تُحجب السرية عنه)
         $univAdmin = $this->createScopedUser('university', 'ARCHIVE_OFFICER');
         $this->actingAsAppUser($univAdmin);
 
+        $resUniv = $this->getJson(route('search.global', ['q' => $marker]))
+            ->assertStatus(200)
+            ->assertJsonCount(2, 'groups.employees')
+            ->assertJsonCount(2, 'groups.decisions')
+            ->assertJsonCount(1, 'groups.documents')
+            ->assertJsonPath('groups.documents.0.id', $publicDoc->document_id);
+
+        $this->assertStringNotContainsString($secretDoc->document_id, $resUniv->getContent());
+
+        // 2.5 مدير النظام يرى كل النتائج بما فيها الوثيقة السرية
+        $this->actingAsSuperAdmin();
         $this->getJson(route('search.global', ['q' => $marker]))
             ->assertStatus(200)
             ->assertJsonCount(2, 'groups.employees')

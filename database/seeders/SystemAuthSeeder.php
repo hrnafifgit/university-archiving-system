@@ -73,18 +73,26 @@ class SystemAuthSeeder extends Seeder
             ],
         ];
 
-        $activeCodes = array_column($roles, 'role_code');
-        DB::table('app_roles')->whereNotIn('role_code', $activeCodes)->delete();
-
         foreach ($roles as $role) {
+            $profile = StaffConstants::ROLE_PROFILES[$role['role_code']] ?? null;
+            $defaultScope = $profile['scope_level'] ?? 'university';
+            $defaultTypes = $defaultScope === 'self'
+                ? []
+                : StaffConstants::normalizeStaffTypes(null, $profile['data_domain'] ?? 'all');
+
             $existingRole = DB::table('app_roles')->where('role_code', $role['role_code'])->first();
             if ($existingRole) {
                 DB::table('app_roles')->where('role_id', $existingRole->role_id)->update([
                     'role_name' => $role['role_name'],
                     'description' => $role['description'],
+                    'default_scope_level' => $defaultScope,
+                    'allowed_staff_types' => json_encode($defaultTypes, JSON_UNESCAPED_UNICODE),
                 ]);
             } else {
-                DB::table('app_roles')->insert($role);
+                DB::table('app_roles')->insert(array_merge($role, [
+                    'default_scope_level' => $defaultScope,
+                    'allowed_staff_types' => json_encode($defaultTypes, JSON_UNESCAPED_UNICODE),
+                ]));
             }
         }
 
@@ -112,9 +120,11 @@ class SystemAuthSeeder extends Seeder
             }
         }
 
-        // 3. ربط الأدوار بالصلاحيات المعيارية المعتمدة
+        // 3. ربط الأدوار القياسية بالصلاحيات المعيارية المعتمدة دون مسح أدوار مخصصة
         $permissionsByCode = DB::table('app_permissions')->pluck('permission_id', 'permission_code');
-        $allRoles = DB::table('app_roles')->get();
+        $allRoles = DB::table('app_roles')
+            ->whereIn('role_code', array_keys(StaffConstants::ROLE_PROFILES))
+            ->get();
 
         foreach ($allRoles as $role) {
             DB::table('role_permissions')->where('role_id', $role->role_id)->delete();

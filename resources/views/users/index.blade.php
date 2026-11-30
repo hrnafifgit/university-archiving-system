@@ -142,7 +142,7 @@
                         <span>تعديل الدور</span>
                     </button>
 
-                    @if($activeRole->role_code !== 'SUPER_ADMIN')
+                    @if(!array_key_exists($activeRole->role_code, \App\Support\StaffConstants::ROLE_PROFILES))
                         <form method="POST" action="{{ route('users.roles.destroy', $activeRole->role_id) }}"
                               onsubmit="return confirm('تأكيد حذف الدور [{{ $activeRole->role_name }}] نهائياً؟')"
                               class="inline">
@@ -687,10 +687,29 @@
         if (!selectEl) return;
 
         const opt = selectEl.options[selectEl.selectedIndex];
+        const roleCode = opt ? (opt.getAttribute('data-role-code') || '') : '';
         const summary = opt ? (opt.getAttribute('data-summary') || '') : '';
         const defaultScope = opt ? (opt.getAttribute('data-scope-level') || 'university') : 'university';
         const defaultTypes = opt ? JSON.parse(opt.getAttribute('data-staff-types') || '["all"]') : ['all'];
         const requiresEmp = opt && opt.getAttribute('data-requires-emp') === '1';
+
+        if (scopeSel) {
+            const sysOpt = scopeSel.querySelector('option[value="system"]');
+            if (sysOpt) {
+                sysOpt.disabled = roleCode !== 'SUPER_ADMIN';
+                sysOpt.hidden = roleCode !== 'SUPER_ADMIN';
+            }
+            Array.from(scopeSel.options).forEach(o => {
+                if (o.value !== 'system') {
+                    o.disabled = roleCode === 'SUPER_ADMIN';
+                }
+            });
+            if (roleCode === 'SUPER_ADMIN') {
+                scopeSel.value = 'system';
+            } else if (scopeSel.value === 'system') {
+                scopeSel.value = defaultScope === 'system' ? 'university' : defaultScope;
+            }
+        }
 
         if (summaryEl) {
             summaryEl.textContent = summary;
@@ -737,6 +756,17 @@
                 : (user.data_domain === 'administrative' ? ['administrative'] : ['all']));
         applyStaffTypeCheckboxes('edit', userTypes);
 
+        const isCoreAdmin = user.username === 'admin';
+        const activeChk = document.getElementById('edit_is_active');
+        if (activeChk) {
+            activeChk.disabled = isCoreAdmin;
+        }
+        if (editRoleSel) {
+            Array.from(editRoleSel.options).forEach(o => {
+                o.disabled = isCoreAdmin && o.getAttribute('data-role-code') !== 'SUPER_ADMIN';
+            });
+        }
+
         syncRoleFormFields('edit', true);
 
         openModal('modal-edit-user');
@@ -776,10 +806,12 @@
         const codeEl = document.getElementById('edit_role_code');
         const descEl = document.getElementById('edit_role_description');
         if (nameEl) nameEl.value = role.role_name || '';
+        const coreRoleCodes = @json(array_keys(\App\Support\StaffConstants::ROLE_PROFILES));
         if (codeEl) {
+            const isCoreRole = coreRoleCodes.includes(role.role_code);
             codeEl.value = role.role_code || '';
-            codeEl.readOnly = role.role_code === 'SUPER_ADMIN';
-            codeEl.classList.toggle('bg-slate-100', role.role_code === 'SUPER_ADMIN');
+            codeEl.readOnly = isCoreRole;
+            codeEl.classList.toggle('bg-slate-100', isCoreRole);
         }
         if (descEl) descEl.value = role.description || '';
         openModal('modal-edit-role');

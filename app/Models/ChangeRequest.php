@@ -176,6 +176,28 @@ class ChangeRequest extends Model
         };
 
         $rows = [];
+        if ($this->request_type === 'accreditation' && $this->employee) {
+            $emp = $this->employee;
+            $unitName = $emp->current_unit?->unit_name_ar ?? $emp->latestUnitAssignment?->organizationalUnit?->unit_name_ar ?? 'غير محدد';
+            $rows[] = ['field' => 'full_name_ar', 'label' => 'الاسم الكامل', 'old' => '—', 'new' => $emp->full_name_ar];
+            if ($emp->employee_number) {
+                $rows[] = ['field' => 'employee_number', 'label' => 'الرقم الوظيفي', 'old' => '—', 'new' => $emp->employee_number];
+            }
+            $rows[] = ['field' => 'staff_type', 'label' => 'التصنيف الوظيفي', 'old' => '—', 'new' => $emp->staff_type_label ?? '—'];
+            $rows[] = ['field' => 'unit', 'label' => 'الوحدة / الكلية', 'old' => '—', 'new' => $unitName];
+            if ($emp->national_id) {
+                $rows[] = ['field' => 'national_id', 'label' => 'الرقم الوطني', 'old' => '—', 'new' => $emp->national_id];
+            }
+            if ($emp->phone_number) {
+                $rows[] = ['field' => 'phone_number', 'label' => 'رقم الهاتف', 'old' => '—', 'new' => $emp->phone_number];
+            }
+            if ($emp->email) {
+                $rows[] = ['field' => 'email', 'label' => 'البريد الإلكتروني', 'old' => '—', 'new' => $emp->email];
+            }
+
+            return $rows;
+        }
+
         foreach ($requested as $key => $newVal) {
             $rows[] = [
                 'field' => (string) $key,

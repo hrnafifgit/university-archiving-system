@@ -127,6 +127,22 @@ class AuditAndSecurityFixesTest extends TestCase
         $this->get(route('employees.show', $emp->employee_id))
             ->assertStatus(200)
             ->assertSee('وثيقة عامة مرئية')
+            ->assertDontSee('وثيقة سرية محجوبة تماماً');
+
+        $this->actingAsSuperAdmin();
+        $this->get(route('employees.show', $emp->employee_id))
+            ->assertStatus(200)
+            ->assertSee('وثيقة عامة مرئية')
+            ->assertSee('وثيقة سرية محجوبة تماماً');
+
+        $ownerSelf = $this->createScopedUser('self', 'EMPLOYEE_SELF');
+        $ownerSelf->employee_id = $emp->employee_id;
+        $ownerSelf->save();
+        $this->actingAsAppUser($ownerSelf);
+
+        $this->get(route('employees.show', $emp->employee_id))
+            ->assertStatus(200)
+            ->assertSee('وثيقة عامة مرئية')
             ->assertSee('وثيقة سرية محجوبة تماماً');
     }
 

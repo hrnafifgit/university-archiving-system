@@ -359,9 +359,13 @@ class OperationalAlertService
                 && ($item['employee_id'] ?? null) === $user->employee_id;
         }
 
-        // إذا كان للمستخدم مجال بيانات مقيد (أكاديمي / إداري / قانوني)، نتحقق من تطابق تنبيه الكادر معه
+        // إذا كان للمستخدم مجال بيانات مقيد (أكاديمي / إداري / متقاعدين)، نتحقق من تطابق تنبيه الكادر مع الفئات الفعلية
         if (! $user->hasUnrestrictedDomain() && ! empty($item['eligible_domains'])) {
-            if (! in_array($user->data_domain, $item['eligible_domains'], true)) {
+            $allowedDomains = $user->effectiveStaffTypes();
+            if (! empty($user->data_domain) && in_array($user->data_domain, ['contractor', 'academic_and_contractor', 'dispatched'], true) && empty($user->allowed_staff_types)) {
+                $allowedDomains = [$user->data_domain];
+            }
+            if (count(array_intersect($allowedDomains, $item['eligible_domains'])) === 0) {
                 return false;
             }
         }
@@ -431,6 +435,9 @@ class OperationalAlertService
     private function eligibleDomainsForEmployee(Employee $emp): array
     {
         $domains = ['all', 'legal'];
+        if ($emp->isRetired()) {
+            $domains[] = 'retired';
+        }
         if ($emp->isAcademic()) {
             $domains[] = 'academic';
             $domains[] = 'academic_and_contractor';
@@ -440,12 +447,8 @@ class OperationalAlertService
         }
         if ($emp->isHourly()) {
             $domains[] = 'contractor';
-            $isNonAcademic = in_array($emp->hourlyContractor?->job_classification, ['إداري', 'فني', 'administrative', 'technical'], true);
-            if ($isNonAcademic) {
-                $domains[] = 'administrative';
-            } else {
-                $domains[] = 'academic_and_contractor';
-            }
+            $domains[] = 'administrative';
+            $domains[] = 'academic_and_contractor';
         }
 
         return array_values(array_unique($domains));

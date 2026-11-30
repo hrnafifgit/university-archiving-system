@@ -454,6 +454,7 @@ class StatisticsService
             'currentEmployment.jobTitle',
             'currentEmployment.employmentStatus',
         ])
+            ->approvedOnly()
             ->ofStaffCategories($allowedStaffTypes)
             ->latest('created_at')
             ->limit(8);
@@ -749,7 +750,7 @@ class StatisticsService
 
     public function hasCategoryRestriction(array $allowedStaffTypes, string $dataDomain = 'all'): bool
     {
-        if (in_array($dataDomain, ['dispatched', 'contractor'], true)) {
+        if (in_array($dataDomain, ['dispatched', 'contractor', 'academic_and_contractor'], true)) {
             return true;
         }
 
@@ -817,6 +818,8 @@ class StatisticsService
 
     public function applyCategoryFilterToBuilder($query, array $allowedStaffTypes, string $dataDomain = 'all', string $empAlias = 'e'): void
     {
+        $query->where("{$empAlias}.approval_status", 'approved');
+
         if ($dataDomain === 'dispatched') {
             $query->where("{$empAlias}.is_active_record", true)
                 ->whereExists(function ($q) use ($empAlias) {
@@ -835,6 +838,23 @@ class StatisticsService
                     $q->select(DB::raw(1))
                         ->from('hourly_contractors as hrc_d')
                         ->whereColumn('hrc_d.employee_id', "{$empAlias}.employee_id");
+                });
+
+            return;
+        }
+
+        if ($dataDomain === 'academic_and_contractor') {
+            $query->where("{$empAlias}.is_active_record", true)
+                ->where(function ($sub) use ($empAlias) {
+                    $sub->whereExists(function ($s) use ($empAlias) {
+                        $s->select(DB::raw(1))
+                            ->from('academic_staff as acs_f')
+                            ->whereColumn('acs_f.employee_id', "{$empAlias}.employee_id");
+                    })->orWhereExists(function ($s) use ($empAlias) {
+                        $s->select(DB::raw(1))
+                            ->from('hourly_contractors as hrc_f')
+                            ->whereColumn('hrc_f.employee_id', "{$empAlias}.employee_id");
+                    });
                 });
 
             return;
@@ -881,20 +901,10 @@ class StatisticsService
                 $catQ->orWhere(function ($aq) use ($empAlias, $retiredExists) {
                     $aq->where("{$empAlias}.is_active_record", true)
                         ->whereNot($retiredExists)
-                        ->where(function ($sub) use ($empAlias) {
-                            $sub->whereExists(function ($s) use ($empAlias) {
-                                $s->select(DB::raw(1))
-                                    ->from('academic_staff as acs_f')
-                                    ->whereColumn('acs_f.employee_id', "{$empAlias}.employee_id");
-                            })->orWhereExists(function ($s) use ($empAlias) {
-                                $s->select(DB::raw(1))
-                                    ->from('hourly_contractors as hrc_f')
-                                    ->whereColumn('hrc_f.employee_id', "{$empAlias}.employee_id")
-                                    ->where(function ($h) {
-                                        $h->whereNull('hrc_f.job_classification')
-                                            ->orWhereNotIn('hrc_f.job_classification', ['إداري', 'فني', 'administrative', 'technical']);
-                                    });
-                            });
+                        ->whereExists(function ($s) use ($empAlias) {
+                            $s->select(DB::raw(1))
+                                ->from('academic_staff as acs_f')
+                                ->whereColumn('acs_f.employee_id', "{$empAlias}.employee_id");
                         });
                 });
             }
@@ -911,8 +921,7 @@ class StatisticsService
                             })->orWhereExists(function ($s) use ($empAlias) {
                                 $s->select(DB::raw(1))
                                     ->from('hourly_contractors as hrc_f')
-                                    ->whereColumn('hrc_f.employee_id', "{$empAlias}.employee_id")
-                                    ->whereIn('hrc_f.job_classification', ['إداري', 'فني', 'administrative', 'technical']);
+                                    ->whereColumn('hrc_f.employee_id', "{$empAlias}.employee_id");
                             });
                         });
                 });

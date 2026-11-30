@@ -190,4 +190,75 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
         $this->assertNotNull($adminTargetAlert);
         $this->assertStringContainsString('بانتظار مدير النظام', $adminTargetAlert['title']);
     }
+
+    public function test_non_super_admin_edits_and_qualifications_queue_for_approval_and_hide_until_reached(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $suffix = Str::upper(Str::random(5));
+
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
+            'full_name_ar' => 'أ. موظف قيد الاعتماد '.$suffix,
+            'phone_number' => '777000111',
+        ], 'administrative');
+
+        $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
+        $hrManager = $this->createScopedUser('university', 'HR_MANAGER');
+        $superAdmin = $this->createScopedUser('system', 'SUPER_ADMIN');
+
+        // 1. مسؤول الكلية يحاول تعديل رقم الهاتف وإضافة مؤهل -> لا يتعدل الجدول مباشرة بل ينشأ ChangeRequest
+        $this->actingAsAppUser($facultyAdmin);
+        $this->put(route('employees.update.basic', $emp->employee_id), [
+            'full_name_ar' => $emp->full_name_ar,
+            'gender' => 'male',
+            'phone_number' => '777888777',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('777000111', $emp->fresh()->phone_number);
+
+        $qualLevel = \App\Models\QualificationLevel::firstOrFail();
+        $this->post(route('employees.qualifications.store', $emp->employee_id), [
+            'qualification_level_id' => $qualLevel->qualification_level_id,
+            'degree_title' => 'دبلوم عالي '.$suffix,
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame(0, \App\Models\EmployeeQualification::where('employee_id', $emp->employee_id)->count());
+
+        $phoneCr = ChangeRequest::where('employee_id', $emp->employee_id)
+            ->where('target_table', 'employees')
+            ->latest('submitted_at')
+            ->firstOrFail();
+
+        // 2. مدير النظام لا يرى الطلب في الواجهة قبل موافقة الموارد البشرية
+        $this->actingAsAppUser($superAdmin);
+        $this->get(route('change_requests.index'))
+            ->assertStatus(200)
+            ->assertDontSee($phoneCr->reference_code);
+
+        // 3. الموارد البشرية تراه وتوافق عليه -> ينتقل إلى مدير النظام
+        $this->actingAsAppUser($hrManager);
+        $this->get(route('change_requests.index'))
+            ->assertStatus(200)
+            ->assertSee($phoneCr->reference_code);
+
+        $this->post(route('change_requests.process', $phoneCr->request_id), [
+            'action' => 'approved',
+            'notes' => 'موافقة الموارد البشرية',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('777000111', $emp->fresh()->phone_number);
+
+        // 4. الآن مدير النظام يراه ويوافق عليه نهائياً -> يتحدث الهاتف فعلياً
+        $this->actingAsAppUser($superAdmin);
+        $this->get(route('change_requests.index'))
+            ->assertStatus(200)
+            ->assertSee($phoneCr->reference_code);
+
+        $this->post(route('change_requests.process', $phoneCr->request_id), [
+            'action' => 'approved',
+            'notes' => 'اعتماد نهائي',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('applied', $phoneCr->fresh()->status);
+        $this->assertSame('777888777', $emp->fresh()->phone_number);
+    }
 }

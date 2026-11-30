@@ -58,6 +58,7 @@ class DecisionController extends Controller
 
         $decisionTypes = ReferenceCacheService::decisionTypes();
         $employees = Employee::visibleTo($user)
+            ->approvedOnly()
             ->where('is_active_record', true)
             ->orderBy('full_name_ar')
             ->limit(1000)
@@ -124,7 +125,12 @@ class DecisionController extends Controller
             ]);
         }
 
-        $generated = EmployeeDecision::generateNextNumber();
+        $generated = EmployeeDecision::resolveNumbering(
+            $validated['decision_number'] ?? null,
+            $validated['annual_number'] ?? null,
+            isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
+            $validated['issue_date'] ?? null
+        );
 
         $decision = EmployeeDecision::create([
             'employee_id' => $employee?->employee_id,

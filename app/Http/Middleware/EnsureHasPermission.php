@@ -26,6 +26,10 @@ class EnsureHasPermission
             return response()->json(['message' => $message], 403);
         }
 
+        if ($request->routeIs('dashboard')) {
+            abort(403, $message);
+        }
+
         return redirect()->route('dashboard')->with('error', $message);
     }
 }

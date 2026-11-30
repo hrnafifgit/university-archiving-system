@@ -330,18 +330,16 @@ class DocumentStorageService
      */
     public static function buildEmployeeArchiveZip(Employee $employee, ?AppUser $user): array
     {
-        $isGlobalPrivileged = ! $user || $user->isSuperAdmin() || $user->isUniversityAdmin();
-
         $documents = $employee->documents()
             ->with(['documentType', 'currentVersion', 'versions'])
             ->orderBy('created_at')
             ->get()
-            ->filter(function (Document $doc) use ($isGlobalPrivileged, $user, $employee) {
-                if (! $doc->is_confidential || $isGlobalPrivileged) {
+            ->filter(function (Document $doc) use ($user) {
+                if (! $doc->is_confidential) {
                     return true;
                 }
 
-                return $user && $user->employee_id === $employee->employee_id;
+                return ! $user || $user->canAccessConfidentialDocument($doc);
             });
 
         $filesToPack = [];

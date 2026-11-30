@@ -61,6 +61,7 @@ class ArchiveController extends Controller
         $documentTypes = ReferenceCacheService::documentTypes();
 
         $employees = Employee::visibleTo($user)
+            ->approvedOnly()
             ->where('is_active_record', true)
             ->orderBy('full_name_ar')
             ->limit(1000)
@@ -155,7 +156,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بتعديل بيانات وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'غير مصرح لك بتعديل وثيقة سرية.');
         }
 
@@ -233,7 +234,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بترقية وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
@@ -441,7 +442,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بتعديل إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
@@ -472,6 +473,10 @@ class ArchiveController extends Controller
 
         if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
             abort(403, 'غير مصرح لك بحذف إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        }
+
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
         if ($document->versions->count() <= 1) {
@@ -520,7 +525,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
@@ -547,15 +552,20 @@ class ArchiveController extends Controller
             abort(401, 'يجب تسجيل الدخول أولاً.');
         }
 
+        $isOwnDocument = $doc->employee_id
+            && $user->employee_id
+            && (string) $doc->employee_id === (string) $user->employee_id;
+
+        if (! $isOwnDocument && ! $user->hasPermission('archive.view')) {
+            abort(403, 'عذراً! ليس لديك صلاحية كافية لعرض أو تنزيل وثائق هذا الموظف (يتطلب صلاحية: archive.view).');
+        }
+
         if ($doc->employee && ! $user->canAccessEmployee($doc->employee)) {
             abort(403, 'غير مصرح لك بالوصول إلى وثائق تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($doc->is_confidential && ! $user->canViewConfidentialDocuments()) {
-            $canViewDecisionDoc = $doc->decision_id !== null && $user->hasPermission('decisions.view|decisions.create|decisions.update');
-            if (! $canViewDecisionDoc && $doc->employee_id !== $user->employee_id) {
-                abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا للمصرح لهم أو صاحب الملف.');
-            }
+        if ($doc->is_confidential && ! $user->canAccessConfidentialDocument($doc)) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا لمدير النظام أو صاحب الملف.');
         }
     }
 

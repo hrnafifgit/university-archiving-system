@@ -60,16 +60,30 @@ class DocumentViewerAndComplianceTest extends TestCase
             'is_current' => true,
         ]);
 
-        // 1. مسؤول الأرشيف الجامعي يرى كل الإصدارات مرتبة مع روابط المعاينة والبصمة
+        // 1. مسؤول الأرشيف الجامعي محجوب عن الوثيقة السرية، بينما مدير النظام وصاحب العلاقة يريان كل الإصدارات
         $univAdmin = $this->createScopedUser('university', 'ARCHIVE_OFFICER');
         $this->actingAsAppUser($univAdmin);
 
+        $this->getJson(route('archive.viewer_meta', $doc->document_id))
+            ->assertStatus(403);
+
+        $this->actingAsSuperAdmin();
         $this->getJson(route('archive.viewer_meta', $doc->document_id))
             ->assertStatus(200)
             ->assertJsonPath('title', 'بطاقة الهوية - د. اختبار')
             ->assertJsonCount(2, 'versions')
             ->assertJsonPath('versions.0.version_number', 2)
             ->assertJsonPath('versions.1.version_number', 1);
+
+        $ownerSelf = $this->createScopedUser('self', 'EMPLOYEE_SELF');
+        $ownerSelf->employee_id = $doc->employee_id;
+        $ownerSelf->save();
+        $this->actingAsAppUser($ownerSelf);
+
+        $this->getJson(route('archive.viewer_meta', $doc->document_id))
+            ->assertStatus(200)
+            ->assertJsonPath('title', 'بطاقة الهوية - د. اختبار')
+            ->assertJsonCount(2, 'versions');
 
         // 2. مسؤول الكلية A لا يمكنه فتح وثيقة مصنفة "سرية" لا تخصه
         $facultyAdminA = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);

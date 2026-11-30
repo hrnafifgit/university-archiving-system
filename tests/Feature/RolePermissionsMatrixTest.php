@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
+use Database\Seeders\SystemAuthSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class RolePermissionsMatrixTest extends TestCase
@@ -74,7 +76,7 @@ class RolePermissionsMatrixTest extends TestCase
 
         // 4. Cannot delete role if assigned to a user
         $user = AppUser::create([
-            'username' => 'matrix_temp_user_' . uniqid(),
+            'username' => 'matrix_temp_user_'.uniqid(),
             'password_hash' => Hash::make('Pass12345'),
             'scope_level' => 'university',
             'data_domain' => 'all',
@@ -111,7 +113,7 @@ class RolePermissionsMatrixTest extends TestCase
         $this->actingAsSuperAdmin();
 
         $user = AppUser::create([
-            'username' => 'matrix_direct_user_' . uniqid(),
+            'username' => 'matrix_direct_user_'.uniqid(),
             'password_hash' => Hash::make('Pass12345'),
             'scope_level' => 'university',
             'data_domain' => 'all',
@@ -133,7 +135,7 @@ class RolePermissionsMatrixTest extends TestCase
         $this->actingAsSuperAdmin();
 
         $role = AppRole::create([
-            'role_code' => 'VIEW_ONLY_DECISIONS_' . uniqid(),
+            'role_code' => 'VIEW_ONLY_DECISIONS_'.uniqid(),
             'role_name' => 'مطلع على القرارات فقط',
             'description' => 'يملك عرض القرارات فقط دون إضافة أو تعديل أو حذف',
         ]);
@@ -141,7 +143,7 @@ class RolePermissionsMatrixTest extends TestCase
         $role->permissions()->sync([$viewDecisions->permission_id]);
 
         $user = AppUser::create([
-            'username' => 'view_only_dec_' . uniqid(),
+            'username' => 'view_only_dec_'.uniqid(),
             'password_hash' => Hash::make('Pass12345'),
             'scope_level' => 'university',
             'data_domain' => 'all',
@@ -153,7 +155,7 @@ class RolePermissionsMatrixTest extends TestCase
         $this->actingAsAppUser($user);
         $this->get(route('decisions.index'))->assertOk();
         $this->postJson(route('decisions.store'), [])->assertStatus(403);
-        $this->deleteJson(route('decisions.destroy', \Illuminate\Support\Str::uuid()->toString()))->assertStatus(403);
+        $this->deleteJson(route('decisions.destroy', Str::uuid()->toString()))->assertStatus(403);
 
         // API: مسموح بـ GET /api/v1/decisions وممنوع من POST /api/v1/decisions و GET /api/v1/employees
         $token = $this->postJson('/api/v1/auth/token', [
@@ -161,16 +163,45 @@ class RolePermissionsMatrixTest extends TestCase
             'password' => 'Pass12345',
         ])->assertStatus(201)->json('token');
 
-        $this->withHeaders(['Authorization' => 'Bearer ' . $token])
+        $this->withHeaders(['Authorization' => 'Bearer '.$token])
             ->getJson('/api/v1/decisions')
             ->assertStatus(200);
 
-        $this->withHeaders(['Authorization' => 'Bearer ' . $token])
+        $this->withHeaders(['Authorization' => 'Bearer '.$token])
             ->postJson('/api/v1/decisions', [])
             ->assertStatus(403);
 
-        $this->withHeaders(['Authorization' => 'Bearer ' . $token])
+        $this->withHeaders(['Authorization' => 'Bearer '.$token])
             ->getJson('/api/v1/employees')
             ->assertStatus(403);
+    }
+
+    public function test_role_with_zero_permissions_grants_no_default_permissions(): void
+    {
+        $this->seed(SystemAuthSeeder::class);
+
+        $role = AppRole::where('role_code', 'FACULTY_ADMIN')->firstOrFail();
+        $role->permissions()->sync([]);
+
+        $user = AppUser::create([
+            'username' => 'empty_role_'.Str::lower(Str::random(5)),
+            'password_hash' => Hash::make('Pass12345'),
+            'is_active' => true,
+            'scope_level' => 'faculty',
+            'data_domain' => 'all',
+            'allowed_staff_types' => ['all'],
+        ]);
+        $user->roles()->sync([$role->role_id]);
+
+        $fresh = $user->fresh(['roles.permissions', 'directPermissions']);
+        $this->assertSame([], $fresh->effectivePermissions());
+        $this->assertFalse($fresh->hasPermission('employees.view'));
+        $this->assertFalse($fresh->hasPermission('reports.view'));
+        $this->assertFalse($fresh->hasPermission('decisions.view'));
+
+        $this->actingAsAppUser($fresh);
+        $this->getJson(route('employees.index'))->assertStatus(403);
+        $this->getJson(route('reports.index'))->assertStatus(403);
+        $this->getJson(route('decisions.index'))->assertStatus(403);
     }
 }

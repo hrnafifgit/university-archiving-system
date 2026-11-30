@@ -38,7 +38,9 @@
         || request('sla') === 'overdue';
     $openCount = (int) ($stats['pending'] ?? 0) + (int) ($stats['in_review'] ?? 0);
     $myTurnCount = (int) ($stats['my_turn'] ?? 0);
-    $activeQueue = request('queue', 'all');
+    $hasExplicitFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('competent_authority') || request()->filled('search');
+    $defaultQueue = ($user->isSelfOnly() || $hasExplicitFilter) ? 'all' : 'my_turn';
+    $activeQueue = request('queue', $defaultQueue);
 @endphp
 
 <div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
@@ -46,21 +48,23 @@
     {{-- شريط التحكم والفلترة الموحد (صف واحد مضغوط) --}}
     <div class="bg-white border border-slate-200 p-2 px-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
         <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+            @if(!$user->isSelfOnly())
+                <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'my_turn'])) }}"
+                   class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'my_turn' && !request('status') ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
+                    بانتظار الموافقة <span class="font-mono text-[11px] opacity-80 mr-1">{{ $myTurnCount }}</span>
+                </a>
+            @endif
+            <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'applied'])) }}"
+               class="px-2.5 py-1 rounded-md font-bold border transition {{ request('status') === 'applied' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
+                المعتمدة <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['applied'] ?? 0 }}</span>
+            </a>
+            <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'rejected'])) }}"
+               class="px-2.5 py-1 rounded-md font-bold border transition {{ request('status') === 'rejected' ? 'bg-rose-700 text-white border-rose-700' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
+                المرفوضة <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['rejected'] ?? 0 }}</span>
+            </a>
             <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all'])) }}"
                class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'all' && !request('status') ? 'bg-slate-800 text-white border-slate-800' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
                 الكل <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['total'] ?? 0 }}</span>
-            </a>
-            <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'page']), ['queue' => 'my_turn'])) }}"
-               class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'my_turn' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
-                بانتظار دوري <span class="font-mono text-[11px] opacity-80 mr-1">{{ $myTurnCount }}</span>
-            </a>
-            <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'page']), ['queue' => 'in_pipeline'])) }}"
-               class="px-2.5 py-1 rounded-md font-bold border transition {{ $activeQueue === 'in_pipeline' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
-                في المسار <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['in_pipeline'] ?? 0 }}</span>
-            </a>
-            <a href="{{ route('change_requests.index', array_merge(request()->except(['status', 'page']), ['status' => 'pending'])) }}"
-               class="px-2.5 py-1 rounded-md font-bold border transition {{ request('status') === 'pending' ? 'bg-primary text-white border-primary' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200' }}">
-                جديدة <span class="font-mono text-[11px] opacity-80 mr-1">{{ $stats['pending'] ?? 0 }}</span>
             </a>
         </div>
 
@@ -192,11 +196,38 @@
                                 <i class="fa-solid fa-print text-xs"></i>
                             </a>
                             @if($canProcessThisMobile)
-                                <button type="button" data-process-url="{{ route('change_requests.process', $req->request_id) }}"
-                                        data-current-stage="{{ $currentStage }}"
-                                        onclick="openApprovalModal(this, '{{ addslashes($req->employee->full_name_ar ?? '') }}', '{{ $req->category_label }}', '{{ $currentStage }}')"
+                                @php
+                                    $crDetailsMobile = [
+                                        'reference' => $req->reference_code,
+                                        'employee_name' => $req->employee->full_name_ar ?? 'غير محدد',
+                                        'employee_number' => $req->employee->employee_number ?? 'بدون رقم',
+                                        'staff_type' => $req->employee->staff_type_label ?? '—',
+                                        'unit_name' => ($req->employee?->current_unit?->parent?->unit_name_ar ? $req->employee->current_unit->parent->unit_name_ar . ' / ' : '') . ($req->employee?->current_unit?->unit_name_ar ?? 'غير محدد'),
+                                        'request_type' => $req->request_type_label,
+                                        'category' => $req->category_label,
+                                        'competent_authority' => $req->competent_authority_label,
+                                        'requester' => $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—',
+                                        'submitted_at' => $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d H:i') : '—',
+                                        'summary' => $req->action_summary,
+                                        'notes' => $req->notes ?? '',
+                                        'changes' => $req->formatted_changes,
+                                        'approvals' => $req->approvals->map(function ($a) use ($req) {
+                                            return [
+                                                'level' => \App\Services\WorkflowService::levelLabel($a->approval_level, $req->competent_authority),
+                                                'approver' => $a->approver?->display_name ?? $a->approver?->username ?? '—',
+                                                'action' => $a->action === 'approved' ? 'موافقة' : ($a->action === 'rejected' ? 'رفض' : $a->action),
+                                                'notes' => $a->notes ?? '',
+                                                'acted_at' => $a->acted_at ? \Carbon\Carbon::parse($a->acted_at)->format('Y-m-d H:i') : '',
+                                            ];
+                                        })->values()->all(),
+                                    ];
+                                @endphp
+                                <button type="button"
+                                        data-process-url="{{ route('change_requests.process', $req->request_id) }}"
+                                        data-request-details="{{ json_encode($crDetailsMobile, JSON_UNESCAPED_UNICODE) }}"
+                                        onclick="openApprovalModal(this)"
                                         class="bg-primary hover:bg-primary-dark text-white px-2.5 py-1 rounded font-bold cursor-pointer">
-                                    {{ $currentStage === 'system' && $user->isSuperAdmin() ? 'اعتماد نهائي' : 'مراجعة' }}
+                                    مراجعة
                                 </button>
                             @endif
                         </div>
@@ -238,6 +269,12 @@
                             $stageLabel = $req->current_stage_label;
                             $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
                             $canProcessThisRow = $isOpenRow && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
+                            $latestRev = $req->approvals->sortByDesc('acted_at')->first();
+                            $canResubmitThisRow = $isOpenRow
+                                && $latestRev
+                                && $latestRev->action === 'revision_requested'
+                                && ($req->requested_by_user_id === $user->user_id || $user->isSuperAdmin())
+                                && $user->hasPermission('change_requests.create');
                         @endphp
                         <tr class="hover:bg-slate-50/80 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}">
                             @if($canApproveCr)
@@ -317,12 +354,49 @@
                                        title="طباعة">
                                         <i class="fa-solid fa-print text-xs"></i>
                                     </a>
+                                    @if($canResubmitThisRow)
+                                        <button type="button"
+                                                data-resubmit-url="{{ route('change_requests.resubmit', $req->request_id) }}"
+                                                data-proposed='@json($req->requested_values ?? [])'
+                                                data-notes="{{ $req->notes ?? '' }}"
+                                                onclick="openResubmitModal(this, '{{ addslashes($req->employee->full_name_ar ?? '') }}')"
+                                                class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 rounded font-bold transition cursor-pointer text-[11px]">
+                                            تعديل وإرسال
+                                        </button>
+                                    @endif
                                     @if($canProcessThisRow)
-                                        <button type="button" data-process-url="{{ route('change_requests.process', $req->request_id) }}"
-                                                data-current-stage="{{ $currentStage }}"
-                                                onclick="openApprovalModal(this, '{{ addslashes($req->employee->full_name_ar ?? '') }}', '{{ $req->category_label }}', '{{ $currentStage }}')"
+                                        @php
+                                            $crDetailsRow = [
+                                                'reference' => $req->reference_code,
+                                                'employee_name' => $req->employee->full_name_ar ?? 'غير محدد',
+                                                'employee_number' => $req->employee->employee_number ?? 'بدون رقم',
+                                                'staff_type' => $req->employee->staff_type_label ?? '—',
+                                                'unit_name' => ($req->employee?->current_unit?->parent?->unit_name_ar ? $req->employee->current_unit->parent->unit_name_ar . ' / ' : '') . ($req->employee?->current_unit?->unit_name_ar ?? 'غير محدد'),
+                                                'request_type' => $req->request_type_label,
+                                                'category' => $req->category_label,
+                                                'competent_authority' => $req->competent_authority_label,
+                                                'requester' => $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—',
+                                                'submitted_at' => $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d H:i') : '—',
+                                                'summary' => $req->action_summary,
+                                                'notes' => $req->notes ?? '',
+                                                'changes' => $req->formatted_changes,
+                                                'approvals' => $req->approvals->map(function ($a) use ($req) {
+                                                    return [
+                                                        'level' => \App\Services\WorkflowService::levelLabel($a->approval_level, $req->competent_authority),
+                                                        'approver' => $a->approver?->display_name ?? $a->approver?->username ?? '—',
+                                                        'action' => $a->action === 'approved' ? 'موافقة' : ($a->action === 'rejected' ? 'رفض' : $a->action),
+                                                        'notes' => $a->notes ?? '',
+                                                        'acted_at' => $a->acted_at ? \Carbon\Carbon::parse($a->acted_at)->format('Y-m-d H:i') : '',
+                                                    ];
+                                                })->values()->all(),
+                                            ];
+                                        @endphp
+                                        <button type="button"
+                                                data-process-url="{{ route('change_requests.process', $req->request_id) }}"
+                                                data-request-details="{{ json_encode($crDetailsRow, JSON_UNESCAPED_UNICODE) }}"
+                                                onclick="openApprovalModal(this)"
                                                 class="bg-primary hover:bg-primary-dark text-white px-2.5 py-1 rounded font-bold transition cursor-pointer text-[11px]">
-                                            {{ $currentStage === 'system' && $user->isSuperAdmin() ? 'اعتماد' : 'مراجعة' }}
+                                            مراجعة
                                         </button>
                                     @endif
                                 </div>
@@ -347,62 +421,94 @@
     </div>
 </div>
 
+{{-- نافذة تعديل وإعادة إرسال الطلب المعاد للمراجعة --}}
+<div id="resubmitModal" class="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 hidden flex items-center justify-center p-2.5 sm:p-4 select-none">
+    <div class="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-center justify-between shrink-0">
+            <span class="font-bold text-xs text-amber-900 flex items-center gap-2">
+                <i class="fa-solid fa-rotate-right text-amber-700"></i> تعديل وإعادة إرسال الطلب
+            </span>
+            <button type="button" onclick="closeResubmitModal()" class="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer">&times;</button>
+        </div>
+
+        <form id="resubmitForm" method="POST" action="" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
+            @csrf
+            @method('PUT')
+            <div><span class="text-slate-500">الكادر:</span> <strong id="resubmitEmpName" class="text-slate-800"></strong></div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">القيم المعدلة (JSON):</label>
+                <textarea id="resubmitProposedRaw" name="proposed_changes_raw" rows="4" dir="ltr" required class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 font-mono text-xs focus:outline-none focus:border-primary"></textarea>
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">ملاحظات المراجعة:</label>
+                <textarea id="resubmitNotes" name="notes" rows="2" class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs focus:outline-none focus:border-primary"></textarea>
+            </div>
+            <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
+                <button type="button" onclick="closeResubmitModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-md font-bold border border-slate-300 cursor-pointer">إلغاء</button>
+                <button type="submit" class="bg-amber-600 hover:bg-amber-700 text-white px-4 py-1.5 rounded-md font-bold cursor-pointer">إعادة إرسال</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 {{-- نافذة مراجعة واعتماد الطلب --}}
 <div id="approvalModal" class="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 hidden flex items-center justify-center p-2.5 sm:p-4 select-none">
-    <div class="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
         <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
-                <i class="fa-solid fa-stamp text-primary"></i> معالجة طلب التعديل
+                <i class="fa-solid fa-stamp text-primary"></i> مراجعة واعتماد الطلب <span id="modalRefCode" class="font-mono text-[11px] text-slate-500"></span>
             </span>
             <button type="button" onclick="closeApprovalModal()" class="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer">&times;</button>
         </div>
 
         <form id="approvalForm" method="POST" action="" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
             @csrf
+            <input type="hidden" name="digital_signature" value="{{ session('logged_username', 'approver') }}">
 
-            <div class="bg-slate-50 border border-slate-200 rounded-md p-2.5 space-y-0.5">
-                <div><span class="text-slate-500">الكادر:</span> <strong id="modalEmpName" class="text-slate-800"></strong></div>
-                <div><span class="text-slate-500">الفئة:</span> <strong id="modalCategory" class="text-slate-800"></strong></div>
+            {{-- بيانات الكادر والطلب الأساسية --}}
+            <div class="bg-slate-50 border border-slate-200 rounded-md p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div><span class="text-slate-500">الكادر المعني:</span> <strong id="modalEmpName" class="text-slate-900"></strong></div>
+                <div><span class="text-slate-500">الرقم الوظيفي:</span> <strong id="modalEmpNumber" class="font-mono text-slate-800"></strong></div>
+                <div><span class="text-slate-500">التصنيف:</span> <strong id="modalStaffType" class="text-slate-800"></strong></div>
+                <div><span class="text-slate-500">الوحدة / الكلية:</span> <strong id="modalUnitName" class="text-slate-800"></strong></div>
+                <div><span class="text-slate-500">نوع الطلب:</span> <strong id="modalRequestType" class="text-primary"></strong></div>
+                <div><span class="text-slate-500">الفئة / الجهة:</span> <strong id="modalCategory" class="text-slate-800"></strong></div>
+                <div><span class="text-slate-500">مقدم الطلب:</span> <strong id="modalRequester" class="text-slate-800"></strong></div>
+                <div><span class="text-slate-500">تاريخ التقديم:</span> <strong id="modalSubmittedAt" class="font-mono text-slate-700"></strong></div>
             </div>
 
-            <div>
-                <label class="block font-bold text-slate-700 mb-1">القرار:</label>
-                <select name="action" id="modalActionSelect" required class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-primary">
-                    <option value="approved">موافقة واعتماد</option>
-                    <option value="rejected">رفض الطلب</option>
-                    <option value="revision_requested">إعادة للمراجعة</option>
-                    <option value="forwarded">تمرير للمستوى الأعلى</option>
-                </select>
+            {{-- التعديلات المطلوبة / تفاصيل الطلب --}}
+            <div class="border border-slate-200 rounded-md overflow-hidden">
+                <div class="bg-slate-100 px-3 py-1.5 font-bold text-slate-800 border-b border-slate-200 flex items-center justify-between">
+                    <span>التعديلات والبيانات المطلوبة</span>
+                    <span id="modalSummaryBadge" class="text-[11px] font-medium text-primary"></span>
+                </div>
+                <div id="modalChangesContainer" class="p-2.5 space-y-1.5 max-h-48 overflow-y-auto bg-white"></div>
+                <div id="modalReqNotesBox" class="hidden px-3 py-2 bg-amber-50/70 border-t border-slate-200 text-slate-700">
+                    <span class="font-bold text-slate-800">بيان مقدم الطلب:</span> <span id="modalReqNotes"></span>
+                </div>
             </div>
 
-            <div>
-                <label class="block font-bold text-slate-700 mb-1">مستوى الاعتماد:</label>
-                @php
-                    $allowedLevels = \App\Services\WorkflowService::allowedApprovalLevels($user);
-                    $levelLabels = [
-                        'system' => 'مدير النظام (الاعتماد النهائي)',
-                        'university' => 'الجهة المختصة بالجامعة',
-                        'faculty' => 'عمادة الكلية / المركز',
-                        'dept' => 'رئاسة القسم',
-                    ];
-                @endphp
-                <select name="approval_level" id="modalApprovalLevelSelect" required class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-primary">
-                    @foreach($levelLabels as $lvlKey => $lvlLabel)
-                        @if(in_array($lvlKey, $allowedLevels, true))
-                            <option value="{{ $lvlKey }}" {{ ($allowedLevels === [$lvlKey] || (session('logged_scope_level') === 'department' && $lvlKey === 'dept') || session('logged_scope_level') === $lvlKey) ? 'selected' : '' }}>{{ $lvlLabel }}</option>
-                        @endif
-                    @endforeach
-                </select>
+            {{-- سجل الاعتمادات السابقة في التسلسل --}}
+            <div id="modalPrevApprovalsWrap" class="hidden border border-slate-200 rounded-md overflow-hidden">
+                <div class="bg-slate-50 px-3 py-1.5 font-bold text-slate-700 border-b border-slate-200">الموافقات السابقة في المسار</div>
+                <div id="modalPrevApprovals" class="p-2.5 space-y-1 max-h-28 overflow-y-auto bg-white text-[11px]"></div>
             </div>
 
-            <div>
-                <label class="block font-bold text-slate-700 mb-1">المعتمد / التوقيع:</label>
-                <input type="text" name="digital_signature" value="{{ session('logged_username', 'admin') }}" required class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs font-mono font-medium text-slate-800 focus:outline-none focus:border-primary">
-            </div>
+            {{-- قرار المسؤول (موافقة أو رفض + ملاحظات فقط) --}}
+            <div class="grid grid-cols-1 gap-2.5 pt-1">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">القرار:</label>
+                    <select name="action" id="modalActionSelect" required class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-primary">
+                        <option value="approved">موافقة</option>
+                        <option value="rejected">رفض</option>
+                    </select>
+                </div>
 
-            <div>
-                <label class="block font-bold text-slate-700 mb-1">ملاحظات:</label>
-                <textarea name="notes" rows="2" class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs focus:outline-none focus:border-primary"></textarea>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">ملاحظات:</label>
+                    <textarea name="notes" rows="2" placeholder="اكتب ملاحظاتك أو سبب الرفض..." class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs focus:outline-none focus:border-primary"></textarea>
+                </div>
             </div>
 
             <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
@@ -416,22 +522,76 @@
 </div>
 
 <script>
-    function openApprovalModal(btnOrId, empName, category, targetStage) {
-        const isEl = btnOrId instanceof HTMLElement;
-        const processUrl = isEl ? btnOrId.getAttribute('data-process-url') : '';
-        const stage = targetStage || (isEl ? btnOrId.getAttribute('data-current-stage') : '');
-        document.getElementById('modalEmpName').textContent = empName;
-        document.getElementById('modalCategory').textContent = category;
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function openApprovalModal(btn) {
+        const processUrl = btn.getAttribute('data-process-url') || '';
+        let details = {};
+        try {
+            details = JSON.parse(btn.getAttribute('data-request-details') || '{}');
+        } catch (e) {
+            details = {};
+        }
+
         if (processUrl) {
             document.getElementById('approvalForm').action = processUrl;
         }
 
-        const levelSelect = document.getElementById('modalApprovalLevelSelect');
-        if (levelSelect && stage) {
-            const hasOption = Array.from(levelSelect.options).some(o => o.value === stage);
-            if (hasOption) {
-                levelSelect.value = stage;
-            }
+        document.getElementById('modalRefCode').textContent = details.reference ? ('#' + details.reference) : '';
+        document.getElementById('modalEmpName').textContent = details.employee_name || '—';
+        document.getElementById('modalEmpNumber').textContent = details.employee_number || '—';
+        document.getElementById('modalStaffType').textContent = details.staff_type || '—';
+        document.getElementById('modalUnitName').textContent = details.unit_name || '—';
+        document.getElementById('modalRequestType').textContent = details.request_type || '—';
+        document.getElementById('modalCategory').textContent = (details.category || '—') + (details.competent_authority ? (' · ' + details.competent_authority) : '');
+        document.getElementById('modalRequester').textContent = details.requester || '—';
+        document.getElementById('modalSubmittedAt').textContent = details.submitted_at || '—';
+        document.getElementById('modalSummaryBadge').textContent = details.summary || '';
+
+        const changesContainer = document.getElementById('modalChangesContainer');
+        const changes = Array.isArray(details.changes) ? details.changes : [];
+        if (changes.length > 0) {
+            changesContainer.innerHTML = changes.map(chg => `
+                <div class="flex items-start justify-between gap-3 border-b border-slate-100 last:border-b-0 pb-1 last:pb-0">
+                    <span class="text-slate-600 font-semibold shrink-0">${escapeHtml(chg.label)}:</span>
+                    <span class="font-mono text-slate-900 text-left break-all">
+                        ${chg.old && chg.old !== '—' ? `<span class="text-slate-400 line-through ml-1">${escapeHtml(chg.old)}</span><span class="text-slate-400 ml-1">←</span>` : ''}
+                        <span class="font-bold text-primary">${escapeHtml(chg.new)}</span>
+                    </span>
+                </div>
+            `).join('');
+        } else {
+            changesContainer.innerHTML = `<div class="text-slate-700 font-medium">${escapeHtml(details.summary || 'لا توجد تفاصيل إضافية')}</div>`;
+        }
+
+        const reqNotesBox = document.getElementById('modalReqNotesBox');
+        if (details.notes) {
+            document.getElementById('modalReqNotes').textContent = details.notes;
+            reqNotesBox.classList.remove('hidden');
+        } else {
+            reqNotesBox.classList.add('hidden');
+        }
+
+        const prevWrap = document.getElementById('modalPrevApprovalsWrap');
+        const prevContainer = document.getElementById('modalPrevApprovals');
+        const approvals = Array.isArray(details.approvals) ? details.approvals : [];
+        if (approvals.length > 0) {
+            prevContainer.innerHTML = approvals.map(a => `
+                <div class="flex items-center justify-between gap-2 border-b border-slate-100 last:border-b-0 pb-1 last:pb-0">
+                    <span><strong class="text-slate-800">${escapeHtml(a.level)}</strong> (${escapeHtml(a.approver)})</span>
+                    <span class="text-emerald-700 font-bold">${escapeHtml(a.action)}</span>
+                </div>
+                ${a.notes ? `<div class="text-slate-500 text-[10.5px] mb-1">ملاحظة: ${escapeHtml(a.notes)}</div>` : ''}
+            `).join('');
+            prevWrap.classList.remove('hidden');
+        } else {
+            prevWrap.classList.add('hidden');
         }
 
         document.getElementById('approvalModal').classList.remove('hidden');
@@ -439,6 +599,23 @@
 
     function closeApprovalModal() {
         document.getElementById('approvalModal').classList.add('hidden');
+    }
+
+    function openResubmitModal(btn, empName) {
+        document.getElementById('resubmitEmpName').textContent = empName || '';
+        document.getElementById('resubmitForm').action = btn.getAttribute('data-resubmit-url') || '';
+        try {
+            const parsed = JSON.parse(btn.getAttribute('data-proposed') || '{}');
+            document.getElementById('resubmitProposedRaw').value = JSON.stringify(parsed, null, 2);
+        } catch (e) {
+            document.getElementById('resubmitProposedRaw').value = btn.getAttribute('data-proposed') || '{}';
+        }
+        document.getElementById('resubmitNotes').value = btn.getAttribute('data-notes') || '';
+        document.getElementById('resubmitModal').classList.remove('hidden');
+    }
+
+    function closeResubmitModal() {
+        document.getElementById('resubmitModal').classList.add('hidden');
     }
 
     const selectedCrIds = new Set();

@@ -662,7 +662,7 @@ class UasDemoDatasetSeeder extends Seeder
         EmploymentRecord::create(['employee_id' => $emp4002->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['CONTRACT']->job_position_id, 'job_title_id' => $titles['محاضر متعاقد بالساعات']->job_title_id, 'start_date' => '2025-01-01', 'is_primary' => true]);
         $employees['4002'] = $emp4002;
 
-        // 16. م. بلال الصبري (متعاقد فني قيد انتظار الاعتماد للشؤون الأكاديمية)
+        // 16. م. بلال الصبري (متعاقد فني قيد انتظار الاعتماد للموارد البشرية)
         $emp4003 = Employee::create([
             'employee_number' => null,
             'national_id' => '0404004003',
@@ -738,7 +738,7 @@ class UasDemoDatasetSeeder extends Seeder
             'acad_mgr' => [
                 'role' => 'ACADEMIC_AFFAIRS_MANAGER',
                 'scope_level' => 'university',
-                'data_domain' => 'academic_and_contractor',
+                'data_domain' => 'academic',
                 'unit_id' => null,
                 'employee_id' => $employees['1001']->employee_id,
             ],
@@ -920,13 +920,13 @@ class UasDemoDatasetSeeder extends Seeder
             'submitted_at' => now()->subHours(6),
         ]);
 
-        // 3.2 طلب اعتماد متعاقد معلق (academic_affairs)
+        // 3.2 طلب اعتماد متعاقد معلق (hr)
         ChangeRequest::create([
             'employee_id' => $employees['4003']->employee_id,
             'requested_by_user_id' => $users['eng_cs_head']->user_id,
             'request_type' => 'accreditation',
             'change_category' => 'hourly_data',
-            'competent_authority' => 'academic_affairs',
+            'competent_authority' => 'hr',
             'request_channel' => 'web_portal',
             'target_table' => 'employees',
             'target_record_id' => $employees['4003']->employee_id,

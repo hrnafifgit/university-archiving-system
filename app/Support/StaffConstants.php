@@ -40,6 +40,13 @@ final class StaffConstants
         'system' => 'إدارة النظام الشاملة',
     ];
 
+    public const ASSIGNABLE_SCOPE_LEVELS = [
+        'university' => 'الجامعة ككل',
+        'faculty' => 'على مستوى كلية / مركز',
+        'department' => 'على مستوى قسم',
+        'self' => 'الملف الشخصي فقط (ذاتي)',
+    ];
+
     public const STAFF_CATEGORY_OPTIONS = [
         'academic' => 'أكاديمي',
         'administrative' => 'إداري',
@@ -91,8 +98,8 @@ final class StaffConstants
 
         if ($legacyDomain !== null && $legacyDomain !== '') {
             return match ($legacyDomain) {
-                'academic', 'academic_and_contractor', 'contractor', 'dispatched' => ['academic'],
-                'administrative' => ['administrative'],
+                'academic', 'dispatched' => ['academic'],
+                'administrative', 'contractor', 'academic_and_contractor' => ['administrative'],
                 'self' => [],
                 default => ['all'],
             };
@@ -151,14 +158,14 @@ final class StaffConstants
             'data_domain' => 'administrative',
             'requires_unit' => false,
             'requires_employee' => false,
-            'summary' => 'إدارة كاملة للموظفين الإداريين وقراراتهم وأرشيفهم في الجامعة كلها',
+            'summary' => 'إدارة كاملة للموظفين الإداريين والمتعاقدين بالساعات وقراراتهم وأرشيفهم في الجامعة كلها',
         ],
         'ACADEMIC_AFFAIRS_MANAGER' => [
             'scope_level' => 'university',
-            'data_domain' => 'academic_and_contractor',
+            'data_domain' => 'academic',
             'requires_unit' => false,
             'requires_employee' => false,
-            'summary' => 'إدارة كاملة للأكاديميين والمتعاقدين وقراراتهم وأرشيفهم في الجامعة كلها',
+            'summary' => 'إدارة كاملة للكادر الأكاديمي الدائم وقراراته وأرشيفه في الجامعة كلها',
         ],
         'ARCHIVE_OFFICER' => [
             'scope_level' => 'university',
@@ -219,8 +226,8 @@ final class StaffConstants
     ];
 
     public const COMPETENT_AUTHORITIES = [
-        'hr' => 'الموارد البشرية (الإداريون)',
-        'academic_affairs' => 'الشؤون الأكاديمية (الأكاديميون والمتعاقدون)',
+        'hr' => 'الموارد البشرية (الإداريون والمتعاقدون)',
+        'academic_affairs' => 'الشؤون الأكاديمية (الأكاديميون الدائمون)',
         'legal_affairs' => 'الشؤون القانونية',
         'system_admin' => 'إدارة النظام',
     ];
@@ -249,6 +256,8 @@ final class StaffConstants
      * شاشات النظام بالترتيب المعتمد في مصفوفة الصلاحيات.
      */
     public const SYSTEM_ADMIN_ONLY_SCREENS = ['users', 'roles', 'audit_logs'];
+
+    public const EMPLOYEE_SELF_EXCLUDED_SCREENS = ['dashboard'];
 
     public const PERMISSION_SCREENS = [
         'dashboard' => [
@@ -594,12 +603,10 @@ final class StaffConstants
             'dashboard.view',
             'employees.view',
             'employees.create',
-            'employees.update',
             'employees.export',
             'decisions.view',
             'archive.view',
             'archive.create',
-            'archive.update',
             'reports.view',
             'reports.export',
             'change_requests.view',
@@ -671,7 +678,6 @@ final class StaffConstants
             'reports.export',
         ],
         'EMPLOYEE_SELF' => [
-            'dashboard.view',
             'employees.view',
             'archive.view',
             'change_requests.view',
