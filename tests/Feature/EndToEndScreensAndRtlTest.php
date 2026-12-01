@@ -83,10 +83,29 @@ class EndToEndScreensAndRtlTest extends TestCase
         $this->assertStringContainsString('جامعة إب', $individualHtml);
         $this->assertStringContainsString('individual-mobile-summary', $individualHtml);
 
+        $dashboardHtml = $this->get(route('dashboard'))
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringContainsString('system-role-footer', $dashboardHtml);
+        $this->assertStringContainsString('pjaxNavigate', $dashboardHtml);
+        $this->assertStringContainsString('pjax-page-scripts', $dashboardHtml);
+        $this->assertStringContainsString('مدير النظام', $dashboardHtml);
+        $this->assertStringContainsString('thead:not([class*="text-white"])', $dashboardHtml);
+        foreach (['bg-[#244c6b] text-white', 'bg-[#1c6b82] text-white', 'bg-[#5c467d] text-white', 'bg-[#4d6637] text-white', 'bg-[#6b582b] text-white', 'bg-[#783636] text-white'] as $starHeaderCls) {
+            $this->assertStringContainsString($starHeaderCls, $dashboardHtml);
+        }
+
+        $star1Html = $this->get(route('reports.index', ['type' => 'matrices', 'matrix' => 'star1']))
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringContainsString('الموقف الوظيفي', $star1Html);
+        $this->assertStringContainsString('الحالة بكشف الراتب', $star1Html);
+
         $matrixHtml = $this->get(route('reports.index', ['type' => 'matrices', 'matrix' => 'eh2']))
             ->assertStatus(200)
             ->getContent();
-        $this->assertStringContainsString('mobile-matrix-select', $matrixHtml);
+        $this->assertStringContainsString('submenu-reports-matrices', $matrixHtml);
+        $this->assertStringContainsString('btn-view-both', $matrixHtml);
 
         $empShowHtml = $this->get(route('employees.show', $emp->employee_id))
             ->assertStatus(200)
@@ -106,6 +125,19 @@ class EndToEndScreensAndRtlTest extends TestCase
         $this->getJson(route('audit_logs.index', ['ajax' => 1]))
             ->assertStatus(200)
             ->assertJsonStructure(['html', 'mobile_html', 'nextPage', 'hasMore', 'loadedCount', 'total']);
+
+        // 4.5. فحص استجابة PJAX الجزئية السريعة ومنع تكرار نافذة التنبيهات
+        $this->assertSame(1, substr_count($dashboardHtml, 'id="header-alerts-popover"'));
+        foreach ([route('employees.index'), route('audit_logs.index'), route('reports.index')] as $pjaxUrl) {
+            $pjaxResp = $this->withHeaders([
+                'X-Requested-With' => 'XMLHttpRequest',
+                'X-Pjax-Partial' => '1',
+            ])->get($pjaxUrl)->assertStatus(200);
+            $pjaxHtml = $pjaxResp->getContent();
+            $this->assertStringContainsString('id="system-main-container"', $pjaxHtml);
+            $this->assertStringContainsString('id="system-sidebar-nav"', $pjaxHtml);
+            $this->assertStringNotContainsString('id="header-alerts-popover"', $pjaxHtml);
+        }
 
         // 5. فحص دورة تسجيل الخروج الكاملة (إلغاء الجلسة وإعادة التوجيه للدخول)
         $this->post(route('logout'))->assertRedirect(route('login'));

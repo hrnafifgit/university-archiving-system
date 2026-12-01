@@ -1,5 +1,8 @@
 @php
     $m = $matrixData['matrices'] ?? [];
+    $star1CardCls = ($noCardBorders ?? false)
+        ? 'bg-white p-2.5 lg:p-2 flex-1 lg:min-h-0 flex flex-col'
+        : 'border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col';
 @endphp
 
 <div id="star1-container" class="star1-print-sheet bg-white select-none flex-1 flex flex-col justify-between lg:min-h-full lg:min-h-0">
@@ -35,7 +38,7 @@
         <div class="lg:col-span-4 flex flex-col justify-between gap-2.5 lg:gap-2 lg:min-h-0">
             
             <!-- 1. إحصائية الجنس ورسمها البياني الدائري -->
-            <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
+            <div class="{{ $star1CardCls }} justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-center justify-between gap-2.5 sm:gap-2 h-full">
                     <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
                         <table class="w-full table-fixed text-center text-xs lg:text-xs print:text-[8pt] border border-slate-400 border-collapse">
@@ -70,7 +73,7 @@
             </div>
 
             <!-- 2. إحصائية بحسب الدرجة الحالية ورسمها البياني -->
-            <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
+            <div class="{{ $star1CardCls }} justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
                     <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
                         <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
@@ -105,7 +108,7 @@
             </div>
 
             <!-- 3. إحصائية بحسب الموقف الوظيفي ورسمها البياني -->
-            <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
+            <div class="{{ $star1CardCls }} justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
                     <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
                         <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
@@ -145,7 +148,7 @@
         <div class="lg:col-span-4 flex flex-col justify-between gap-2.5 lg:gap-2 lg:min-h-0">
             
             <!-- 4. إحصائية بحسب الحالة بكشف الراتب ورسمها البياني -->
-            <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
+            <div class="{{ $star1CardCls }} justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
                     <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
                         <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
@@ -180,7 +183,7 @@
             </div>
 
             <!-- 5. إحصائية بحسب المؤهل العلمي ورسمها البياني -->
-            <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-center">
+            <div class="{{ $star1CardCls }} justify-center">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
                     <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
                         <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
@@ -219,7 +222,7 @@
         <!-- العمود الثالث (الأيسر): 6. الحالة شؤون أكاديمية -->
         <div class="lg:col-span-4 flex flex-col justify-between gap-2.5 lg:gap-2 lg:min-h-0">
             
-            <div class="border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col justify-between">
+            <div class="{{ $star1CardCls }} justify-between">
                 <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
                     <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0 flex flex-col justify-between h-full">
                         <table class="w-full table-fixed text-center text-[11px] lg:text-[11px] print:text-[7pt] border border-slate-400 border-collapse">

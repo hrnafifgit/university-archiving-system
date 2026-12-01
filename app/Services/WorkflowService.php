@@ -268,12 +268,32 @@ class WorkflowService
         string $requestChannel = 'web_portal'
     ): ChangeRequest {
         $resolvedAuthority = $competentAuthority ?: match (true) {
-            $employee->isHourly() && in_array($employee->hourlyContractor?->job_classification, ['إداري', 'فني', 'administrative', 'technical'], true) => 'hr',
-            $employee->isAcademic() || $employee->isHourly() => 'academic_affairs',
+            in_array($targetTable, ['hourly_contractors', 'contractor_contracts'], true)
+                || $category === 'hourly_data'
+                || ($employee->isHourly() && ! $employee->isAcademic()) => 'hr',
+            $employee->isAcademic() => 'academic_affairs',
             default => 'hr',
         };
 
+        $targetTable = $targetTable !== null && trim($targetTable) !== '' ? trim($targetTable) : null;
+        $targetRecordId = $targetRecordId !== null && trim($targetRecordId) !== '' ? trim($targetRecordId) : null;
+
         return DB::transaction(function () use ($user, $employee, $category, $requestedValues, $targetTable, $targetRecordId, $oldValues, $notes, $requestType, $resolvedAuthority, $requestChannel) {
+            // قفل صف الكادر لمنع سباق الطلبات المتزامنة (Double Submit) وإصدار طلبين متطابقين
+            Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->first();
+
+            if ($existingOpen = self::findIdenticalOpenRequest(
+                $employee->employee_id,
+                $user->user_id,
+                $requestType,
+                $category,
+                $targetTable,
+                $targetRecordId,
+                $requestedValues
+            )) {
+                return $existingOpen;
+            }
+
             $changeRequest = ChangeRequest::create([
                 'employee_id' => $employee->employee_id,
                 'requested_by_user_id' => $user->user_id,
@@ -308,42 +328,112 @@ class WorkflowService
         });
     }
 
+    /**
+     * التحقق من وجود طلب مفتوح مطابق تماماً لنفس المستخدم والكادر لمنع التكرار عند الإرسال المزدوج.
+     */
+    private static function findIdenticalOpenRequest(
+        string $employeeId,
+        string $requestedByUserId,
+        string $requestType,
+        string $category,
+        ?string $targetTable,
+        ?string $targetRecordId,
+        array $requestedValues
+    ): ?ChangeRequest {
+        $candidates = ChangeRequest::where('employee_id', $employeeId)
+            ->where('requested_by_user_id', $requestedByUserId)
+            ->where('request_type', $requestType)
+            ->where('change_category', $category)
+            ->whereIn('status', ['pending', 'in_review'])
+            ->where(function (Builder $q) use ($targetTable) {
+                if ($targetTable === null || $targetTable === '') {
+                    $q->whereNull('target_table')->orWhere('target_table', '');
+                } else {
+                    $q->where('target_table', $targetTable);
+                }
+            })
+            ->where(function (Builder $q) use ($targetRecordId) {
+                if ($targetRecordId === null || $targetRecordId === '') {
+                    $q->whereNull('target_record_id');
+                } else {
+                    $q->where('target_record_id', $targetRecordId);
+                }
+            })
+            ->orderByDesc('submitted_at')
+            ->get();
+
+        $needle = json_encode(self::normalizePayloadForComparison($requestedValues), JSON_UNESCAPED_UNICODE);
+
+        foreach ($candidates as $candidate) {
+            $existing = json_encode(
+                self::normalizePayloadForComparison(is_array($candidate->requested_values) ? $candidate->requested_values : []),
+                JSON_UNESCAPED_UNICODE
+            );
+            if ($existing === $needle) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static function normalizePayloadForComparison(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        foreach ($value as $k => $v) {
+            $value[$k] = self::normalizePayloadForComparison($v);
+        }
+
+        return $value;
+    }
+
     public static function processApproval(
         ChangeRequest $changeRequest,
         AppUser $approver,
         string $action,
-        string $level,
+        ?string $level = null,
         ?string $notes = null,
         ?string $signature = null
     ): ChangeRequestApproval {
-        if ($err = self::validateProcessAction($approver, $changeRequest, $action, $level)) {
+        // يُحدَّد مستوى الاعتماد تلقائياً من صلاحية المعتمد إذا لم يُمرَّر صراحةً
+        $resolvedLevel = $level ?? self::actingApprovalLevel($approver) ?? 'system';
+
+        if ($err = self::validateProcessAction($approver, $changeRequest, $action, $resolvedLevel)) {
             throw new \RuntimeException($err['message']);
         }
 
-        return DB::transaction(function () use ($changeRequest, $approver, $action, $level, $notes, $signature) {
+        return DB::transaction(function () use ($changeRequest, $approver, $action, $resolvedLevel, $notes, $signature) {
             $approval = ChangeRequestApproval::create([
-                'request_id' => $changeRequest->request_id,
+                'request_id'       => $changeRequest->request_id,
                 'approver_user_id' => $approver->user_id,
-                'approval_level' => $level,
-                'action' => $action,
+                'approval_level'   => $resolvedLevel,
+                'action'           => $action,
                 'digital_signature' => $signature ?: $approver->username,
-                'notes' => $notes,
-                'acted_at' => now(),
+                'notes'            => $notes,
+                'acted_at'         => now(),
             ]);
 
             if ($action === 'rejected') {
+                // الرفض من أي مستوى يوقف المسار نهائياً
                 $changeRequest->update([
-                    'status' => 'rejected',
+                    'status'           => 'rejected',
                     'rejection_reason' => $notes,
-                    'resolved_at' => now(),
+                    'resolved_at'      => now(),
                 ]);
                 if ($changeRequest->request_type === 'accreditation') {
                     Employee::where('employee_id', $changeRequest->employee_id)
                         ->update(['approval_status' => 'rejected']);
                 }
             } elseif ($action === 'approved') {
-                // مدير النظام (system) هو صاحب الاعتماد النهائي الوحيد الذي يدخل البيانات أو التعديلات للنظام
-                if ($level === 'system') {
+                if ($resolvedLevel === 'system') {
+                    // الاعتماد النهائي من مدير النظام → يُطبَّق على قاعدة البيانات
                     $applied = self::applyApprovedChanges($changeRequest);
                     if (! $applied) {
                         throw new \RuntimeException('تعذر تطبيق التعديلات المعتمدة على السجلات بسبب تعارض مع قيود قاعدة البيانات؛ تم التراجع عن الاعتماد.');
@@ -353,16 +443,18 @@ class WorkflowService
                             ->update(['approval_status' => 'approved']);
                     }
                 } else {
+                    // موافقة وسيطة → يتقدم الطلب للمرحلة التالية في التسلسل
                     $changeRequest->update(['status' => 'in_review']);
                     if ($changeRequest->request_type === 'accreditation') {
                         Employee::where('employee_id', $changeRequest->employee_id)
                             ->update(['approval_status' => 'under_review']);
                     }
                 }
-            } elseif ($action === 'revision_requested' || $action === 'forwarded') {
+            } elseif ($action === 'revision_requested') {
+                // إعادة للمراجعة → يبقى الطلب مفتوحاً وتُصفَّر المراحل
                 $changeRequest->update([
                     'status' => 'in_review',
-                    'notes' => $notes ?: $changeRequest->notes,
+                    'notes'  => $notes ?: $changeRequest->notes,
                 ]);
                 if ($changeRequest->request_type === 'accreditation') {
                     Employee::where('employee_id', $changeRequest->employee_id)
@@ -371,8 +463,8 @@ class WorkflowService
             }
 
             AuditLogService::log('CHANGE_REQUEST_APPROVAL', 'change_requests', $changeRequest->request_id, null, [
-                'action' => $action,
-                'level' => $level,
+                'action'   => $action,
+                'level'    => $resolvedLevel,
                 'approver' => $approver->username,
             ]);
 
@@ -747,12 +839,26 @@ class WorkflowService
      */
     public static function activeApproverCandidates(): Collection
     {
-        return AppUser::with(['roles.permissions', 'directPermissions'])
+        $req = app()->bound('request') ? request() : null;
+        if ($req && $req->attributes->has('_uas_active_approvers')) {
+            $cached = $req->attributes->get('_uas_active_approvers');
+            if ($cached instanceof Collection) {
+                return $cached;
+            }
+        }
+
+        $candidates = AppUser::with(['roles.permissions', 'directPermissions', 'scopeUnit'])
             ->where('is_active', true)
             ->whereIn('scope_level', ['department', 'faculty', 'university'])
             ->get()
             ->filter(fn (AppUser $u) => $u->hasPermission('change_requests.approve'))
             ->values();
+
+        if ($req) {
+            $req->attributes->set('_uas_active_approvers', $candidates);
+        }
+
+        return $candidates;
     }
 
     /**
@@ -812,7 +918,9 @@ class WorkflowService
         $cr->loadMissing(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals']);
         $requester = $cr->requestedBy;
         $reqScope = $requester?->scope_level ?? 'faculty';
-        $reqCanApprove = $requester ? $requester->hasPermission('change_requests.approve') : false;
+        $reqCanApprove = $requester
+            ? ($requester->hasPermission('change_requests.approve') && ! $requester->isSelfOnly())
+            : false;
 
         $recordedLevels = $cr->approvals->pluck('approval_level')->unique()->all();
         $pool = $candidates ?? self::activeApproverCandidates();
@@ -842,7 +950,7 @@ class WorkflowService
         // مدير النظام (system) هو المحطة النهائية الإلزامية لجميع الطلبات
         $chain[] = 'system';
 
-        return $chain;
+        return array_values(array_unique($chain));
     }
 
     /**
@@ -925,6 +1033,8 @@ class WorkflowService
 
     /**
      * التحقق الشامل من جواز تنفيذ إجراء اعتماد على الطلب وفق التسلسل والصلاحية والجهة المختصة.
+     * المستوى ($level) يُحدَّد تلقائياً من actingApprovalLevel() ولا يُقبَل من المستخدم مباشرةً
+     * إلا للتأكيد (يجب أن يتطابق مع المرحلة الحالية).
      *
      * @return array{code: int, message: string}|null
      */
@@ -946,43 +1056,32 @@ class WorkflowService
             return ['code' => 403, 'message' => 'لا يحق لمقدم الطلب اعتماده بنفسه منعاً لتضارب المصالح.'];
         }
 
-        if (! in_array($level, self::allowedApprovalLevels($user), true)) {
-            return ['code' => 403, 'message' => 'مستوى الاعتماد المحدد يتجاوز نطاق صلاحيتك الإدارية.'];
+        if ($cr->employee_id && $user->employee_id && (string) $cr->employee_id === (string) $user->employee_id && ! $user->isSuperAdmin()) {
+            return ['code' => 403, 'message' => 'لا يحق لك اعتماد أو معالجة طلب يخص ملفك الوظيفي الشخصي.'];
         }
 
         if ($authError = self::competentAuthorityError($user, $cr)) {
             return ['code' => 403, 'message' => $authError];
         }
 
-        $currentStage = self::currentStage($cr);
+        // المستوى الفعلي للمستخدم في التسلسل (يُحدَّد من صلاحياته، لا من مدخل المستخدم)
         $actingLevel = self::actingApprovalLevel($user);
+        $currentStage = self::currentStage($cr);
+
         if (! $actingLevel || ! $currentStage) {
             return ['code' => 403, 'message' => 'لا تملك صلاحية اعتماد الطلبات في هذه المرحلة.'];
         }
 
-        if ($action === 'forwarded' && $currentStage === 'system') {
-            return ['code' => 422, 'message' => 'الطلب وصل بالفعل إلى مدير النظام (المرحلة النهائية) ولا يمكن تمريره لمستوى أعلى.'];
-        }
+        // السماح لمدير النظام بالرفض من أي مرحلة
+        $isSuperAdminOverride = $user->isSuperAdmin() && in_array($action, ['rejected', 'revision_requested'], true);
 
-        $stageLabel = self::levelLabel($currentStage, $cr->competent_authority);
-        $levelLabel = self::levelLabel($level, $cr->competent_authority);
-
-        $canRejectOrReturnOverride = in_array($action, ['rejected', 'revision_requested'], true)
-            && $user->isSuperAdmin()
-            && $level === 'system';
-
-        if (! $canRejectOrReturnOverride) {
+        if (! $isSuperAdminOverride) {
+            // يجب أن يكون المستخدم في المرحلة الصحيحة
             if ($actingLevel !== $currentStage) {
+                $stageLabel = self::levelLabel($currentStage, $cr->competent_authority);
                 return [
-                    'code' => 422,
-                    'message' => "لا يمكن تنفيذ الإجراء قبل استكمال التسلسل؛ الطلب حالياً بانتظار موافقة: {$stageLabel}.",
-                ];
-            }
-
-            if ($level !== $currentStage) {
-                return [
-                    'code' => 422,
-                    'message' => "مستوى الاعتماد ({$levelLabel}) لا يطابق المرحلة الحالية للطلب ({$stageLabel}).",
+                    'code'    => 422,
+                    'message' => "لا يمكن تنفيذ الإجراء؛ الطلب حالياً بانتظار موافقة: {$stageLabel}.",
                 ];
             }
         }
@@ -990,13 +1089,67 @@ class WorkflowService
         return null;
     }
 
+    /**
+     * استخراج مستوى الاعتماد الصحيح لمستخدم بحسب دوره في التسلسل.
+     * يُستخدَم لتحديد الـ level تلقائياً عند معالجة الطلب.
+     */
+    public static function resolveApprovalLevel(AppUser $user): ?string
+    {
+        return self::actingApprovalLevel($user);
+    }
+
+    public static function resubmitChangeRequest(
+        ChangeRequest $changeRequest,
+        AppUser $user,
+        array $requestedValues,
+        ?string $notes = null
+    ): ChangeRequest {
+        if ($changeRequest->requested_by_user_id !== $user->user_id && ! $user->isSuperAdmin()) {
+            throw new \RuntimeException('لا يملك حق تعديل وإعادة إرسال الطلب إلا مقدم الطلب أو مدير النظام.');
+        }
+
+        if (! in_array($changeRequest->status, ['pending', 'in_review'], true)) {
+            throw new \RuntimeException('لا يمكن تعديل طلب مغلق أو معتمد.');
+        }
+
+        $latestApproval = $changeRequest->approvals()->latest('acted_at')->first();
+        if (! $latestApproval || $latestApproval->action !== 'revision_requested') {
+            throw new \RuntimeException('يمكن تعديل الطلب وإعادة إرساله فقط عند إعادته للمراجعة (revision_requested).');
+        }
+
+        $changeRequest->update([
+            'requested_values' => $requestedValues,
+            'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : $changeRequest->notes,
+            'submitted_at' => now(),
+        ]);
+
+        AuditLogService::log('RESUBMIT_CHANGE_REQUEST', 'change_requests', $changeRequest->request_id, null, [
+            'requested_by' => $user->username,
+            'requested_values' => $requestedValues,
+        ]);
+
+        DB::afterCommit(function () {
+            OperationalAlertService::clearSnapshotCache();
+            StaffConstants::clearStatsCache();
+        });
+
+        return $changeRequest->fresh();
+    }
+
     public static function getScopedQuery(AppUser $user): Builder
     {
         $query = ChangeRequest::with([
             'employee.currentUnitAssignment.organizationalUnit.parent',
             'employee.latestUnitAssignment.organizationalUnit.parent',
+            'employee.unitAssignments',
+            'employee.academicStaff',
+            'employee.administrativeStaff',
+            'employee.hourlyContractor',
+            'employee.employmentRecords.employmentStatus',
+            'employee.payrollRecords.payrollStatus',
             'requestedBy.employee',
-            'requestedBy.roles',
+            'requestedBy.roles.permissions',
+            'requestedBy.directPermissions',
             'requestedBy.scopeUnit',
             'approvals.approver.employee',
             'approvals.approver.roles',

@@ -17,17 +17,21 @@
                 </div>
 
                 <div class="grid grid-cols-2 sm:flex items-center gap-2">
-                    <select name="action_code" onchange="this.form.submit()" class="w-full sm:w-auto text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+                    <select name="action_code" onchange="this.form.requestSubmit()" class="w-full sm:w-auto text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
                         <option value="">جميع العمليات</option>
                         @foreach($actionCodes as $code)
-                            <option value="{{ $code }}" {{ request('action_code') == $code ? 'selected' : '' }}>{{ $code }}</option>
+                            <option value="{{ $code }}" {{ request('action_code') == $code ? 'selected' : '' }}>
+                                {{ \App\Models\AuditLog::actionLabelFor($code) }}
+                            </option>
                         @endforeach
                     </select>
 
-                    <select name="entity_name" onchange="this.form.submit()" class="w-full sm:w-auto text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
-                        <option value="">جميع الكيانات</option>
+                    <select name="entity_name" onchange="this.form.requestSubmit()" class="w-full sm:w-auto text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+                        <option value="">جميع الكيانات والوثائق</option>
                         @foreach($entityNames as $entity)
-                            <option value="{{ $entity }}" {{ request('entity_name') == $entity ? 'selected' : '' }}>{{ $entity }}</option>
+                            <option value="{{ $entity }}" {{ request('entity_name') == $entity ? 'selected' : '' }}>
+                                {{ \App\Models\AuditLog::entityLabelFor($entity) }}
+                            </option>
                         @endforeach
                     </select>
                 </div>
@@ -177,11 +181,13 @@ function toggleAuditRawJson() {
 
 function openPayloadModalFromBtn(btn) {
     const payload = JSON.parse(btn.getAttribute('data-audit-payload') || '{}');
-    openPayloadModal(payload.id, payload.action, payload.entity, payload.old, payload.new, payload);
+    openPayloadModal(payload.id, payload.actionLabel || payload.action, payload.entityLabel || payload.entity, payload.old, payload.new, payload);
 }
 
 function openPayloadModal(id, action, entity, oldVals, newVals, meta = {}) {
-    document.getElementById('modalTitle').textContent = `سجل #${id} — ${action} على [${entity}]`;
+    const actionText = meta.actionLabel || action;
+    const entityText = meta.entityLabel || entity;
+    document.getElementById('modalTitle').textContent = `سجل #${id} — ${actionText} [${entityText}]`;
     document.getElementById('auditMetaEntityId').textContent = meta.entityId || '—';
     document.getElementById('auditMetaIp').textContent = meta.ip || '127.0.0.1';
     document.getElementById('auditMetaTime').textContent = meta.occurredAt || '—';

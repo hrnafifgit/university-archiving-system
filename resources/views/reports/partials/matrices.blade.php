@@ -1,104 +1,7 @@
         <div class="flex-1 bg-white border border-slate-300 shadow-xs flex flex-col min-h-0 rounded-xs w-full max-w-full overflow-hidden">
-            
-            <!-- شريط التبديل السريع للمصفوفات والمؤشرات (قائمة اختيار للهاتف + شريط أزرار للديسكتوب) -->
-            <div class="p-1.5 px-2 border-b border-slate-300 bg-slate-50 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-1.5 print:hidden select-none shrink-0 w-full max-w-full">
-                
-                <!-- محول المصفوفات للهواتف بدون شريط تمرير أفقي مزدحم -->
-                <div class="sm:hidden flex items-center gap-1.5 w-full">
-                    <label for="mobile-matrix-select" class="text-[11px] font-bold text-slate-700 shrink-0">المصفوفة:</label>
-                    <select id="mobile-matrix-select" onchange="window.navigateReportsWorkspace ? window.navigateReportsWorkspace(this.value) : (window.location.href = this.value)"
-                            class="flex-1 bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold text-primary focus:border-primary focus:outline-none">
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'star1']) }}" {{ $matrixCode === 'star1' ? 'selected' : '' }}>لوحة المؤشرات المركزية (star1)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh1']) }}" {{ $matrixCode === 'eh1' ? 'selected' : '' }}>حسب القسم (eh1)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh2']) }}" {{ $matrixCode === 'eh2' ? 'selected' : '' }}>حالة الراتب (eh2)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh3']) }}" {{ $matrixCode === 'eh3' ? 'selected' : '' }}>الحالة الأكاديمية (eh3)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh4']) }}" {{ $matrixCode === 'eh4' ? 'selected' : '' }}>درجة الراتب (eh4)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh5']) }}" {{ $matrixCode === 'eh5' ? 'selected' : '' }}>الدرجة الأكاديمية (eh5)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh6']) }}" {{ $matrixCode === 'eh6' ? 'selected' : '' }}>المؤهل العلمي (eh6)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh7']) }}" {{ $matrixCode === 'eh7' ? 'selected' : '' }}>الموقف الوظيفي (eh7)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh8']) }}" {{ $matrixCode === 'eh8' ? 'selected' : '' }}>النوع / الجنس (eh8)</option>
-                        <option value="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh9']) }}" {{ $matrixCode === 'eh9' ? 'selected' : '' }}>تصنيف المتعاقدين (eh9)</option>
-                    </select>
-                </div>
-
-                <!-- أزرار الإحصائيات للديسكتوب -->
-                <div class="hidden sm:flex items-center gap-1 text-xs flex-wrap max-w-full flex-1">
-                    <!-- لوحة المؤشرات المركزية -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'star1']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'star1' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="لوحة المؤشرات الإجمالية والمخططات البيانية">
-                        <i class="fa-solid fa-gauge-high text-[11px] {{ $matrixCode === 'star1' ? 'text-gold' : 'text-primary' }}"></i>
-                        <span>لوحة المؤشرات</span>
-                    </a>
-
-                    <span class="w-[1px] h-3.5 bg-slate-300 mx-0.5 hidden sm:inline-block shrink-0"></span>
-
-                    <!-- 1. القسم -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh1']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh1' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية أعضاء هيئة التدريس بحسب القسم">
-                        <span>حسب القسم</span>
-                    </a>
-
-                    <!-- 2. حالة الراتب -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh2']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh2' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية بحسب الحالة بكشف الراتب">
-                        <span>حالة الراتب</span>
-                    </a>
-
-                    <!-- 3. الحالة الأكاديمية -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh3']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh3' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية بحسب الحالة بالشؤون الأكاديمية">
-                        <span>الحالة الأكاديمية</span>
-                    </a>
-
-                    <!-- 4. درجة الراتب -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh4']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh4' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية بحسب الدرجة بكشف الراتب">
-                        <span>درجة الراتب</span>
-                    </a>
-
-                    <!-- 5. الدرجة الأكاديمية -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh5']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh5' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية بحسب الدرجة بالشؤون الأكاديمية">
-                        <span>الدرجة الأكاديمية</span>
-                    </a>
-
-                    <!-- 6. المؤهل -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh6']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh6' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية بحسب المؤهل العلمي">
-                        <span>المؤهل العلمي</span>
-                    </a>
-
-                    <!-- 7. الموقف الوظيفي -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh7']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh7' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية بحسب الموقف الوظيفي">
-                        <span>الموقف الوظيفي</span>
-                    </a>
-
-                    <!-- 8. الجنس -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh8']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh8' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية بحسب النوع / الجنس">
-                        <span>النوع / الجنس</span>
-                    </a>
-
-                    <!-- 9. المتعاقدون -->
-                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => 'eh9']) }}"
-                       class="px-2 py-0.5 rounded text-xs font-bold transition flex items-center gap-1 border shrink-0 {{ $matrixCode === 'eh9' ? 'bg-primary text-white border-primary-dark shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 border-slate-300' }}"
-                       title="إحصائية المتعاقدين بحسب تصنيف الوظيفة">
-                        <span>المتعاقدون</span>
-                    </a>
-                </div>
-
+            @if($matrixCode !== 'star1')
                 <!-- أدوات العرض (كلاهما / الجدول / المخطط) لمصفوفات الإحصاء -->
-                @if($matrixCode !== 'star1')
+                <div class="p-1.5 px-2 border-b border-slate-300 bg-slate-50 flex items-center justify-end gap-1.5 print:hidden select-none shrink-0 w-full max-w-full">
                     <div class="inline-flex items-center bg-white border border-slate-300 rounded p-0.5 text-xs shadow-2xs">
                         <button type="button" onclick="toggleMatrixView('both')" id="btn-view-both" class="px-2 py-0.5 rounded font-bold transition bg-primary text-white shadow-2xs cursor-pointer">
                             كلاهما
@@ -110,8 +13,8 @@
                             المخطط
                         </button>
                     </div>
-                @endif
-            </div>
+                </div>
+            @endif
 
             <!-- محتوى المصفوفة المحددة -->
             <div class="flex-1 overflow-auto p-3 bg-slate-50 print:bg-white print:p-0">

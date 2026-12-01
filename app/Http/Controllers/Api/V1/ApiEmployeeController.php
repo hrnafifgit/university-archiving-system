@@ -35,6 +35,7 @@ class ApiEmployeeController extends Controller
         $perPage = max(1, min((int) $request->input('per_page', 25), 100));
 
         $query = Employee::visibleTo($user)
+            ->approvedOnly()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -114,6 +115,7 @@ class ApiEmployeeController extends Controller
         }
 
         $results = Employee::visibleTo($user)
+            ->approvedOnly()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -147,6 +149,7 @@ class ApiEmployeeController extends Controller
         $user = AppUser::current($request);
 
         $employee = Employee::visibleTo($user)
+            ->approvedOnly()
             ->with([
                 'exactSpecialization',
                 'appointmentQualLevel',
@@ -197,7 +200,7 @@ class ApiEmployeeController extends Controller
         }
 
         $user = AppUser::current($request);
-        $employee = Employee::visibleTo($user)->where('employee_id', $id)->first();
+        $employee = Employee::visibleTo($user)->approvedOnly()->where('employee_id', $id)->first();
 
         if (! $employee) {
             return response()->json([
@@ -231,7 +234,7 @@ class ApiEmployeeController extends Controller
         }
 
         $user = AppUser::current($request);
-        $employee = Employee::visibleTo($user)->with(['hourlyContractor.contracts.documents'])->where('employee_id', $id)->first();
+        $employee = Employee::visibleTo($user)->approvedOnly()->with(['hourlyContractor.contracts.documents'])->where('employee_id', $id)->first();
 
         if (! $employee) {
             return response()->json(['success' => false, 'message' => 'الموظف غير موجود أو لا تملك صلاحية الاطلاع عليه.'], 404);
@@ -268,7 +271,14 @@ class ApiEmployeeController extends Controller
         }
 
         $user = AppUser::current($request);
-        $employee = Employee::visibleTo($user)->where('employee_id', $id)->first();
+        if ($user && ! $user->canAccessStaffType('hourly')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا تملك صلاحية إدارة عقود المتعاقدين ضمن نطاقك النوعي.',
+            ], 403);
+        }
+
+        $employee = Employee::visibleTo($user)->approvedOnly()->where('employee_id', $id)->first();
 
         if (! $employee) {
             return response()->json(['success' => false, 'message' => 'الموظف غير موجود أو لا تملك صلاحية تعديله.'], 404);

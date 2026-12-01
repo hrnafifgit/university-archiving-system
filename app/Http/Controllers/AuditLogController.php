@@ -30,9 +30,32 @@ class AuditLogController extends Controller
             $isPgsql = DB::getDriverName() === 'pgsql';
             $op = $isPgsql ? 'ilike' : 'like';
 
-            $query->where(function ($q) use ($s, $pattern, $op, $isPgsql) {
+            // مطابقة الكلمات المفتاحية باللغة العربية مع رموز العمليات والكيانات
+            $matchingActions = [];
+            foreach (AuditLog::ACTION_LABELS as $code => $label) {
+                if (mb_stripos($label, $s) !== false) {
+                    $matchingActions[] = $code;
+                }
+            }
+
+            $matchingEntities = [];
+            foreach (AuditLog::ENTITY_LABELS as $entity => $label) {
+                if (mb_stripos($label, $s) !== false) {
+                    $matchingEntities[] = $entity;
+                }
+            }
+
+            $query->where(function ($q) use ($s, $pattern, $op, $isPgsql, $matchingActions, $matchingEntities) {
                 $q->where('action_code', $op, $pattern)
                     ->orWhere('entity_name', $op, $pattern);
+
+                if (!empty($matchingActions)) {
+                    $q->orWhereIn('action_code', $matchingActions);
+                }
+
+                if (!empty($matchingEntities)) {
+                    $q->orWhereIn('entity_name', $matchingEntities);
+                }
 
                 if ($isPgsql) {
                     $q->orWhereRaw('CAST(ip_address AS TEXT) ILIKE ?', [$pattern]);
@@ -49,7 +72,7 @@ class AuditLogController extends Controller
 
         $logs = $query->latest('occurred_at')->paginate(25)->withQueryString();
 
-        if ($request->ajax() || $request->get('ajax') == '1') {
+        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
             $html = view('audit_logs._rows', compact('logs'))->render();
             $mobileHtml = view('audit_logs._mobile_cards', compact('logs'))->render();
 
@@ -63,8 +86,19 @@ class AuditLogController extends Controller
             ]);
         }
 
-        $actionCodes = AuditLog::select('action_code')->distinct()->pluck('action_code');
-        $entityNames = AuditLog::select('entity_name')->distinct()->pluck('entity_name');
+        $actionCodes = AuditLog::select('action_code')
+            ->distinct()
+            ->whereNotNull('action_code')
+            ->pluck('action_code')
+            ->sortBy(fn ($code) => AuditLog::actionLabelFor($code), SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        $entityNames = AuditLog::select('entity_name')
+            ->distinct()
+            ->whereNotNull('entity_name')
+            ->pluck('entity_name')
+            ->sortBy(fn ($entity) => AuditLog::entityLabelFor($entity), SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
 
         return view('audit_logs.index', compact('logs', 'actionCodes', 'entityNames'));
     }

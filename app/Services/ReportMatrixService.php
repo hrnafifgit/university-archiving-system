@@ -12,7 +12,8 @@ class ReportMatrixService
     {
         $normalizedTypes = \App\Support\StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
         $version = (int) Cache::get('uas_stats_version', 1);
-        $cacheKey = 'uas_v' . $version . '_matrix_' . $matrixCode . '_' . md5(json_encode([$scopeUnitIds, $normalizedTypes, $dataDomain]));
+        $isDefaultFilter = $normalizedTypes === ['all'] && $dataDomain === 'all';
+        $cacheKey = 'uas_v' . $version . '_matrix_' . $matrixCode . '_' . md5($isDefaultFilter ? json_encode($scopeUnitIds) : json_encode([$scopeUnitIds, $normalizedTypes, $dataDomain]));
 
         try {
             return Cache::remember($cacheKey, 600, $resolver);
@@ -151,6 +152,7 @@ class ReportMatrixService
             ->join('employees as e', 'eou.employee_id', '=', 'e.employee_id')
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->leftJoin('organizational_units as parent', 'ou.parent_unit_id', '=', 'parent.organizational_unit_id')
+            ->where('e.approval_status', 'approved')
             ->where('eou.is_primary_unit', true)
             ->where(function ($activeOrFinal) {
                 $activeOrFinal->whereNull('eou.end_date')
@@ -509,26 +511,34 @@ class ReportMatrixService
     /**
      * لوحة المؤشرات المركزية المخصصة لدور الشؤون القانونية (القرارات الإدارية).
      */
-    public function getLegalAffairsStar1(?string $collegeId = null, ?array $scopeUnitIds = null): array
+    public function getLegalAffairsStar1(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all'): array
     {
         $statsService = app(\App\Services\StatisticsService::class);
         $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
+        $hasCategoryRestriction = $statsService->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
         $scopedDecisionIds = null;
-        if ($unitIds !== null) {
-            $empInUnits = DB::table('employee_organizational_units')
-                ->whereIn('organizational_unit_id', $unitIds)
-                ->whereNull('end_date')
-                ->select('employee_id');
+        if ($unitIds !== null || $hasCategoryRestriction) {
+            $empQuery = DB::table('employees as e')->select('e.employee_id');
+            if ($unitIds !== null) {
+                $empInUnits = DB::table('employee_organizational_units')
+                    ->whereIn('organizational_unit_id', $unitIds)
+                    ->whereNull('end_date')
+                    ->select('employee_id');
+                $empQuery->whereIn('e.employee_id', $empInUnits);
+            }
+            if ($hasCategoryRestriction) {
+                $statsService->applyCategoryFilterToBuilder($empQuery, $allowedStaffTypes, $dataDomain, 'e');
+            }
 
             $scopedDecisionIds = DB::table('employee_decisions as ed')
-                ->where(function ($q) use ($empInUnits) {
-                    $q->whereIn('ed.employee_id', clone $empInUnits)
-                        ->orWhereExists(function ($sub) use ($empInUnits) {
+                ->where(function ($q) use ($empQuery) {
+                    $q->whereIn('ed.employee_id', clone $empQuery)
+                        ->orWhereExists(function ($sub) use ($empQuery) {
                             $sub->select(DB::raw(1))
                                 ->from('employee_decision_members as edm')
                                 ->whereColumn('edm.decision_id', 'ed.decision_id')
-                                ->whereIn('edm.employee_id', clone $empInUnits);
+                                ->whereIn('edm.employee_id', clone $empQuery);
                         });
                 })
                 ->select('ed.decision_id');
@@ -647,18 +657,28 @@ class ReportMatrixService
     /**
      * لوحة المؤشرات المركزية المخصصة لدور مسؤول الأرشيف.
      */
-    public function getArchiveOfficerStar1(?string $collegeId = null, ?array $scopeUnitIds = null): array
+    public function getArchiveOfficerStar1(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all'): array
     {
         $statsService = app(\App\Services\StatisticsService::class);
         $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
+        $hasCategoryRestriction = $statsService->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
         $scopedDocQuery = DB::table('documents as d');
-        if ($unitIds !== null) {
-            $empInUnits = DB::table('employee_organizational_units')
-                ->whereIn('organizational_unit_id', $unitIds)
-                ->whereNull('end_date')
-                ->select('employee_id');
-            $scopedDocQuery->whereIn('d.employee_id', $empInUnits);
+        $scopedEmpIds = null;
+        if ($unitIds !== null || $hasCategoryRestriction) {
+            $empQuery = DB::table('employees as e')->select('e.employee_id');
+            if ($unitIds !== null) {
+                $empInUnits = DB::table('employee_organizational_units')
+                    ->whereIn('organizational_unit_id', $unitIds)
+                    ->whereNull('end_date')
+                    ->select('employee_id');
+                $empQuery->whereIn('e.employee_id', $empInUnits);
+            }
+            if ($hasCategoryRestriction) {
+                $statsService->applyCategoryFilterToBuilder($empQuery, $allowedStaffTypes, $dataDomain, 'e');
+            }
+            $scopedEmpIds = $empQuery;
+            $scopedDocQuery->whereIn('d.employee_id', clone $scopedEmpIds);
         }
 
         $totalDocuments = (clone $scopedDocQuery)->count();
@@ -675,7 +695,12 @@ class ReportMatrixService
 
         // 2. أنواع الوثائق (بديل الدرجة الحالية)
         $typeItems = DB::table('document_types as dt')
-            ->leftJoin('documents as d', 'dt.document_type_id', '=', 'd.document_type_id')
+            ->leftJoin('documents as d', function ($j) use ($scopedEmpIds) {
+                $j->on('dt.document_type_id', '=', 'd.document_type_id');
+                if ($scopedEmpIds !== null) {
+                    $j->whereIn('d.employee_id', clone $scopedEmpIds);
+                }
+            })
             ->select('dt.type_name_ar as name', DB::raw('COUNT(d.document_id) as total'))
             ->groupBy('dt.document_type_id', 'dt.type_name_ar')
             ->orderByDesc('total')
@@ -710,6 +735,8 @@ class ReportMatrixService
                     ->whereNull('eou.end_date');
             })
             ->join('documents as d', 'eou.employee_id', '=', 'd.employee_id')
+            ->when($unitIds !== null, fn ($q) => $q->whereIn('ou.organizational_unit_id', $unitIds))
+            ->when($scopedEmpIds !== null, fn ($q) => $q->whereIn('d.employee_id', clone $scopedEmpIds))
             ->select('ou.unit_name_ar as name', DB::raw('COUNT(DISTINCT d.document_id) as total'))
             ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar')
             ->orderByDesc('total')

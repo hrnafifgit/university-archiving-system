@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ReferenceCacheService;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -152,6 +153,123 @@ class ChangeRequest extends Model
     }
 
     /**
+     * تحويل أي قيمة حقل مرجعي أو رمزي إلى تسمية عربية واضحة ومقروءة للمستخدم.
+     */
+    public static function humanizeFieldValue(string $field, mixed $val): string
+    {
+        if ($val === null || $val === '') {
+            return '—';
+        }
+
+        if (is_bool($val)) {
+            return $val ? 'نعم' : 'لا';
+        }
+
+        if (is_array($val)) {
+            return json_encode($val, JSON_UNESCAPED_UNICODE) ?: '—';
+        }
+
+        $strVal = trim((string) $val);
+
+        switch ($field) {
+            case 'gender':
+                return match (strtolower($strVal)) {
+                    'male', 'm', 'ذكر' => 'ذكر',
+                    'female', 'f', 'أنثى' => 'أنثى',
+                    default => $strVal,
+                };
+
+            case 'staff_type':
+                return match ($strVal) {
+                    'academic' => 'أكاديمي',
+                    'administrative' => 'إداري',
+                    'dual' => 'مشترك (أكاديمي/إداري)',
+                    'hourly' => 'متعاقد بالساعة',
+                    default => $strVal,
+                };
+
+            case 'is_active_record':
+                return in_array($strVal, ['1', 'true', 'yes'], true) ? 'نشط' : 'مؤرشف';
+
+            case 'is_department_head':
+            case 'is_primary_unit':
+            case 'is_current':
+            case 'is_primary':
+                return in_array($strVal, ['1', 'true', 'yes'], true) ? 'نعم' : 'لا';
+
+            case 'exact_specialization_id':
+            case 'specialization_id':
+                $spec = ReferenceCacheService::specializations()->firstWhere('specialization_id', $strVal)
+                    ?? Specialization::find($strVal);
+                return $spec?->specialization_name_ar ?: $strVal;
+
+            case 'appointment_qual_level_id':
+            case 'qualification_level_id':
+                $qual = ReferenceCacheService::qualificationLevels()->firstWhere('qualification_level_id', (int) $strVal)
+                    ?? QualificationLevel::find($strVal);
+                return $qual?->level_name_ar ?: $strVal;
+
+            case 'organizational_unit_id':
+                $unit = ReferenceCacheService::activeUnits()->firstWhere('organizational_unit_id', $strVal)
+                    ?? OrganizationalUnit::find($strVal);
+                return $unit?->unit_name_ar ?: $strVal;
+
+            case 'academic_rank_id':
+                $rank = ReferenceCacheService::academicRanks()->firstWhere('academic_rank_id', $strVal)
+                    ?? AcademicRank::find($strVal);
+                return $rank?->rank_name_ar ?: $strVal;
+
+            case 'employment_status_id':
+                $status = ReferenceCacheService::employmentStatuses()->firstWhere('employment_status_id', $strVal)
+                    ?? EmploymentStatus::find($strVal);
+                return $status?->status_name_ar ?: $strVal;
+
+            case 'job_position_id':
+                $pos = ReferenceCacheService::jobPositions()->firstWhere('job_position_id', $strVal)
+                    ?? JobPosition::find($strVal);
+                return $pos?->position_name_ar ?: $strVal;
+
+            case 'job_title_id':
+                $title = ReferenceCacheService::jobTitles()->firstWhere('job_title_id', $strVal)
+                    ?? JobTitle::find($strVal);
+                return $title?->title_name_ar ?: $strVal;
+
+            case 'job_grade_id':
+                $grade = ReferenceCacheService::jobGrades()->firstWhere('job_grade_id', $strVal)
+                    ?? JobGrade::find($strVal);
+                return $grade ? ($grade->grade_name_ar ?: $grade->grade_code) : $strVal;
+
+            case 'payroll_status_id':
+                $pStatus = ReferenceCacheService::payrollStatuses()->firstWhere('payroll_status_id', $strVal)
+                    ?? PayrollStatus::find($strVal);
+                return $pStatus?->status_name_ar ?: $strVal;
+
+            case 'university_id':
+                $univ = ReferenceCacheService::universities()->firstWhere('university_id', $strVal)
+                    ?? University::find($strVal);
+                return $univ?->university_name_ar ?: $strVal;
+
+            case 'country_id':
+                $country = ReferenceCacheService::countries()->firstWhere('country_id', (int) $strVal)
+                    ?? Country::find($strVal);
+                return $country?->country_name_ar ?: $strVal;
+
+            case 'document_type_id':
+                $docType = ReferenceCacheService::documentTypes()->firstWhere('document_type_id', $strVal)
+                    ?? DocumentType::find($strVal);
+                return $docType?->type_name_ar ?: $strVal;
+
+            case 'decision_type_id':
+                $decType = ReferenceCacheService::decisionTypes()->firstWhere('decision_type_id', $strVal)
+                    ?? DecisionType::find($strVal);
+                return $decType?->type_name_ar ?: $strVal;
+
+            default:
+                return $strVal;
+        }
+    }
+
+    /**
      * قائمة منظمة بالتغييرات المطلوبة مع القيمة السابقة والقيمة الجديدة بصيغة مقروءة.
      *
      * @return array<int, array{field: string, label: string, old: string, new: string}>
@@ -161,27 +279,35 @@ class ChangeRequest extends Model
         $requested = (array) $this->requested_values;
         $old = (array) $this->old_values;
 
-        $formatVal = static function ($val): string {
-            if (is_bool($val)) {
-                return $val ? 'نعم' : 'لا';
-            }
-            if (is_array($val)) {
-                return json_encode($val, JSON_UNESCAPED_UNICODE) ?: '—';
-            }
-            if ($val === null || $val === '') {
-                return '—';
-            }
-
-            return (string) $val;
-        };
-
         $rows = [];
+        if ($this->request_type === 'accreditation' && $this->employee) {
+            $emp = $this->employee;
+            $unitName = $emp->current_unit?->unit_name_ar ?? $emp->latestUnitAssignment?->organizationalUnit?->unit_name_ar ?? 'غير محدد';
+            $rows[] = ['field' => 'full_name_ar', 'label' => 'الاسم الكامل', 'old' => '—', 'new' => $emp->full_name_ar];
+            if ($emp->employee_number) {
+                $rows[] = ['field' => 'employee_number', 'label' => 'الرقم الوظيفي', 'old' => '—', 'new' => $emp->employee_number];
+            }
+            $rows[] = ['field' => 'staff_type', 'label' => 'التصنيف الوظيفي', 'old' => '—', 'new' => $emp->staff_type_label ?? '—'];
+            $rows[] = ['field' => 'unit', 'label' => 'الوحدة / الكلية', 'old' => '—', 'new' => $unitName];
+            if ($emp->national_id) {
+                $rows[] = ['field' => 'national_id', 'label' => 'الرقم الوطني', 'old' => '—', 'new' => $emp->national_id];
+            }
+            if ($emp->phone_number) {
+                $rows[] = ['field' => 'phone_number', 'label' => 'رقم الهاتف', 'old' => '—', 'new' => $emp->phone_number];
+            }
+            if ($emp->email) {
+                $rows[] = ['field' => 'email', 'label' => 'البريد الإلكتروني', 'old' => '—', 'new' => $emp->email];
+            }
+
+            return $rows;
+        }
+
         foreach ($requested as $key => $newVal) {
             $rows[] = [
                 'field' => (string) $key,
                 'label' => \App\Support\StaffConstants::fieldLabel((string) $key),
-                'old' => array_key_exists($key, $old) ? $formatVal($old[$key]) : '—',
-                'new' => $formatVal($newVal),
+                'old' => array_key_exists($key, $old) ? self::humanizeFieldValue((string) $key, $old[$key]) : '—',
+                'new' => self::humanizeFieldValue((string) $key, $newVal),
             ];
         }
 

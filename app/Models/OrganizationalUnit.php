@@ -53,4 +53,32 @@ class OrganizationalUnit extends Model
     {
         return $this->hasMany(AppUser::class, 'scope_unit_id', 'organizational_unit_id');
     }
+
+    /**
+     * Return the given unit ID together with all descendant unit IDs.
+     *
+     * @return array<int, string>
+     */
+    public static function selfAndDescendantIds(string $unitId): array
+    {
+        $allIds = [$unitId];
+        $frontier = [$unitId];
+
+        while (! empty($frontier)) {
+            $children = static::whereIn('parent_unit_id', $frontier)
+                ->pluck('organizational_unit_id')
+                ->diff($allIds)
+                ->values()
+                ->all();
+
+            if (empty($children)) {
+                break;
+            }
+
+            $allIds = array_merge($allIds, $children);
+            $frontier = $children;
+        }
+
+        return $allIds;
+    }
 }

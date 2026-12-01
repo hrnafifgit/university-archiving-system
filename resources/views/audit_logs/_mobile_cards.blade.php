@@ -6,8 +6,8 @@
                 <span class="text-[11px] font-bold {{ $log->actionBadgeClass() }}" title="{{ $log->action_code }}">
                     {{ $log->actionLabel() }}
                 </span>
-                <span class="font-mono text-slate-800 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-[10.5px] font-semibold">
-                    {{ $log->entity_name }}
+                <span class="font-medium text-slate-800 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-[10.5px]" title="{{ $log->entity_name }}">
+                    {{ $log->entityLabel() }}
                 </span>
             </div>
             <span class="font-mono text-[10.5px] text-slate-500 shrink-0" dir="ltr">{{ $log->ip_address ?: '127.0.0.1' }}</span>

@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
+use App\Models\OrganizationalUnit;
 use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
 use App\Services\ArchiveComplianceService;
@@ -28,8 +29,324 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
 
-        $query = Document::with(['employee', 'documentType', 'currentVersion', 'versions', 'qualification.level', 'decision.type'])
-            ->visibleTo($user);
+        $isListMode = $request->anyFilled(['search', 'type_id', 'unit_id', 'year', 'has_file', 'linked_to', 'confidential'])
+            || $request->input('view') === 'list';
+
+        $baseVisibleQuery = Document::visibleTo($user);
+        if (! $isGlobalPrivileged) {
+            $baseVisibleQuery->where(function ($q) use ($user) {
+                $q->where('documents.is_confidential', false);
+                if ($user?->employee_id) {
+                    $q->orWhere('documents.employee_id', $user->employee_id);
+                }
+            });
+        }
+
+        $filteredBaseQuery = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged);
+
+        $documents = $isListMode
+            ? (clone $filteredBaseQuery)
+                ->with([
+                    'employee:employee_id,full_name_ar,employee_number',
+                    'documentType:document_type_id,type_name_ar',
+                    'currentVersion',
+                    'qualification.level',
+                    'decision.type',
+                ])
+                ->withCount('versions')
+                ->orderByDesc('documents.created_at')
+                ->paginate(25)
+                ->withQueryString()
+            : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 25);
+
+        $documentTypes = ReferenceCacheService::documentTypes();
+
+        $accessibleUnitIds = $user?->accessibleUnitIds();
+        $faculties = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
+            ->when($accessibleUnitIds !== null, function ($q) use ($accessibleUnitIds) {
+                $q->where(function ($sub) use ($accessibleUnitIds) {
+                    $sub->whereIn('organizational_unit_id', $accessibleUnitIds)
+                        ->orWhereHas('children', fn ($cq) => $cq->whereIn('organizational_unit_id', $accessibleUnitIds));
+                });
+            })
+            ->with(['children' => fn ($q) => $q->orderBy('unit_name_ar')->select(['organizational_unit_id', 'parent_unit_id', 'unit_name_ar', 'unit_type'])])
+            ->orderBy('unit_name_ar')
+            ->get(['organizational_unit_id', 'unit_name_ar', 'unit_type']);
+
+        $docCountsByType = (clone $baseVisibleQuery)
+            ->select('document_type_id', DB::raw('COUNT(*) as total'))
+            ->groupBy('document_type_id')
+            ->pluck('total', 'document_type_id');
+
+        $docCountsByUnit = (clone $baseVisibleQuery)
+            ->join('employee_organizational_units as eou', function ($j) {
+                $j->on('documents.employee_id', '=', 'eou.employee_id')
+                    ->whereNull('eou.end_date');
+            })
+            ->select('eou.organizational_unit_id', DB::raw('COUNT(DISTINCT documents.document_id) as total'))
+            ->groupBy('eou.organizational_unit_id')
+            ->pluck('total', 'eou.organizational_unit_id');
+
+        $staffCountsByUnit = DB::table('employee_organizational_units')
+            ->whereNull('end_date')
+            ->select('organizational_unit_id', DB::raw('COUNT(DISTINCT employee_id) as total'))
+            ->groupBy('organizational_unit_id')
+            ->pluck('total', 'organizational_unit_id');
+
+        $totalDocsCount = (int) $docCountsByType->sum();
+        $totalVersionsCount = (int) DocumentVersion::whereIn(
+            'document_id',
+            (clone $baseVisibleQuery)->select('documents.document_id')
+        )->count();
+
+        $filteredDocsCount = $isListMode ? $documents->total() : $totalDocsCount;
+        $versionStats = DocumentVersion::whereIn(
+            'document_id',
+            (clone $filteredBaseQuery)->select('documents.document_id')
+        )
+            ->selectRaw('COUNT(*) as versions_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true AND file_size_bytes > 0 THEN 1 ELSE 0 END), 0) as digital_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true THEN file_size_bytes ELSE 0 END), 0) as total_bytes')
+            ->first();
+
+        $filteredVersionsCount = (int) ($versionStats->versions_count ?? 0);
+        $filteredDigitalCount = (int) ($versionStats->digital_count ?? 0);
+        $filteredPaperCount = max(0, $filteredDocsCount - $filteredDigitalCount);
+        $filteredTotalBytes = (int) ($versionStats->total_bytes ?? 0);
+
+        $topTypesBreakdown = (clone $filteredBaseQuery)
+            ->leftJoin('document_types as dt', 'documents.document_type_id', '=', 'dt.document_type_id')
+            ->select(
+                DB::raw("COALESCE(dt.type_name_ar, 'غير مصنف') as label"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy('dt.type_name_ar')
+            ->orderByDesc('total')
+            ->limit(5)
+            ->get();
+
+        $topUnitsBreakdown = (clone $filteredBaseQuery)
+            ->join('employee_organizational_units as eou', function ($j) {
+                $j->on('documents.employee_id', '=', 'eou.employee_id')
+                    ->whereNull('eou.end_date');
+            })
+            ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
+            ->select(
+                'ou.unit_name_ar as label',
+                DB::raw('COUNT(DISTINCT documents.document_id) as total')
+            )
+            ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar')
+            ->orderByDesc('total')
+            ->limit(5)
+            ->get();
+
+        return view('archive.index', compact(
+            'isListMode',
+            'documents',
+            'documentTypes',
+            'faculties',
+            'docCountsByType',
+            'docCountsByUnit',
+            'staffCountsByUnit',
+            'totalDocsCount',
+            'totalVersionsCount',
+            'filteredDocsCount',
+            'filteredVersionsCount',
+            'filteredDigitalCount',
+            'filteredPaperCount',
+            'filteredTotalBytes',
+            'topTypesBreakdown',
+            'topUnitsBreakdown',
+            'isGlobalPrivileged'
+        ));
+    }
+
+    public function unitEmployees(Request $request, string $unitId)
+    {
+        $user = AppUser::current($request);
+        $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
+
+        $unitIds = array_values(array_unique(array_merge(
+            [$unitId],
+            OrganizationalUnit::where('parent_unit_id', $unitId)->pluck('organizational_unit_id')->all()
+        )));
+
+        $q = trim((string) $request->input('q', ''));
+        $employees = Employee::visibleTo($user)
+            ->approvedOnly()
+            ->where('is_active_record', true)
+            ->whereHas('unitAssignments', function ($uq) use ($unitIds) {
+                $uq->whereIn('organizational_unit_id', $unitIds)->whereNull('end_date');
+            })
+            ->when($q !== '', fn ($query) => $query->search($q, false))
+            ->withCount(['documents' => function ($dq) use ($user, $isGlobalPrivileged) {
+                $dq->visibleTo($user);
+                if (! $isGlobalPrivileged) {
+                    $dq->where(function ($sub) use ($user) {
+                        $sub->where('is_confidential', false);
+                        if ($user?->employee_id) {
+                            $sub->orWhere('employee_id', $user->employee_id);
+                        }
+                    });
+                }
+            }])
+            ->orderBy('full_name_ar')
+            ->paginate(25);
+
+        return response()->json([
+            'current_page' => $employees->currentPage(),
+            'last_page' => $employees->lastPage(),
+            'total' => $employees->total(),
+            'data' => $employees->getCollection()->map(fn (Employee $emp) => [
+                'employee_id' => $emp->employee_id,
+                'full_name_ar' => $emp->full_name_ar,
+                'employee_number' => $emp->employee_number,
+                'documents_count' => (int) ($emp->documents_count ?? 0),
+                'profile_url' => route('employees.show', $emp->employee_id, false),
+            ])->values(),
+        ]);
+    }
+
+    public function employeeDocuments(Request $request, string $employeeId)
+    {
+        $user = AppUser::current($request);
+        $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
+
+        $employee = Employee::visibleTo($user)->findOrFail($employeeId);
+
+        $docsQuery = Document::visibleTo($user)
+            ->where('employee_id', $employee->employee_id)
+            ->with(['documentType:document_type_id,type_name_ar', 'currentVersion'])
+            ->withCount('versions')
+            ->orderByDesc('created_at');
+
+        if (! $isGlobalPrivileged) {
+            $docsQuery->where(function ($q) use ($user) {
+                $q->where('is_confidential', false);
+                if ($user?->employee_id) {
+                    $q->orWhere('employee_id', $user->employee_id);
+                }
+            });
+        }
+
+        $docs = $docsQuery->get()->map(function (Document $doc) use ($employee) {
+            $v = $doc->currentVersion;
+            $hasFile = $v && $v->file_size_bytes > 0;
+
+            return [
+                'document_id' => $doc->document_id,
+                'document_title' => $doc->document_title,
+                'type_id' => $doc->document_type_id,
+                'type_name' => $doc->documentType?->type_name_ar ?? 'عام',
+                'auto_link_number' => $doc->auto_link_number,
+                'is_confidential' => (bool) $doc->is_confidential,
+                'doc_date' => $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—'),
+                'has_file' => $hasFile,
+                'size_kb' => $hasFile ? (int) max(1, round($v->file_size_bytes / 1024)) : 0,
+                'versions_count' => (int) ($doc->versions_count ?? 0),
+                'preview_url' => $v ? route('archive.preview', $v->document_version_id, false) : null,
+                'download_url' => $hasFile ? route('archive.download', $v->document_version_id, false) : null,
+                'viewer' => $v ? [
+                    'title' => $doc->document_title,
+                    'typeName' => $doc->documentType?->type_name_ar ?? 'عام',
+                    'autoLinkNumber' => $doc->auto_link_number,
+                    'employeeName' => $employee->full_name_ar,
+                    'employeeUrl' => route('employees.show', $employee->employee_id, false),
+                    'versionId' => $v->document_version_id,
+                    'versionNumber' => (int) $v->version_number,
+                    'mimeType' => $v->mime_type,
+                    'fileName' => $v->original_file_name,
+                    'fileSizeBytes' => (int) $v->file_size_bytes,
+                    'sha256' => $v->checksum_sha256,
+                    'previewUrl' => route('archive.preview', $v->document_version_id, false),
+                    'downloadUrl' => route('archive.download', $v->document_version_id, false),
+                    'versionsUrl' => route('archive.viewer_meta', $doc->document_id, false),
+                ] : null,
+            ];
+        })->values();
+
+        return response()->json([
+            'employee' => [
+                'employee_id' => $employee->employee_id,
+                'full_name_ar' => $employee->full_name_ar,
+                'employee_number' => $employee->employee_number,
+                'profile_url' => route('employees.show', $employee->employee_id, false),
+            ],
+            'documents' => $docs,
+        ]);
+    }
+
+    public function export(Request $request, XlsxSpreadsheetService $xlsxService)
+    {
+        $user = AppUser::current($request);
+        $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
+        $format = strtolower((string) $request->input('format', 'xlsx'));
+        $query = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged)
+            ->with([
+                'employee:employee_id,full_name_ar,employee_number',
+                'employee.currentUnitAssignment.organizationalUnit:organizational_unit_id,unit_name_ar',
+                'documentType:document_type_id,type_name_ar',
+                'currentVersion',
+            ])
+            ->withCount('versions')
+            ->orderByDesc('documents.created_at');
+
+        $headers = [
+            'عنوان الوثيقة',
+            'التصنيف',
+            'الكادر المعني',
+            'الرقم الوظيفي',
+            'الجهة / الوحدة',
+            'رقم القيد الآلي',
+            'تاريخ الوثيقة',
+            'الحالة الرقمية',
+            'عدد الإصدارات',
+            'الحجم (KB)',
+        ];
+
+        $mapRow = static function (Document $doc): array {
+            $ver = $doc->currentVersion;
+            $hasFile = $ver && $ver->file_size_bytes > 0;
+
+            return [
+                $doc->document_title,
+                $doc->documentType?->type_name_ar ?? 'عام',
+                $doc->employee?->full_name_ar ?? 'سجل عام',
+                $doc->employee?->employee_number ?? '—',
+                $doc->employee?->currentUnitAssignment?->organizationalUnit?->unit_name_ar ?? '—',
+                $doc->auto_link_number ?? '—',
+                $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—'),
+                $hasFile ? 'مؤرشف إلكترونياً' : 'قيد ورقي',
+                (int) ($doc->versions_count ?? 0),
+                $hasFile ? (int) round($ver->file_size_bytes / 1024) : 0,
+            ];
+        };
+
+        if ($format === 'csv') {
+            $filename = 'archive_documents_'.date('Ymd_His').'.csv';
+
+            return response()->streamDownload(function () use ($query, $headers, $mapRow): void {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, $headers);
+                $query->chunk(1000, function ($chunk) use ($out, $mapRow): void {
+                    foreach ($chunk as $doc) {
+                        fputcsv($out, $mapRow($doc));
+                    }
+                });
+                fclose($out);
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        $rows = $query->limit(5000)->get()->map($mapRow)->all();
+        $filename = 'archive_documents_'.date('Ymd_His').'.xlsx';
+
+        return $xlsxService->downloadXlsx($filename, $headers, $rows, 'Archive Documents');
+    }
+
+    private function buildFilteredArchiveQuery(Request $request, ?AppUser $user, bool $isGlobalPrivileged)
+    {
+        $query = Document::visibleTo($user);
 
         if ($request->filled('search')) {
             $s = trim((string) $request->input('search'));
@@ -41,41 +358,57 @@ class ArchiveController extends Controller
         }
 
         if ($request->filled('type_id')) {
-            $query->where('document_type_id', $request->input('type_id'));
+            $query->where('documents.document_type_id', $request->input('type_id'));
+        }
+
+        if ($request->filled('unit_id') && Str::isUuid((string) $request->input('unit_id'))) {
+            $unitId = (string) $request->input('unit_id');
+            $unitIds = array_values(array_unique(array_merge(
+                [$unitId],
+                OrganizationalUnit::where('parent_unit_id', $unitId)->pluck('organizational_unit_id')->all()
+            )));
+            $query->whereHas('employee.unitAssignments', function ($uq) use ($unitIds) {
+                $uq->whereIn('organizational_unit_id', $unitIds)->whereNull('end_date');
+            });
+        }
+
+        if ($request->filled('year') && is_numeric($request->input('year'))) {
+            $year = (int) $request->input('year');
+            $yearExpr = DB::getDriverName() === 'pgsql'
+                ? 'CAST(EXTRACT(YEAR FROM COALESCE(documents.document_date, documents.created_at)) AS INTEGER)'
+                : "CAST(strftime('%Y', COALESCE(documents.document_date, documents.created_at)) AS INTEGER)";
+            $query->whereRaw("{$yearExpr} = ?", [$year]);
+        }
+
+        if ($request->filled('linked_to')) {
+            match ($request->input('linked_to')) {
+                'decision' => $query->whereNotNull('documents.decision_id'),
+                'qualification' => $query->whereNotNull('documents.qualification_id'),
+                'general' => $query->whereNull('documents.decision_id')->whereNull('documents.qualification_id'),
+                default => null,
+            };
+        }
+
+        if ($request->filled('has_file')) {
+            if ($request->input('has_file') === 'digital') {
+                $query->whereHas('currentVersion', fn ($vq) => $vq->where('file_size_bytes', '>', 0));
+            } elseif ($request->input('has_file') === 'paper') {
+                $query->whereDoesntHave('currentVersion', fn ($vq) => $vq->where('file_size_bytes', '>', 0));
+            }
         }
 
         if (! $isGlobalPrivileged) {
             $query->where(function ($q) use ($user) {
-                $q->where('is_confidential', false);
+                $q->where('documents.is_confidential', false);
                 if ($user?->employee_id) {
-                    $q->orWhere('employee_id', $user->employee_id);
+                    $q->orWhere('documents.employee_id', $user->employee_id);
                 }
             });
+        } elseif ($request->filled('confidential')) {
+            $query->where('documents.is_confidential', $request->input('confidential') == '1');
         }
 
-        if ($request->filled('confidential') && $isGlobalPrivileged) {
-            $query->where('is_confidential', $request->input('confidential') == '1');
-        }
-
-        $documents = $query->orderByDesc('created_at')->paginate(20)->withQueryString();
-        $documentTypes = ReferenceCacheService::documentTypes();
-
-        $employees = Employee::visibleTo($user)
-            ->where('is_active_record', true)
-            ->orderBy('full_name_ar')
-            ->limit(1000)
-            ->get(['employee_id', 'full_name_ar', 'employee_number']);
-
-        $totalDocsCount = Document::visibleTo($user)->count();
-        $totalVersionsCount = DocumentVersion::whereHas('document', fn ($q) => $q->visibleTo($user))->count();
-
-        return view('archive.index', compact(
-            'documents',
-            'documentTypes',
-            'employees',
-            'totalDocsCount',
-            'totalVersionsCount'
-        ));
+        return $query;
     }
 
     public function storeDirect(Request $request)
@@ -155,7 +488,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بتعديل بيانات وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'غير مصرح لك بتعديل وثيقة سرية.');
         }
 
@@ -233,7 +566,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بترقية وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
@@ -441,7 +774,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بتعديل إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
@@ -472,6 +805,10 @@ class ArchiveController extends Controller
 
         if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
             abort(403, 'غير مصرح لك بحذف إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        }
+
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
         if ($document->versions->count() <= 1) {
@@ -520,7 +857,7 @@ class ArchiveController extends Controller
             abort(403, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && $user && ! $user->hasGlobalUnrestrictedAccess() && $document->employee_id !== $user->employee_id) {
+        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
         }
 
@@ -547,15 +884,20 @@ class ArchiveController extends Controller
             abort(401, 'يجب تسجيل الدخول أولاً.');
         }
 
+        $isOwnDocument = $doc->employee_id
+            && $user->employee_id
+            && (string) $doc->employee_id === (string) $user->employee_id;
+
+        if (! $isOwnDocument && ! $user->hasPermission('archive.view')) {
+            abort(403, 'عذراً! ليس لديك صلاحية كافية لعرض أو تنزيل وثائق هذا الموظف (يتطلب صلاحية: archive.view).');
+        }
+
         if ($doc->employee && ! $user->canAccessEmployee($doc->employee)) {
             abort(403, 'غير مصرح لك بالوصول إلى وثائق تخص كادراً خارج نطاق صلاحيتك.');
         }
 
-        if ($doc->is_confidential && ! $user->canViewConfidentialDocuments()) {
-            $canViewDecisionDoc = $doc->decision_id !== null && $user->hasPermission('decisions.view|decisions.create|decisions.update');
-            if (! $canViewDecisionDoc && $doc->employee_id !== $user->employee_id) {
-                abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا للمصرح لهم أو صاحب الملف.');
-            }
+        if ($doc->is_confidential && ! $user->canAccessConfidentialDocument($doc)) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا لمدير النظام أو صاحب الملف.');
         }
     }
 

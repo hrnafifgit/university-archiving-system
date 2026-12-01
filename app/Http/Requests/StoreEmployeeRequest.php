@@ -23,7 +23,7 @@ class StoreEmployeeRequest extends FormRequest
             'phone_number' => 'nullable|string|max:40',
             'address' => 'nullable|string|max:255',
             'email' => 'nullable|email|max:180',
-            'date_of_birth' => 'nullable|date',
+            'date_of_birth' => 'nullable|date|before:today',
             'place_of_birth' => 'nullable|string|max:180',
             'first_appointment_date' => 'nullable|date',
             'initial_appointing_entity' => 'nullable|string|max:220',
@@ -53,7 +53,7 @@ class StoreEmployeeRequest extends FormRequest
             'rank_histories' => 'nullable|array',
             'rank_histories.*.academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
             'rank_histories.*.start_date' => 'nullable|date',
-            'rank_histories.*.end_date' => 'nullable|date',
+            'rank_histories.*.end_date' => 'nullable|date|after_or_equal:rank_histories.*.start_date',
             'rank_histories.*.is_current' => 'nullable|boolean',
 
             // بيانات المسار الإداري (administrative_staff)
@@ -62,7 +62,7 @@ class StoreEmployeeRequest extends FormRequest
             'grade_histories' => 'nullable|array',
             'grade_histories.*.job_grade_id' => 'nullable|exists:job_grades,job_grade_id',
             'grade_histories.*.start_date' => 'nullable|date',
-            'grade_histories.*.end_date' => 'nullable|date',
+            'grade_histories.*.end_date' => 'nullable|date|after_or_equal:grade_histories.*.start_date',
             'grade_histories.*.is_current' => 'nullable|boolean',
 
             // بيانات المتعاقد (hourly_contractors + عقد متعاقد contractor_contracts)
@@ -92,7 +92,7 @@ class StoreEmployeeRequest extends FormRequest
             'qualifications.*.grade_or_gpa' => 'nullable|string|max:100',
             'qualifications.*.study_mode' => 'nullable|in:internal,external',
             'qualifications.*.graduation_date' => 'nullable|date',
-            'qualifications.*.award_date' => 'nullable|date',
+            'qualifications.*.award_date' => 'nullable|date|after_or_equal:qualifications.*.graduation_date',
             'qualifications.*.verification_status' => 'nullable|in:unknown,verified,pending,rejected',
             'qualifications.*.is_highest_qualification' => 'nullable|boolean',
             'qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
@@ -120,6 +120,118 @@ class StoreEmployeeRequest extends FormRequest
             'documents.*.document_title' => 'nullable|string|max:250',
             'documents.*.auto_link_number' => 'nullable|string|max:100',
             'documents.*.document_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
+        ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $data = $this->all();
+            $careerService = app(\App\Services\CareerProgressionService::class);
+
+            // 1. التحقق من التوافق الزمني لتاريخ الميلاد مع تواريخ التعيين والبدء والانتهاء
+            if (! empty($data['date_of_birth'])) {
+                try {
+                    $dob = \Carbon\Carbon::parse($data['date_of_birth']);
+                    $minAge = 18;
+
+                    $appointmentDates = [
+                        'first_appointment_date' => 'تاريخ التعيين الأول',
+                        'start_date' => 'تاريخ المباشرة / التعيين',
+                        'academic_appointment_date' => 'تاريخ التعيين الأكاديمي',
+                        'admin_appointment_date' => 'تاريخ التعيين الإداري',
+                        'contract_start_date' => 'تاريخ بدء العقد',
+                        'unit_start_date' => 'تاريخ التسكين بالوحدة',
+                    ];
+
+                    foreach ($appointmentDates as $field => $label) {
+                        if (! empty($data[$field])) {
+                            $appDate = \Carbon\Carbon::parse($data[$field]);
+                            if ($appDate->lte($dob)) {
+                                $validator->errors()->add($field, "{$label} ({$data[$field]}) لا يمكن أن يكون مساوياً أو سابقاً لتاريخ الميلاد ({$data['date_of_birth']}).");
+                            } elseif ($dob->diffInYears($appDate) < $minAge) {
+                                $validator->errors()->add($field, "العمر عند {$label} غير منطقي (أقل من {$minAge} عاماً)؛ يرجى مراجعة تاريخ الميلاد وتاريخ التعيين.");
+                            }
+                        }
+                    }
+
+                    // التحقق من تواريخ التخرج للمؤهلات مقابل تاريخ الميلاد
+                    if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
+                        foreach ($data['qualifications'] as $qIdx => $qual) {
+                            if (! empty($qual['graduation_date'])) {
+                                $gradDate = \Carbon\Carbon::parse($qual['graduation_date']);
+                                if ($gradDate->lte($dob)) {
+                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", "تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.");
+                                } elseif ($dob->diffInYears($gradDate) < 16) {
+                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", "العمر عند التخرج غير منطقي (أقل من 16 عاماً).");
+                                }
+                            }
+                        }
+                    }
+                } catch (\Throwable) {
+                    // Handled by base date rules
+                }
+            }
+
+            // 2. التحقق من التوافق بين الرتبة العلمية والمؤهل العلمي (منع تعيين دكتور كمعيد أو العكس)
+            $staffType = $data['staff_type'] ?? 'academic';
+            if (in_array($staffType, ['academic', 'dual'], true)) {
+                // استخراج معرف المؤهل إما من المؤهل عند التعيين أو من قائمة المؤهلات
+                $qualLevelId = $data['appointment_qual_level_id'] ?? null;
+                $highestQualLevelId = null;
+
+                if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
+                    $qualRows = collect($data['qualifications'])->filter(fn ($q) => is_array($q) && ! empty($q['qualification_level_id']));
+                    $explicitHighest = $qualRows->firstWhere('is_highest_qualification', '1')
+                        ?? $qualRows->firstWhere('is_highest_qualification', true);
+
+                    if ($explicitHighest) {
+                        $highestQualLevelId = $explicitHighest['qualification_level_id'];
+                    } elseif ($qualRows->isNotEmpty()) {
+                        // البحث عن أعلى مستوى علمي بناءً على ترتيب المستوى
+                        $levelIds = $qualRows->pluck('qualification_level_id')->unique()->all();
+                        $highestQualLevelId = \App\Models\QualificationLevel::whereIn('qualification_level_id', $levelIds)
+                            ->orderByDesc('level_order')
+                            ->value('qualification_level_id');
+                    }
+                }
+
+                $effectiveQualId = $highestQualLevelId ?? $qualLevelId;
+
+                // استخراج معرف الرتبة العلمية (من academic_rank_id أو سجل الرتب)
+                $rankId = $data['academic_rank_id'] ?? null;
+                if (! $rankId && ! empty($data['rank_histories']) && is_array($data['rank_histories'])) {
+                    $rankRows = collect($data['rank_histories'])->filter(fn ($r) => is_array($r) && ! empty($r['academic_rank_id']));
+                    $currentRankRow = $rankRows->firstWhere('is_current', '1')
+                        ?? $rankRows->firstWhere('is_current', true)
+                        ?? $rankRows->last();
+                    $rankId = $currentRankRow['academic_rank_id'] ?? null;
+                }
+
+                if ($rankId && $effectiveQualId) {
+                    $compatError = $careerService->validateRankQualificationCompatibility($rankId, $effectiveQualId);
+                    if ($compatError) {
+                        $validator->errors()->add('academic_rank_id', $compatError);
+                        $validator->errors()->add('appointment_qual_level_id', $compatError);
+                    }
+                } elseif ($effectiveQualId) {
+                    $ql = \App\Models\QualificationLevel::find($effectiveQualId);
+                    if ($ql && (int) $ql->level_order < 6) {
+                        $validator->errors()->add('appointment_qual_level_id', "لا يمكن تسجيل كادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل المحدد: {$ql->level_name_ar}).");
+                    }
+                }
+            }
+        });
+    }
+
+    public function messages(): array
+    {
+        return [
+            'date_of_birth.before' => 'تاريخ الميلاد يجب أن يكون تاريخاً سابقاً لتاريخ اليوم.',
+            'rank_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الرتبة العلمية يجب أن يكون بعد أو مساوياً لتاريخ الحصول عليها.',
+            'grade_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الدرجة الوظيفية يجب أن يكون بعد أو مساوياً لتاريخ استحقاقها.',
+            'qualifications.*.award_date.after_or_equal' => 'تاريخ المنح أو المعادلة للمؤهل يجب أن يكون بعد أو مساوياً لتاريخ التخرج.',
+            'contract_end_date.after_or_equal' => 'تاريخ انتهاء العقد يجب أن يكون بعد أو مساوياً لتاريخ بدء العقد.',
         ];
     }
 }

@@ -57,10 +57,17 @@ class EmployeeController extends Controller
     public function index(Request $request)
     {
         $user = $this->currentUser();
+        $isPjaxPartial = $request->header('X-Pjax-Partial') === '1';
+        if ($user && $user->isSelfOnly() && ! in_array('employees.view', $user->directPermissionCodes(), true) && ! $request->expectsJson() && (! $request->ajax() || $isPjaxPartial)) {
+            return $user->employee_id
+                ? redirect()->route('profile.self')
+                : redirect()->route('account.show');
+        }
 
         $isArchivedView = $request->boolean('archived');
 
         $query = Employee::visibleTo($user)
+            ->approvedOnly()
             ->withCount('documents')
             ->with([
                 'currentUnitAssignment.organizationalUnit.parent',
@@ -69,14 +76,11 @@ class EmployeeController extends Controller
                 'academicStaff.latestRankAssignment.academicRank',
                 'administrativeStaff.currentGradeAssignment.jobGrade',
                 'administrativeStaff.latestGradeAssignment.jobGrade',
-                'hourlyContractor.latestContract',
+                'hourlyContractor',
                 'currentEmployment.employmentStatus',
-                'currentEmployment.jobPosition',
                 'currentEmployment.jobTitle',
                 'latestEmployment.employmentStatus',
-                'latestEmployment.jobPosition',
                 'latestEmployment.jobTitle',
-                'latestPayroll.payrollStatus',
                 'qualifications.level',
                 'photoDocument.currentVersion',
             ]);
@@ -90,7 +94,7 @@ class EmployeeController extends Controller
 
         $totalMatched = $employees->total();
 
-        if ($request->ajax() || $request->boolean('ajax')) {
+        if (! $isPjaxPartial && ($request->ajax() || $request->boolean('ajax'))) {
             $page = $employees->currentPage();
             $perPage = $employees->perPage();
             $startIndex = ($page - 1) * $perPage;
@@ -105,38 +109,30 @@ class EmployeeController extends Controller
             ]);
         }
 
+        $unitIds = $user ? $user->accessibleUnitIds() : null;
         $unitsQuery = OrganizationalUnit::where('is_active', true);
-        if ($user) {
-            $unitIds = $user->accessibleUnitIds();
-            if ($unitIds !== null) {
-                if (empty($unitIds)) {
-                    $unitsQuery->whereRaw('1 = 0');
-                } else {
-                    $unitsQuery->whereIn('organizational_unit_id', $unitIds);
-                }
+        if ($unitIds !== null) {
+            if (empty($unitIds)) {
+                $unitsQuery->whereRaw('1 = 0');
+            } else {
+                $unitsQuery->whereIn('organizational_unit_id', $unitIds);
             }
         }
 
         $units = $unitsQuery->orderBy('unit_name_ar')->get();
-        $colleges = OrganizationalUnit::where('is_active', true)
-            ->where(fn ($q) => $q->whereNull('parent_unit_id')->orWhere('unit_type', 'college'))
-            ->when($user, function ($q) use ($user) {
-                $ids = $user->accessibleUnitIds();
-                if ($ids !== null) {
-                    if (empty($ids)) {
-                        $q->whereRaw('1 = 0');
-                    } else {
-                        $q->whereIn('organizational_unit_id', $ids);
-                    }
-                }
-            })
-            ->orderBy('unit_name_ar')
-            ->get();
+        $colleges = $unitIds === null
+            ? $units->whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])->values()
+            : OrganizationalUnit::where('is_active', true)
+                ->whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
+                ->when(empty($unitIds), fn ($q) => $q->whereRaw('1 = 0'), fn ($q) => $q->where(function ($sub) use ($unitIds) {
+                    $sub->whereIn('organizational_unit_id', $unitIds)
+                        ->orWhereHas('children', fn ($c) => $c->whereIn('organizational_unit_id', $unitIds));
+                }))
+                ->orderBy('unit_name_ar')
+                ->get();
 
         $ranks = ReferenceCacheService::academicRanks();
         $statuses = ReferenceCacheService::employmentStatuses();
-        $positions = ReferenceCacheService::jobPositions();
-        $payrollStatuses = ReferenceCacheService::payrollStatuses();
 
         return view('employees.index', compact(
             'employees',
@@ -144,8 +140,6 @@ class EmployeeController extends Controller
             'units',
             'ranks',
             'statuses',
-            'positions',
-            'payrollStatuses',
             'isArchivedView',
             'totalMatched'
         ));
@@ -164,6 +158,7 @@ class EmployeeController extends Controller
         }
 
         $items = Employee::visibleTo($user)
+            ->approvedOnly()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -606,11 +601,9 @@ class EmployeeController extends Controller
             ]);
 
             if ($requiresAccreditation && $user) {
-                $isNonAcademicContractor = $staffType === 'hourly'
-                    && in_array($validated['job_classification'] ?? null, ['إداري', 'فني', 'administrative', 'technical'], true);
-                $authority = (! $isNonAcademicContractor && in_array($staffType, ['academic', 'dual', 'hourly'], true))
-                    ? 'academic_affairs'
-                    : 'hr';
+                $authority = $staffType === 'hourly'
+                    ? 'hr'
+                    : (in_array($staffType, ['academic', 'dual'], true) ? 'academic_affairs' : 'hr');
                 WorkflowService::submitChangeRequest(
                     $user,
                     $employee,
@@ -635,6 +628,19 @@ class EmployeeController extends Controller
             ->with('success', $requiresAccreditation
                 ? 'تم تسجيل الملف بانتظار المراجعة وإرسال طلب الاعتماد إلى الجهة المختصة.'
                 : 'تم فتح ملف الكادر وإنشاء جميع السجلات والروابط بنجاح.');
+    }
+
+    /**
+     * عرض الملف الشخصي للمستخدم نفسه دون اشتراط صلاحية الاطلاع على دليل الكادر.
+     */
+    public function myProfile()
+    {
+        $user = $this->currentUser();
+        if (! $user || ! $user->employee_id) {
+            return redirect()->route('account.show')
+                ->with('error', 'حسابك غير مرتبط بسجل كادر لعرض الملف الشخصي.');
+        }
+        return $this->show($user->employee_id);
     }
 
     /**
@@ -704,7 +710,7 @@ class EmployeeController extends Controller
         $user = $this->currentUser();
         $canViewConfidential = $user && (
             $user->canViewConfidentialDocuments()
-            || ($user->employee_id && $user->employee_id === $employee->employee_id)
+            || ($user->employee_id && (string) $user->employee_id === (string) $employee->employee_id)
         );
         if (! $canViewConfidential) {
             $employee->setRelation(
@@ -1063,14 +1069,11 @@ class EmployeeController extends Controller
         }
 
         if ($request->filled('college_id')) {
-            $collegeId = $request->input('college_id');
-            $query->whereHas('unitAssignments', function (Builder $u) use ($collegeId) {
+            $unitIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('college_id'));
+            $query->whereHas('unitAssignments', function (Builder $u) use ($unitIds) {
                 $u->where('is_primary_unit', true)
                     ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
-                    ->where(function (Builder $match) use ($collegeId) {
-                        $match->where('organizational_unit_id', $collegeId)
-                            ->orWhereHas('organizationalUnit', fn ($p) => $p->where('parent_unit_id', $collegeId));
-                    });
+                    ->whereIn('organizational_unit_id', $unitIds);
             });
         }
 

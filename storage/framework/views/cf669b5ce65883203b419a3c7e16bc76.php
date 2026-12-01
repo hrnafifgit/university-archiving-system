@@ -96,12 +96,11 @@
                 </tr>
             </thead>
             <tbody>
-                <?php $__empty_1 = true; $__currentLoopData = (array) $req->requested_values; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $field => $newVal): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); $__empty_1 = false; ?>
-                    <?php $oldVal = ((array) $req->old_values)[$field] ?? '—'; ?>
+                <?php $__empty_1 = true; $__currentLoopData = $req->formatted_changes; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $chg): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); $__empty_1 = false; ?>
                     <tr>
-                        <td class="p-2 border border-slate-300 font-mono font-bold bg-slate-50"><?php echo e($field); ?></td>
-                        <td class="p-2 border border-slate-300 text-slate-600"><?php echo e(is_array($oldVal) ? json_encode($oldVal, JSON_UNESCAPED_UNICODE) : $oldVal); ?></td>
-                        <td class="p-2 border border-slate-300 font-bold text-primary"><?php echo e(is_array($newVal) ? json_encode($newVal, JSON_UNESCAPED_UNICODE) : $newVal); ?></td>
+                        <td class="p-2 border border-slate-300 font-bold bg-slate-50"><?php echo e($chg['label']); ?></td>
+                        <td class="p-2 border border-slate-300 text-slate-600"><?php echo e($chg['old']); ?></td>
+                        <td class="p-2 border border-slate-300 font-bold text-primary"><?php echo e($chg['new']); ?></td>
                     </tr>
                 <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); if ($__empty_1): ?>
                     <tr>
@@ -161,4 +160,4 @@
 </div>
 </body>
 </html>
-<?php /**PATH E:\archive\university-archiving-system\uas_backend\resources\views/change_requests/print.blade.php ENDPATH**/ ?>
+<?php /**PATH E:\archive\university-archiving-system\uas_backend\resources\views\change_requests\print.blade.php ENDPATH**/ ?>

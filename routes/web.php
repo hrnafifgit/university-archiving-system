@@ -38,7 +38,8 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/search/global', GlobalSearchController::class)->name('search.global');
 
-    // بوابة الحساب الذاتي والأمان وإدارة رموز API
+    // بوابة الحساب الذاتي والأمان وإدارة رموز API والملف الشخصي للموظف
+    Route::get('/my-profile', [EmployeeController::class, 'myProfile'])->name('profile.self');
     Route::get('/account', [AccountSecurityController::class, 'show'])->name('account.show');
     Route::get('/developer/api-docs', DeveloperDocsController::class)->name('developer.api_docs');
     Route::post('/account/password', [AccountSecurityController::class, 'updatePassword'])->name('account.password.update');
@@ -51,7 +52,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/employees/bulk-export', [EmployeeController::class, 'bulkExport'])->middleware(EnsureHasPermission::class.':employees.export')->name('employees.bulk_export');
     Route::post('/employees/bulk-transfer', [EmployeeController::class, 'bulkTransfer'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.bulk_transfer');
     Route::post('/employees/bulk-status', [EmployeeController::class, 'bulkStatus'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.bulk_status');
-    Route::get('/employees/search', [EmployeeController::class, 'search'])->middleware(EnsureHasPermission::class.':employees.view')->name('employees.search');
+    Route::get('/employees/search', [EmployeeController::class, 'search'])->middleware(EnsureHasPermission::class.':employees.view|decisions.create|decisions.update|archive.create')->name('employees.search');
     Route::middleware([EnsureHasPermission::class.':employees.create'])->group(function () {
         Route::get('/employees/import', [EmployeeImportController::class, 'index'])->name('employees.import.index');
         Route::get('/employees/import/template', [EmployeeImportController::class, 'template'])->name('employees.import.template');
@@ -60,7 +61,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     });
     Route::get('/employees/create', [EmployeeController::class, 'create'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.create');
     Route::post('/employees', [EmployeeController::class, 'store'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.store');
-    Route::get('/employees/{id}', [EmployeeController::class, 'show'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.view')->name('employees.show');
+    Route::get('/employees/{id}', [EmployeeController::class, 'show'])->whereUuid('id')->name('employees.show');
     Route::post('/employees/{id}/restore', [EmployeeController::class, 'restore'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.restore');
     Route::delete('/employees/{id}', [EmployeeController::class, 'destroy'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.destroy');
 
@@ -100,13 +101,14 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/employees/{id}/qualifications', [EmployeeOperationsController::class, 'storeQualification'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.qualifications.store');
     Route::put('/employees/{employeeId}/qualifications/{qualId}', [EmployeeOperationsController::class, 'updateQualification'])->whereUuid(['employeeId', 'qualId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.qualifications.update');
     Route::delete('/employees/{employeeId}/qualifications/{qualId}', [EmployeeOperationsController::class, 'deleteQualification'])->whereUuid(['employeeId', 'qualId'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.qualifications.destroy');
-    Route::get('/employees/{id}/documents/download-zip', [EmployeeOperationsController::class, 'downloadDocumentsZip'])->whereUuid('id')->middleware(EnsureHasPermission::class.':archive.view')->name('employees.documents.zip');
+    Route::get('/employees/{id}/documents/download-zip', [EmployeeOperationsController::class, 'downloadDocumentsZip'])->whereUuid('id')->name('employees.documents.zip');
     Route::post('/employees/{id}/documents', [EmployeeOperationsController::class, 'storeDocument'])->whereUuid('id')->middleware(EnsureHasPermission::class.':archive.create')->name('employees.documents.store');
     Route::delete('/employees/{employeeId}/documents/{docId}', [EmployeeOperationsController::class, 'deleteDocument'])->whereUuid(['employeeId', 'docId'])->middleware(EnsureHasPermission::class.':archive.delete')->name('employees.documents.destroy');
 
     // منظومة سير العمل وطلبات التعديل والموافقات الرقمية
     Route::get('/change-requests', [ChangeRequestController::class, 'index'])->middleware(EnsureHasPermission::class.':change_requests.view')->name('change_requests.index');
     Route::post('/change-requests', [ChangeRequestController::class, 'store'])->middleware(EnsureHasPermission::class.':change_requests.create')->name('change_requests.store');
+    Route::put('/change-requests/{id}', [ChangeRequestController::class, 'resubmit'])->whereUuid('id')->middleware(EnsureHasPermission::class.':change_requests.create')->name('change_requests.resubmit');
     Route::post('/change-requests/bulk-process', [ChangeRequestController::class, 'bulkProcess'])->middleware(EnsureHasPermission::class.':change_requests.approve')->name('change_requests.bulk_process');
     Route::post('/change-requests/{id}/process', [ChangeRequestController::class, 'process'])->whereUuid('id')->middleware(EnsureHasPermission::class.':change_requests.approve')->name('change_requests.process');
     Route::get('/change-requests/{id}/print', [ChangeRequestController::class, 'print'])->whereUuid('id')->middleware(EnsureHasPermission::class.':change_requests.view')->name('change_requests.print');
@@ -173,6 +175,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     // القرارات الإدارية
     Route::get('/decisions', [DecisionController::class, 'index'])->middleware(EnsureHasPermission::class.':decisions.view')->name('decisions.index');
+    Route::get('/decisions/create', [DecisionController::class, 'create'])->middleware(EnsureHasPermission::class.':decisions.create')->name('decisions.create');
     Route::post('/decisions', [DecisionController::class, 'store'])->middleware(EnsureHasPermission::class.':decisions.create')->name('decisions.store');
     Route::put('/decisions/{id}', [DecisionController::class, 'update'])->whereUuid('id')->middleware(EnsureHasPermission::class.':decisions.update')->name('decisions.update');
     Route::delete('/decisions/{id}', [DecisionController::class, 'destroy'])->whereUuid('id')->middleware(EnsureHasPermission::class.':decisions.delete')->name('decisions.destroy');
@@ -181,10 +184,13 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::middleware([EnsureHasPermission::class.':archive.view'])->group(function () {
         Route::get('/archive', [ArchiveController::class, 'index'])->name('archive.index');
         Route::get('/archive/compliance', [ArchiveController::class, 'compliance'])->name('archive.compliance');
-        Route::get('/archive/{docId}/viewer-meta', [ArchiveController::class, 'viewerMeta'])->whereUuid('docId')->name('archive.viewer_meta');
-        Route::get('/archive/preview/{versionId}', [ArchiveController::class, 'preview'])->whereUuid('versionId')->name('archive.preview');
-        Route::get('/archive/download/{versionId}', [ArchiveController::class, 'download'])->whereUuid('versionId')->name('archive.download');
+        Route::get('/archive/export', [ArchiveController::class, 'export'])->name('archive.export');
+        Route::get('/archive/unit/{unitId}/employees', [ArchiveController::class, 'unitEmployees'])->whereUuid('unitId')->name('archive.unit_employees');
+        Route::get('/archive/employee/{employeeId}/documents', [ArchiveController::class, 'employeeDocuments'])->whereUuid('employeeId')->name('archive.employee_documents');
     });
+    Route::get('/archive/{docId}/viewer-meta', [ArchiveController::class, 'viewerMeta'])->whereUuid('docId')->name('archive.viewer_meta');
+    Route::get('/archive/preview/{versionId}', [ArchiveController::class, 'preview'])->whereUuid('versionId')->name('archive.preview');
+    Route::get('/archive/download/{versionId}', [ArchiveController::class, 'download'])->whereUuid('versionId')->name('archive.download');
     Route::post('/archive/upload', [ArchiveController::class, 'storeDirect'])->middleware(EnsureHasPermission::class.':archive.create')->name('archive.store');
     Route::post('/archive/{docId}/versions', [ArchiveController::class, 'uploadNewVersion'])->whereUuid('docId')->middleware(EnsureHasPermission::class.':archive.create')->name('archive.versions.store');
     Route::put('/archive/{docId}', [ArchiveController::class, 'updateMetadata'])->whereUuid('docId')->middleware(EnsureHasPermission::class.':archive.update')->name('archive.update_metadata');
@@ -194,6 +200,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     // إدارة الحسابات ومصفوفة الصلاحيات
     Route::get('/users', [UserController::class, 'index'])->middleware(EnsureHasPermission::class.':users.view|roles.view')->name('users.index');
+    Route::get('/users/matrix-search', [UserController::class, 'matrixSearch'])->middleware(EnsureHasPermission::class.':users.view|roles.view')->name('users.matrix_search');
     Route::post('/users', [UserController::class, 'store'])->middleware(EnsureHasPermission::class.':users.create')->name('users.store');
     Route::put('/users/{id}', [UserController::class, 'update'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.update');
     Route::post('/users/{id}/toggle', [UserController::class, 'toggleStatus'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.toggle');

@@ -279,6 +279,14 @@ class Employee extends Model
         return StaffConstants::approvalStatusLabel($this->approval_status ?? 'approved');
     }
 
+    /**
+     * قصر الاستعلام على الكوادر المعتمدة نهائياً فقط (يستثني pending / under_review / rejected).
+     */
+    public function scopeApprovedOnly(Builder $query): Builder
+    {
+        return $query->where('employees.approval_status', 'approved');
+    }
+
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
         if (! $user) {
@@ -297,6 +305,8 @@ class Employee extends Model
 
             if ($legacyDomain === 'dispatched') {
                 $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('qualifications', fn (Builder $q) => $q->whereNotNull('dispatch_decision_id'));
+            } elseif ($legacyDomain === 'contractor' && empty($user->allowed_staff_types)) {
+                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('hourlyContractor');
             } elseif (! in_array('all', $staffTypes, true)) {
                 $applyDomainFilter = fn (Builder $domQ) => $this->applyCategoryFilterToEloquent($domQ, $staffTypes);
             } else {
@@ -373,13 +383,7 @@ class Employee extends Model
                 $catQ->orWhere(function (Builder $aq) use ($retiredClause) {
                     $aq->where('employees.is_active_record', true)
                         ->whereNot($retiredClause)
-                        ->where(function (Builder $sub) {
-                            $sub->whereHas('academicStaff')
-                                ->orWhereHas('hourlyContractor', fn (Builder $hc) => $hc->where(function (Builder $h) {
-                                    $h->whereNull('job_classification')
-                                        ->orWhereNotIn('job_classification', ['إداري', 'فني', 'administrative', 'technical']);
-                                }));
-                        });
+                        ->whereHas('academicStaff');
                 });
             }
 
@@ -389,7 +393,7 @@ class Employee extends Model
                         ->whereNot($retiredClause)
                         ->where(function (Builder $sub) {
                             $sub->whereHas('administrativeStaff')
-                                ->orWhereHas('hourlyContractor', fn (Builder $hc) => $hc->whereIn('job_classification', ['إداري', 'فني', 'administrative', 'technical']));
+                                ->orWhereHas('hourlyContractor');
                         });
                 });
             }
@@ -398,16 +402,21 @@ class Employee extends Model
 
     public function isRetired(): bool
     {
-        $hasRetiredEmployment = $this->employmentRecords()
-            ->whereHas('employmentStatus', fn (Builder $q) => $q->where('status_code', 'RETIRED'))
-            ->exists();
+        $hasRetiredEmployment = $this->relationLoaded('employmentRecords')
+            ? $this->employmentRecords->contains(fn ($r) => $r->employmentStatus?->status_code === 'RETIRED')
+            : $this->employmentRecords()
+                ->whereHas('employmentStatus', fn (Builder $q) => $q->where('status_code', 'RETIRED'))
+                ->exists();
+
         if ($hasRetiredEmployment) {
             return true;
         }
 
-        return $this->payrollRecords()
-            ->whereHas('payrollStatus', fn (Builder $q) => $q->where('status_code', 'RETIREMENT_TERM'))
-            ->exists();
+        return $this->relationLoaded('payrollRecords')
+            ? $this->payrollRecords->contains(fn ($r) => $r->payrollStatus?->status_code === 'RETIREMENT_TERM')
+            : $this->payrollRecords()
+                ->whereHas('payrollStatus', fn (Builder $q) => $q->where('status_code', 'RETIREMENT_TERM'))
+                ->exists();
     }
 
     public function isAcademic(): bool

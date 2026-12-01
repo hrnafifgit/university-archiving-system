@@ -234,6 +234,66 @@ if (!window.__uasCoreBound) {
             if (btn) btn.disabled = false;
         }
     });
+
+    function resetSubmittedFormState(form) {
+        if (!(form instanceof HTMLFormElement)) return;
+        delete form.dataset.uasSubmitting;
+        const lockSelector = 'button[type="submit"], button:not([type]), input[type="submit"]';
+        form.querySelectorAll(lockSelector).forEach(function (btn) {
+            if (btn.dataset.uasLockedSubmit === '1') {
+                btn.disabled = false;
+                btn.classList.remove('opacity-70', 'cursor-wait');
+                delete btn.dataset.uasLockedSubmit;
+            }
+        });
+        const formId = form.getAttribute('id');
+        if (formId) {
+            document.querySelectorAll(`[form="${CSS.escape(formId)}"]`).forEach(function (btn) {
+                if (btn.dataset.uasLockedSubmit === '1') {
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-70', 'cursor-wait');
+                    delete btn.dataset.uasLockedSubmit;
+                }
+            });
+        }
+    }
+
+    window.addEventListener('pageshow', function () {
+        document.querySelectorAll('form[data-uas-submitting="1"]').forEach(resetSubmittedFormState);
+    });
+
+    document.addEventListener('submit', function (e) {
+        const form = e.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        if (e.defaultPrevented) return;
+        if (form.hasAttribute('data-alert-ajax') || form.hasAttribute('data-allow-multi-submit')) return;
+
+        const method = (form.getAttribute('method') || 'get').toLowerCase();
+        const target = (form.getAttribute('target') || '').toLowerCase();
+        if (method === 'get' || target === '_blank') return;
+
+        if (form.dataset.uasSubmitting === '1') {
+            e.preventDefault();
+            return;
+        }
+
+        form.dataset.uasSubmitting = '1';
+
+        const lockButton = function (btn) {
+            if (!btn || btn.disabled) return;
+            btn.dataset.uasLockedSubmit = '1';
+            btn.disabled = true;
+            btn.classList.add('opacity-70', 'cursor-wait');
+        };
+
+        window.setTimeout(function () {
+            form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]').forEach(lockButton);
+            const formId = form.getAttribute('id');
+            if (formId) {
+                document.querySelectorAll(`[form="${CSS.escape(formId)}"]`).forEach(lockButton);
+            }
+        }, 0);
+    });
 }
 
 // ============================================================================

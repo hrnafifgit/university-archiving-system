@@ -136,6 +136,81 @@ class CareerProgressionService
     }
 
     /**
+     * Validate compatibility between academic rank and qualification level.
+     * Prevents illogical combinations such as Doctorate holders appointed as Teaching Assistants (معيد)
+     * or Bachelor holders appointed as Assistant Professors/Professors.
+     *
+     * @param AcademicRank|string $rank
+     * @param QualificationLevel|int|string|null $qualificationLevel
+     * @return string|null Error message if incompatible, null if valid.
+     */
+    public function validateRankQualificationCompatibility(
+        AcademicRank|string $rank,
+        QualificationLevel|int|string|null $qualificationLevel
+    ): ?string {
+        if (! $qualificationLevel) {
+            return null;
+        }
+
+        $academicRank = $rank instanceof AcademicRank
+            ? $rank
+            : AcademicRank::find($rank);
+
+        if (! $academicRank) {
+            return null;
+        }
+
+        $qualLevel = $qualificationLevel instanceof QualificationLevel
+            ? $qualificationLevel
+            : QualificationLevel::find($qualificationLevel);
+
+        if (! $qualLevel) {
+            return null;
+        }
+
+        $rankCode = strtoupper(trim((string) $academicRank->rank_code));
+        $levelCode = strtoupper(trim((string) $qualLevel->level_code));
+        $levelOrder = (int) $qualLevel->level_order;
+        $rankName = $academicRank->rank_name_ar ?: $rankCode;
+        $qualName = $qualLevel->level_name_ar ?: $levelCode;
+
+        $isDoctorate = in_array($levelCode, ['DOCTORATE', 'PROF_DOCTORATE', 'BOARD', 'PHD'], true) || $levelOrder >= 9;
+        $isMaster = $levelCode === 'MASTER' || $levelOrder === 8;
+        $isBachelor = $levelCode === 'BACHELOR' || $levelOrder === 6;
+        $isBelowBachelor = $levelOrder < 6;
+
+        if ($isBelowBachelor) {
+            return "لا يمكن تسجيل الكادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل المحدد: {$qualName}).";
+        }
+
+        if ($isDoctorate) {
+            if ($rankCode === 'TEACHING_ASST') {
+                return "تضارب غير منطقي في البيانات: لا يمكن تعيين حامل مؤهل ({$qualName}) برتبة (معيد)؛ رتبة معيد مخصصة لحملة البكالوريوس، والرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.";
+            }
+            if ($rankCode === 'LECTURER') {
+                return "تضارب في البيانات: لا يمكن تعيين حامل مؤهل ({$qualName}) برتبة (مدرس)؛ الرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.";
+            }
+        }
+
+        if ($isBachelor) {
+            if (in_array($rankCode, ['PROF', 'ASSOC_PROF', 'ASST_PROF'], true)) {
+                return "تضارب في المؤهل والرتبة: لا يمكن منح رتبة ({$rankName}) لحامل مؤهل البكالوريوس؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه والتدرج العلمي.";
+            }
+            if ($rankCode === 'LECTURER') {
+                return "تضارب في المؤهل والرتبة: رتبة (مدرس) تشترط الحصول على درجة الماجستير على الأقل، والمؤهل الحالي هو ({$qualName}).";
+            }
+        }
+
+        if ($isMaster) {
+            if (in_array($rankCode, ['PROF', 'ASSOC_PROF', 'ASST_PROF'], true)) {
+                return "تضارب في المؤهل والرتبة: لا يمكن منح رتبة ({$rankName}) لحامل مؤهل الماجستير؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه.";
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Validate administrative grade assignment (no duplicate, no demotion for G-codes, chronological start).
      */
     public function validateAdminGradeAssignment(

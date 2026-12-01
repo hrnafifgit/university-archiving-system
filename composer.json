@@ -45,6 +45,11 @@
             "Composer\\Config::disableProcessTimeout",
             "@php artisan dev"
         ],
+        "serve:fast": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php artisan view:cache",
+            "@php -d opcache.enable_cli=1 -d opcache.memory_consumption=128 -d opcache.max_accelerated_files=10000 -S 127.0.0.1:8000 -t public"
+        ],
         "test": [
             "@php artisan config:clear --ansi @no_additional_args",
             "@php artisan test"

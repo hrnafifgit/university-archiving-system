@@ -107,15 +107,6 @@
                 <i class="fa-solid fa-print text-xs"></i> <span class="hidden 2xl:inline">طباعة</span>
             </button>
             @endif
-
-            @if(in_array('employees.create', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
-            <a href="{{ route('employees.import.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-2 py-1.5 rounded-md text-xs transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap" title="استيراد Excel">
-                <i class="fa-solid fa-file-import text-xs"></i> <span class="hidden xl:inline">استيراد</span>
-            </a>
-            <a href="{{ route('employees.create') }}" class="bg-primary hover:bg-primary-dark text-white font-bold px-2.5 py-1.5 rounded-md text-xs transition flex items-center gap-1 shadow-xs cursor-pointer shrink-0 whitespace-nowrap">
-                <i class="fa-solid fa-plus text-xs"></i> <span>إضافة كادر</span>
-            </a>
-            @endif
         </div>
 
     </div>

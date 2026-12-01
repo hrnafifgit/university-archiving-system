@@ -32,4 +32,4 @@
         </div>
     </body>
 </html>
-<?php /**PATH E:\archive\university-archiving-system\uas_backend\vendor\laravel\framework\src\Illuminate\Foundation\Exceptions\views/minimal.blade.php ENDPATH**/ ?>
+<?php /**PATH E:\archive\university-archiving-system\uas_backend\vendor\laravel\framework\src\Illuminate\Foundation\Exceptions\views\minimal.blade.php ENDPATH**/ ?>

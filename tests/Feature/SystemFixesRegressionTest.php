@@ -16,7 +16,7 @@ class SystemFixesRegressionTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function test_hr_and_academic_managers_have_university_approval_levels_and_contractor_routes_to_academic_affairs(): void
+    public function test_hr_and_academic_managers_have_university_approval_levels_and_contractor_routes_to_hr(): void
     {
         $org = $this->createOrgHierarchy();
         $suffix = Str::upper(Str::random(4));
@@ -29,7 +29,7 @@ class SystemFixesRegressionTest extends TestCase
         $this->assertSame(['dept', 'faculty', 'university'], WorkflowService::allowedApprovalLevels($acadManager));
         $this->assertSame([], WorkflowService::allowedApprovalLevels($leadership));
 
-        // 1. متعاقد يُنشأ بحالة pending يُحال إلى academic_affairs ويمكن لمدير الشؤون الأكاديمية اعتماده
+        // 1. متعاقد يُنشأ بحالة pending يُحال إلى hr ويمكن لمدير الموارد البشرية اعتماده، بينما يُرفض من الشؤون الأكاديمية
         $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $this->actingAsAppUser($facultyAdmin);
 
@@ -43,13 +43,20 @@ class SystemFixesRegressionTest extends TestCase
 
         $contractor = Employee::where('full_name_ar', 'أ. متعاقد اعتماد '.$suffix)->firstOrFail();
         $cr = $contractor->changeRequests()->where('request_type', 'accreditation')->firstOrFail();
-        $this->assertSame('academic_affairs', $cr->competent_authority);
+        $this->assertSame('hr', $cr->competent_authority);
 
         $this->actingAsAppUser($acadManager);
         $this->post(route('change_requests.process', $cr->request_id), [
             'action' => 'approved',
             'approval_level' => 'university',
-            'notes' => 'تأكيد ومراجعة المتعاقد من الشؤون الأكاديمية',
+            'notes' => 'محاولة اعتماد متعاقد من الشؤون الأكاديمية',
+        ])->assertRedirect()->assertSessionHas('error');
+
+        $this->actingAsAppUser($hrManager);
+        $this->post(route('change_requests.process', $cr->request_id), [
+            'action' => 'approved',
+            'approval_level' => 'university',
+            'notes' => 'تأكيد ومراجعة المتعاقد من الموارد البشرية',
         ])->assertRedirect()->assertSessionHas('success');
 
         $this->assertSame('in_review', $cr->fresh()->status);
@@ -87,15 +94,25 @@ class SystemFixesRegressionTest extends TestCase
         $this->assertSame(0, $acadAndContract['adminCount']);
         $this->assertSame(1, $acadAndContract['contractCount']);
 
-        $adminOnly = $stats->getDashboardMetrics([
+        $academicOnly = $stats->getDashboardMetrics([
+            'scope_unit_ids' => $scopeUnitIds,
+            'data_domain' => 'academic',
+        ], true);
+
+        $this->assertSame(1, $academicOnly['totalEmployees']);
+        $this->assertSame(1, $academicOnly['academicCount']);
+        $this->assertSame(0, $academicOnly['adminCount']);
+        $this->assertSame(0, $academicOnly['contractCount']);
+
+        $adminAndHourly = $stats->getDashboardMetrics([
             'scope_unit_ids' => $scopeUnitIds,
             'data_domain' => 'administrative',
         ], true);
 
-        $this->assertSame(1, $adminOnly['totalEmployees']);
-        $this->assertSame(0, $adminOnly['academicCount']);
-        $this->assertSame(1, $adminOnly['adminCount']);
-        $this->assertSame(0, $adminOnly['contractCount']);
+        $this->assertSame(2, $adminAndHourly['totalEmployees']);
+        $this->assertSame(0, $adminAndHourly['academicCount']);
+        $this->assertSame(1, $adminAndHourly['adminCount']);
+        $this->assertSame(1, $adminAndHourly['contractCount']);
     }
 
     public function test_collective_decision_without_primary_employee_enforces_scope_and_triggers_alert(): void

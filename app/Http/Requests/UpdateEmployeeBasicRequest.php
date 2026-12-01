@@ -24,7 +24,7 @@ class UpdateEmployeeBasicRequest extends FormRequest
             'phone_number' => 'nullable|string|max:40',
             'address' => 'nullable|string|max:255',
             'email' => 'nullable|email|max:180',
-            'date_of_birth' => 'nullable|date',
+            'date_of_birth' => 'nullable|date|before:today',
             'place_of_birth' => 'nullable|string|max:180',
             'first_appointment_date' => 'nullable|date',
             'initial_appointing_entity' => 'nullable|string|max:220',
@@ -32,6 +32,35 @@ class UpdateEmployeeBasicRequest extends FormRequest
             'appointment_qual_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
             'notes' => 'nullable|string|max:2000',
             'photo_file' => ['nullable', 'image', 'max:10240', new ValidFileSignature(['jpg', 'jpeg', 'png'])],
+        ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $dob = $this->input('date_of_birth');
+            $appDate = $this->input('first_appointment_date');
+
+            if ($dob && $appDate) {
+                try {
+                    $cDob = \Carbon\Carbon::parse($dob);
+                    $cApp = \Carbon\Carbon::parse($appDate);
+
+                    if ($cApp->lte($cDob)) {
+                        $validator->errors()->add('first_appointment_date', "تاريخ التعيين الأول ({$appDate}) لا يمكن أن يكون مساوياً أو سابقاً لتاريخ الميلاد ({$dob}).");
+                    } elseif ($cDob->diffInYears($cApp) < 18) {
+                        $validator->errors()->add('first_appointment_date', 'العمر عند التعيين الأول غير منطقي (أقل من 18 عاماً)؛ يرجى مراجعة تاريخ الميلاد وتاريخ التعيين.');
+                    }
+                } catch (\Throwable) {
+                }
+            }
+        });
+    }
+
+    public function messages(): array
+    {
+        return [
+            'date_of_birth.before' => 'تاريخ الميلاد يجب أن يكون تاريخاً سابقاً لتاريخ اليوم.',
         ];
     }
 }

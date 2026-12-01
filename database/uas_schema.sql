@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict o2aFCHGtRYL3vyk1We1e0fEKDBreRZ5eFdLYLEwdTQ9d8evOaHicVSYx6tAGGKC
+\restrict 5JlUbrKcnkMuMgykdJ3uQAySDM3xf2KYi9mqIncpqitxJPtl6jcXCvbj79Upzy0
 
 -- Dumped from database version 18.7
 -- Dumped by pg_dump version 18.7
@@ -18,6 +18,20 @@ SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
+
+--
+-- Name: public; Type: SCHEMA; Schema: -; Owner: -
+--
+
+-- *not* creating schema, since initdb creates it
+
+
+--
+-- Name: SCHEMA public; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON SCHEMA public IS '';
+
 
 --
 -- Name: pg_trgm; Type: EXTENSION; Schema: -; Owner: -
@@ -70,6 +84,41 @@ CREATE FUNCTION public.fn_enforce_total_isa_employee() RETURNS trigger
                 RETURN NULL;
             END;
             $$;
+
+
+--
+-- Name: fn_sync_hourly_contractor_to_contracts(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_sync_hourly_contractor_to_contracts() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        IF NEW.contract_start_date IS NOT NULL THEN
+            IF EXISTS (
+                SELECT 1 FROM contractor_contracts
+                WHERE employee_id = NEW.employee_id
+                  AND contract_start_date = NEW.contract_start_date
+            ) THEN
+                UPDATE contractor_contracts
+                SET contract_end_date = NEW.contract_end_date,
+                    weekly_hours = NEW.weekly_hours,
+                    updated_at = NOW()
+                WHERE employee_id = NEW.employee_id
+                  AND contract_start_date = NEW.contract_start_date;
+            ELSE
+                INSERT INTO contractor_contracts (
+                    contract_id, employee_id, wage_system, weekly_hours,
+                    contract_start_date, contract_end_date, created_at, updated_at
+                ) VALUES (
+                    gen_random_uuid(), NEW.employee_id, 'hourly', NEW.weekly_hours,
+                    NEW.contract_start_date, NEW.contract_end_date, NOW(), NOW()
+                );
+            END IF;
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
 
 
 --
@@ -199,6 +248,22 @@ CREATE TABLE public.academic_staff (
 
 
 --
+-- Name: administrative_grade_histories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.administrative_grade_histories (
+    admin_grade_history_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    job_grade_id uuid NOT NULL,
+    start_date date NOT NULL,
+    end_date date,
+    is_current boolean DEFAULT true NOT NULL,
+    created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: administrative_staff; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -237,7 +302,10 @@ CREATE TABLE public.app_permissions (
     permission_code character varying(120) NOT NULL,
     screen_name character varying(120),
     operation_name character varying(120),
-    description text
+    description text,
+    screen_key character varying(60),
+    action_key character varying(30),
+    sort_order smallint DEFAULT '0'::smallint NOT NULL
 );
 
 
@@ -249,7 +317,9 @@ CREATE TABLE public.app_roles (
     role_id uuid DEFAULT gen_random_uuid() NOT NULL,
     role_code character varying(50) NOT NULL,
     role_name character varying(100) NOT NULL,
-    description text
+    description text,
+    default_scope_level character varying(20),
+    allowed_staff_types json
 );
 
 
@@ -267,7 +337,9 @@ CREATE TABLE public.app_users (
     scope_unit_id uuid,
     last_login_at timestamp(0) with time zone,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    data_domain character varying(30) DEFAULT 'all'::character varying NOT NULL,
+    allowed_staff_types json
 );
 
 
@@ -362,7 +434,29 @@ CREATE TABLE public.change_requests (
     rejection_reason text,
     notes text,
     submitted_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    resolved_at timestamp(0) with time zone
+    resolved_at timestamp(0) with time zone,
+    request_type character varying(40) DEFAULT 'modification'::character varying NOT NULL,
+    competent_authority character varying(40),
+    request_channel character varying(30) DEFAULT 'web_portal'::character varying NOT NULL
+);
+
+
+--
+-- Name: contractor_contracts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contractor_contracts (
+    contract_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    employee_id uuid NOT NULL,
+    contract_number character varying(60),
+    wage_system character varying(20) DEFAULT 'hourly'::character varying NOT NULL,
+    approved_wage numeric(12,2),
+    weekly_hours smallint,
+    contract_start_date date NOT NULL,
+    contract_end_date date,
+    notes text,
+    created_at timestamp(0) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(0) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -479,7 +573,18 @@ CREATE TABLE public.documents (
     document_date date,
     is_confidential boolean DEFAULT false NOT NULL,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    contract_id uuid
+);
+
+
+--
+-- Name: employee_decision_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_decision_members (
+    employee_id uuid NOT NULL,
+    decision_id uuid NOT NULL
 );
 
 
@@ -489,7 +594,7 @@ CREATE TABLE public.documents (
 
 CREATE TABLE public.employee_decisions (
     decision_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    employee_id uuid NOT NULL,
+    employee_id uuid,
     decision_type_id smallint NOT NULL,
     decision_number character varying(100),
     issue_date date,
@@ -497,7 +602,10 @@ CREATE TABLE public.employee_decisions (
     effective_end_date date,
     is_valid boolean DEFAULT true NOT NULL,
     notes text,
-    created_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    annual_number character varying(60),
+    decision_year smallint,
+    statement text
 );
 
 
@@ -535,7 +643,9 @@ CREATE TABLE public.employee_qualifications (
     is_highest_qualification boolean DEFAULT false NOT NULL,
     verification_status character varying(30) DEFAULT 'unknown'::character varying NOT NULL,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    study_mode character varying(30),
+    dispatch_decision_id uuid
 );
 
 
@@ -559,7 +669,10 @@ CREATE TABLE public.employees (
     notes text,
     is_active_record boolean DEFAULT true NOT NULL,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    address character varying(255),
+    email character varying(180),
+    approval_status character varying(30) DEFAULT 'approved'::character varying NOT NULL
 );
 
 
@@ -573,7 +686,6 @@ CREATE TABLE public.employment_records (
     employment_status_id smallint,
     job_position_id smallint,
     job_title_id uuid,
-    job_grade_id uuid,
     start_date date NOT NULL,
     end_date date,
     is_primary boolean DEFAULT true NOT NULL,
@@ -656,11 +768,13 @@ ALTER SEQUENCE public.failed_jobs_id_seq OWNED BY public.failed_jobs.id;
 
 CREATE TABLE public.hourly_contractors (
     employee_id uuid NOT NULL,
-    contract_start_date date NOT NULL,
+    contract_start_date date,
     contract_end_date date,
     weekly_hours smallint,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    first_contract_date date,
+    job_classification character varying(30)
 );
 
 
@@ -1050,18 +1164,19 @@ CREATE VIEW public.v_employee_current_primary_employment AS
             WHEN (hrc.employee_id IS NOT NULL) THEN 'متعاقد بالساعة'::text
             ELSE 'غير محدد'::text
         END AS computed_staff_type
-   FROM ((((((((((((((public.employees e
+   FROM (((((((((((((((public.employees e
      LEFT JOIN public.employee_organizational_units eou ON (((eou.employee_id = e.employee_id) AND (eou.is_primary_unit = true) AND (eou.end_date IS NULL))))
      LEFT JOIN public.organizational_units ou ON ((ou.organizational_unit_id = eou.organizational_unit_id)))
      LEFT JOIN public.employment_records er ON (((er.employee_id = e.employee_id) AND (er.is_primary = true) AND (er.end_date IS NULL))))
      LEFT JOIN public.employment_statuses es ON ((es.employment_status_id = er.employment_status_id)))
      LEFT JOIN public.job_positions jp ON ((jp.job_position_id = er.job_position_id)))
      LEFT JOIN public.job_titles jt ON ((jt.job_title_id = er.job_title_id)))
-     LEFT JOIN public.job_grades jg ON ((jg.job_grade_id = er.job_grade_id)))
      LEFT JOIN public.academic_staff acs ON ((acs.employee_id = e.employee_id)))
      LEFT JOIN public.academic_rank_histories arh ON (((arh.employee_id = acs.employee_id) AND (arh.is_current = true) AND (arh.end_date IS NULL))))
      LEFT JOIN public.academic_ranks ar ON ((ar.academic_rank_id = arh.academic_rank_id)))
      LEFT JOIN public.administrative_staff adm ON ((adm.employee_id = e.employee_id)))
+     LEFT JOIN public.administrative_grade_histories agh ON (((agh.employee_id = adm.employee_id) AND (agh.is_current = true) AND (agh.end_date IS NULL))))
+     LEFT JOIN public.job_grades jg ON ((jg.job_grade_id = agh.job_grade_id)))
      LEFT JOIN public.hourly_contractors hrc ON ((hrc.employee_id = e.employee_id)))
      LEFT JOIN LATERAL ( SELECT pr.payroll_id,
             pr.employee_id,
@@ -1197,6 +1312,14 @@ ALTER TABLE ONLY public.academic_staff
 
 
 --
+-- Name: administrative_grade_histories administrative_grade_histories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.administrative_grade_histories
+    ADD CONSTRAINT administrative_grade_histories_pkey PRIMARY KEY (admin_grade_history_id);
+
+
+--
 -- Name: administrative_staff administrative_staff_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1317,6 +1440,14 @@ ALTER TABLE ONLY public.change_requests
 
 
 --
+-- Name: contractor_contracts contractor_contracts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contractor_contracts
+    ADD CONSTRAINT contractor_contracts_pkey PRIMARY KEY (contract_id);
+
+
+--
 -- Name: countries countries_iso_code_unique; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1410,6 +1541,14 @@ ALTER TABLE ONLY public.document_versions
 
 ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_pkey PRIMARY KEY (document_id);
+
+
+--
+-- Name: employee_decision_members employee_decision_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_decision_members
+    ADD CONSTRAINT employee_decision_members_pkey PRIMARY KEY (employee_id, decision_id);
 
 
 --
@@ -1763,6 +1902,20 @@ CREATE INDEX api_tokens_user_id_index ON public.api_tokens USING btree (user_id)
 
 
 --
+-- Name: app_permissions_action_key_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX app_permissions_action_key_index ON public.app_permissions USING btree (action_key);
+
+
+--
+-- Name: app_permissions_screen_key_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX app_permissions_screen_key_index ON public.app_permissions USING btree (screen_key);
+
+
+--
 -- Name: cache_expiration_index; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1774,6 +1927,13 @@ CREATE INDEX cache_expiration_index ON public.cache USING btree (expiration);
 --
 
 CREATE INDEX cache_locks_expiration_index ON public.cache_locks USING btree (expiration);
+
+
+--
+-- Name: employees_approval_status_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX employees_approval_status_index ON public.employees USING btree (approval_status);
 
 
 --
@@ -1854,6 +2014,13 @@ CREATE INDEX idx_org_units_name_norm_trgm ON public.organizational_units USING g
 
 
 --
+-- Name: ix_admin_grade_hist_emp; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_admin_grade_hist_emp ON public.administrative_grade_histories USING btree (employee_id, start_date DESC);
+
+
+--
 -- Name: ix_approvals_request; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1889,6 +2056,27 @@ CREATE INDEX ix_change_requests_status ON public.change_requests USING btree (st
 
 
 --
+-- Name: ix_change_requests_type_auth; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_change_requests_type_auth ON public.change_requests USING btree (request_type, competent_authority);
+
+
+--
+-- Name: ix_contractor_contracts_emp_start; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_contractor_contracts_emp_start ON public.contractor_contracts USING btree (employee_id, contract_start_date);
+
+
+--
+-- Name: ix_contractor_contracts_end_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_contractor_contracts_end_date ON public.contractor_contracts USING btree (contract_end_date);
+
+
+--
 -- Name: ix_decisions_emp; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1921,6 +2109,13 @@ CREATE INDEX ix_docs_emp ON public.documents USING btree (employee_id);
 --
 
 CREATE INDEX ix_docs_type ON public.documents USING btree (document_type_id);
+
+
+--
+-- Name: ix_documents_contract; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_documents_contract ON public.documents USING btree (contract_id);
 
 
 --
@@ -2022,6 +2217,13 @@ CREATE UNIQUE INDEX uq_current_academic_rank ON public.academic_rank_histories U
 
 
 --
+-- Name: uq_current_admin_grade; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_current_admin_grade ON public.administrative_grade_histories USING btree (employee_id) WHERE ((is_current = true) AND (end_date IS NULL));
+
+
+--
 -- Name: uq_current_primary_employment; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2078,6 +2280,13 @@ CREATE TRIGGER trg_audit_academic_rank_histories AFTER INSERT OR DELETE OR UPDAT
 
 
 --
+-- Name: administrative_grade_histories trg_audit_administrative_grade_histories; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_administrative_grade_histories AFTER INSERT OR DELETE OR UPDATE ON public.administrative_grade_histories FOR EACH ROW EXECUTE FUNCTION public.fn_uas_audit_trigger('admin_grade_history_id');
+
+
+--
 -- Name: app_users trg_audit_app_users; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2092,10 +2301,24 @@ CREATE TRIGGER trg_audit_change_requests AFTER INSERT OR DELETE OR UPDATE ON pub
 
 
 --
+-- Name: contractor_contracts trg_audit_contractor_contracts; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_contractor_contracts AFTER INSERT OR DELETE OR UPDATE ON public.contractor_contracts FOR EACH ROW EXECUTE FUNCTION public.fn_uas_audit_trigger('contract_id');
+
+
+--
 -- Name: documents trg_audit_documents; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER trg_audit_documents AFTER INSERT OR DELETE OR UPDATE ON public.documents FOR EACH ROW EXECUTE FUNCTION public.fn_uas_audit_trigger('document_id');
+
+
+--
+-- Name: employee_decision_members trg_audit_employee_decision_members; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_employee_decision_members AFTER INSERT OR DELETE OR UPDATE ON public.employee_decision_members FOR EACH ROW EXECUTE FUNCTION public.fn_uas_audit_trigger('decision_id');
 
 
 --
@@ -2155,6 +2378,13 @@ CREATE CONSTRAINT TRIGGER trg_hourly_contractors_total_isa AFTER DELETE ON publi
 
 
 --
+-- Name: hourly_contractors trg_sync_hourly_contractor_to_contracts; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_sync_hourly_contractor_to_contracts AFTER INSERT OR UPDATE OF contract_start_date, contract_end_date, weekly_hours ON public.hourly_contractors FOR EACH ROW EXECUTE FUNCTION public.fn_sync_hourly_contractor_to_contracts();
+
+
+--
 -- Name: academic_rank_histories academic_rank_histories_academic_rank_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2176,6 +2406,22 @@ ALTER TABLE ONLY public.academic_rank_histories
 
 ALTER TABLE ONLY public.academic_staff
     ADD CONSTRAINT academic_staff_employee_id_foreign FOREIGN KEY (employee_id) REFERENCES public.employees(employee_id) ON DELETE CASCADE;
+
+
+--
+-- Name: administrative_grade_histories administrative_grade_histories_employee_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.administrative_grade_histories
+    ADD CONSTRAINT administrative_grade_histories_employee_id_foreign FOREIGN KEY (employee_id) REFERENCES public.administrative_staff(employee_id) ON DELETE CASCADE;
+
+
+--
+-- Name: administrative_grade_histories administrative_grade_histories_job_grade_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.administrative_grade_histories
+    ADD CONSTRAINT administrative_grade_histories_job_grade_id_foreign FOREIGN KEY (job_grade_id) REFERENCES public.job_grades(job_grade_id) ON DELETE RESTRICT;
 
 
 --
@@ -2251,11 +2497,27 @@ ALTER TABLE ONLY public.change_requests
 
 
 --
+-- Name: contractor_contracts contractor_contracts_employee_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contractor_contracts
+    ADD CONSTRAINT contractor_contracts_employee_id_foreign FOREIGN KEY (employee_id) REFERENCES public.hourly_contractors(employee_id) ON DELETE CASCADE;
+
+
+--
 -- Name: document_versions document_versions_document_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.document_versions
     ADD CONSTRAINT document_versions_document_id_foreign FOREIGN KEY (document_id) REFERENCES public.documents(document_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: documents documents_contract_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.documents
+    ADD CONSTRAINT documents_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES public.contractor_contracts(contract_id) ON DELETE SET NULL;
 
 
 --
@@ -2288,6 +2550,22 @@ ALTER TABLE ONLY public.documents
 
 ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_qualification_id_foreign FOREIGN KEY (qualification_id) REFERENCES public.employee_qualifications(qualification_id) ON DELETE SET NULL;
+
+
+--
+-- Name: employee_decision_members employee_decision_members_decision_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_decision_members
+    ADD CONSTRAINT employee_decision_members_decision_id_foreign FOREIGN KEY (decision_id) REFERENCES public.employee_decisions(decision_id) ON DELETE CASCADE;
+
+
+--
+-- Name: employee_decision_members employee_decision_members_employee_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_decision_members
+    ADD CONSTRAINT employee_decision_members_employee_id_foreign FOREIGN KEY (employee_id) REFERENCES public.employees(employee_id) ON DELETE CASCADE;
 
 
 --
@@ -2328,6 +2606,14 @@ ALTER TABLE ONLY public.employee_organizational_units
 
 ALTER TABLE ONLY public.employee_qualifications
     ADD CONSTRAINT employee_qualifications_country_id_foreign FOREIGN KEY (country_id) REFERENCES public.countries(country_id) ON DELETE SET NULL;
+
+
+--
+-- Name: employee_qualifications employee_qualifications_dispatch_decision_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_qualifications
+    ADD CONSTRAINT employee_qualifications_dispatch_decision_id_foreign FOREIGN KEY (dispatch_decision_id) REFERENCES public.employee_decisions(decision_id) ON DELETE SET NULL;
 
 
 --
@@ -2392,14 +2678,6 @@ ALTER TABLE ONLY public.employment_records
 
 ALTER TABLE ONLY public.employment_records
     ADD CONSTRAINT employment_records_employment_status_id_foreign FOREIGN KEY (employment_status_id) REFERENCES public.employment_statuses(employment_status_id) ON DELETE SET NULL;
-
-
---
--- Name: employment_records employment_records_job_grade_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.employment_records
-    ADD CONSTRAINT employment_records_job_grade_id_foreign FOREIGN KEY (job_grade_id) REFERENCES public.job_grades(job_grade_id) ON DELETE SET NULL;
 
 
 --
@@ -2534,5 +2812,5 @@ ALTER TABLE ONLY public.user_roles
 -- PostgreSQL database dump complete
 --
 
-\unrestrict o2aFCHGtRYL3vyk1We1e0fEKDBreRZ5eFdLYLEwdTQ9d8evOaHicVSYx6tAGGKC
+\unrestrict 5JlUbrKcnkMuMgykdJ3uQAySDM3xf2KYi9mqIncpqitxJPtl6jcXCvbj79Upzy0
 

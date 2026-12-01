@@ -57,11 +57,6 @@ class DecisionController extends Controller
         $decisions = $decisionsQuery->orderByDesc('issue_date')->paginate(15)->withQueryString();
 
         $decisionTypes = ReferenceCacheService::decisionTypes();
-        $employees = Employee::visibleTo($user)
-            ->where('is_active_record', true)
-            ->orderBy('full_name_ar')
-            ->limit(1000)
-            ->get(['employee_id', 'full_name_ar', 'employee_number']);
 
         $currentYear = (int) date('Y');
         $availableYears = EmployeeDecision::whereNotNull('decision_year')
@@ -78,8 +73,21 @@ class DecisionController extends Controller
         return view('decisions.index', compact(
             'decisions',
             'decisionTypes',
-            'employees',
             'availableYears',
+            'suggestedAnnualNumber'
+        ));
+    }
+
+    /**
+     * واجهة مستقلة لإصدار قرار إداري رسمي.
+     */
+    public function create(Request $request)
+    {
+        $decisionTypes = ReferenceCacheService::decisionTypes();
+        $suggestedAnnualNumber = EmployeeDecision::generateNextNumber((int) date('Y'))['decision_number'];
+
+        return view('decisions.create', compact(
+            'decisionTypes',
             'suggestedAnnualNumber'
         ));
     }
@@ -124,7 +132,12 @@ class DecisionController extends Controller
             ]);
         }
 
-        $generated = EmployeeDecision::generateNextNumber();
+        $generated = EmployeeDecision::resolveNumbering(
+            $validated['decision_number'] ?? null,
+            $validated['annual_number'] ?? null,
+            isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
+            $validated['issue_date'] ?? null
+        );
 
         $decision = EmployeeDecision::create([
             'employee_id' => $employee?->employee_id,

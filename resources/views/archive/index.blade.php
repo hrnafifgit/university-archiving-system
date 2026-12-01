@@ -12,11 +12,18 @@
 @endphp
 <div id="archive-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 transition-opacity duration-150">
 
-    @include('archive.partials._tabs_bar', ['activeArchiveTab' => 'index', 'totalDocsCount' => $totalDocsCount, 'totalVersionsCount' => $totalVersionsCount, 'documentTypes' => $documentTypes])
+    @include('archive.partials._tabs_bar', ['activeArchiveTab' => 'index', 'totalDocsCount' => $totalDocsCount, 'totalVersionsCount' => $totalVersionsCount, 'documentTypes' => $documentTypes, 'faculties' => $faculties, 'isGlobalPrivileged' => $isGlobalPrivileged])
 
-    <!-- 2. جدول وثائق الأرشيف (بطاقات واضحة للهاتف + جدول مكتبي للديسكتوب) -->
-    <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
-        
+    <!-- 2. تقسيم ثلاثي مطابق لواجهة الهيكل: تصنيفات الأرشيف يميناً + جدول الوثائق وسطاً + ملخص وتقارير يساراً -->
+    <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-1.5 lg:overflow-hidden">
+        @include('archive.partials._sidebar')
+
+        <div class="flex-1 min-w-0 min-h-0 w-full flex flex-col lg:flex-row gap-1.5 lg:h-full lg:overflow-hidden">
+            @if(! ($isListMode ?? false))
+                @include('archive.partials._folder_tree')
+            @else
+            <div class="flex-1 min-w-0 bg-white border border-slate-200 flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
+
         <!-- بطاقات الهاتف لوثائق الأرشيف -->
         <div class="md:hidden divide-y divide-slate-200">
             @forelse($documents as $index => $doc)
@@ -93,7 +100,7 @@
                             </button>
                         @endif
                         <button type="button" data-doc='@json($doc)' onclick="openVersionsModal(this)" class="px-2.5 py-1.5 bg-white text-slate-700 border border-slate-300 rounded font-bold font-mono inline-flex items-center gap-1 cursor-pointer">
-                            <i class="fa-solid fa-layer-group text-slate-500 text-[10px]"></i> v{{ $doc->versions->count() }}
+                            <i class="fa-solid fa-layer-group text-slate-500 text-[10px]"></i> v{{ $doc->versions_count ?? 0 }}
                         </button>
                         @if($canDeleteArchive)
                             <form method="POST" action="{{ route('archive.destroy', $doc->document_id) }}" onsubmit="return confirm('تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟')" class="inline">
@@ -111,8 +118,8 @@
             @endforelse
         </div>
 
-        <div id="archive-scroll-container" class="hidden md:block flex-1 overflow-x-hidden overflow-y-auto min-h-0 relative">
-            <table class="w-full table-fixed text-right text-xs border-collapse">
+        <div id="archive-scroll-container" class="hidden md:block flex-1 overflow-x-auto overflow-y-auto min-h-0 relative">
+            <table class="w-full min-w-[680px] table-fixed text-right text-xs border-collapse">
                 <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
                     <tr>
                         <th class="py-2.5 px-2 w-9 text-center font-mono text-slate-500 font-bold">#</th>
@@ -220,7 +227,7 @@
                                     @endif
                                     <button type="button" data-doc='@json($doc)' onclick="openVersionsModal(this)"
                                             class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-600 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
-                                            title="عرض وإدارة إصدارات الوثيقة ({{ $doc->versions->count() }})">
+                                            title="عرض وإدارة إصدارات الوثيقة ({{ $doc->versions_count ?? 0 }})">
                                         <i class="fa-solid fa-layer-group"></i>
                                     </button>
                                     @if($canDeleteArchive)
@@ -246,12 +253,29 @@
             </table>
         </div>
 
-        <!-- مؤشر التمرير الهادئ (رمز ^ معكوس / v) للدلالة على توفر بيانات إضافية للتمرير -->
-        <button type="button" id="scroll-down-indicator" onclick="scrollArchiveDown()" 
-                class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 transition-all duration-300 bg-white/95 hover:bg-white text-slate-600 hover:text-primary border border-slate-200/90 rounded-full w-8 h-8 shadow-sm flex items-center justify-center cursor-pointer select-none"
-                title="توجد وثائق إضافية (انقر أو مرر للتمرير لأسفل)">
-            <i class="fa-solid fa-chevron-down text-primary text-[11px] animate-subtle-bounce"></i>
-        </button>
+        @if($documents->hasPages())
+            <div class="px-3 py-1.5 border-t border-slate-100 bg-white flex items-center justify-between gap-2 text-[11px] shrink-0 select-none">
+                <span class="text-slate-500 font-mono">
+                    صفحة <strong class="text-slate-800">{{ $documents->currentPage() }}</strong> من <strong class="text-slate-800">{{ $documents->lastPage() }}</strong>
+                </span>
+                <div class="flex items-center gap-1.5">
+                    @if($documents->onFirstPage())
+                        <span class="px-2.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed">السابق</span>
+                    @else
+                        <a href="{{ $documents->previousPageUrl() }}" class="px-2.5 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold transition">السابق</a>
+                    @endif
+                    @if($documents->hasMorePages())
+                        <a href="{{ $documents->nextPageUrl() }}" class="px-2.5 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold transition">التالي</a>
+                    @else
+                        <span class="px-2.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed">التالي</span>
+                    @endif
+                </div>
+            </div>
+        @endif
+            </div>
+            @endif
+            @include('archive.partials._stats_panel')
+        </div>
     </div>
 
 @if($canManageArchive)
@@ -264,16 +288,26 @@
             </span>
             <button onclick="document.getElementById('directUploadModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer">&times;</button>
         </div>
-        <form method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" class="p-3.5 sm:p-4 text-xs space-y-2.5 overflow-y-auto flex-1">
+        <form method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" onsubmit="return validateArchiveUploadEmp()" class="p-3.5 sm:p-4 text-xs space-y-2.5 overflow-y-auto flex-1">
             @csrf
-            <div>
+            <div id="archive-upload-emp-picker">
                 <label class="block font-bold mb-1 text-slate-700">الكادر المعني بالوثيقة: <span class="text-rose-600">*</span></label>
-                <select name="employee_id" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
-                    <option value="">-- حدد الكادر --</option>
-                    @foreach($employees as $e)
-                        <option value="{{ $e->employee_id }}">{{ $e->full_name_ar }} ({{ $e->employee_number }})</option>
-                    @endforeach
-                </select>
+                <input type="hidden" name="employee_id" id="archive_upload_employee_id" value="">
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+                    <input type="search"
+                           id="archive-emp-search-input"
+                           value=""
+                           data-search-url="{{ route('employees.search') }}"
+                           autocomplete="off"
+                           placeholder="ابحث عن الكادر بالاسم أو الرقم الوظيفي..."
+                           oninput="debouncedArchiveEmpSearch(this)"
+                           class="w-full bg-slate-50 border border-slate-300 pr-8 pl-2.5 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
+                    <div id="archive-emp-search-results"
+                         class="hidden absolute right-0 left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto z-50 divide-y divide-slate-100">
+                    </div>
+                </div>
+                <p id="archive-upload-emp-error" class="hidden mt-1 text-[11px] text-rose-600 font-semibold">يرجى البحث واختيار الكادر المعني من القائمة.</p>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
@@ -546,6 +580,87 @@
 
     window.initArchiveScrollIndicator();
 })();
+
+    var archiveEmpSearchTimer = null;
+    var archiveEmpSearchAbort = null;
+
+    function debouncedArchiveEmpSearch(input) {
+        const hiddenId = document.getElementById('archive_upload_employee_id');
+        if (hiddenId) hiddenId.value = '';
+        clearTimeout(archiveEmpSearchTimer);
+        const q = (input?.value || '').trim();
+        const resultsEl = document.getElementById('archive-emp-search-results');
+        if (!resultsEl) return;
+        if (q === '') {
+            resultsEl.classList.add('hidden');
+            resultsEl.innerHTML = '';
+            return;
+        }
+        archiveEmpSearchTimer = setTimeout(async () => {
+            if (archiveEmpSearchAbort) archiveEmpSearchAbort.abort();
+            archiveEmpSearchAbort = new AbortController();
+            try {
+                const url = new URL(input.dataset.searchUrl, window.location.origin);
+                url.searchParams.set('q', q);
+                const res = await fetch(url.toString(), {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    signal: archiveEmpSearchAbort.signal,
+                });
+                if (!res.ok) return;
+                const items = await res.json();
+                resultsEl.innerHTML = '';
+                if (!Array.isArray(items) || items.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'px-3 py-2 text-xs text-slate-400 text-center';
+                    empty.textContent = 'لا توجد نتائج مطابقة';
+                    resultsEl.appendChild(empty);
+                } else {
+                    items.forEach(emp => {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'w-full text-right px-3 py-2 text-xs hover:bg-primary/5 transition flex items-center justify-between gap-2 cursor-pointer';
+                        const nameSpan = document.createElement('span');
+                        nameSpan.className = 'font-bold text-slate-800';
+                        nameSpan.textContent = emp.full_name_ar || '';
+                        const numSpan = document.createElement('span');
+                        numSpan.className = 'text-[10.5px] font-mono text-slate-400 shrink-0';
+                        numSpan.textContent = emp.employee_number || '';
+                        btn.appendChild(nameSpan);
+                        btn.appendChild(numSpan);
+                        btn.addEventListener('click', () => {
+                            if (hiddenId) hiddenId.value = emp.employee_id;
+                            input.value = emp.full_name_ar + (emp.employee_number ? ' (' + emp.employee_number + ')' : '');
+                            document.getElementById('archive-upload-emp-error')?.classList.add('hidden');
+                            resultsEl.classList.add('hidden');
+                        });
+                        resultsEl.appendChild(btn);
+                    });
+                }
+                resultsEl.classList.remove('hidden');
+            } catch (e) {
+                if (e.name !== 'AbortError') resultsEl.classList.add('hidden');
+            }
+        }, 200);
+    }
+
+    function validateArchiveUploadEmp() {
+        const hiddenId = document.getElementById('archive_upload_employee_id');
+        const errEl = document.getElementById('archive-upload-emp-error');
+        if (!hiddenId || !hiddenId.value) {
+            if (errEl) errEl.classList.remove('hidden');
+            document.getElementById('archive-emp-search-input')?.focus();
+            return false;
+        }
+        return true;
+    }
+
+    document.addEventListener('click', (e) => {
+        const picker = document.getElementById('archive-upload-emp-picker');
+        const resultsEl = document.getElementById('archive-emp-search-results');
+        if (picker && resultsEl && !picker.contains(e.target)) {
+            resultsEl.classList.add('hidden');
+        }
+    });
 </script>
 </div>
 @endsection

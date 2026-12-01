@@ -1,8 +1,8 @@
 <div class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-0">
 
     {{-- إحصائيات لوحة المؤشرات المركزية (star1) --}}
-    <div class="flex-1 bg-white border border-slate-200 rounded-lg shadow-xs lg:overflow-auto no-scrollbar p-2 sm:p-2.5 lg:min-h-0 flex flex-col print:border-none print:shadow-none print:p-0">
-        @include('reports.partials._star1_content', ['hideScreenHeader' => true])
+    <div class="flex-1 bg-white lg:overflow-auto no-scrollbar p-1 sm:p-2 lg:min-h-0 flex flex-col print:border-none print:shadow-none print:p-0">
+        @include('reports.partials._star1_content', ['hideScreenHeader' => true, 'noCardBorders' => true])
     </div>
 
 </div>

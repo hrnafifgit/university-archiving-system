@@ -123,6 +123,45 @@ class AppUser extends Model
         return $this->employee?->full_name_ar ?: (string) $this->username;
     }
 
+    /**
+     * تفكيك اسم المستخدم ودوره/وحدته للعرض العربي الواضح في مصفوفة الصلاحيات.
+     *
+     * @return array{name: string, meta: string}
+     */
+    public function matrixDisplayParts(): array
+    {
+        $roleLabel = $this->roles->pluck('role_name')->filter()->implode('، ') ?: 'بدون دور';
+
+        if ($this->employee?->full_name_ar) {
+            return [
+                'name' => $this->employee->full_name_ar,
+                'meta' => "({$roleLabel})",
+            ];
+        }
+
+        if ($this->scopeUnit?->unit_name_ar) {
+            return [
+                'name' => $roleLabel,
+                'meta' => "({$this->scopeUnit->unit_name_ar})",
+            ];
+        }
+
+        return [
+            'name' => $roleLabel,
+            'meta' => str_starts_with((string) $this->username, 'demo_') ? '(تجريبي)' : '',
+        ];
+    }
+
+    /**
+     * تسمية عربية واضحة ومختصرة للمستخدم في قائمة صلاحيات المستخدمين الاستثنائية.
+     */
+    public function getMatrixDisplayLabelAttribute(): string
+    {
+        $parts = $this->matrixDisplayParts();
+
+        return trim($parts['name'].' '.$parts['meta']);
+    }
+
     public function hasRole(string $roleCode): bool
     {
         return $this->roles->contains('role_code', $roleCode);
@@ -133,9 +172,6 @@ class AppUser extends Model
         $perms = [];
         foreach ($this->roles as $role) {
             $rolePerms = $role->permissions->pluck('permission_code')->all();
-            if (empty($rolePerms)) {
-                $rolePerms = StaffConstants::defaultPermissionsForRole($role->role_code);
-            }
             $perms = array_merge($perms, $rolePerms);
         }
 
@@ -185,7 +221,7 @@ class AppUser extends Model
             return true;
         }
 
-        // دعم التوافق مع الرموز القديمة أثناء الترحيل
+        // دعم التوافق ثنائي الاتجاه مع الرموز القديمة أثناء الترحيل
         $aliases = StaffConstants::LEGACY_PERMISSION_ALIASES[$permissionCode] ?? null;
         if ($aliases) {
             foreach ($aliases as $mapped) {
@@ -195,33 +231,25 @@ class AppUser extends Model
             }
         }
 
+        foreach (StaffConstants::LEGACY_PERMISSION_ALIASES as $legacyCode => $mappedCodes) {
+            if (in_array($permissionCode, $mappedCodes, true) && in_array($legacyCode, $effective, true)) {
+                return true;
+            }
+        }
+
+        if (str_ends_with($permissionCode, '.update')) {
+            $editAlias = substr($permissionCode, 0, -7) . '.edit';
+            if (in_array($editAlias, $effective, true)) {
+                return true;
+            }
+        }
+
         return false;
     }
 
     public function isSuperAdmin(): bool
     {
-        if ($this->hasRole('SUPER_ADMIN')) {
-            return true;
-        }
-
-        // منع تحوّل أي دور محدود إلى مدير نظام لمجرد ضبط scope_level بالخطأ
-        $nonSystemRoles = [
-            'UNIVERSITY_LEADERSHIP',
-            'FACULTY_ADMIN',
-            'COLLEGE_DATA_ENTRY',
-            'HR_MANAGER',
-            'ACADEMIC_AFFAIRS_MANAGER',
-            'ARCHIVE_OFFICER',
-            'LEGAL_AFFAIRS',
-            'EMPLOYEE_SELF',
-        ];
-        foreach ($nonSystemRoles as $code) {
-            if ($this->hasRole($code)) {
-                return false;
-            }
-        }
-
-        return $this->scope_level === 'system';
+        return $this->hasRole('SUPER_ADMIN');
     }
 
     public function isUniversityAdmin(): bool
@@ -260,7 +288,65 @@ class AppUser extends Model
             return false;
         }
 
+        if ($this->scope_level === 'university') {
+            return false;
+        }
+
+        // الأدوار القيادية والرقابية الجامعية أو أي دور قياسي غير EMPLOYEE_SELF لا يُعد حساب خدمة ذاتية
+        $roleCodes = $this->roles->pluck('role_code')->all();
+        if (! empty($roleCodes) && ! $this->hasRole('EMPLOYEE_SELF')) {
+            return false;
+        }
+
         return $this->scope_level === 'self' || $this->hasRole('EMPLOYEE_SELF');
+    }
+
+    /**
+     * المسار الافتراضي لتوجيه المستخدم بناءً على صلاحياته ونمطه (الخدمة الذاتية أو لوحة المؤشرات أو الشاشات المتاحة).
+     */
+    public function defaultLandingRoute(): string
+    {
+        if ($this->isSelfOnly()) {
+            return route('dashboard');
+        }
+
+        if ($this->isSuperAdmin() || $this->hasPermission('dashboard.view')) {
+            return route('dashboard');
+        }
+
+        if ($this->hasPermission('employees.view')) {
+            return route('employees.index');
+        }
+
+        if ($this->hasPermission('decisions.view')) {
+            return route('decisions.index');
+        }
+
+        if ($this->hasPermission('reports.view')) {
+            return route('reports.index');
+        }
+
+        if ($this->hasPermission('archive.view')) {
+            return route('archive.index');
+        }
+
+        if ($this->hasPermission('change_requests.view') || $this->hasPermission('change_requests.create') || $this->hasPermission('change_requests.approve')) {
+            return route('change_requests.index');
+        }
+
+        if ($this->hasPermission('master_data.view')) {
+            return route('master_data.index');
+        }
+
+        if ($this->hasPermission('users.view') || $this->hasPermission('roles.view')) {
+            return route('users.index');
+        }
+
+        if ($this->hasPermission('audit_logs.view')) {
+            return route('audit_logs.index');
+        }
+
+        return $this->employee_id ? route('profile.self') : route('account.show');
     }
 
     /**
@@ -371,12 +457,24 @@ class AppUser extends Model
     }
 
     /**
-     * التحقق من صلاحية الاطلاع على الوثائق السرية في الأرشيف الرقمي.
+     * التحقق من صلاحية الاطلاع العام على الوثائق السرية في الأرشيف الرقمي (حصراً لمدير النظام).
      */
     public function canViewConfidentialDocuments(): bool
     {
-        return $this->hasGlobalUnrestrictedAccess()
-            || ($this->scope_level === 'university' && $this->hasUnrestrictedDomain() && $this->hasPermission('archive.view|archive.create|archive.update'));
+        return $this->isSuperAdmin();
+    }
+
+    /**
+     * التحقق الموحد من جواز الوصول إلى وثيقة محددة مع احترام السرية (مدير النظام أو صاحب الملف فقط).
+     */
+    public function canAccessConfidentialDocument(Document $document): bool
+    {
+        if (! $document->is_confidential) {
+            return true;
+        }
+
+        return $this->isSuperAdmin()
+            || (! empty($this->employee_id) && (string) $this->employee_id === (string) $document->employee_id);
     }
 
     /**
@@ -468,12 +566,8 @@ class AppUser extends Model
 
         return match ($staffType) {
             'academic' => in_array('academic', $types, true),
-            'administrative' => in_array('administrative', $types, true),
-            'dual' => in_array('academic', $types, true) || in_array('administrative', $types, true),
-            'hourly' => match (true) {
-                in_array($hourlyClassification, ['إداري', 'فني', 'administrative', 'technical'], true) => in_array('administrative', $types, true),
-                default => in_array('academic', $types, true),
-            },
+            'administrative', 'hourly' => in_array('administrative', $types, true),
+            'dual' => in_array('academic', $types, true) && in_array('administrative', $types, true),
             default => false,
         };
     }
@@ -490,6 +584,9 @@ class AppUser extends Model
         }
         if ($domain === 'dispatched') {
             return $employee->qualifications()->whereNotNull('dispatch_decision_id')->exists();
+        }
+        if ($domain === 'contractor' && empty($this->allowed_staff_types)) {
+            return $employee->isHourly();
         }
 
         $types = $this->effectiveStaffTypes();
@@ -510,20 +607,12 @@ class AppUser extends Model
             return false;
         }
 
-        if (in_array('academic', $types, true)) {
-            $isAcademicHourly = $employee->isHourly()
-                && ! in_array($employee->hourlyContractor?->job_classification, ['إداري', 'فني', 'administrative', 'technical'], true);
-            if ($employee->isAcademic() || $isAcademicHourly) {
-                return true;
-            }
+        if (in_array('academic', $types, true) && $employee->isAcademic()) {
+            return true;
         }
 
-        if (in_array('administrative', $types, true)) {
-            $isAdminHourly = $employee->isHourly()
-                && in_array($employee->hourlyContractor?->job_classification, ['إداري', 'فني', 'administrative', 'technical'], true);
-            if ($employee->isAdministrative() || $isAdminHourly) {
-                return true;
-            }
+        if (in_array('administrative', $types, true) && ($employee->isAdministrative() || $employee->isHourly())) {
+            return true;
         }
 
         return false;

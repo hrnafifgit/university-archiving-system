@@ -34,8 +34,8 @@
         </span>
     </td>
     <td class="p-2.5">
-        <span class="font-mono text-slate-800 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-[11px] font-semibold">
-            {{ $log->entity_name }}
+        <span class="font-medium text-slate-800 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-[11px]" title="{{ $log->entity_name }}">
+            {{ $log->entityLabel() }}
         </span>
     </td>
     <td class="p-2.5 font-mono text-[11px] text-slate-500 truncate max-w-[130px]" dir="ltr" title="{{ $log->entity_id }}">

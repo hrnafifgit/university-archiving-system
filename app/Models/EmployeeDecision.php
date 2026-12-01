@@ -117,6 +117,36 @@ class EmployeeDecision extends Model
     }
 
     /**
+     * حل رقم القرار والرقم السنوي وسنة الإصدار مع احترام القيم المرسلة صراحةً أو التوليد التسلسلي التلقائي.
+     *
+     * @return array{decision_year: int, annual_number: string, decision_number: string}
+     */
+    public static function resolveNumbering(
+        ?string $decisionNumber = null,
+        ?string $annualNumber = null,
+        ?int $decisionYear = null,
+        ?string $issueDate = null
+    ): array {
+        $targetYear = $decisionYear
+            ?? ($issueDate ? (int) date('Y', strtotime($issueDate)) : (int) now()->year);
+        $generated = self::generateNextNumber($targetYear);
+
+        $cleanDecisionNumber = trim((string) ($decisionNumber ?? ''));
+        $cleanAnnualNumber = trim((string) ($annualNumber ?? ''));
+
+        $resolvedAnnual = $cleanAnnualNumber !== '' ? $cleanAnnualNumber : $generated['annual_number'];
+        $resolvedDecisionNumber = $cleanDecisionNumber !== ''
+            ? $cleanDecisionNumber
+            : ($cleanAnnualNumber !== '' ? "{$targetYear}-{$cleanAnnualNumber}" : $generated['decision_number']);
+
+        return [
+            'decision_year' => $targetYear,
+            'annual_number' => $resolvedAnnual,
+            'decision_number' => $resolvedDecisionNumber,
+        ];
+    }
+
+    /**
      * إنشاء قرار إداري مرتبط بحركة تعيين أو تكليف وظيفي بشكل موحد.
      */
     public static function createForAssignment(Employee $employee, string $decisionNumber = '', array $attributes = []): self
@@ -132,8 +162,13 @@ class EmployeeDecision extends Model
                 'is_active' => true,
             ]);
 
-        $generated = self::generateNextNumber();
         $issueDate = $attributes['issue_date'] ?? ($attributes['effective_start_date'] ?? now()->toDateString());
+        $generated = self::resolveNumbering(
+            $decisionNumber,
+            $attributes['annual_number'] ?? null,
+            isset($attributes['decision_year']) ? (int) $attributes['decision_year'] : null,
+            $issueDate
+        );
         $decision = self::create([
             'employee_id' => $employee->employee_id,
             'decision_type_id' => $decType->decision_type_id,

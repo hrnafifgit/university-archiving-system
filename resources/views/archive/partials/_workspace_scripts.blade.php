@@ -166,7 +166,8 @@
             window.navigateArchiveWorkspace(actionUrl.toString(), true);
         });
 
-        window.addEventListener('popstate', function () {
+        window.addEventListener('popstate', function (e) {
+            if (window.pjaxNavigate) return;
             const workspace = document.getElementById('archive-workspace');
             if (!workspace) return;
             window.navigateArchiveWorkspace(window.location.href, false);

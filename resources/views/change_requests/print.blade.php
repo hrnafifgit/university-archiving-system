@@ -77,12 +77,11 @@
                 </tr>
             </thead>
             <tbody>
-                @forelse((array) $req->requested_values as $field => $newVal)
-                    @php $oldVal = ((array) $req->old_values)[$field] ?? '—'; @endphp
+                @forelse($req->formatted_changes as $chg)
                     <tr>
-                        <td class="p-2 border border-slate-300 font-mono font-bold bg-slate-50">{{ $field }}</td>
-                        <td class="p-2 border border-slate-300 text-slate-600">{{ is_array($oldVal) ? json_encode($oldVal, JSON_UNESCAPED_UNICODE) : $oldVal }}</td>
-                        <td class="p-2 border border-slate-300 font-bold text-primary">{{ is_array($newVal) ? json_encode($newVal, JSON_UNESCAPED_UNICODE) : $newVal }}</td>
+                        <td class="p-2 border border-slate-300 font-bold bg-slate-50">{{ $chg['label'] }}</td>
+                        <td class="p-2 border border-slate-300 text-slate-600">{{ $chg['old'] }}</td>
+                        <td class="p-2 border border-slate-300 font-bold text-primary">{{ $chg['new'] }}</td>
                     </tr>
                 @empty
                     <tr>

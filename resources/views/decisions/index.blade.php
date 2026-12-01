@@ -11,64 +11,27 @@
 @endphp
 <div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
 
-    {{-- شريط التحكم والفلترة والبحث --}}
-    <div class="bg-white border border-slate-200 p-2 px-3 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
-
-        <form method="GET" action="{{ route('decisions.index') }}" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 min-w-0 text-xs flex-wrap">
-            <div class="relative w-full sm:w-56 md:w-64 shrink-0">
+    {{-- شريط التحكم والفلترة والبحث (شريط البحث + الغربلة الرئيسية فقط) --}}
+    <div class="bg-white border border-slate-200 p-2 px-3 flex items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
+        <form method="GET" action="{{ route('decisions.index') }}" class="flex flex-wrap items-center gap-2 w-full text-xs">
+            <div class="relative flex-1 min-w-[200px] max-w-sm">
                 <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
                        placeholder="بحث برقم القرار أو الكادر أو الملاحظات..."
                        class="w-full bg-slate-50 border border-slate-300 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-8 font-medium rounded-md shadow-2xs">
                 <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
             </div>
 
-            <div class="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
-                <div class="w-full sm:w-44 shrink-0">
-                    <select name="type_id" onchange="this.form.submit()" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                        <option value="">-- كافة أنواع القرارات --</option>
-                        @foreach($decisionTypes as $dt)
-                            <option value="{{ $dt->decision_type_id }}" {{ (string)request('type_id') === (string)$dt->decision_type_id ? 'selected' : '' }}>
-                                {{ $dt->type_name_ar }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="w-full sm:w-28 shrink-0">
-                    <select name="decision_year" onchange="this.form.submit()" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-mono font-medium rounded-md shadow-2xs">
-                        <option value="">كل السنوات</option>
-                        @foreach($availableYears ?? [date('Y')] as $yr)
-                            <option value="{{ $yr }}" {{ (string)request('decision_year') === (string)$yr ? 'selected' : '' }}>{{ $yr }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="w-full sm:w-36 shrink-0">
-                    <select name="is_valid" onchange="this.form.submit()" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                        <option value="">-- كافة الحالات --</option>
-                        <option value="1" {{ request('is_valid') === '1' ? 'selected' : '' }}>سارٍ</option>
-                        <option value="0" {{ request('is_valid') === '0' ? 'selected' : '' }}>غير سارٍ / منتهٍ</option>
-                    </select>
-                </div>
+            <div class="w-full sm:w-48 shrink-0">
+                <select name="type_id" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
+                    <option value="">-- كافة أنواع القرارات --</option>
+                    @foreach($decisionTypes as $dt)
+                        <option value="{{ $dt->decision_type_id }}" {{ (string)request('type_id') === (string)$dt->decision_type_id ? 'selected' : '' }}>
+                            {{ $dt->type_name_ar }}
+                        </option>
+                    @endforeach
+                </select>
             </div>
-
-            @if(request()->anyFilled(['search', 'type_id', 'decision_year', 'is_valid']))
-                <a href="{{ route('decisions.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1.5 px-2.5 rounded-md text-xs transition border border-slate-300 text-center shrink-0" title="إلغاء التصفية">
-                    <i class="fa-solid fa-rotate-left"></i>
-                </a>
-            @endif
         </form>
-
-        <div class="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0 text-xs">
-            <span class="bg-primary/5 text-primary font-bold px-2.5 py-1.5 rounded-md border border-primary/20 font-mono">
-                إجمالي القرارات: {{ $decisions->total() }}
-            </span>
-            @if($canManageDecisions)
-                <button type="button" onclick="document.getElementById('newDecisionModal').classList.remove('hidden')" class="bg-primary hover:bg-primary-dark text-white font-bold px-3.5 py-1.5 rounded-md text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer">
-                    <i class="fa-solid fa-plus text-gold text-xs"></i> <span>إصدار قرار إداري</span>
-                </button>
-            @endif
-        </div>
     </div>
 
     {{-- سجل القرارات (بطاقات للهاتف + جدول للديسكتوب) --}}
@@ -280,104 +243,6 @@
 </div>
 
 @if($canManageDecisions)
-<!-- Modal إصدار قرار إداري رسمي -->
-<div id="newDecisionModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 select-none">
-    <div class="bg-white border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl rounded-lg overflow-hidden">
-        <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
-            <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
-                <i class="fa-solid fa-stamp text-primary"></i> إصدار قرار إداري رسمي
-            </span>
-            <button type="button" onclick="document.getElementById('newDecisionModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer">&times;</button>
-        </div>
-
-        <form method="POST" action="{{ route('decisions.store') }}" enctype="multipart/form-data" class="p-3.5 sm:p-4 text-xs space-y-2.5 overflow-y-auto flex-1">
-            @csrf
-
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">الكوادر المعنية بالقرار (يشمل M:N):</label>
-                <select name="employee_ids[]" multiple required size="4" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
-                    @foreach($employees as $e)
-                        <option value="{{ $e->employee_id }}">{{ $e->full_name_ar }} ({{ $e->employee_number }})</option>
-                    @endforeach
-                </select>
-                <span class="text-[10px] text-slate-400">يمكن تحديد كادر واحد أو عدة كوادر للقرارات الجماعية (Ctrl/Shift).</span>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                    <div class="flex items-center justify-between mb-1">
-                        <label class="font-bold text-slate-700">نوع القرار:</label>
-                        <button type="button" onclick="openQuickAdd('decision_type', 'new_dec_type_select', 'اسم نوع القرار الجديد:', 'إضافة نوع قرار')" class="text-slate-600 hover:text-primary px-1.5 py-0.5 bg-slate-100 rounded text-[10px] font-medium flex items-center gap-0.5 transition cursor-pointer" title="إضافة نوع قرار جديد">
-                            <i class="fa-solid fa-plus text-[9px]"></i> إضافة
-                        </button>
-                    </div>
-                    <select name="decision_type_id" id="new_dec_type_select" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
-                        @foreach($decisionTypes as $dt)
-                            <option value="{{ $dt->decision_type_id }}">{{ $dt->type_name_ar }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">رقم القرار الرسمي (تلقائي):</label>
-                    <input type="text" value="{{ $suggestedAnnualNumber ?? '' }}" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono font-medium rounded-md">
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">الرقم السنوي (المسلسل):</label>
-                    <input type="text" value="{{ explode('-', $suggestedAnnualNumber ?? '')[1] ?? '' }}" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono rounded-md">
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">سنة القرار:</label>
-                    <input type="number" value="{{ date('Y') }}" disabled class="w-full bg-slate-100 border border-slate-300 p-2 text-xs text-slate-500 cursor-not-allowed font-mono rounded-md">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">تاريخ الإصدار:</label>
-                    <input type="date" name="issue_date" required value="{{ date('Y-m-d') }}" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">تاريخ النفاذ:</label>
-                    <input type="date" name="effective_start_date" required value="{{ date('Y-m-d') }}" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">حالة السريان:</label>
-                    <select name="is_valid" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
-                        <option value="1">سارٍ</option>
-                        <option value="0">غير سارٍ</option>
-                    </select>
-                </div>
-            </div>
-
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">تاريخ الانتهاء (إن وجد):</label>
-                <input type="date" name="effective_end_date" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
-            </div>
-
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">بيان القرار:</label>
-                <textarea name="statement" rows="2" placeholder="البيان الرسمي للقرار..." class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary rounded-md"></textarea>
-            </div>
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">ملاحظات ومضمون القرار:</label>
-                <textarea name="notes" rows="2" placeholder="تفاصيل ومضمون القرار الإداري..." class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary rounded-md"></textarea>
-            </div>
-
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">وثيقة القرار المرفقة (PDF/صورة):</label>
-                <input type="file" name="decision_file" accept="application/pdf,image/*" class="w-full bg-slate-50 border border-slate-300 p-1 text-xs file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded-md file:text-xs text-xs">
-            </div>
-
-            <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onclick="document.getElementById('newDecisionModal').classList.add('hidden')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-md font-bold border border-slate-300 cursor-pointer">إلغاء</button>
-                <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-md font-bold flex items-center gap-1.5 cursor-pointer shadow-xs">
-                    <i class="fa-solid fa-check text-xs"></i> حفظ القرار
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
 <!-- Modal تعديل قرار إداري رسمي -->
 <div id="editDecisionModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 select-none">
     <div class="bg-white border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl rounded-lg overflow-hidden">
@@ -418,8 +283,8 @@
                     <input type="date" name="issue_date" id="edit_dec_issue_date" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
                 </div>
                 <div>
-                    <label class="block font-bold mb-1 text-slate-700">تاريخ النفاذ:</label>
-                    <input type="date" name="effective_start_date" id="edit_dec_effective_start_date" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
+                    <label class="block font-bold mb-1 text-slate-700">تاريخ الانتهاء (إن وجد):</label>
+                    <input type="date" name="effective_end_date" id="edit_dec_effective_end_date" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
                 </div>
                 <div>
                     <label class="block font-bold mb-1 text-slate-700">حالة السريان:</label>
@@ -430,8 +295,8 @@
                 </div>
             </div>
             <div>
-                <label class="block font-bold mb-1 text-slate-700">تاريخ الانتهاء (إن وجد):</label>
-                <input type="date" name="effective_end_date" id="edit_dec_effective_end_date" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
+                <label class="block font-bold mb-1 text-slate-700">تاريخ النفاذ:</label>
+                <input type="date" name="effective_start_date" id="edit_dec_effective_start_date" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
             </div>
             <div>
                 <label class="block font-bold mb-1 text-slate-700">بيان القرار:</label>

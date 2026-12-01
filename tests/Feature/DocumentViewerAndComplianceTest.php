@@ -60,16 +60,30 @@ class DocumentViewerAndComplianceTest extends TestCase
             'is_current' => true,
         ]);
 
-        // 1. مسؤول الأرشيف الجامعي يرى كل الإصدارات مرتبة مع روابط المعاينة والبصمة
+        // 1. مسؤول الأرشيف الجامعي محجوب عن الوثيقة السرية، بينما مدير النظام وصاحب العلاقة يريان كل الإصدارات
         $univAdmin = $this->createScopedUser('university', 'ARCHIVE_OFFICER');
         $this->actingAsAppUser($univAdmin);
 
+        $this->getJson(route('archive.viewer_meta', $doc->document_id))
+            ->assertStatus(403);
+
+        $this->actingAsSuperAdmin();
         $this->getJson(route('archive.viewer_meta', $doc->document_id))
             ->assertStatus(200)
             ->assertJsonPath('title', 'بطاقة الهوية - د. اختبار')
             ->assertJsonCount(2, 'versions')
             ->assertJsonPath('versions.0.version_number', 2)
             ->assertJsonPath('versions.1.version_number', 1);
+
+        $ownerSelf = $this->createScopedUser('self', 'EMPLOYEE_SELF');
+        $ownerSelf->employee_id = $doc->employee_id;
+        $ownerSelf->save();
+        $this->actingAsAppUser($ownerSelf);
+
+        $this->getJson(route('archive.viewer_meta', $doc->document_id))
+            ->assertStatus(200)
+            ->assertJsonPath('title', 'بطاقة الهوية - د. اختبار')
+            ->assertJsonCount(2, 'versions');
 
         // 2. مسؤول الكلية A لا يمكنه فتح وثيقة مصنفة "سرية" لا تخصه
         $facultyAdminA = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
@@ -122,6 +136,34 @@ class DocumentViewerAndComplianceTest extends TestCase
             ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
 
         $this->get(route('archive.compliance', ['export' => 'xlsx']))
+            ->assertStatus(200);
+
+        // واجهة الأرشيف المهيكلة (شجرة المجلدات + التنقل + الفلاتر + التصدير)
+        $this->get(route('archive.index'))
+            ->assertStatus(200)
+            ->assertSee('archive-folder-explorer')
+            ->assertSee('archive-sidebar')
+            ->assertSee('archive-stats-panel');
+
+        $this->getJson(route('archive.unit_employees', $org['facultyA']->organizational_unit_id))
+            ->assertStatus(200)
+            ->assertJsonFragment(['employee_id' => $empA->employee_id]);
+
+        $this->getJson(route('archive.employee_documents', $empA->employee_id))
+            ->assertStatus(200)
+            ->assertJsonFragment(['document_title' => 'الهوية']);
+
+        $this->get(route('archive.index', ['unit_id' => $org['facultyA']->organizational_unit_id, 'has_file' => 'digital']))
+            ->assertStatus(200)
+            ->assertSee('archive-sidebar')
+            ->assertSee('archive-stats-panel')
+            ->assertSee('الهوية');
+
+        $this->get(route('archive.export', ['format' => 'csv', 'unit_id' => $org['facultyA']->organizational_unit_id]))
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
+
+        $this->get(route('archive.export', ['format' => 'xlsx', 'unit_id' => $org['facultyA']->organizational_unit_id]))
             ->assertStatus(200);
     }
 }

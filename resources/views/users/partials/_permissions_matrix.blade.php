@@ -21,7 +21,15 @@
     }
 
     $activeRole = $roles->firstWhere('role_id', $selectedRoleId) ?? $roles->first();
-    $activeMatrixUser = $allUsersForMatrix->firstWhere('user_id', $selectedUserId) ?? $allUsersForMatrix->first();
+
+    $isSelfTarget = ($matrixMode === 'roles' && $activeRole?->role_code === 'EMPLOYEE_SELF')
+        || ($matrixMode === 'users' && $activeMatrixUser?->isSelfOnly());
+    if ($isSelfTarget) {
+        $screens = array_diff_key(
+            $screens,
+            array_flip(\App\Support\StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS)
+        );
+    }
 
     $activeRolePermIds = $activeRole ? $activeRole->permissions->pluck('permission_id')->all() : [];
     $inheritedPermIds = $activeMatrixUser
@@ -64,21 +72,41 @@
                     @if($matrixMode === 'roles')
                         <span class="font-extrabold text-primary truncate">{{ $activeRole->role_name }}</span>
                     @else
-                        <span class="font-extrabold text-primary font-mono truncate">{{ $activeMatrixUser->username }}</span>
+                        @php $activeUserParts = $activeMatrixUser->matrixDisplayParts(); @endphp
+                        <span class="font-extrabold text-primary">{{ $activeUserParts['name'] }}</span>
+                        @if($activeUserParts['meta'] !== '')
+                            <span class="text-[11px] font-normal text-slate-500">{{ $activeUserParts['meta'] }}</span>
+                        @endif
                     @endif
                     <span id="matrix-selected-count" class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono text-[10.5px]"></span>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    @php
+                        $allowSystemOption = $matrixMode === 'roles'
+                            ? $activeRole->role_code === 'SUPER_ADMIN'
+                            : $activeMatrixUser->hasRole('SUPER_ADMIN');
+                        $scopeOptions = $allowSystemOption
+                            ? \App\Support\StaffConstants::SCOPE_LEVELS
+                            : \App\Support\StaffConstants::ASSIGNABLE_SCOPE_LEVELS;
+                    @endphp
                     <select name="{{ $matrixMode === 'roles' ? 'default_scope_level' : 'scope_level' }}"
                             id="matrix-scope-level"
                             onchange="toggleMatrixScopeUnit(this.value)"
                             title="النطاق المكاني"
                             class="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
-                        @foreach(\App\Support\StaffConstants::SCOPE_LEVELS as $sKey => $sLabel)
+                        @foreach($scopeOptions as $sKey => $sLabel)
                             <option value="{{ $sKey }}" {{ $currentScopeLevel === $sKey ? 'selected' : '' }}>{{ $sLabel }}</option>
                         @endforeach
                     </select>
+
+                    @if($matrixMode === 'roles' && $activeRole->role_code !== 'SUPER_ADMIN')
+                        <label class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded px-2 py-1 cursor-pointer hover:border-primary transition text-[11px]"
+                               title="عند التفعيل فقط يتم تحديث النطاق للمستخدمين أصحاب هذا الدور">
+                            <input type="checkbox" name="apply_scope_to_users" value="1" class="rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
+                            <span class="font-semibold text-slate-700">تعميم النطاق</span>
+                        </label>
+                    @endif
 
                     @if($matrixMode === 'users')
                         <select name="scope_unit_id" id="matrix-scope-unit-id"
@@ -151,20 +179,33 @@
                             </td>
 
                             @foreach($actions as $actionKey => $actionMeta)
-                                @php $perm = $permsByMatrix[$screenKey][$actionKey] ?? null; @endphp
+                                @php
+                                    $perm = $permsByMatrix[$screenKey][$actionKey] ?? null;
+                                    $viewPerm = $permsByMatrix[$screenKey]['view'] ?? null;
+                                    $rowHasView = !$viewPerm
+                                        || ($matrixMode === 'users' && in_array($viewPerm->permission_id, $inheritedPermIds, true))
+                                        || ($matrixMode === 'roles'
+                                            ? in_array($viewPerm->permission_id, $activeRolePermIds, true)
+                                            : in_array($viewPerm->permission_id, $directPermIds, true));
+                                @endphp
                                 <td class="py-2.5 px-2 text-center align-middle">
                                     @if(!$perm)
                                         <span class="text-slate-300 font-bold select-none">—</span>
                                     @else
                                         @php
                                             $isInherited = $matrixMode === 'users' && in_array($perm->permission_id, $inheritedPermIds, true);
-                                            $isChecked = $matrixMode === 'roles'
+                                            $isDependentDisabled = !$isInherited && $actionKey !== 'view' && !$rowHasView;
+                                            $isChecked = !$isDependentDisabled && ($matrixMode === 'roles'
                                                 ? in_array($perm->permission_id, $activeRolePermIds, true)
-                                                : in_array($perm->permission_id, $directPermIds, true);
+                                                : in_array($perm->permission_id, $directPermIds, true));
+                                            $defaultTitle = "{$screenMeta['name']} — {$actionMeta['label']} ({$perm->permission_code})";
                                         @endphp
 
                                         @if($isInherited)
-                                            <span class="inline-flex items-center justify-center w-4 h-4 rounded bg-primary/10 border border-primary/30 text-primary text-[10px]"
+                                            <span data-matrix-inherited="1"
+                                                  data-row="{{ $rowIndex }}"
+                                                  data-col="{{ $actionKey }}"
+                                                  class="inline-flex items-center justify-center w-4 h-4 rounded bg-primary/10 border border-primary/30 text-primary text-[10px]"
                                                   title="ممنوحة تلقائياً من الدور ({{ $perm->permission_code }})">
                                                 <i class="fa-solid fa-check"></i>
                                             </span>
@@ -174,10 +215,12 @@
                                                    value="{{ $perm->permission_id }}"
                                                    data-row="{{ $rowIndex }}"
                                                    data-col="{{ $actionKey }}"
+                                                   data-default-title="{{ $defaultTitle }}"
                                                    onchange="syncMatrixToggles()"
                                                    {{ $isChecked ? 'checked' : '' }}
-                                                   title="{{ $screenMeta['name'] }} — {{ $actionMeta['label'] }} ({{ $perm->permission_code }})"
-                                                   class="matrix-perm-chk w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
+                                                   {{ $isDependentDisabled ? 'disabled' : '' }}
+                                                   title="{{ $isDependentDisabled ? 'يتطلب تفعيل صلاحية العرض أولاً' : $defaultTitle }}"
+                                                   class="matrix-perm-chk w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary {{ $isDependentDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer' }}">
                                         @endif
                                     @endif
                                 </td>

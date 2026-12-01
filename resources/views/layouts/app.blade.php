@@ -1,5 +1,46 @@
+@php
+    $isPjaxPartial = request()->header('X-Pjax-Partial') === '1';
+    $authUser = \App\Models\AppUser::current(request());
+    $isSelf = $authUser ? $authUser->isSelfOnly() : (bool) (session('logged_is_self') ?? (session('logged_scope_level') === 'self' || session('logged_role_code') === 'EMPLOYEE_SELF'));
+    $isAdmin = $authUser ? $authUser->isSuperAdmin() : (bool) (session('logged_is_super_admin') ?? (in_array('SUPER_ADMIN', session('logged_role_codes', []), true) || session('logged_role_code') === 'SUPER_ADMIN'));
+    $perms = $authUser ? $authUser->effectivePermissions() : session('logged_permissions', []);
+    $directPerms = $authUser ? $authUser->directPermissionCodes() : [];
+    $loggedEmpId = $authUser?->employee_id ?? session('logged_employee_id');
+    $canViewDashboard = (! $isSelf && ($isAdmin || in_array('dashboard.view', $perms))) || in_array('dashboard.view', $directPerms);
+    $canUseGlobalSearch = ! $isSelf || $isAdmin || ! empty($directPerms);
+    $isOwnProfileRoute = request()->routeIs('profile.self')
+        || ($loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId);
+    $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute;
+    $isDecisionsNavActive = request()->routeIs('decisions.*');
+    $isReportsNavActive = request()->routeIs('reports.*');
+    $isArchiveNavActive = request()->routeIs('archive.*');
+    $isChangesNavActive = request()->routeIs('change_requests.*');
+    $isMasterNavActive = request()->routeIs('master_data.*');
+    $isToolsNavActive = request()->routeIs('users.*', 'audit_logs.*', 'maintenance.*', 'developer.*');
+@endphp
+@if($isPjaxPartial)
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" class="h-full overflow-x-hidden">
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>@yield('title', 'جامعة إب - نظام إدارة وأرشفة الكادر')</title>
+</head>
+<body>
+    @include('layouts.partials._sidebar_nav')
+    @include('layouts.partials._subnav_header')
+    <main id="system-main-container" class="flex-1 overflow-y-auto no-scrollbar p-2 sm:p-3 flex flex-col bg-white w-full max-w-full overflow-x-hidden min-h-0" style="-webkit-overflow-scrolling: touch;">
+        <x-flash-messages />
+        @yield('content')
+    </main>
+    <div id="pjax-page-scripts">
+        @yield('scripts')
+        @stack('scripts')
+    </div>
+</body>
+</html>
+@else
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="h-full overflow-hidden">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -33,24 +74,273 @@
             html { font-size: 14px; }
         }
         @media (min-width: 1025px) {
-            html { font-size: 17px; }
+            html { font-size: 15.5px; }
         }
         @media (min-width: 1440px) {
-            html { font-size: 18px; }
+            html { font-size: 16.5px; }
         }
 
         body { 
-            font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; 
+            font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif; 
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
             user-select: auto;
-            line-height: 1.45;
+            line-height: 1.5;
             font-feature-settings: "locl" 0, "numr" 0, "tnum" 1;
             font-variant-numeric: tabular-nums lining-nums;
+            background-color: #ffffff !important;
         }
 
         /* توحيد أسلوب الأرقام في الجداول ليكون متطابقاً دون تباين في جميع المتصفحات */
         .font-mono, td.font-mono, th.font-mono, table td, table th {
+            font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif !important;
             font-variant-numeric: tabular-nums lining-nums;
             font-feature-settings: "tnum" 1, "locl" 0, "numr" 0;
+        }
+
+        /* توحيد مبدأ القالب: خلفية بيضاء واحدة متصلة، حدود خطية رفيعة كأنها بقلم بدون ظلال أو فروقات خلفيات */
+        body, #system-main-container {
+            background-color: #ffffff !important;
+        }
+        #system-main-container .shadow-xs,
+        #system-main-container .shadow-2xs,
+        #system-main-container .shadow-sm,
+        #system-main-container .shadow {
+            box-shadow: none !important;
+        }
+        #system-main-container .border,
+        #system-main-container .border-slate-200,
+        #system-main-container .border-slate-100 {
+            border-color: #cbd5e1 !important;
+        }
+        #system-main-container .bg-slate-50,
+        #system-main-container .bg-slate-50\/50,
+        #system-main-container .bg-slate-50\/60,
+        #system-main-container .bg-slate-50\/30 {
+            background-color: #ffffff !important;
+        }
+        #system-main-container table:not(.matrix-table) thead:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) tr:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) th:not([class*="bg-"]):not([class*="text-white"]) {
+            border-bottom: 1px solid #94a3b8 !important;
+            background-color: #ffffff !important;
+        }
+
+        /* توحيد أحجام الخطوط في الواجهات على غرار واجهة إضافة كادر (مع استثناء الجداول الإحصائية والتقارير المطبوعة) */
+        #system-main-container :where(h2, h3):not(#star1-container *):not(#report-preview-container *) {
+            font-size: 0.875rem;
+            line-height: 1.4;
+        }
+        #system-main-container :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea):not(#star1-container *):not(#report-preview-container *) {
+            font-size: 0.875rem;
+        }
+        #system-main-container label:not(#star1-container *):not(#report-preview-container *) {
+            font-size: 0.75rem;
+        }
+        #system-main-container table:not(.matrix-table):not(#star1-container table):not(#report-preview-container table) td {
+            font-size: 0.8125rem;
+        }
+        #system-main-container table:not(.matrix-table):not(#star1-container table):not(#report-preview-container table) th {
+            font-size: 0.75rem;
+        }
+
+        /* إخفاء شريط التمرير تماماً وبشكل قاطع في القائمة الجانبية مع إبقاء التمرير التفاعلي فعالاً 100% */
+        #system-sidebar-nav, .no-scrollbar, * {
+            scrollbar-width: none !important;
+            -ms-overflow-style: none !important;
+        }
+        #system-sidebar-nav::-webkit-scrollbar, .no-scrollbar::-webkit-scrollbar, *::-webkit-scrollbar {
+            display: none !important;
+            width: 0 !important;
+            height: 0 !important;
+        }
+
+        /* حركات وانتقالات انسيابية للقائمة الجانبية */
+        .sidebar-transition {
+            transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* حالة طي القائمة الجانبية (Collapsed Mode - للديسكتوب فقط) */
+        .sidebar-short-label {
+            display: none;
+        }
+        @media (min-width: 1024px) {
+            body.sidebar-is-collapsed #system-sidebar {
+                width: 5.25rem !important; /* 84px */
+                border-left: 1.5px solid rgba(198, 154, 71, 0.6) !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar > div:first-child .sidebar-text,
+            body.sidebar-is-collapsed #sidebar-search-box,
+            body.sidebar-is-collapsed #system-sidebar-nav .sidebar-full-label {
+                display: none !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-btn-wrapper,
+            body.sidebar-is-collapsed #system-sidebar [data-menu="reports-matrices"] > button {
+                position: relative !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-chevron {
+                display: inline-block !important;
+                position: absolute !important;
+                top: 0.38rem !important;
+                left: 0.38rem !important;
+                font-size: 8px !important;
+                opacity: 0.7 !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar-nav .sidebar-short-label {
+                display: block !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar-nav .sidebar-text:not(.sidebar-full-label) {
+                display: block !important;
+                font-size: 10px !important;
+                line-height: 1.15 !important;
+                font-weight: 700 !important;
+                text-align: center !important;
+                max-width: 100% !important;
+                overflow: hidden !important;
+                white-space: nowrap !important;
+                text-overflow: clip !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-btn-wrapper {
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                padding: 0.45rem 0.2rem !important;
+                gap: 0.2rem !important;
+                text-align: center !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-btn-wrapper > div {
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 0.2rem !important;
+                width: 100% !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-icon {
+                margin: 0 !important;
+                font-size: 1.3rem !important;
+                width: auto !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .tree-submenu {
+                margin-right: 0 !important;
+                padding-right: 0 !important;
+                margin-top: 0.2rem !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .tree-submenu::before,
+            body.sidebar-is-collapsed #system-sidebar .tree-item::before {
+                display: none !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .tree-submenu a.tree-item,
+            body.sidebar-is-collapsed #system-sidebar .tree-submenu .tree-item > button {
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                text-align: center !important;
+                padding: 0.35rem 0.15rem !important;
+                gap: 0.15rem !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .tree-submenu [data-menu="reports-matrices"] > button > span {
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 0.15rem !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .tree-submenu .tree-item i {
+                font-size: 0.95rem !important;
+                margin: 0 !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .tree-submenu .tree-item span:not(.sidebar-full-label) {
+                font-size: 9.5px !important;
+                line-height: 1.15 !important;
+                font-weight: 700 !important;
+                text-align: center !important;
+                max-width: 100% !important;
+                overflow: hidden !important;
+                white-space: nowrap !important;
+                text-overflow: clip !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group:has(> .sidebar-submenu.open) > .sidebar-btn-wrapper,
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group.is-submenu-open > .sidebar-btn-wrapper {
+                background-color: rgba(10, 97, 104, 0.08) !important;
+                border-right: 3px solid #0a6168 !important;
+                color: #0a6168 !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group:has(> .sidebar-submenu.open) > .sidebar-btn-wrapper .sidebar-icon,
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group.is-submenu-open > .sidebar-btn-wrapper .sidebar-icon,
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group:has(> .sidebar-submenu.open) > .sidebar-btn-wrapper .sidebar-text,
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group.is-submenu-open > .sidebar-btn-wrapper .sidebar-text {
+                color: #0a6168 !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-submenu.open {
+                background-color: rgba(198, 154, 71, 0.07) !important;
+                border-right: 2px solid rgba(198, 154, 71, 0.6) !important;
+                border-radius: 0.5rem !important;
+                padding: 0.2rem 0.1rem !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-submenu.open .tree-item i {
+                color: #c69a47 !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-submenu.open .tree-item.is-active {
+                background-color: rgba(198, 154, 71, 0.18) !important;
+                color: #8c651c !important;
+            }
+            body.sidebar-is-collapsed #sidebar-toggle-icon {
+                transform: rotate(180deg);
+            }
+            body.sidebar-is-collapsed #sidebar-bottom-actions {
+                flex-direction: column !important;
+                align-items: center !important;
+                gap: 0.45rem !important;
+            }
+        }
+
+        /* تنسيق القوائم الفرعية المنسدلة */
+        .submenu-wrapper {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.25s ease-in-out, opacity 0.2s ease-in-out;
+            opacity: 0;
+        }
+        .submenu-wrapper.open {
+            max-height: 900px;
+            opacity: 1;
+        }
+
+        /* هيكلية خطوط الملفات (File Tree Structure) للقوائم الفرعية المنسدلة */
+        .tree-submenu {
+            position: relative;
+            margin-right: 1.6rem !important; /* إزاحة شجرية كافية */
+            padding-right: 0.85rem !important; /* مسافة بين الخط العمودي والعناصر */
+        }
+
+        /* الخط العمودي الرئيسي للشجرة */
+        .tree-submenu::before {
+            content: '';
+            position: absolute;
+            top: 2px;
+            bottom: 14px; /* يتوقف عند منتصف آخر عنصر تماماً */
+            right: 0;
+            width: 1.5px;
+            background-color: #cbd5e1; /* slate-300 */
+        }
+
+        /* الخط الأفقي الفرعي المتفرع لكل بند في الشجرة */
+        .tree-item {
+            position: relative;
+        }
+
+        .tree-item::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            right: -0.85rem; /* يصل تماماً إلى الخط الرأسي */
+            width: 0.85rem;
+            height: 1.5px;
+            background-color: #cbd5e1; /* slate-300 */
+            transition: background-color 0.15s ease-in-out;
+        }
+
+        /* تمييز خط الشجرة الفرعي عند تحويم الماوس أو عندما يكون العنصر نشطاً */
+        .tree-item:hover::before,
+        .tree-item.is-active::before {
+            background-color: #0a6168; /* primary */
         }
 
         /* السماح بالزوم التفاعلي للأجزاء المخصصة فقط (مثل بيان الحالة وعارض الوثائق) */
@@ -59,17 +349,7 @@
         }
         /* توحيد خط حقول الإدخال مع احترام زوايا Tailwind المحددة */
         input:not([type="checkbox"]):not([type="radio"]), select, textarea {
-            font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
-        }
-        /* إخفاء شريط التمرير بصرياً في جميع المتصفحات مع إبقاء التمرير العمودي والأفقي فعّالاً */
-        * {
-            scrollbar-width: none;
-            -ms-overflow-style: none;
-        }
-        *::-webkit-scrollbar {
-            display: none;
-            width: 0;
-            height: 0;
+            font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif;
         }
 
         @media print {
@@ -87,8 +367,8 @@
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
-            header, footer, .print\:hidden, #globalQuickAddModal { display: none !important; }
-            main { padding: 0 !important; margin: 0 !important; background: transparent !important; overflow: visible !important; height: auto !important; }
+            header, footer, aside, #sidebar-backdrop, .print\:hidden, #globalQuickAddModal { display: none !important; }
+            main { padding: 0 !important; margin: 0 !important; background: transparent !important; overflow: visible !important; height: auto !important; width: 100% !important; }
             @page { size: auto; margin: 6mm 8mm; }
             table { 
                 page-break-inside: auto; 
@@ -110,445 +390,350 @@
         }
     </style>
 </head>
-<body class="bg-[#f4f6f8] text-dark min-h-screen lg:h-full flex flex-col overflow-y-auto lg:overflow-hidden overflow-x-hidden w-full max-w-full text-sm leading-normal">
+<body class="bg-white text-dark h-full min-h-screen lg:h-screen flex overflow-hidden w-full max-w-full text-sm leading-normal">
 
-    <!-- شريط تقدم التحميل المتدرج العلوي فائق الخفة والسرعة (Progressive Navigation Top Bar) -->
+    <!-- شريط تقدم التحميل المتدرج العلوي (Progressive Navigation Top Bar) -->
     <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-all duration-200 opacity-0" style="background: linear-gradient(90deg, #c69a47, #0a6168, #10b981, #c69a47); width: 0%;"></div>
 
-    <!-- 1. شريط الترويسة على طراز الجزيرة - خلفية بيضاء، RTL، شعار يمين، روابط وسط، مستخدم يسار -->
-    <header class="bg-white border-b border-gray-200 select-none shrink-0 z-50 shadow-sm sticky top-0" id="main-header">
+    <!-- طبقة التعتيم للشاشات الصغيرة عند فتح القائمة الجانبية (Mobile Backdrop Overlay) -->
+    <div id="sidebar-backdrop" 
+         onclick="closeMobileSidebar()"
+         class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden lg:hidden transition-opacity duration-200"></div>
 
-        @php
-            $isSelf = session('logged_scope_level') === 'self' || session('logged_role_code') === 'EMPLOYEE_SELF';
-            $isAdmin = session('logged_scope_level') === 'system' || session('logged_role_code') === 'SUPER_ADMIN';
-            $perms = session('logged_permissions', []);
-            $loggedEmpId = session('logged_employee_id');
-            $isOwnProfileRoute = $loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId;
-            $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute;
-        @endphp
+    @php
+        $homeRoute = ($isSelf || $canViewDashboard)
+            ? route('dashboard')
+            : (isset($currentUser) && $currentUser ? $currentUser->defaultLandingRoute() : ($loggedEmpId ? route('profile.self') : route('account.show')));
 
-        <div class="flex items-center justify-between px-3 sm:px-4 lg:px-5 h-[52px] lg:h-[60px] gap-2 sm:gap-3">
+        /* بيانات المستخدم والأفاتار والدور للملف الشخصي */
+        $authUser = \App\Models\AppUser::current(request());
+        $userDisplayName = $authUser?->employee?->full_name_ar ?: (session('logged_username') ?: 'المستخدم');
+        $userRoleName = $authUser?->roles?->pluck('role_name')->filter()->implode('، ') ?: session('logged_role_name', 'مستخدم نظام');
+        $footerScopeLevel = $authUser?->scope_level ?? session('logged_scope_level');
+        $footerUnitName = in_array($footerScopeLevel, ['faculty', 'department'], true)
+            ? $authUser?->scopeUnit?->unit_name_ar
+            : null;
+        $footerRoleDisplay = $footerUnitName
+            ? "{$userRoleName} — {$footerUnitName}"
+            : $userRoleName;
+        $profileLink = $loggedEmpId ? route('profile.self') : route('account.show');
+    @endphp
 
-            {{-- ===== يمين RTL: زر القائمة للموبايل + شعار جامعة إب ===== --}}
-            <div class="flex items-center gap-2 lg:gap-2.5 shrink-0">
-                {{-- زر الهامبرغر للموبايل والتابلت --}}
-                <button id="mobile-menu-toggle"
-                        type="button"
-                        aria-expanded="false"
-                        aria-controls="mobile-nav-menu"
-                        class="lg:hidden flex flex-col justify-center items-center w-8 h-8 gap-1 rounded hover:bg-slate-100 group focus:outline-none cursor-pointer"
-                        aria-label="القائمة">
-                    <span class="block w-4 h-[2px] bg-gray-700 rounded transition-all group-hover:bg-primary"></span>
-                    <span class="block w-4 h-[2px] bg-gray-700 rounded transition-all group-hover:bg-primary"></span>
-                    <span class="block w-4 h-[2px] bg-gray-700 rounded transition-all group-hover:bg-primary"></span>
+    <!-- ========================================================================= -->
+    <!-- 1. شريط التنقل الرأسي الجانبي (Vertical Sidebar) على يمين الشاشة (RTL)      -->
+    <!-- ========================================================================= -->
+    <aside id="system-sidebar" 
+           class="sidebar-transition bg-white border-l border-gray-200 select-none shrink-0 z-50 flex flex-col h-full fixed lg:static inset-y-0 right-0 w-72 lg:w-60 max-w-[85vw] max-lg:translate-x-full max-lg:shadow-2xl">
+        
+        <!-- ترويسة القائمة الجانبية: الشعار + اسم الجامعة + التنبيهات + زر الطي / الإغلاق -->
+        <div class="h-[52px] lg:h-[58px] px-3 flex items-center justify-between border-b border-gray-200 shrink-0">
+            <a href="{{ $homeRoute }}" class="flex items-center gap-2 overflow-hidden group min-w-0" title="{{ $isSelf ? 'ملفي الشخصي' : 'الرئيسية' }}">
+                <x-university-logo
+                    class="w-8 h-8 rounded-full border border-gold/70 bg-white p-0.5 shrink-0"
+                    fallbackSize="text-xs text-primary" />
+                <div class="sidebar-text flex flex-col leading-tight whitespace-nowrap overflow-hidden">
+                    <span class="font-black text-sm lg:text-[14px] text-gray-900 flex items-center gap-1">
+                        <span>جامعة إب</span>
+                        <span class="text-[9px] bg-primary/10 text-primary px-1.5 py-0.2 rounded font-bold">UAS</span>
+                    </span>
+                    <span class="text-[10px] font-medium text-slate-500 truncate">شؤون الكادر والأرشفة</span>
+                </div>
+            </a>
+            
+            <div class="flex items-center gap-1 shrink-0">
+                <!-- زر طي / توسيع القائمة -->
+                <button type="button" 
+                        id="sidebar-toggle-btn" 
+                        onclick="handleSidebarToggleClick()" 
+                        class="w-7 h-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer transition shrink-0"
+                        title="طي / توسيع القائمة">
+                    <i id="sidebar-toggle-icon" class="fa-solid fa-chevron-right text-xs transition-transform duration-200"></i>
                 </button>
-
-                <a href="{{ route('dashboard') }}" class="flex items-center gap-2 shrink-0 group" title="الرئيسية">
-                    <x-university-logo
-                        class="w-8 h-8 lg:w-9 lg:h-9 rounded-full border border-gold/70 bg-white p-0.5 shrink-0"
-                        fallbackSize="text-xs text-primary" />
-                    <span class="font-black text-[13px] lg:text-base text-gray-900 hidden sm:inline">جامعة إب</span>
-                </a>
             </div>
+        </div>
 
-            {{-- ===== وسط: روابط التنقل (شاشات الحاسوب) ===== --}}
-            <nav class="hidden lg:flex items-center gap-1 lg:gap-1.5 font-semibold text-sm text-gray-700 flex-1 min-w-0 justify-center overflow-x-auto no-scrollbar" id="desktop-header-nav">
-                    {{-- الرئيسية --}}
-                    <a href="{{ route('dashboard') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('dashboard') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الرئيسية
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('dashboard') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-
-                    @if($loggedEmpId)
-                    <a href="{{ route('employees.show', $loggedEmpId) }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ $isOwnProfileRoute ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        ملفي الشخصي
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ $isOwnProfileRoute ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-
-                    @if($isAdmin || in_array('employees.view', $perms))
-                    <a href="{{ route('employees.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ $isEmployeesNavActive ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الكادر
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ $isEmployeesNavActive ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-
-                    @if($isAdmin || in_array('decisions.view', $perms))
-                    <a href="{{ route('decisions.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('decisions.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الشؤون القانونية
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('decisions.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-
-                    @if($isAdmin || in_array('reports.view', $perms))
-                    <a href="{{ route('reports.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('reports.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        التقارير
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('reports.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-
-                    @if($isAdmin || in_array('archive.view', $perms))
-                    <a href="{{ route('archive.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('archive.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الأرشيف
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('archive.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-
-                    @if($isAdmin || in_array('change_requests.view', $perms) || in_array('change_requests.create', $perms) || in_array('change_requests.approve', $perms))
-                    <a href="{{ route('change_requests.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('change_requests.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الاعتمادات
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('change_requests.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-
-                    @if($isAdmin || in_array('master_data.view', $perms))
-                    <a href="{{ route('master_data.index') }}"
-                       class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary group
-                              {{ request()->routeIs('master_data.*') ? 'text-dark font-bold' : 'text-gray-600' }}">
-                        الهيكل
-                        <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all
-                                     {{ request()->routeIs('master_data.*') ? 'bg-gold' : 'bg-transparent group-hover:bg-gold/40' }}"></span>
-                    </a>
-                    @endif
-
-                    @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))
-                    <div class="relative inline-flex items-center" id="header-tools-dropdown-wrapper">
-                        <button type="button"
-                                id="header-tools-dropdown-btn"
-                                onclick="toggleHeaderToolsMenu(event)"
-                                aria-expanded="false"
-                                aria-controls="header-tools-dropdown"
-                                class="relative px-2 py-2.5 whitespace-nowrap transition-colors hover:text-primary inline-flex items-center gap-1 cursor-pointer {{ request()->routeIs('users.*', 'archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'text-dark font-bold' : 'text-gray-500' }}">
-                            <span>أدوات</span>
-                            <i id="header-tools-chevron" class="fa-solid fa-chevron-down text-[9px] text-slate-400 transition-transform duration-150"></i>
-                            <span class="absolute bottom-0 right-0 left-0 h-[2px] transition-all {{ request()->routeIs('users.*', 'archive.compliance', 'audit_logs.*', 'maintenance.*', 'developer.*', 'account.*') ? 'bg-gold' : 'bg-transparent' }}"></span>
-                        </button>
-                    </div>
-                    @endif
-
-            </nav>
-
-            {{-- ===== يسار RTL: البحث المباشر + الإشعارات + بادج المستخدم + الخروج ===== --}}
-            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-                @if(!$isSelf || !empty($perms))
-                {{-- شريط البحث الرئيسي المباشر --}}
-                <div id="header-global-search-wrapper"
-                     data-global-search-wrapper
-                     data-search-url="{{ route('search.global', [], false) }}"
-                     class="relative hidden sm:block w-40 md:w-48 lg:w-52 xl:w-64 shrink-0">
-                    <div class="relative flex items-center">
-                        <i class="fa-solid fa-magnifying-glass text-primary/70 text-xs lg:text-sm absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                        <input type="search"
-                               id="global-search-input"
-                               data-global-search-input
-                               autocomplete="off"
-                               placeholder="بحث..."
-                               aria-label="بحث شامل"
-                               class="w-full bg-slate-100/90 hover:bg-slate-100 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-md pr-8 pl-11 py-1.5 text-xs lg:text-sm font-medium focus:outline-none transition-all">
-                        <div class="absolute left-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                            <button type="button"
-                                    id="header-global-search-clear"
-                                    data-global-search-clear
-                                    class="hidden w-4 h-4 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/80 items-center justify-center text-[10px] cursor-pointer transition"
-                                    title="مسح البحث (Esc)">
-                                <i class="fa-solid fa-xmark"></i>
-                            </button>
-                            <kbd data-global-search-kbd class="hidden xl:inline-flex items-center px-1 bg-white border border-slate-200 rounded text-[9px] font-mono text-slate-400 pointer-events-none select-none">Ctrl+K</kbd>
-                        </div>
-                    </div>
-
-                    {{-- قائمة النتائج الفورية المنسدلة أسفل حقل البحث مباشرة --}}
-                    <div id="header-global-search-dropdown"
-                         data-global-search-dropdown
-                         class="hidden fixed top-[54px] inset-x-2 sm:inset-x-auto sm:mt-0 w-auto bg-white border border-slate-200 rounded-xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
-                        <div class="overflow-y-auto p-2.5 space-y-2.5 text-xs divide-y divide-slate-100 max-h-[64vh]" data-global-search-results></div>
-                        <div class="bg-slate-50 border-t border-slate-200 px-3 py-1.5 flex items-center justify-between text-[10.5px] text-slate-500 shrink-0 select-none">
-                            <span>التنقل بالأسهم ↑↓ والفتح بـ <kbd class="px-1 bg-white border border-slate-300 rounded font-mono text-[9.5px]">Enter</kbd></span>
-                            <span>إغلاق <kbd class="px-1 bg-white border border-slate-300 rounded font-mono text-[9.5px]">Esc</kbd></span>
-                        </div>
+        @if($canUseGlobalSearch)
+        <!-- شريط البحث الشامل داخل القائمة الجانبية -->
+        <div class="px-2.5 pt-2 pb-1.5 sidebar-text border-b border-slate-100 shrink-0" id="sidebar-search-box">
+            <div id="header-global-search-wrapper"
+                 data-global-search-wrapper
+                 data-search-url="{{ route('search.global', [], false) }}"
+                 class="relative w-full">
+                <div class="relative flex items-center">
+                    <i class="fa-solid fa-magnifying-glass text-primary/70 text-xs absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input type="search"
+                           id="global-search-input"
+                           data-global-search-input
+                           autocomplete="off"
+                           placeholder="بحث... (Ctrl+K)"
+                           aria-label="بحث شامل"
+                           class="w-full bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-lg pr-7 pl-6 py-1.5 text-xs font-medium focus:outline-none transition-all shadow-2xs">
+                    <button type="button"
+                            id="header-global-search-clear"
+                            data-global-search-clear
+                            class="hidden w-4 h-4 rounded-full text-slate-400 hover:text-slate-700 items-center justify-center text-[10px] cursor-pointer transition absolute left-1.5 top-1/2 -translate-y-1/2"
+                            title="مسح البحث">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                {{-- قائمة النتائج الفورية المنسدلة أسفل حقل البحث مباشرة --}}
+                <div id="header-global-search-dropdown"
+                     data-global-search-dropdown
+                     class="hidden fixed top-24 right-3 sm:right-64 w-80 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
+                    <div class="overflow-y-auto p-2.5 space-y-2.5 text-xs divide-y divide-slate-100 max-h-[64vh]" data-global-search-results></div>
+                    <div class="bg-slate-50 border-t border-slate-200 px-3 py-1.5 flex items-center justify-between text-[10px] text-slate-500 shrink-0 select-none">
+                        <span>التنقل ↑↓ والفتح بـ <kbd class="px-1 bg-white border border-slate-300 rounded font-mono text-[9px]">Enter</kbd></span>
+                        <span>إغلاق <kbd class="px-1 bg-white border border-slate-300 rounded font-mono text-[9px]">Esc</kbd></span>
                     </div>
                 </div>
+            </div>
+        </div>
+        @endif
 
-                {{-- جرس الإشعارات العائم في الشريط العلوي --}}
-                <x-header-alerts />
+        @include('layouts.partials._sidebar_nav')
+
+        <!-- أسفل القائمة الجانبية: صف أيقونات مدمج (الملف الشخصي + التنبيهات + الأمان + تسجيل الخروج) -->
+        <div class="border-t border-gray-200 px-2 py-2 shrink-0 bg-slate-50/70">
+            <div id="sidebar-bottom-actions" class="flex items-center justify-around gap-1.5">
+                <a href="{{ $profileLink }}"
+                   class="relative w-8 h-8 rounded-full border border-slate-200 bg-white hover:border-gold hover:bg-gold/10 text-primary flex items-center justify-center transition shrink-0 {{ $isOwnProfileRoute ? 'border-gold bg-gold/10 ring-1 ring-gold/40' : '' }}"
+                   title="الملف الشخصي: {{ $userDisplayName }} ({{ $footerRoleDisplay }})"
+                   aria-label="الملف الشخصي">
+                    <i class="fa-solid fa-user text-xs"></i>
+                    <span class="absolute bottom-0 left-0 w-2 h-2 bg-emerald-500 border border-white rounded-full"></span>
+                </a>
+
+                @if(!$isSelf)
+                    <x-header-alerts />
                 @endif
 
-                {{-- زر الخروج (أيقونة فقط) --}}
-                <form method="POST" action="{{ route('logout') }}" class="hidden sm:inline">
+                <a href="{{ route('account.show') }}"
+                   class="w-8 h-8 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-primary flex items-center justify-center transition shrink-0 {{ request()->routeIs('account.*') ? 'border-primary text-primary bg-primary/5' : '' }}"
+                   title="إعدادات الحساب والأمان"
+                   aria-label="إعدادات الحساب والأمان">
+                    <i class="fa-solid fa-shield-halved text-xs"></i>
+                </a>
+
+                <form method="POST" action="{{ route('logout') }}" class="inline-flex shrink-0">
                     @csrf
                     <button type="submit"
-                            class="w-8 h-8 rounded-full border border-slate-200 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-600 hover:border-rose-200 flex items-center justify-center transition-colors cursor-pointer"
+                            class="w-8 h-8 rounded-full border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600 flex items-center justify-center transition cursor-pointer"
                             title="تسجيل الخروج"
                             aria-label="تسجيل الخروج">
-                        <i class="fa-solid fa-right-from-bracket text-sm"></i>
+                        <i class="fa-solid fa-right-from-bracket text-xs"></i>
                     </button>
                 </form>
             </div>
-
-        </div>{{-- end flex row --}}
-
-        {{-- ===== قائمة الأدوات الإضافية العائمة للديسكتوب (خارج overflow-x-auto لعدم قصها) ===== --}}
-        @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms) || in_array('archive.view', $perms) || in_array('reports.view', $perms) || in_array('audit_logs.view', $perms))
-        <div id="header-tools-dropdown" class="hidden fixed left-6 top-[52px] lg:top-[60px] w-60 lg:w-64 bg-white border border-slate-200 rounded-b-xl shadow-xl py-1.5 z-50 text-xs lg:text-sm">
-            @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms))
-            <a href="{{ route('users.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('users.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold' }}">
-                <i class="fa-solid fa-users-gear text-gold w-4 text-center"></i>
-                <span>إدارة المستخدمين</span>
-            </a>
-            @endif
-            @if($isAdmin || in_array('audit_logs.view', $perms))
-            <a href="{{ route('audit_logs.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('audit_logs.*') ? 'bg-amber-50/70 text-amber-900 font-bold' : 'text-slate-700 font-semibold' }}">
-                <i class="fa-solid fa-clipboard-list text-slate-600 w-4 text-center"></i>
-                <span>سجل التدقيق والرقابة</span>
-            </a>
-            <a href="{{ route('maintenance.backups.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('maintenance.backups.*') ? 'bg-primary-surface text-primary font-bold' : 'text-slate-700 font-semibold' }}">
-                <i class="fa-solid fa-database text-primary w-4 text-center"></i>
-                <span>النسخ الاحتياطي للأرشيف</span>
-            </a>
-            <a href="{{ route('maintenance.system.index') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('maintenance.system.*') ? 'bg-primary-surface text-primary font-bold' : 'text-slate-700 font-semibold' }}">
-                <i class="fa-solid fa-heart-pulse text-primary w-4 text-center"></i>
-                <span>مراقب صحة النظام</span>
-            </a>
-            @endif
-            @if($isAdmin)
-            <a href="{{ route('developer.api_docs') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('developer.*') ? 'bg-indigo-50 text-indigo-800 font-bold' : 'text-slate-700 font-semibold' }}">
-                <i class="fa-solid fa-terminal text-indigo-600 w-4 text-center"></i>
-                <span>توثيق واجهة التكامل (API)</span>
-            </a>
-            @endif
-            <div class="h-px bg-slate-100 my-1"></div>
-            <a href="{{ route('account.show') }}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 transition-colors {{ request()->routeIs('account.*') ? 'bg-amber-50 text-amber-900 font-bold' : 'text-slate-700 font-semibold' }}">
-                <i class="fa-solid fa-shield-halved text-gold w-4 text-center"></i>
-                <span>إعدادات الحساب والأمان</span>
-            </a>
         </div>
-        @endif
 
-        @if(!$isSelf || !empty($perms))
-        {{-- حقل البحث الرئيسي المباشر للشاشات الصغيرة --}}
-        <div id="mobile-header-global-search-bar"
-             data-global-search-wrapper
-             data-search-url="{{ route('search.global', [], false) }}"
-             class="sm:hidden border-t border-slate-200/80 bg-slate-50/90 px-2.5 py-1.5 relative print:hidden">
-            <div class="relative flex items-center">
-                <i class="fa-solid fa-magnifying-glass text-primary/70 text-xs absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                <input type="search"
-                       data-global-search-input
-                       autocomplete="off"
-                       placeholder="بحث مباشر: كادر، قرار، وثيقة..."
-                       aria-label="بحث شامل في الكادر والقرارات والأرشيف"
-                       class="w-full bg-white text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-primary focus:ring-2 focus:ring-primary/15 rounded-lg pr-8 pl-8 py-1.5 text-xs font-medium focus:outline-none transition-all shadow-2xs">
+    </aside>
+
+    <!-- ========================================================================= -->
+    <!-- 2. منطقة العمل الرئيسية والمحتوى (Main Content Area)                          -->
+    <!-- ========================================================================= -->
+    <div class="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white relative">
+
+        {{-- شريط علوي للهاتف والتابلت (Mobile Top Header) يمنع تكدس الأزرار ويوفر ترويسة تطبيق احترافية --}}
+        <header id="mobile-top-header" class="lg:hidden h-12 bg-white border-b border-slate-200 px-3 flex items-center justify-between shrink-0 z-30 select-none shadow-2xs">
+            <a href="{{ $homeRoute }}" class="flex items-center gap-2 min-w-0" title="{{ $isSelf ? 'ملفي الشخصي' : 'الرئيسية' }}">
+                <x-university-logo
+                    class="w-7 h-7 rounded-full border border-gold/70 bg-white p-0.5 shrink-0"
+                    fallbackSize="text-xs text-primary" />
+                <div class="flex flex-col leading-tight min-w-0">
+                    <span class="font-black text-xs text-gray-900 flex items-center gap-1">
+                        <span>جامعة إب</span>
+                        <span class="text-[8px] bg-primary/10 text-primary px-1 py-0.2 rounded font-bold">UAS</span>
+                    </span>
+                    <span class="text-[9px] text-slate-500 font-medium truncate">نظام الأرشفة والكادر</span>
+                </div>
+            </a>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                @if(!$isSelf)
+                    <button type="button"
+                            onclick="openMobileSidebar(); setTimeout(() => document.getElementById('global-search-input')?.focus(), 250);"
+                            class="w-8 h-8 rounded-lg text-slate-500 hover:text-primary hover:bg-slate-100 flex items-center justify-center transition"
+                            title="بحث"
+                            aria-label="بحث">
+                        <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                    </button>
+                    <button type="button"
+                            id="mobile-alerts-toggle"
+                            onclick="toggleMobileAlerts()"
+                            class="relative w-8 h-8 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-primary flex items-center justify-center transition cursor-pointer"
+                            title="التنبيهات"
+                            aria-label="التنبيهات">
+                        <i class="fa-regular fa-bell text-sm"></i>
+                        <span id="mobile-alerts-badge"
+                              class="hidden absolute -top-1 -left-1 min-w-[17px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs"></span>
+                    </button>
+                @endif
+
+                <a href="{{ $profileLink }}" 
+                   class="w-8 h-8 rounded-full bg-slate-50 border border-slate-200 text-slate-600 hover:text-primary flex items-center justify-center transition text-xs" 
+                   title="الملف الشخصي: {{ $userDisplayName }}"
+                   aria-label="الملف الشخصي">
+                    <i class="fa-solid fa-user text-xs"></i>
+                </a>
+
                 <button type="button"
-                        data-global-search-clear
-                        class="hidden w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/80 items-center justify-center text-[11px] cursor-pointer transition absolute left-2 top-1/2 -translate-y-1/2"
-                        title="مسح البحث">
-                    <i class="fa-solid fa-xmark"></i>
+                        id="mobile-menu-toggle"
+                        onclick="openMobileSidebar()"
+                        class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 flex items-center justify-center cursor-pointer transition focus:outline-none"
+                        aria-label="فتح القائمة الرئيسية"
+                        title="القائمة">
+                    <i class="fa-solid fa-bars text-sm"></i>
                 </button>
             </div>
-            <div data-global-search-dropdown
-                 class="hidden absolute top-full inset-x-2 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[68vh]">
-                <div class="overflow-y-auto p-2.5 space-y-2.5 text-xs divide-y divide-slate-100 max-h-[60vh]" data-global-search-results></div>
-            </div>
-        </div>
-        @endif
+        </header>
 
-        {{-- ===== موبايل وتابلت: قائمة منسدلة عند ضغط الهامبرغر ===== --}}
-        <nav id="mobile-nav-menu"
-             class="lg:hidden hidden border-t border-gray-200 bg-white px-2.5 py-2.5 flex-col gap-1 max-h-[calc(100vh-92px)] overflow-y-auto shadow-lg"
-             style="-webkit-overflow-scrolling: touch;">
-                <a href="{{ route('dashboard') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('dashboard') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-chart-pie text-xs text-gold w-4 text-center"></i> الرئيسية
-                </a>
-                @if($loggedEmpId)
-                <a href="{{ route('employees.show', $loggedEmpId) }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ $isOwnProfileRoute ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-address-card text-xs text-gold w-4 text-center"></i> ملفي الشخصي
-                </a>
-                @endif
-                @if($isAdmin || in_array('employees.view', $perms))
-                <a href="{{ route('employees.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ $isEmployeesNavActive ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-users text-xs text-gold w-4 text-center"></i> الكادر
-                </a>
-                @endif
-                @if($isAdmin || in_array('decisions.view', $perms))
-                <a href="{{ route('decisions.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('decisions.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-file-signature text-xs text-gold w-4 text-center"></i> الشؤون القانونية
-                </a>
-                @endif
-                @if($isAdmin || in_array('reports.view', $perms))
-                <a href="{{ route('reports.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('reports.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-file-lines text-xs text-gold w-4 text-center"></i> التقارير
-                </a>
-                @endif
-                @if($isAdmin || in_array('archive.view', $perms))
-                <a href="{{ route('archive.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('archive.index') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-box-archive text-xs text-gold w-4 text-center"></i> الأرشيف
-                </a>
-                @endif
-                @if($isAdmin || in_array('change_requests.view', $perms) || in_array('change_requests.create', $perms) || in_array('change_requests.approve', $perms))
-                <a href="{{ route('change_requests.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('change_requests.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-code-pull-request text-xs text-gold w-4 text-center"></i> الاعتمادات
-                </a>
-                @endif
-                @if($isAdmin || in_array('master_data.view', $perms))
-                <div class="h-px bg-gray-100 my-1"></div>
-                <a href="{{ route('master_data.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('master_data.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-sitemap text-xs text-gold w-4 text-center"></i> الهيكل والبيانات المرجعية
-                </a>
-                @endif
-                @if($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms))
-                <a href="{{ route('users.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('users.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-users-gear text-xs text-gold w-4 text-center"></i> المستخدمين
-                </a>
-                @endif
-                @if($isAdmin || in_array('audit_logs.view', $perms))
-                <a href="{{ route('audit_logs.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('audit_logs.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-shield-halved text-xs text-gold w-4 text-center"></i> التدقيق
-                </a>
-                <a href="{{ route('maintenance.backups.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('maintenance.backups.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-database text-xs text-gold w-4 text-center"></i> النسخ وسلامة الأرشيف
-                </a>
-                <a href="{{ route('maintenance.system.index') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('maintenance.system.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-heart-pulse text-xs text-primary w-4 text-center"></i> مراقب صحة النظام
-                </a>
-                @endif
-                @if($isAdmin)
-                <a href="{{ route('developer.api_docs') }}"
-                   class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                          {{ request()->routeIs('developer.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                    <i class="fa-solid fa-terminal text-xs text-indigo-600 w-4 text-center"></i> توثيق واجهة API
-                </a>
-                @endif
+        @include('layouts.partials._subnav_header')
 
-            {{-- رابط الحساب والأمان وزر الخروج (موبايل) --}}
-            <div class="h-px bg-gray-100 my-1"></div>
-            <a href="{{ route('account.show') }}"
-               class="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition-colors
-                      {{ request()->routeIs('account.*') ? 'bg-gold/10 text-dark border-r-4 border-gold' : 'text-gray-700 hover:bg-gray-50' }}">
-                <i class="fa-solid fa-shield-halved text-xs text-gold w-4 text-center"></i> حسابي والأمان
-            </a>
-            <form method="POST" action="{{ route('logout') }}" class="inline">
-                @csrf
-                <button type="submit"
-                        class="w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer">
-                    <i class="fa-solid fa-right-from-bracket text-xs w-4 text-center"></i> تسجيل الخروج
-                </button>
-            </form>
-        </nav>
+        <!-- مساحة العمل الرئيسية (تحتفظ بكامل تصاميم وجداول ونماذج النظام الأصلية بدون أي مساس أو تغيير في الألوان) -->
+        <main id="system-main-container" class="flex-1 overflow-y-auto no-scrollbar p-2 sm:p-3 flex flex-col bg-white w-full max-w-full overflow-x-hidden min-h-0" style="-webkit-overflow-scrolling: touch;">
+            <x-flash-messages />
+            @yield('content')
+        </main>
 
-    </header>
+        <footer id="system-role-footer"
+                class="shrink-0 bg-white border-t border-slate-200 px-3 sm:px-5 py-0.5 flex items-center justify-between text-[11px] leading-tight text-slate-600 print:hidden select-none">
+            <div class="text-slate-400 text-[10px]">جامعة إب &copy; نظام إدارة وأرشفة الكادر</div>
+            <span class="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                <i class="fa-solid fa-user-shield text-[10px] text-primary"></i>
+                <span>{{ $footerRoleDisplay }}</span>
+            </span>
+        </footer>
 
-    {{-- سكريبت تبديل قائمة الموبايل وقائمة الأدوات --}}
+    </div>
+
+    <!-- سكريبتات إدارة القائمة الجانبية (الطي / التوسيع / الذاكرة / الأكورديون) -->
     <script>
-        function closeHeaderToolsMenu() {
-            const menu = document.getElementById('header-tools-dropdown');
-            const btn = document.getElementById('header-tools-dropdown-btn');
-            const chevron = document.getElementById('header-tools-chevron');
-            if (menu) menu.classList.add('hidden');
-            if (btn) btn.setAttribute('aria-expanded', 'false');
-            if (chevron) chevron.classList.remove('rotate-180');
+        function toggleSidebarSubmenu(menuKey) {
+            const submenu = document.getElementById('submenu-' + menuKey);
+            const parentGroup = document.querySelector('[data-menu="' + menuKey + '"]');
+            const chevron = parentGroup ? parentGroup.querySelector('.sidebar-chevron') : null;
+            if (!submenu) return;
+            const isOpen = submenu.classList.contains('open');
+            submenu.classList.toggle('open', !isOpen);
+            if (parentGroup) {
+                parentGroup.classList.toggle('is-submenu-open', !isOpen);
+            }
+            if (chevron) {
+                chevron.classList.toggle('-rotate-90', !isOpen);
+            }
         }
 
-        function toggleHeaderToolsMenu(e) {
-            if (e) e.stopPropagation();
-            const menu = document.getElementById('header-tools-dropdown');
-            const btn = document.getElementById('header-tools-dropdown-btn');
-            const chevron = document.getElementById('header-tools-chevron');
-            if (!menu || !btn) return;
-            const rect = btn.getBoundingClientRect();
-            const menuWidth = 256;
-            const leftPos = Math.min(window.innerWidth - menuWidth - 8, Math.max(8, Math.round(rect.left)));
-            menu.style.left = leftPos + 'px';
-            menu.style.top = Math.round(rect.bottom) + 'px';
-            menu.style.right = 'auto';
-            const willOpen = menu.classList.contains('hidden');
-            menu.classList.toggle('hidden', !willOpen);
-            btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-            if (chevron) chevron.classList.toggle('rotate-180', willOpen);
+        function toggleSystemSidebar() {
+            const isCollapsed = document.body.classList.toggle('sidebar-is-collapsed');
+            const expandBtn = document.getElementById('desktop-expand-sidebar-btn');
+            if (expandBtn) {
+                if (isCollapsed) {
+                    expandBtn.classList.remove('lg:hidden');
+                    expandBtn.classList.add('lg:flex');
+                } else {
+                    expandBtn.classList.add('lg:hidden');
+                    expandBtn.classList.remove('lg:flex');
+                }
+            }
+            try {
+                localStorage.setItem('uas_sidebar_collapsed', isCollapsed ? 'true' : 'false');
+            } catch (e) {}
         }
 
-        document.addEventListener('click', function (e) {
-            const menu = document.getElementById('header-tools-dropdown');
-            const wrapper = document.getElementById('header-tools-dropdown-wrapper');
-            if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target) && (!wrapper || !wrapper.contains(e.target))) {
-                closeHeaderToolsMenu();
+        function openMobileSidebar() {
+            document.body.classList.remove('sidebar-is-collapsed');
+            const sidebar = document.getElementById('system-sidebar');
+            const backdrop = document.getElementById('sidebar-backdrop');
+            if (sidebar) sidebar.classList.remove('max-lg:translate-x-full');
+            if (backdrop) backdrop.classList.remove('hidden');
+            document.body.classList.add('overflow-hidden');
+        }
+
+        function closeMobileSidebar() {
+            const sidebar = document.getElementById('system-sidebar');
+            const backdrop = document.getElementById('sidebar-backdrop');
+            if (sidebar) sidebar.classList.add('max-lg:translate-x-full');
+            if (backdrop) backdrop.classList.add('hidden');
+            document.body.classList.remove('overflow-hidden');
+        }
+
+        function handleSidebarToggleClick() {
+            if (window.innerWidth < 1024) {
+                closeMobileSidebar();
+            } else {
+                toggleSystemSidebar();
+            }
+        }
+
+        function syncMobileAlertsBadge() {
+            const desktopBadge = document.getElementById('header-alerts-badge');
+            const mobileBadge = document.getElementById('mobile-alerts-badge');
+            if (!desktopBadge || !mobileBadge) return;
+            mobileBadge.textContent = desktopBadge.textContent.trim();
+            mobileBadge.classList.toggle('hidden', desktopBadge.classList.contains('hidden'));
+        }
+
+        function toggleMobileAlerts() {
+            const panel = document.getElementById('header-alerts-popover');
+            if (!panel) return;
+            if (!panel.dataset.originParent) {
+                panel.dataset.originParent = 'header-alerts-wrapper';
+            }
+            if (panel.parentElement !== document.body) {
+                document.body.appendChild(panel);
+            }
+            panel.classList.remove('bottom-14', 'sm:bottom-full', 'sm:absolute');
+            panel.classList.add('fixed', 'top-13', 'bottom-auto', 'inset-x-2', 'z-[90]');
+            panel.classList.toggle('hidden');
+        }
+
+        function restoreDesktopAlertsPopover() {
+            const panel = document.getElementById('header-alerts-popover');
+            const wrapper = document.getElementById('header-alerts-wrapper');
+            if (!panel || !wrapper) return;
+            if (panel.parentElement !== wrapper) {
+                wrapper.appendChild(panel);
+                panel.classList.remove('top-13', 'bottom-auto', 'z-[90]');
+                panel.classList.add('bottom-14', 'sm:bottom-full', 'sm:absolute');
+            }
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && window.innerWidth < 1024) {
+                closeMobileSidebar();
             }
         });
 
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') {
-                closeHeaderToolsMenu();
-            }
-        });
+        function syncSidebarStateForViewport() {
+            try {
+                const expandBtn = document.getElementById('desktop-expand-sidebar-btn');
+                if (window.innerWidth >= 1024) {
+                    closeMobileSidebar();
+                    restoreDesktopAlertsPopover();
+                    const isCollapsed = localStorage.getItem('uas_sidebar_collapsed') === 'true';
+                    document.body.classList.toggle('sidebar-is-collapsed', isCollapsed);
+                    if (expandBtn) {
+                        expandBtn.classList.toggle('lg:hidden', !isCollapsed);
+                        expandBtn.classList.toggle('lg:flex', isCollapsed);
+                    }
+                } else {
+                    document.body.classList.remove('sidebar-is-collapsed');
+                }
+            } catch (e) {}
+        }
 
-        (function () {
-            const btn = document.getElementById('mobile-menu-toggle');
-            const menu = document.getElementById('mobile-nav-menu');
-            if (btn && menu) {
-                btn.addEventListener('click', function () {
-                    const isOpen = !menu.classList.contains('hidden');
-                    menu.classList.toggle('hidden', isOpen);
-                    menu.classList.toggle('flex', !isOpen);
-                    btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
-                });
-            }
-        })();
+        // استعادة حالة طي القائمة ومزامنة شارة التنبيهات عند التحميل وتغيير حجم الشاشة
+        syncSidebarStateForViewport();
+        syncMobileAlertsBadge();
+        const _desktopAlertBadge = document.getElementById('header-alerts-badge');
+        if (_desktopAlertBadge && typeof MutationObserver !== 'undefined') {
+            new MutationObserver(syncMobileAlertsBadge).observe(_desktopAlertBadge, { childList: true, attributes: true, attributeFilter: ['class'] });
+        }
+        window.addEventListener('resize', syncSidebarStateForViewport);
     </script>
 
-    <!-- 2. مساحة العمل الرئيسية (طبيعية الانسياب على الهاتف، وثابتة كاملة الارتفاع على الشاشات الكبيرة) -->
-    <main id="system-main-container" class="flex-1 lg:overflow-y-auto no-scrollbar p-1.5 sm:p-2 lg:p-3 flex flex-col lg:min-h-0 bg-[#eaedf0] w-full max-w-full overflow-x-hidden">
-        <x-flash-messages />
-
-        @yield('content')
-    </main>
-
+    <!-- نافذة الإضافة السريعة للتصنيفات والقوائم المنسدلة (Quick Add Modal) -->
     <script>
-        // نافذة الإضافة السريعة للتصنيفات من أي قائمة منسدلة (+)
         window.openQuickAdd = function(entityType, targetSelectId, labelText, titleText, parentId = null) {
             const modal = document.getElementById('globalQuickAddModal');
             if (!modal) return;
@@ -593,7 +778,6 @@
 
             if (!name) return;
 
-            // إذا كان المطلوب إضافة قسم، تحقق من الكلية الأب
             if (type === 'department' && !parentId) {
                 const parentSelect = document.getElementById('desktop_faculty_select') || document.getElementById('faculty_select') || document.getElementById('college_id') || document.getElementById('parent_unit_id');
                 if (parentSelect && parentSelect.value && parentSelect.value !== '__add_new__') {
@@ -732,11 +916,10 @@
         </div>
     </div>
     @endif
-    <!-- نظام حماية استقرار الواجهات المكتبي ومنع التكبير/التصغير العام للصفحة ككل -->
-    <!-- مع السماح بالزوم التفاعلي المستقل للأجزاء المخصصة فقط (مثل بيان الحالة A4 وعارض الوثائق) -->
+
+    <!-- نظام حماية استقرار الواجهات ومنع التكبير/التصغير العام للصفحة ككل -->
     <script>
         (function() {
-            // 1. منع تكبير وتصغير الصفحة بواسطة عجلة الماوس مع زر Ctrl (Ctrl + Mouse Wheel)
             window.addEventListener('wheel', function(e) {
                 if (e.ctrlKey) {
                     const targetEl = e.target instanceof Element ? e.target : null;
@@ -747,14 +930,11 @@
                 }
             }, { passive: false });
 
-            // 2. منع اختصارات لوحة المفاتيح لتكبير وتصغير متصفح الويب (Ctrl + / Ctrl - / Ctrl 0)
             window.addEventListener('keydown', function(e) {
                 if (e.ctrlKey || e.metaKey) {
                     const key = e.key;
                     if (key === '+' || key === '-' || key === '=' || key === '_' || key === '0' || e.code === 'NumpadAdd' || e.code === 'NumpadSubtract') {
                         e.preventDefault();
-
-                        // إذا كان المستخدم في واجهة تحتوي على بيان الحالة، توجيه الزوم إلى الاستمارة بدلاً من الواجهة
                         if (document.getElementById('report-preview-container')) {
                             if (typeof window.zoomStep === 'function') {
                                 if (key === '+' || key === '=' || e.code === 'NumpadAdd') {
@@ -771,7 +951,6 @@
                 }
             }, { passive: false });
 
-            // 3. مؤشر تقدم علوي خفيف عند التنقل دون تحميل مسبق عشوائي يحجز الخادم أو مسح المحتوى
             window.addEventListener('pageshow', function() {
                 const bar = document.getElementById('system-top-progress');
                 if (bar) {
@@ -780,30 +959,264 @@
                 }
             });
 
+            const pjaxLoadedScripts = window.__pjaxLoadedScripts || new Set(
+                Array.from(document.querySelectorAll('script[src]')).map(s => s.src)
+            );
+            window.__pjaxLoadedScripts = pjaxLoadedScripts;
+            let pjaxAbort = null;
+            const pjaxPrefetchCache = new Map();
+            const pjaxInflight = new Map();
+            const PJAX_PREFETCH_TTL_MS = 4000;
+
+            function isPjaxEligibleLink(link) {
+                if (!link || link.target === '_blank' || link.hasAttribute('download') || link.hasAttribute('data-no-pjax') || link.hasAttribute('data-doc-viewer')) return false;
+                const url = link.href;
+                if (!url || url.startsWith('#') || !url.startsWith(window.location.origin)) return false;
+                if (url.includes('/export') || url.includes('/download') || url.includes('/preview') || url.includes('/logout') || url.includes('format=') || url.includes('refresh=')) return false;
+                return true;
+            }
+
+            function fetchPjaxPayload(url, signal) {
+                const cached = pjaxPrefetchCache.get(url);
+                if (cached && (Date.now() - cached.ts) < PJAX_PREFETCH_TTL_MS) {
+                    pjaxPrefetchCache.delete(url);
+                    return Promise.resolve(cached);
+                }
+                const inflight = pjaxInflight.get(url);
+                if (inflight) {
+                    pjaxInflight.delete(url);
+                    return inflight;
+                }
+                return fetch(url, {
+                    headers: { 'X-Pjax-Partial': '1' },
+                    signal,
+                }).then(async (res) => {
+                    if (!res.ok || (res.redirected && res.url.includes('/login'))) {
+                        return { redirect: res.url || url };
+                    }
+                    const contentType = res.headers.get('content-type') || '';
+                    if (!contentType.includes('text/html')) {
+                        return { redirect: url };
+                    }
+                    return { html: await res.text(), finalUrl: res.url || url, ts: Date.now() };
+                });
+            }
+
+            function prefetchPjaxUrl(url) {
+                if (!url || url === window.location.href) return;
+                const cached = pjaxPrefetchCache.get(url);
+                if (cached && (Date.now() - cached.ts) < PJAX_PREFETCH_TTL_MS) return;
+                if (pjaxInflight.has(url) || pjaxInflight.size >= 1) return;
+
+                const promise = fetch(url, { headers: { 'X-Pjax-Partial': '1' } })
+                    .then(async (res) => {
+                        if (!res.ok || (res.redirected && res.url.includes('/login'))) return null;
+                        const contentType = res.headers.get('content-type') || '';
+                        if (!contentType.includes('text/html')) return null;
+                        const payload = { html: await res.text(), finalUrl: res.url || url, ts: Date.now() };
+                        if (pjaxPrefetchCache.size >= 8) {
+                            const oldestKey = pjaxPrefetchCache.keys().next().value;
+                            if (oldestKey) pjaxPrefetchCache.delete(oldestKey);
+                        }
+                        pjaxPrefetchCache.set(url, payload);
+                        return payload;
+                    })
+                    .catch(() => null)
+                    .finally(() => { pjaxInflight.delete(url); });
+
+                pjaxInflight.set(url, promise);
+            }
+
+            async function executePjaxScripts(containers) {
+                const scripts = [];
+                containers.forEach(container => {
+                    if (!container) return;
+                    container.querySelectorAll('script').forEach(s => scripts.push(s));
+                });
+
+                for (const oldScript of scripts) {
+                    if (oldScript.src) {
+                        if (pjaxLoadedScripts.has(oldScript.src)) continue;
+                        await new Promise((resolve) => {
+                            const s = document.createElement('script');
+                            s.src = oldScript.src;
+                            s.onload = () => { pjaxLoadedScripts.add(oldScript.src); resolve(); };
+                            s.onerror = () => resolve();
+                            document.body.appendChild(s);
+                        });
+                    } else if (oldScript.textContent && oldScript.textContent.trim() !== '') {
+                        try {
+                            const s = document.createElement('script');
+                            s.textContent = oldScript.textContent;
+                            oldScript.parentNode.replaceChild(s, oldScript);
+                        } catch (scriptErr) {
+                            console.warn('PJAX inline script warning:', scriptErr);
+                        }
+                    }
+                }
+            }
+
+            async function pjaxNavigate(url, pushHistory = true) {
+                const bar = document.getElementById('system-top-progress');
+                const activeMain = document.getElementById('system-main-container');
+                if (pjaxAbort) pjaxAbort.abort();
+                pjaxAbort = new AbortController();
+
+                if (activeMain) {
+                    activeMain.classList.add('transition-opacity', 'duration-150', 'opacity-60', 'pointer-events-none');
+                }
+                if (bar) {
+                    bar.style.opacity = '1';
+                    bar.style.width = '65%';
+                }
+
+                try {
+                    const payload = await fetchPjaxPayload(url, pjaxAbort.signal);
+                    if (!payload || payload.redirect) {
+                        window.location.href = (payload && payload.redirect) || url;
+                        return;
+                    }
+
+                    const doc = new DOMParser().parseFromString(payload.html, 'text/html');
+                    const nextMain = doc.getElementById('system-main-container');
+                    const currMain = document.getElementById('system-main-container');
+                    if (!nextMain || !currMain) {
+                        window.location.href = url;
+                        return;
+                    }
+
+                    currMain.replaceWith(nextMain);
+
+                    const nextHeaderTitle = doc.getElementById('header-page-title');
+                    const currHeaderTitle = document.getElementById('header-page-title');
+                    if (nextHeaderTitle && currHeaderTitle) {
+                        currHeaderTitle.replaceWith(nextHeaderTitle);
+                    }
+
+                    const nextSidebarNav = doc.getElementById('system-sidebar-nav');
+                    const currSidebarNav = document.getElementById('system-sidebar-nav');
+                    if (nextSidebarNav && currSidebarNav) {
+                        currSidebarNav.replaceWith(nextSidebarNav);
+                    }
+
+                    const nextSubnavHeader = doc.getElementById('system-subnav-header');
+                    const currSubnavHeader = document.getElementById('system-subnav-header');
+                    if (nextSubnavHeader && currSubnavHeader) {
+                        currSubnavHeader.replaceWith(nextSubnavHeader);
+                    }
+
+                    const nextScriptsWrap = doc.getElementById('pjax-page-scripts');
+                    const currScriptsWrap = document.getElementById('pjax-page-scripts');
+                    if (nextScriptsWrap && currScriptsWrap) {
+                        currScriptsWrap.replaceWith(nextScriptsWrap);
+                    }
+
+                    const finalUrl = payload.finalUrl || url;
+                    if (doc.title) document.title = doc.title;
+                    if (pushHistory) {
+                        window.history.pushState({ pjax: true, url: finalUrl }, '', finalUrl);
+                    }
+
+                    if (typeof closeMobileSidebar === 'function') {
+                        closeMobileSidebar();
+                    }
+
+                    await executePjaxScripts([
+                        document.getElementById('system-main-container'),
+                        document.getElementById('pjax-page-scripts'),
+                    ]);
+
+                    document.getElementById('system-main-container')?.scrollTo({ top: 0 });
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    window.location.href = url;
+                    return;
+                } finally {
+                    const currentMain = document.getElementById('system-main-container');
+                    if (currentMain) {
+                        currentMain.classList.remove('opacity-60', 'pointer-events-none');
+                    }
+                    if (bar) {
+                        bar.style.width = '100%';
+                        setTimeout(() => {
+                            bar.style.opacity = '0';
+                            bar.style.width = '0%';
+                        }, 150);
+                    }
+                }
+            }
+
+            window.pjaxNavigate = pjaxNavigate;
+
+            window.addEventListener('popstate', function() {
+                pjaxPrefetchCache.clear();
+                pjaxNavigate(window.location.href, false);
+            });
+
+            let hoverPrefetchTimer = null;
+            document.addEventListener('pointerover', function(e) {
+                if (e.pointerType !== 'mouse') return;
+                const targetEl = e.target instanceof Element ? e.target : null;
+                const link = targetEl ? targetEl.closest('#system-sidebar a[href], #system-main-container a[data-report-tab]') : null;
+                if (!isPjaxEligibleLink(link)) return;
+                clearTimeout(hoverPrefetchTimer);
+                hoverPrefetchTimer = setTimeout(() => prefetchPjaxUrl(link.href), 55);
+            });
+
+            document.addEventListener('pointerdown', function(e) {
+                const targetEl = e.target instanceof Element ? e.target : null;
+                const link = targetEl ? targetEl.closest('#system-sidebar a[href], #system-main-container a[href]') : null;
+                if (!isPjaxEligibleLink(link)) return;
+                prefetchPjaxUrl(link.href);
+            });
+
             document.addEventListener('click', function(e) {
                 if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                 const targetEl = e.target instanceof Element ? e.target : null;
                 if (!targetEl) return;
-                const link = targetEl.closest('header a[href], nav a[href]');
-                if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+                const link = targetEl.closest('#system-sidebar a[href], #system-subnav-header a[href], #system-main-container a[href]');
+                if (!isPjaxEligibleLink(link)) return;
                 const url = link.href;
-                if (!url || url.startsWith('#') || url === window.location.href || !url.startsWith(window.location.origin)) return;
-
-                const bar = document.getElementById('system-top-progress');
-                if (bar) {
-                    bar.style.opacity = '1';
-                    bar.style.width = '75%';
+                if (url === window.location.href) {
+                    e.preventDefault();
+                    return;
                 }
+
+                e.preventDefault();
+                pjaxNavigate(url, true);
             });
 
-            // 3. منع إيماءة التكبير بالقرص اللمسي (Multi-touch Pinch) على مستوى الواجهة العامة
+            document.addEventListener('submit', function(e) {
+                pjaxPrefetchCache.clear();
+                if (e.defaultPrevented) return;
+                const form = e.target;
+                if (!(form instanceof HTMLFormElement)) return;
+                if (!form.closest('#system-main-container')) return;
+                if ((form.getAttribute('method') || 'GET').toUpperCase() !== 'GET') return;
+                if (form.hasAttribute('data-no-pjax') || form.target === '_blank') return;
+
+                let actionUrl;
+                try {
+                    actionUrl = new URL(form.getAttribute('action') || window.location.href, window.location.origin);
+                } catch {
+                    return;
+                }
+                if (actionUrl.origin !== window.location.origin) return;
+                if (actionUrl.pathname.includes('/export') || actionUrl.pathname.includes('/download') || actionUrl.pathname.includes('/preview')) return;
+
+                const params = new URLSearchParams(new FormData(form));
+                if (params.has('export') || params.has('format')) return;
+
+                e.preventDefault();
+                actionUrl.search = params.toString();
+                pjaxNavigate(actionUrl.toString(), true);
+            });
+
             document.addEventListener('touchstart', function(e) {
                 if (e.touches.length > 1) {
                     const targetEl = e.target instanceof Element ? e.target : null;
                     const localZoomArea = targetEl ? targetEl.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]') : null;
-                    if (!localZoomArea) {
-                        e.preventDefault();
-                    }
+                    if (!localZoomArea) e.preventDefault();
                 }
             }, { passive: false });
 
@@ -811,26 +1224,7 @@
                 if (e.touches.length > 1) {
                     const targetEl = e.target instanceof Element ? e.target : null;
                     const localZoomArea = targetEl ? targetEl.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]') : null;
-                    if (!localZoomArea) {
-                        e.preventDefault();
-                    }
-                }
-            }, { passive: false });
-
-            // 4. منع إيماءات التكبير الخاصة بمتصفحات سفاري وماك (Gesture Events)
-            document.addEventListener('gesturestart', function(e) {
-                const targetEl = e.target instanceof Element ? e.target : null;
-                const localZoomArea = targetEl ? targetEl.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]') : null;
-                if (!localZoomArea) {
-                    e.preventDefault();
-                }
-            }, { passive: false });
-
-            document.addEventListener('gesturechange', function(e) {
-                const targetEl = e.target instanceof Element ? e.target : null;
-                const localZoomArea = targetEl ? targetEl.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]') : null;
-                if (!localZoomArea) {
-                    e.preventDefault();
+                    if (!localZoomArea) e.preventDefault();
                 }
             }, { passive: false });
         })();
@@ -840,7 +1234,10 @@
         <x-document-viewer-modal />
     @endif
 
-    @yield('scripts')
-    @stack('scripts')
+    <div id="pjax-page-scripts">
+        @yield('scripts')
+        @stack('scripts')
+    </div>
 </body>
 </html>
+@endif

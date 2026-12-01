@@ -41,6 +41,7 @@ class GlobalSearchController extends Controller
 
         // 1. الكوادر
         $employees = Employee::visibleTo($user)
+            ->approvedOnly()
             ->with(['currentUnitAssignment.organizationalUnit'])
             ->search($raw, false)
             ->orderBy('full_name_ar')

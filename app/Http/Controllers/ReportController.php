@@ -62,7 +62,7 @@ class ReportController extends Controller
 
         if ($reportType === 'individual' && $request->input('partial') === 'sidebar') {
             $empListQuery = Employee::visibleTo($user)
-                ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
+                ->select(['employee_id', 'full_name_ar', 'employee_number'])
                 ->orderBy('full_name_ar');
 
             if ($request->filled('search_emp')) {
@@ -84,44 +84,56 @@ class ReportController extends Controller
             : null;
 
         $matrixCode = $request->input('matrix', 'eh2');
+        $needsFilterLookups = in_array($reportType, ['roster_19', 'custom_builder'], true);
 
-        $faculties = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
-            ->where('is_active', true)
-            ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
-                if (empty($scopeUnitIds)) {
-                    $q->whereRaw('1 = 0');
-                } else {
-                    $q->where(function (Builder $sub) use ($scopeUnitIds) {
-                        $sub->whereIn('organizational_unit_id', $scopeUnitIds)
-                            ->orWhereHas('children', fn (Builder $c) => $c->whereIn('organizational_unit_id', $scopeUnitIds));
-                    });
-                }
-            })
-            ->orderBy('unit_name_ar')
-            ->get();
+        $faculties = collect();
+        $departments = collect();
+        $ranks = collect();
+        $statuses = collect();
+        $positions = collect();
+        $payrollStatuses = collect();
+        $distinctAppointmentBases = collect();
+        $distinctPayrollStatuses = collect();
 
-        $departmentsQuery = OrganizationalUnit::where('unit_type', 'department')
-            ->where('is_active', true)
-            ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
-                if (empty($scopeUnitIds)) {
-                    $q->whereRaw('1 = 0');
-                } else {
-                    $q->whereIn('organizational_unit_id', $scopeUnitIds);
-                }
-            });
+        if ($needsFilterLookups) {
+            $faculties = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
+                ->where('is_active', true)
+                ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
+                    if (empty($scopeUnitIds)) {
+                        $q->whereRaw('1 = 0');
+                    } else {
+                        $q->where(function (Builder $sub) use ($scopeUnitIds) {
+                            $sub->whereIn('organizational_unit_id', $scopeUnitIds)
+                                ->orWhereHas('children', fn (Builder $c) => $c->whereIn('organizational_unit_id', $scopeUnitIds));
+                        });
+                    }
+                })
+                ->orderBy('unit_name_ar')
+                ->get();
 
-        if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
-            $departmentsQuery->where('parent_unit_id', $request->input('faculty_id'));
+            $departmentsQuery = OrganizationalUnit::where('unit_type', 'department')
+                ->where('is_active', true)
+                ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
+                    if (empty($scopeUnitIds)) {
+                        $q->whereRaw('1 = 0');
+                    } else {
+                        $q->whereIn('organizational_unit_id', $scopeUnitIds);
+                    }
+                });
+
+            if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
+                $departmentsQuery->where('parent_unit_id', $request->input('faculty_id'));
+            }
+            $departments = $departmentsQuery->orderBy('unit_name_ar')->get();
+
+            $ranks = ReferenceCacheService::academicRanks();
+            $statuses = ReferenceCacheService::employmentStatuses();
+            $positions = ReferenceCacheService::jobPositions();
+            $payrollStatuses = ReferenceCacheService::payrollStatuses();
+
+            $distinctAppointmentBases = $positions->pluck('position_name_ar')->filter()->unique()->values();
+            $distinctPayrollStatuses = $payrollStatuses->pluck('status_name_ar')->filter()->unique()->values();
         }
-        $departments = $departmentsQuery->orderBy('unit_name_ar')->get();
-
-        $ranks = ReferenceCacheService::academicRanks();
-        $statuses = ReferenceCacheService::employmentStatuses();
-        $positions = ReferenceCacheService::jobPositions();
-        $payrollStatuses = ReferenceCacheService::payrollStatuses();
-
-        $distinctAppointmentBases = $positions->pluck('position_name_ar')->filter()->unique()->values();
-        $distinctPayrollStatuses = $payrollStatuses->pluck('status_name_ar')->filter()->unique()->values();
 
         // متغيرات افتراضية لجميع التبويبات
         $employeeList = collect();
@@ -130,8 +142,8 @@ class ReportController extends Controller
         $latestDecision = null;
         $rosterEmployees = collect();
         $appliedFilters = [];
-        $availableColumns = $this->availableCustomColumns();
-        $selectedColumns = $this->resolveSelectedColumns($request, $availableColumns);
+        $availableColumns = $reportType === 'custom_builder' ? $this->availableCustomColumns() : [];
+        $selectedColumns = $reportType === 'custom_builder' ? $this->resolveSelectedColumns($request, $availableColumns) : [];
         $customReportData = [];
         $selectedFacultyName = 'كافة الكليات والمراكز';
         $matrixData = [];
@@ -140,7 +152,7 @@ class ReportController extends Controller
 
         if ($reportType === 'individual') {
             $empListQuery = Employee::visibleTo($user)
-                ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
+                ->select(['employee_id', 'full_name_ar', 'employee_number'])
                 ->orderBy('full_name_ar');
 
             if ($request->filled('search_emp')) {

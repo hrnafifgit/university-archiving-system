@@ -49,7 +49,7 @@ class EnterpriseV2VerificationTest extends TestCase
         $this->actingAsAppUser($selfUser);
 
         $this->get(route('dashboard'))->assertStatus(200)->assertSee($empA1->full_name_ar);
-        $this->get(route('employees.index'))->assertRedirect(route('employees.show', $empA1->employee_id));
+        $this->get(route('employees.index'))->assertRedirect(route('profile.self'));
         $this->get(route('employees.show', $empA1->employee_id))->assertStatus(200);
         $this->get(route('employees.show', $empA2->employee_id))->assertStatus(403);
         $this->getJson(route('employees.create'))->assertStatus(403);

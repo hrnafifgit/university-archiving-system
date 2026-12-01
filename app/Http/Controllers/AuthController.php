@@ -26,7 +26,7 @@ class AuthController extends Controller
     public function showLogin()
     {
         if (Session::has('logged_user_id')) {
-            return redirect()->route('dashboard');
+            return $this->redirectToLanding();
         }
 
         $quickLoginOptions = [];
@@ -40,7 +40,7 @@ class AuthController extends Controller
     public function showRegister()
     {
         if (Session::has('logged_user_id')) {
-            return redirect()->route('dashboard');
+            return $this->redirectToLanding();
         }
 
         $units = OrganizationalUnit::where('is_active', true)
@@ -166,6 +166,8 @@ class AuthController extends Controller
                 'password_hash' => Hash::make($validated['password']),
                 'is_active' => true,
                 'scope_level' => 'self',
+                'data_domain' => 'self',
+                'allowed_staff_types' => [],
                 'scope_unit_id' => $validated['organizational_unit_id'] ?? null,
             ]);
 
@@ -213,14 +215,14 @@ class AuthController extends Controller
         if ($user && Hash::check($request->password, $user->password_hash)) {
             $this->establishUserSession($request, $user, 'LOGIN');
 
-            return redirect()->route('dashboard')->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+            return $this->redirectToLanding($user)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
         }
 
         AuditLogService::log('LOGIN_FAILED', 'app_users', null, null, [
             'attempted_username' => $request->username,
         ]);
 
-        return back()->withInput()->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
+        return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
     }
 
     /**
@@ -263,7 +265,16 @@ class AuthController extends Controller
 
         $this->establishUserSession($request, $user, 'QUICK_ROLE_LOGIN');
 
-        return redirect()->route('dashboard')->with('success', "تم الدخول التجريبي بدور [{$user->roles->first()?->role_name}] ({$user->username}).");
+        return $this->redirectToLanding($user)->with('success', "تم الدخول التجريبي بدور [{$user->roles->first()?->role_name}] ({$user->username}).");
+    }
+
+    private function redirectToLanding(?AppUser $user = null)
+    {
+        if ($user) {
+            return redirect($user->defaultLandingRoute());
+        }
+
+        return redirect()->route('dashboard');
     }
 
     private function establishUserSession(Request $request, AppUser $user, string $auditAction = 'LOGIN'): void
@@ -280,6 +291,9 @@ class AuthController extends Controller
             'logged_username' => $user->username,
             'logged_role_name' => $primaryRole?->role_name ?? 'مستخدم نظام',
             'logged_role_code' => $primaryRole?->role_code ?? 'EMPLOYEE_SELF',
+            'logged_role_codes' => $user->roles->pluck('role_code')->values()->all(),
+            'logged_is_super_admin' => $user->isSuperAdmin(),
+            'logged_is_self' => $user->isSelfOnly(),
             'logged_scope_level' => $user->scope_level ?? 'self',
             'logged_scope_unit_id' => $user->scope_unit_id,
             'logged_employee_id' => $user->employee_id,
@@ -409,6 +423,9 @@ class AuthController extends Controller
             'logged_username',
             'logged_role_name',
             'logged_role_code',
+            'logged_role_codes',
+            'logged_is_super_admin',
+            'logged_is_self',
             'logged_scope_level',
             'logged_scope_unit_id',
             'logged_employee_id',

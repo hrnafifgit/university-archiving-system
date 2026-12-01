@@ -24,6 +24,16 @@ class DashboardController extends Controller
         $user = AppUser::current($request);
         $isSelf = $user ? $user->isSelfOnly() : false;
 
+        // التحويل السلس إلى الشاشة المخصصة لمن لا يملك صلاحية لوحة المؤشرات دون تنبيهات مزعجة
+        if (! $isSelf && ! $user?->isSuperAdmin() && ! $user?->hasPermission('dashboard.view')) {
+            $landing = $user?->defaultLandingRoute();
+            if ($landing && $landing !== route('dashboard')) {
+                return redirect($landing);
+            }
+
+            abort(403, 'عذراً! ليس لديك صلاحية لعرض لوحة المؤشرات والإحصائيات المركزية (يتطلب صلاحية: dashboard.view).');
+        }
+
         $scopeUnitIds = $user?->accessibleUnitIds();
         $collegeId = $request->get('college_id');
         if ($collegeId && $scopeUnitIds !== null && ! in_array($collegeId, $scopeUnitIds, true)) {
@@ -43,14 +53,85 @@ class DashboardController extends Controller
             'employee_id' => $isSelf ? ($user?->employee_id ?? '00000000-0000-0000-0000-000000000000') : null,
         ];
         $forceRefresh = $request->boolean('refresh');
+        if ($forceRefresh) {
+            StatisticsService::clearCache();
+        }
 
-        $metrics = $this->statisticsService->getDashboardMetrics($filters, $forceRefresh);
-        $metrics['isSelf'] = false;
+        $metrics = [];
+        $metrics['isSelf'] = $isSelf;
         $metrics['selfEmployee'] = null;
         $metrics['selfChangeRequests'] = collect();
+        $metrics['selfDecisions'] = collect();
+        $metrics['selfDocuments'] = collect();
+        $metrics['completionScore'] = 0;
+        $metrics['selfQualificationsCount'] = 0;
+        $metrics['selfDocumentsCount'] = 0;
+        $metrics['selfDecisionsCount'] = 0;
+        $metrics['selfChangeRequestsCount'] = 0;
+        $metrics['selfPendingCRCount'] = 0;
+        $metrics['selfApprovedCRCount'] = 0;
         $metrics['matrixCode'] = 'star1';
         $roleCode = session('logged_role_code');
         if ($isSelf) {
+            if ($user && $user->employee_id) {
+                $selfEmployee = Employee::with([
+                    'currentUnitAssignment.organizationalUnit.parent',
+                    'latestUnitAssignment.organizationalUnit.parent',
+                    'currentEmployment.employmentStatus',
+                    'latestEmployment.employmentStatus',
+                    'photoDocument.currentVersion',
+                    'academicStaff',
+                    'administrativeStaff',
+                    'hourlyContractor',
+                    'qualifications',
+                    'documents.documentType',
+                    'documents.currentVersion',
+                    'decisions.type',
+                    'decisions.documents.currentVersion',
+                ])->find($user->employee_id);
+
+                if ($selfEmployee) {
+                    $metrics['selfEmployee'] = $selfEmployee;
+                    $visibleDocs = $selfEmployee->documents
+                        ->filter(fn ($doc) => $user->canAccessConfidentialDocument($doc))
+                        ->sortByDesc('created_at')
+                        ->values();
+                    $decisions = $selfEmployee->decisions->sortByDesc('issue_date')->values();
+                    $qualsCount = $selfEmployee->qualifications->count();
+
+                    $metrics['selfQualificationsCount'] = $qualsCount;
+                    $metrics['selfDocumentsCount'] = $visibleDocs->count();
+                    $metrics['selfDecisionsCount'] = $decisions->count();
+                    $metrics['selfDocuments'] = $visibleDocs->take(5);
+                    $metrics['selfDecisions'] = $decisions->take(5);
+
+                    $checks = [
+                        ! empty($selfEmployee->full_name_ar),
+                        ! empty($selfEmployee->national_id),
+                        ! empty($selfEmployee->phone_number),
+                        $selfEmployee->current_unit !== null,
+                        $selfEmployee->active_employment !== null,
+                        $qualsCount > 0,
+                        $visibleDocs->isNotEmpty(),
+                    ];
+                    $metrics['completionScore'] = (int) round((count(array_filter($checks)) / count($checks)) * 100);
+                }
+            }
+
+            if ($user) {
+                $allSelfCRs = ChangeRequest::where(function ($q) use ($user) {
+                    $q->where('requested_by_user_id', $user->user_id);
+                    if ($user->employee_id) {
+                        $q->orWhere('employee_id', $user->employee_id);
+                    }
+                })->orderByDesc('submitted_at')->get();
+
+                $metrics['selfChangeRequests'] = $allSelfCRs->take(5);
+                $metrics['selfChangeRequestsCount'] = $allSelfCRs->count();
+                $metrics['selfPendingCRCount'] = $allSelfCRs->whereIn('status', ['pending', 'in_review'])->count();
+                $metrics['selfApprovedCRCount'] = $allSelfCRs->whereIn('status', ['approved', 'applied'])->count();
+            }
+
             $metrics['matrixData'] = $this->matrixService->getSummaryStar1(
                 $collegeId,
                 $scopeUnitIds,
@@ -59,9 +140,9 @@ class DashboardController extends Controller
                 $filters['employee_id']
             );
         } elseif ($roleCode === 'LEGAL_AFFAIRS' || $user?->hasRole('LEGAL_AFFAIRS')) {
-            $metrics['matrixData'] = $this->matrixService->getLegalAffairsStar1($collegeId, $scopeUnitIds);
+            $metrics['matrixData'] = $this->matrixService->getLegalAffairsStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain);
         } elseif ($roleCode === 'ARCHIVE_OFFICER' || $user?->hasRole('ARCHIVE_OFFICER')) {
-            $metrics['matrixData'] = $this->matrixService->getArchiveOfficerStar1($collegeId, $scopeUnitIds);
+            $metrics['matrixData'] = $this->matrixService->getArchiveOfficerStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain);
         } else {
             $metrics['matrixData'] = $this->matrixService->getSummaryStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain);
         }

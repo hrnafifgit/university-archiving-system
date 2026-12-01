@@ -31,18 +31,42 @@ class ChangeRequestController extends Controller
             ->pluck('request_id')
             ->all();
 
+        // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المسؤول بعد (باستثناء الطلبات التي قدمها بنفسه)
+        if (! $user->isSelfOnly()) {
+            $hiddenPipelineIds = $openItems
+                ->filter(fn (ChangeRequest $cr) => ! in_array($cr->request_id, $myTurnIds, true)
+                    && $cr->requested_by_user_id !== $user->user_id)
+                ->pluck('request_id')
+                ->all();
+
+            if (! empty($hiddenPipelineIds)) {
+                $baseQuery->whereNotIn('request_id', $hiddenPipelineIds);
+            }
+        }
+
+        $statsAgg = (clone $baseQuery)->toBase()->selectRaw("
+            COUNT(*) as total,
+            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
+            SUM(CASE WHEN status = 'in_review' THEN 1 ELSE 0 END) as in_review,
+            SUM(CASE WHEN status IN ('applied', 'approved') THEN 1 ELSE 0 END) as applied,
+            SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as rejected
+        ")->first();
+
+        $overdueThreshold = now()->subHours(48);
+        $overdueCount = $openItems
+            ->filter(fn (ChangeRequest $cr) => in_array($cr->request_id, $myTurnIds, true)
+                && $cr->submitted_at
+                && $cr->submitted_at->lt($overdueThreshold))
+            ->count();
+
         $stats = [
-            'total' => (clone $baseQuery)->count(),
-            'pending' => (clone $baseQuery)->where('status', 'pending')->count(),
-            'in_review' => (clone $baseQuery)->where('status', 'in_review')->count(),
+            'total' => (int) ($statsAgg->total ?? 0),
+            'pending' => (int) ($statsAgg->pending ?? 0),
+            'in_review' => (int) ($statsAgg->in_review ?? 0),
             'my_turn' => count($myTurnIds),
-            'in_pipeline' => max(0, $openItems->count() - count($myTurnIds)),
-            'applied' => (clone $baseQuery)->whereIn('status', ['applied', 'approved'])->count(),
-            'rejected' => (clone $baseQuery)->where('status', 'rejected')->count(),
-            'overdue' => (clone $baseQuery)
-                ->whereIn('status', ['pending', 'in_review'])
-                ->where('submitted_at', '<', now()->subHours(48))
-                ->count(),
+            'applied' => (int) ($statsAgg->applied ?? 0),
+            'rejected' => (int) ($statsAgg->rejected ?? 0),
+            'overdue' => $overdueCount,
         ];
 
         $senderIds = (clone $baseQuery)
@@ -57,14 +81,13 @@ class ChangeRequestController extends Controller
 
         $query = clone $baseQuery;
 
-        $queueFilter = (string) $request->input('queue', 'all');
+        $hasExplicitFilter = $request->filled('status') || $request->filled('request_type') || $request->filled('competent_authority') || $request->filled('search');
+        $defaultQueue = ($user->isSelfOnly() || $hasExplicitFilter) ? 'all' : 'my_turn';
+        $queueFilter = (string) $request->input('queue', $defaultQueue);
         if ($queueFilter === 'my_turn') {
             $query->whereIn('request_id', $myTurnIds ?: ['00000000-0000-0000-0000-000000000000']);
-        } elseif ($queueFilter === 'in_pipeline') {
-            $query->whereIn('status', ['pending', 'in_review']);
-            if (! empty($myTurnIds)) {
-                $query->whereNotIn('request_id', $myTurnIds);
-            }
+        } elseif ($queueFilter === 'mine') {
+            $query->where('requested_by_user_id', $user->user_id);
         }
 
         if ($request->filled('stage') && $request->input('stage') !== 'all') {
@@ -173,6 +196,7 @@ class ChangeRequestController extends Controller
 
     /**
      * معالجة واعتماد أو رفض طلب التعديل والتوقيع الرقمي.
+     * المستوى يُحدَّد تلقائياً من صلاحية المستخدم — لا يقبل من المدخل.
      */
     public function process(ProcessChangeRequestRequest $request, $id)
     {
@@ -184,20 +208,35 @@ class ChangeRequestController extends Controller
         $validated = $request->validated();
         $changeRequest = ChangeRequest::with(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals'])->findOrFail($id);
 
-        if (!$changeRequest->employee || !$user->canAccessEmployee($changeRequest->employee)) {
-            abort(403, 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.');
+        if (!$changeRequest->employee) {
+            abort(404, 'ملف الكادر المرتبط بالطلب غير موجود.');
         }
 
-        $level = $validated['approval_level'];
-        if ($err = WorkflowService::validateProcessAction($user, $changeRequest, $validated['action'], $level)) {
-            return back()->with('error', $err['message']);
+        // عزل النطاق المكاني
+        if ($user->isSelfOnly()) {
+            if ($changeRequest->employee_id !== $user->employee_id) {
+                abort(403, 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.');
+            }
+        } elseif (! $user->isSuperAdmin() && $user->accessibleUnitIds() !== null) {
+            $unitIds = $changeRequest->employee->unitAssignments->pluck('organizational_unit_id')->all();
+            if (empty(array_intersect($unitIds, $user->accessibleUnitIds() ?? []))) {
+                abort(403, 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.');
+            }
         }
+
+        // تحديد مستوى الاعتماد تلقائياً من صلاحية المستخدم
+        $level = WorkflowService::resolveApprovalLevel($user);
+        if (! $level) {
+            return back()->with('error', 'لا تملك صلاحية اعتماد الطلبات في أي مرحلة من التسلسل.');
+        }
+
+        $action = $validated['action'];
 
         try {
             WorkflowService::processApproval(
                 $changeRequest,
                 $user,
-                $validated['action'],
+                $action,
                 $level,
                 $validated['notes'] ?? null,
                 $validated['digital_signature'] ?? null
@@ -208,16 +247,73 @@ class ChangeRequestController extends Controller
 
         $approvedMsg = $level === 'system'
             ? 'تم الاعتماد النهائي من مدير النظام وتطبيق التعديلات على السجلات المعنية بنجاح.'
-            : 'تم تسجيل موافقتك ورفع الطلب للمرحلة التالية في التسلسل (بانتظار الاعتماد النهائي من مدير النظام).';
+            : 'تم تسجيل موافقتك ورفع الطلب للمرحلة التالية في التسلسل.';
 
         $actionMessages = [
-            'approved' => $approvedMsg,
-            'rejected' => 'تم رفض طلب التعديل وتوثيق السبب.',
-            'revision_requested' => 'تم طلب مراجعة وتعديل البيانات من مقدم الطلب.',
-            'forwarded' => 'تم تمرير الطلب إلى المستوى الإداري الأعلى بنجاح.',
+            'approved'          => $approvedMsg,
+            'rejected'          => 'تم رفض طلب التعديل وتوثيق السبب في السجل.',
+            'revision_requested' => 'تم إعادة الطلب للمراجعة وتعديل البيانات من مقدم الطلب.',
         ];
 
-        return back()->with('success', $actionMessages[$validated['action']] ?? 'تمت معالجة الإجراء بنجاح.');
+        return back()->with('success', $actionMessages[$action] ?? 'تمت معالجة الإجراء بنجاح.');
+    }
+
+    /**
+     * تعديل وإعادة تقديم طلب مُعاد للمراجعة (revision_requested).
+     */
+    public function resubmit(Request $request, string $id)
+    {
+        $user = AppUser::current($request);
+        if (!$user) {
+            return redirect()->route('login');
+        }
+
+        $changeRequest = ChangeRequest::with(['employee', 'approvals'])->findOrFail($id);
+        if ($changeRequest->requested_by_user_id !== $user->user_id && !$user->isSuperAdmin()) {
+            abort(403, 'غير مصرح لك بتعديل هذا الطلب.');
+        }
+
+        $validated = $request->validate([
+            'requested_values' => 'nullable|array|min:1',
+            'proposed_changes_raw' => 'nullable|string',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        $requestedValues = $validated['requested_values'] ?? null;
+        if (empty($requestedValues) && !empty($validated['proposed_changes_raw'])) {
+            $decoded = json_decode($validated['proposed_changes_raw'], true);
+            if (is_array($decoded)) {
+                $requestedValues = $decoded;
+            }
+        }
+
+        if (empty($requestedValues) || !$changeRequest->employee) {
+            return back()->with('error', 'يجب إدخال القيم المعدلة بشكل صحيح قبل إعادة الإرسال.');
+        }
+
+        $payloadErrors = WorkflowService::validateChangeRequestPayload(
+            $changeRequest->employee,
+            $changeRequest->target_table,
+            $changeRequest->target_record_id,
+            $requestedValues,
+            $changeRequest->change_category
+        );
+        if (!empty($payloadErrors)) {
+            return back()->withErrors($payloadErrors)->withInput();
+        }
+
+        try {
+            WorkflowService::resubmitChangeRequest(
+                $changeRequest,
+                $user,
+                $requestedValues,
+                $validated['notes'] ?? null
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'تم تعديل الطلب وإعادة إرساله لدورة المراجعة والاعتماد.');
     }
 
     /**
@@ -249,7 +345,8 @@ class ChangeRequestController extends Controller
     }
 
     /**
-     * اعتماد أو رفض دفعة من طلبات التعديل المفتوحة دفعة واحدة (Stage 7).
+     * اعتماد أو رفض دفعة من طلبات التعديل المفتوحة دفعة واحدة.
+     * المستوى يُحدَّد تلقائياً من صلاحية المستخدم.
      */
     public function bulkProcess(Request $request)
     {
@@ -259,17 +356,17 @@ class ChangeRequestController extends Controller
         }
 
         $validated = $request->validate([
-            'request_ids' => 'required|array|min:1|max:100',
-            'request_ids.*' => 'uuid',
-            'action' => 'required|in:approved,rejected',
-            'approval_level' => 'required|in:dept,faculty,university,system',
-            'notes' => 'nullable|string|max:1000',
+            'request_ids'      => 'required|array|min:1|max:100',
+            'request_ids.*'    => 'uuid',
+            'action'           => 'required|in:approved,rejected',
+            'notes'            => 'nullable|string|max:1000',
             'digital_signature' => 'nullable|string|max:200',
         ]);
 
-        $level = $validated['approval_level'];
-        if ($levelError = $this->authorizeLevelForUser($user, $level)) {
-            return back()->with('error', $levelError);
+        // تحديد المستوى تلقائياً
+        $level = WorkflowService::resolveApprovalLevel($user);
+        if (! $level) {
+            return back()->with('error', 'لا تملك صلاحية اعتماد الطلبات في أي مرحلة من التسلسل.');
         }
 
         $items = ChangeRequest::with(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals'])
@@ -283,15 +380,10 @@ class ChangeRequestController extends Controller
             if (!$cr->employee || !$user->canAccessEmployee($cr->employee)) {
                 abort(403, 'تضمن التحديد طلباً يخص كادراً خارج نطاق صلاحيتك الإدارية.');
             }
-            if (!in_array($cr->status, ['applied', 'approved', 'rejected'], true)) {
-                if ($err = WorkflowService::validateProcessAction($user, $cr, $validated['action'], $level)) {
-                    return back()->with('error', $err['message']);
-                }
-            }
         }
 
         $processedCount = 0;
-        $failedCount = 0;
+        $failedCount    = 0;
         foreach ($items as $cr) {
             if (in_array($cr->status, ['applied', 'approved', 'rejected'], true)) {
                 continue;
@@ -312,14 +404,14 @@ class ChangeRequestController extends Controller
         }
 
         if ($processedCount === 0 && $failedCount > 0) {
-            return back()->with('error', 'تعذر تطبيق الطلبات المحددة بسبب تعارض بياناتها مع قيود قاعدة البيانات.');
+            return back()->with('error', 'تعذر تطبيق الطلبات المحددة بسبب تعارض بياناتها مع قيود قاعدة البيانات أو عدم وصولها لمرحلتك بعد.');
         }
 
         if ($processedCount === 0) {
-            return back()->with('error', 'جميع الطلبات المحددة مغلقة مسبقاً.');
+            return back()->with('error', 'جميع الطلبات المحددة مغلقة مسبقاً أو لم تصل بعد لمرحلتك في التسلسل.');
         }
 
-        $verb = $validated['action'] === 'approved'
+        $verb   = $validated['action'] === 'approved'
             ? ($level === 'system' ? 'الاعتماد النهائي وتطبيق' : 'موافقة ورفع')
             : 'رفض';
         $suffix = $failedCount > 0 ? " (تعذر تطبيق {$failedCount} طلب لتعارض قيود البيانات)" : '';

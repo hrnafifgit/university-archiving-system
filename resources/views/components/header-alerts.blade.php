@@ -26,7 +26,7 @@
 
     {{-- نافذة/نموذج التنبيهات العائمة داخل حدود الشاشة --}}
     <div id="header-alerts-popover"
-         class="hidden fixed top-[54px] inset-x-2 sm:inset-x-auto sm:absolute sm:top-full sm:left-0 sm:right-auto sm:mt-1.5 sm:w-80 max-w-[calc(100vw-1rem)] bg-white border border-slate-200 rounded-lg shadow-xl z-[80] overflow-hidden text-xs">
+         class="hidden fixed bottom-14 inset-x-2 sm:inset-x-auto sm:absolute sm:bottom-full sm:top-auto sm:right-0 sm:left-auto sm:mb-1.5 sm:w-80 max-w-[calc(100vw-1rem)] bg-white border border-slate-200 rounded-lg shadow-xl z-[80] overflow-hidden text-xs">
         <div class="bg-slate-50 text-slate-800 px-3.5 py-2.5 flex items-center justify-between border-b border-slate-200">
             <div class="flex items-center gap-2">
                 <i class="fa-regular fa-bell text-primary text-xs"></i>

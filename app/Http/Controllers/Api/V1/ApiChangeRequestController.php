@@ -27,6 +27,21 @@ class ApiChangeRequestController extends Controller
         $perPage = max(1, min((int) $request->input('per_page', 25), 100));
 
         $query = WorkflowService::getScopedQuery($user);
+        $candidates = WorkflowService::activeApproverCandidates();
+
+        // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المسؤول بعد (باستثناء ما قدمه بنفسه)
+        if (! $user->isSelfOnly()) {
+            $openItems = (clone $query)->whereIn('status', ['pending', 'in_review'])->get();
+            $hiddenIds = $openItems
+                ->filter(fn (ChangeRequest $cr) => ! WorkflowService::isWaitingForUser($cr, $user, $candidates)
+                    && $cr->requested_by_user_id !== $user->user_id)
+                ->pluck('request_id')
+                ->all();
+
+            if (! empty($hiddenIds)) {
+                $query->whereNotIn('request_id', $hiddenIds);
+            }
+        }
 
         if ($request->filled('status') && $request->input('status') !== 'all') {
             $query->where('status', $request->input('status'));
@@ -45,7 +60,6 @@ class ApiChangeRequestController extends Controller
         }
 
         if ($request->input('queue') === 'my_turn') {
-            $candidates = WorkflowService::activeApproverCandidates();
             $myTurnIds = (clone $query)
                 ->whereIn('status', ['pending', 'in_review'])
                 ->get()
@@ -152,8 +166,8 @@ class ApiChangeRequestController extends Controller
 
         $user = AppUser::current($request);
         $validated = $request->validate([
-            'action'            => 'required|in:approved,rejected,revision_requested,forwarded',
-            'approval_level'    => 'required|in:dept,faculty,university,system',
+            'action'            => 'required|in:approved,rejected,revision_requested',
+            'approval_level'    => 'nullable|in:dept,faculty,university,system',
             'notes'             => 'nullable|string|max:1000',
             'digital_signature' => 'nullable|string|max:200',
         ]);
@@ -163,7 +177,14 @@ class ApiChangeRequestController extends Controller
             return response()->json(['success' => false, 'message' => 'طلب التعديل غير موجود.'], 404);
         }
 
-        $level = $validated['approval_level'];
+        $level = WorkflowService::resolveApprovalLevel($user);
+        if (!$level) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا تملك صلاحية اعتماد الطلبات في أي مرحلة من التسلسل.',
+            ], 403);
+        }
+
         if ($err = WorkflowService::validateProcessAction($user, $changeRequest, $validated['action'], $level)) {
             return response()->json([
                 'success' => false,

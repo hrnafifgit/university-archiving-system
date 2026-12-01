@@ -190,4 +190,170 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
         $this->assertNotNull($adminTargetAlert);
         $this->assertStringContainsString('بانتظار مدير النظام', $adminTargetAlert['title']);
     }
+
+    public function test_non_super_admin_edits_and_qualifications_queue_for_approval_and_hide_until_reached(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $suffix = Str::upper(Str::random(5));
+
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
+            'full_name_ar' => 'أ. موظف قيد الاعتماد '.$suffix,
+            'phone_number' => '777000111',
+        ], 'administrative');
+
+        $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
+        $hrManager = $this->createScopedUser('university', 'HR_MANAGER');
+        $superAdmin = $this->createScopedUser('system', 'SUPER_ADMIN');
+
+        // 1. مسؤول الكلية يحاول تعديل رقم الهاتف وإضافة مؤهل -> لا يتعدل الجدول مباشرة بل ينشأ ChangeRequest
+        $this->actingAsAppUser($facultyAdmin);
+        $this->put(route('employees.update.basic', $emp->employee_id), [
+            'full_name_ar' => $emp->full_name_ar,
+            'gender' => 'male',
+            'phone_number' => '777888777',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('777000111', $emp->fresh()->phone_number);
+
+        $qualLevel = \App\Models\QualificationLevel::firstOrFail();
+        $this->post(route('employees.qualifications.store', $emp->employee_id), [
+            'qualification_level_id' => $qualLevel->qualification_level_id,
+            'degree_title' => 'دبلوم عالي '.$suffix,
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame(0, \App\Models\EmployeeQualification::where('employee_id', $emp->employee_id)->count());
+
+        $phoneCr = ChangeRequest::where('employee_id', $emp->employee_id)
+            ->where('target_table', 'employees')
+            ->latest('submitted_at')
+            ->firstOrFail();
+
+        // 2. مدير النظام لا يرى الطلب في الواجهة قبل موافقة الموارد البشرية
+        $this->actingAsAppUser($superAdmin);
+        $this->get(route('change_requests.index'))
+            ->assertStatus(200)
+            ->assertDontSee($phoneCr->reference_code);
+
+        // 3. الموارد البشرية تراه وتوافق عليه -> ينتقل إلى مدير النظام
+        $this->actingAsAppUser($hrManager);
+        $this->get(route('change_requests.index'))
+            ->assertStatus(200)
+            ->assertSee($phoneCr->reference_code);
+
+        $this->post(route('change_requests.process', $phoneCr->request_id), [
+            'action' => 'approved',
+            'notes' => 'موافقة الموارد البشرية',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('777000111', $emp->fresh()->phone_number);
+
+        // 4. الآن مدير النظام يراه ويوافق عليه نهائياً -> يتحدث الهاتف فعلياً
+        $this->actingAsAppUser($superAdmin);
+        $this->get(route('change_requests.index'))
+            ->assertStatus(200)
+            ->assertSee($phoneCr->reference_code);
+
+        $this->post(route('change_requests.process', $phoneCr->request_id), [
+            'action' => 'approved',
+            'notes' => 'اعتماد نهائي',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('applied', $phoneCr->fresh()->status);
+        $this->assertSame('777888777', $emp->fresh()->phone_number);
+    }
+
+    public function test_duplicate_modification_submissions_by_faculty_admin_produce_single_request(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $suffix = Str::upper(Str::random(5));
+
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
+            'full_name_ar' => 'د. موظف اختبار التكرار '.$suffix,
+            'phone_number' => '771000111',
+            'is_active_record' => false,
+        ], 'academic');
+        $retiredStatus = \App\Models\EmploymentStatus::where('status_code', 'RETIRED')->firstOrFail();
+        \App\Models\EmploymentRecord::where('employee_id', $emp->employee_id)->update([
+            'employment_status_id' => $retiredStatus->employment_status_id,
+        ]);
+
+        $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
+        $superAdmin = $this->createScopedUser('system', 'SUPER_ADMIN');
+
+        // إرسال نفس التعديل مرتين متتاليتين (محاكاة الإرسال المزدوج من نموذج تعديل البيانات الأساسية)
+        $this->actingAsAppUser($facultyAdmin);
+        $payload = [
+            'full_name_ar' => 'د. موظف معدّل '.$suffix,
+            'gender' => 'male',
+            'phone_number' => '771000111',
+        ];
+
+        $this->put(route('employees.update.basic', $emp->employee_id), $payload)
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->put(route('employees.update.basic', $emp->employee_id), $payload)
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(
+            1,
+            ChangeRequest::where('employee_id', $emp->employee_id)
+                ->where('requested_by_user_id', $facultyAdmin->user_id)
+                ->whereIn('status', ['pending', 'in_review'])
+                ->count()
+        );
+
+        // إرسال نفس طلب change_requests.store بترتيب مفاتيح مختلف في JSON لا يولّد تكراراً أيضاً
+        $this->post(route('change_requests.store'), [
+            'employee_id' => $emp->employee_id,
+            'change_category' => 'personal_data',
+            'target_table' => 'employees',
+            'proposed_changes_raw' => json_encode(['phone_number' => '779111222', 'notes' => 'ملاحظة أ']),
+            'notes' => 'طلب تعديل أول',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->post(route('change_requests.store'), [
+            'employee_id' => $emp->employee_id,
+            'change_category' => 'personal_data',
+            'target_table' => 'employees',
+            'proposed_changes_raw' => json_encode(['notes' => 'ملاحظة أ', 'phone_number' => '779111222']),
+            'notes' => 'طلب تعديل مكرر',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        // طلبات مختلفة القيم تُنشأ بشكل منفصل (طلب basic + طلب store = 2 وليس 4)
+        $this->assertSame(2, ChangeRequest::where('employee_id', $emp->employee_id)->count());
+
+        // التحقق عند شاشة مدير النظام: طلب الاسم المعدّل يظهر مرة واحدة فقط
+        $this->actingAsAppUser($superAdmin);
+        $this->get(route('change_requests.index'))
+            ->assertStatus(200)
+            ->assertViewHas('requests', function ($reqs) use ($emp) {
+                $basicMatches = $reqs->filter(function ($r) use ($emp) {
+                    return $r->employee_id === $emp->employee_id
+                        && isset($r->requested_values['full_name_ar']);
+                });
+
+                return $basicMatches->count() === 1;
+            });
+
+        // بعد اعتماد الطلب وإغلاقه يمكن رفع طلب جديد لاحقاً بنفس البيانات دون منع
+        $openBasicCr = ChangeRequest::where('employee_id', $emp->employee_id)
+            ->where('target_record_id', $emp->employee_id)
+            ->firstOrFail();
+
+        $this->post(route('change_requests.process', $openBasicCr->request_id), [
+            'action' => 'approved',
+            'notes' => 'اعتماد نهائي',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->actingAsAppUser($facultyAdmin);
+        $this->put(route('employees.update.basic', $emp->employee_id), [
+            'full_name_ar' => 'د. موظف اختبار التكرار '.$suffix,
+            'gender' => 'male',
+            'phone_number' => '771000111',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame(3, ChangeRequest::where('employee_id', $emp->employee_id)->count());
+    }
 }
