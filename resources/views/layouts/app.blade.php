@@ -1191,7 +1191,7 @@
                 if (e.defaultPrevented) return;
                 const form = e.target;
                 if (!(form instanceof HTMLFormElement)) return;
-                if (!form.closest('#system-main-container')) return;
+                if (!form.closest('#system-main-container, #system-subnav-header')) return;
                 if ((form.getAttribute('method') || 'GET').toUpperCase() !== 'GET') return;
                 if (form.hasAttribute('data-no-pjax') || form.target === '_blank') return;
 

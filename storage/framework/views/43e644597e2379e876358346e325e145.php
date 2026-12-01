@@ -1,115 +1,86 @@
 <?php $__env->startSection('title', 'جامعة إب - دليل وسجلات الكادر'); ?>
 
-<?php $__env->startSection('content'); ?>
-<?php
-    $hasEmpSelectFilters = request()->filled('college_id') || request()->filled('staff_type') || request()->filled('rank_id');
-?>
-<div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
-
-    <!-- 1. شريط البحث والعمليات المتجاوب -->
-    <div class="bg-white border border-slate-200 p-2 px-2.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
-        
-        <!-- نموذج الفلترة والبحث السريع -->
-        <form id="filter-form" method="GET" action="<?php echo e(route('employees.index')); ?>" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 flex-1 min-w-0 text-xs sm:flex-wrap lg:flex-nowrap">
-            
-            <!-- صف البحث الأول + زر إظهار الفلاتر الإضافية على الهاتف -->
-            <div class="flex items-center gap-1.5 w-full sm:w-auto lg:flex-1 min-w-0 max-w-full lg:max-w-[230px]">
-                <div class="relative flex-1 min-w-0">
-                    <input type="text" name="search" id="filter_search" value="<?php echo e(request('search')); ?>" data-auto-filter
-                           placeholder="بحث بالاسم أو الرقم..." 
-                           class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-7 font-medium rounded-md shadow-2xs">
-                    <i class="fa-solid fa-search absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                </div>
-                <button type="button" onclick="document.getElementById('emp-secondary-filters').classList.toggle('hidden'); document.getElementById('emp-secondary-filters').classList.toggle('flex');"
-                        class="sm:hidden px-2.5 py-1.5 rounded-md border <?php echo e($hasEmpSelectFilters ? 'bg-primary text-white border-primary-dark' : 'bg-slate-100 text-slate-700 border-slate-300'); ?> text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                        title="مرشحات البحث">
-                    <i class="fa-solid fa-sliders text-[11px]"></i>
-                    <span>تصفية</span>
-                </button>
+<?php $__env->startSection('subnav_actions'); ?>
+    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <form id="filter-form" method="GET" action="<?php echo e(route('employees.index')); ?>" class="flex flex-wrap items-center gap-1.5">
+            <div class="relative w-40 sm:w-48 shrink-0">
+                <input type="text" name="search" id="filter_search" value="<?php echo e(request('search')); ?>" data-auto-filter
+                       placeholder="بحث بالاسم أو الرقم..."
+                       class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-7 font-medium rounded-md">
+                <i class="fa-solid fa-search absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
             </div>
 
-            <!-- مرشحات الاختيار (مطوية افتراضياً على الهاتف ما لم يتم تفعيل أحدها) -->
-            <div id="emp-secondary-filters" class="<?php echo e($hasEmpSelectFilters ? 'flex' : 'hidden'); ?> sm:flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap items-stretch sm:items-center gap-1.5 w-full sm:w-auto min-w-0">
-                <div class="w-full sm:w-28 lg:w-28 shrink-0">
-                    <select name="staff_type" id="filter_staff_type" onchange="this.form.submit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                        <option value="">الأصناف</option>
-                        <option value="academic" <?php echo e(request('staff_type') == 'academic' ? 'selected' : ''); ?>>أكاديمي</option>
-                        <option value="administrative" <?php echo e(request('staff_type') == 'administrative' ? 'selected' : ''); ?>>إداري</option>
-                        <option value="dual" <?php echo e(request('staff_type') == 'dual' ? 'selected' : ''); ?>>مزدوج</option>
-                        <option value="hourly" <?php echo e(request('staff_type') == 'hourly' ? 'selected' : ''); ?>>متعاقد بالساعة</option>
-                    </select>
-                </div>
+            <select name="staff_type" id="filter_staff_type" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-24 shrink-0">
+                <option value="">الأصناف</option>
+                <option value="academic" <?php echo e(request('staff_type') == 'academic' ? 'selected' : ''); ?>>أكاديمي</option>
+                <option value="administrative" <?php echo e(request('staff_type') == 'administrative' ? 'selected' : ''); ?>>إداري</option>
+                <option value="dual" <?php echo e(request('staff_type') == 'dual' ? 'selected' : ''); ?>>مزدوج</option>
+                <option value="hourly" <?php echo e(request('staff_type') == 'hourly' ? 'selected' : ''); ?>>متعاقد بالساعة</option>
+            </select>
 
-                <div class="w-full sm:w-36 lg:w-36 shrink-0">
-                    <select name="college_id" id="filter_college" onchange="this.form.submit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                        <option value="">الكليات والجهات</option>
-                        <?php $__currentLoopData = $colleges; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $col): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                            <option value="<?php echo e($col->organizational_unit_id); ?>" <?php echo e(request('college_id') == $col->organizational_unit_id ? 'selected' : ''); ?>>
-                                <?php echo e($col->unit_name_ar); ?>
+            <select name="college_id" id="filter_college" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-32 shrink-0">
+                <option value="">الكليات والجهات</option>
+                <?php $__currentLoopData = $colleges; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $col): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                    <option value="<?php echo e($col->organizational_unit_id); ?>" <?php echo e(request('college_id') == $col->organizational_unit_id ? 'selected' : ''); ?>>
+                        <?php echo e($col->unit_name_ar); ?>
 
-                            </option>
-                        <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
-                    </select>
-                </div>
+                    </option>
+                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+            </select>
 
-                <div class="w-full sm:w-28 lg:w-28 shrink-0">
-                    <select name="rank_id" id="filter_rank" onchange="this.form.submit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                        <option value="">الرتب</option>
-                        <?php $__currentLoopData = $ranks; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $rnk): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                            <option value="<?php echo e($rnk->academic_rank_id); ?>" <?php echo e(request('rank_id') == $rnk->academic_rank_id ? 'selected' : ''); ?>>
-                                <?php echo e($rnk->rank_name_ar); ?>
+            <select name="rank_id" id="filter_rank" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-24 shrink-0">
+                <option value="">الرتب</option>
+                <?php $__currentLoopData = $ranks; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $rnk): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                    <option value="<?php echo e($rnk->academic_rank_id); ?>" <?php echo e(request('rank_id') == $rnk->academic_rank_id ? 'selected' : ''); ?>>
+                        <?php echo e($rnk->rank_name_ar); ?>
 
-                            </option>
-                        <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
-                    </select>
-                </div>
+                    </option>
+                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+            </select>
 
-                <?php if(request('search') || request('college_id') || request('staff_type') || request('rank_id')): ?>
-                    <a href="<?php echo e(route('employees.index')); ?>" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1.5 px-2 rounded-md text-xs transition border border-slate-300 text-center shrink-0" title="إلغاء التصفية">
-                        <i class="fa-solid fa-rotate-left text-[11px]"></i> <span class="sm:hidden">تصفير</span>
-                    </a>
-                <?php endif; ?>
-            </div>
-
+            <?php if(request('search') || request('college_id') || request('staff_type') || request('rank_id')): ?>
+                <a href="<?php echo e(route('employees.index')); ?>" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1 px-2 rounded-md text-xs transition border border-slate-300 shrink-0" title="إلغاء التصفية">
+                    <i class="fa-solid fa-rotate-left text-[11px]"></i>
+                </a>
+            <?php endif; ?>
         </form>
 
-        <!-- الإجراءات والعداد -->
-        <div class="flex flex-wrap lg:flex-nowrap items-center justify-between lg:justify-end gap-1.5 shrink-0">
-            
-            <?php if(in_array(session('logged_scope_level'), ['system', 'university']) || session('logged_role_code') === 'SUPER_ADMIN'): ?>
-            <div class="inline-flex rounded-md shadow-xs bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold shrink-0">
-                <a href="<?php echo e(route('employees.index', array_merge(request()->except('archived', 'status_filter', 'page'), ['archived' => 0]))); ?>" 
-                   class="px-2 py-1 rounded transition <?php echo e(empty($isArchivedView) ? 'bg-primary text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'); ?>">
-                   النشط
-                </a>
-                <a href="<?php echo e(route('employees.index', array_merge(request()->except('archived', 'status_filter', 'page'), ['archived' => 1]))); ?>" 
-                   class="px-2 py-1 rounded transition <?php echo e(!empty($isArchivedView) ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'); ?>">
-                   الأرشيف
-                </a>
-            </div>
-            <?php endif; ?>
-
-            <span class="text-xs bg-primary/5 text-slate-800 font-bold px-2 py-1.5 rounded-md border border-primary/20 font-mono shrink-0 flex items-center gap-1 select-none whitespace-nowrap" title="عدد الكوادر المطابقة">
-                <i class="fa-solid fa-users text-gold text-[11px]"></i>
-                <span id="header-loaded-count" class="font-bold text-primary"><?php echo e(min(15, $totalMatched)); ?></span>/<span id="header-total-count" class="text-slate-600"><?php echo e($totalMatched); ?></span>
-            </span>
-
-            <?php if(in_array('employees.export', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN'): ?>
-            <div class="inline-flex items-center rounded-md shadow-xs overflow-hidden shrink-0">
-                <a href="<?php echo e(route('employees.export', array_merge(request()->all(), ['format' => 'xlsx']))); ?>" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2 py-1.5 text-xs transition flex items-center gap-1 cursor-pointer whitespace-nowrap" title="تصدير Excel (.xlsx)">
-                    <i class="fa-solid fa-file-excel text-xs"></i> <span class="hidden sm:inline">Excel</span>
-                </a>
-                <a href="<?php echo e(route('employees.export', array_merge(request()->all(), ['format' => 'csv']))); ?>" class="bg-emerald-800 hover:bg-emerald-900 text-emerald-100 font-bold px-1.5 py-1.5 text-[11px] border-r border-emerald-600 transition cursor-pointer" title="تنزيل CSV UTF-8">
-                    CSV
-                </a>
-            </div>
-            <button type="button" onclick="window.print()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2 py-1.5 rounded-md text-xs transition border border-slate-300 flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap" title="طباعة القائمة A4">
-                <i class="fa-solid fa-print text-xs"></i> <span class="hidden 2xl:inline">طباعة</span>
-            </button>
-            <?php endif; ?>
+        <?php if(in_array(session('logged_scope_level'), ['system', 'university']) || session('logged_role_code') === 'SUPER_ADMIN'): ?>
+        <div class="inline-flex rounded-md bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold shrink-0">
+            <a href="<?php echo e(route('employees.index', array_merge(request()->except('archived', 'status_filter', 'page'), ['archived' => 0]))); ?>"
+               class="px-2 py-0.5 rounded transition <?php echo e(empty($isArchivedView) ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'); ?>">
+               النشط
+            </a>
+            <a href="<?php echo e(route('employees.index', array_merge(request()->except('archived', 'status_filter', 'page'), ['archived' => 1]))); ?>"
+               class="px-2 py-0.5 rounded transition <?php echo e(!empty($isArchivedView) ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'); ?>">
+               الأرشيف
+            </a>
         </div>
+        <?php endif; ?>
 
+        <span class="text-xs bg-primary/5 text-slate-800 font-bold px-2 py-1 rounded-md border border-primary/20 font-mono shrink-0 flex items-center gap-1 select-none whitespace-nowrap" title="عدد الكوادر المطابقة">
+            <i class="fa-solid fa-users text-gold text-[11px]"></i>
+            <span id="header-loaded-count" class="font-bold text-primary"><?php echo e(min(15, $totalMatched)); ?></span>/<span id="header-total-count" class="text-slate-600"><?php echo e($totalMatched); ?></span>
+        </span>
+
+        <?php if(in_array('employees.export', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN'): ?>
+        <div class="inline-flex items-center rounded-md overflow-hidden shrink-0 border border-emerald-800">
+            <a href="<?php echo e(route('employees.export', array_merge(request()->all(), ['format' => 'xlsx']))); ?>" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2 py-1 text-xs transition flex items-center gap-1 cursor-pointer whitespace-nowrap" title="تصدير Excel (.xlsx)">
+                <i class="fa-solid fa-file-excel text-xs"></i> <span class="hidden sm:inline">Excel</span>
+            </a>
+            <a href="<?php echo e(route('employees.export', array_merge(request()->all(), ['format' => 'csv']))); ?>" class="bg-emerald-800 hover:bg-emerald-900 text-emerald-100 font-bold px-1.5 py-1 text-[11px] border-r border-emerald-600 transition cursor-pointer" title="تنزيل CSV UTF-8">
+                CSV
+            </a>
+        </div>
+        <button type="button" onclick="window.print()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2 py-1 rounded-md text-xs transition border border-slate-300 flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap" title="طباعة القائمة A4">
+            <i class="fa-solid fa-print text-xs"></i>
+        </button>
+        <?php endif; ?>
     </div>
+<?php $__env->stopSection(); ?>
+
+<?php $__env->startSection('content'); ?>
+<div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
 
     <!-- جدول السجلات المكتبي وبطاقات الهاتف المتكاملة -->
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">

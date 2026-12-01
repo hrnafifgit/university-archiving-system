@@ -2,6 +2,26 @@
 
 @section('title', 'جامعة إب - سجل القرارات الإدارية')
 
+@section('subnav_actions')
+    <form method="GET" action="{{ route('decisions.index') }}" class="flex flex-wrap items-center gap-1.5 text-xs">
+        <div class="relative w-44 sm:w-56 shrink-0">
+            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                   placeholder="بحث برقم القرار أو الكادر..."
+                   class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-7 font-medium rounded-md">
+            <i class="fa-solid fa-search absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+        </div>
+
+        <select name="type_id" onchange="this.form.requestSubmit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-44 shrink-0">
+            <option value="">-- كافة أنواع القرارات --</option>
+            @foreach($decisionTypes as $dt)
+                <option value="{{ $dt->decision_type_id }}" {{ (string)request('type_id') === (string)$dt->decision_type_id ? 'selected' : '' }}>
+                    {{ $dt->type_name_ar }}
+                </option>
+            @endforeach
+        </select>
+    </form>
+@endsection
+
 @section('content')
 @php
     $isSuperDec = session('logged_scope_level') === 'system' || session('logged_role_code') === 'SUPER_ADMIN';
@@ -10,29 +30,6 @@
     $canDeleteDecisions = $isSuperDec || in_array('decisions.delete', $decPerms);
 @endphp
 <div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
-
-    {{-- شريط التحكم والفلترة والبحث (شريط البحث + الغربلة الرئيسية فقط) --}}
-    <div class="bg-white border border-slate-200 p-2 px-3 flex items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none">
-        <form method="GET" action="{{ route('decisions.index') }}" class="flex flex-wrap items-center gap-2 w-full text-xs">
-            <div class="relative flex-1 min-w-[200px] max-w-sm">
-                <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                       placeholder="بحث برقم القرار أو الكادر أو الملاحظات..."
-                       class="w-full bg-slate-50 border border-slate-300 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-8 font-medium rounded-md shadow-2xs">
-                <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-            </div>
-
-            <div class="w-full sm:w-48 shrink-0">
-                <select name="type_id" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md shadow-2xs">
-                    <option value="">-- كافة أنواع القرارات --</option>
-                    @foreach($decisionTypes as $dt)
-                        <option value="{{ $dt->decision_type_id }}" {{ (string)request('type_id') === (string)$dt->decision_type_id ? 'selected' : '' }}>
-                            {{ $dt->type_name_ar }}
-                        </option>
-                    @endforeach
-                </select>
-            </div>
-        </form>
-    </div>
 
     {{-- سجل القرارات (بطاقات للهاتف + جدول للديسكتوب) --}}
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">

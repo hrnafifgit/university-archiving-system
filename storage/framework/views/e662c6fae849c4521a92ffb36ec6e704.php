@@ -17,15 +17,14 @@
             </a>
         </div>
     <?php $__env->stopSection(); ?>
-<?php else: ?>
-<div class="bg-white border border-slate-200 p-2 px-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2 shadow-xs shrink-0 rounded-lg select-none print:hidden w-full max-w-full">
-    <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0 text-xs">
-        <?php if($activeArchiveTab === 'index'): ?>
-            <form method="GET" action="<?php echo e(route('archive.index')); ?>" class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+<?php elseif($activeArchiveTab === 'index'): ?>
+    <?php $__env->startSection('subnav_actions'); ?>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <form method="GET" action="<?php echo e(route('archive.index')); ?>" class="flex flex-wrap items-center gap-1.5">
                 <?php if(request()->filled('type_id')): ?>
                     <input type="hidden" name="type_id" value="<?php echo e(request('type_id')); ?>">
                 <?php endif; ?>
-                <div class="relative w-full sm:w-56 md:w-64 shrink-0">
+                <div class="relative w-44 sm:w-52 shrink-0">
                     <input type="text" name="search" value="<?php echo e(request('search')); ?>" data-auto-filter
                            placeholder="بحث بالعنوان، القيد، أو الكادر..."
                            class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-7 font-medium rounded-md">
@@ -33,7 +32,7 @@
                 </div>
 
                 <?php if(isset($faculties)): ?>
-                    <select name="unit_id" onchange="this.form.requestSubmit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-44">
+                    <select name="unit_id" onchange="this.form.requestSubmit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-40">
                         <option value="">كافة الكليات والوحدات</option>
                         <?php $__currentLoopData = $faculties; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $fac): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
                             <option value="<?php echo e($fac->organizational_unit_id); ?>" <?php echo e(request('unit_id') == $fac->organizational_unit_id ? 'selected' : ''); ?>>
@@ -56,22 +55,17 @@
                     </a>
                 <?php endif; ?>
             </form>
-        <?php endif; ?>
-    </div>
 
-    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 text-xs shrink-0 pt-1 sm:pt-0 border-t border-slate-100 sm:border-t-0">
-        <?php if($activeArchiveTab === 'index'): ?>
             <?php if($canManageArchiveTab): ?>
                 <button type="button"
                         onclick="document.getElementById('directUploadModal').classList.remove('hidden')"
                         title="أرشفة وثيقة"
                         aria-label="أرشفة وثيقة"
-                        class="w-8 h-8 bg-primary hover:bg-primary-dark text-white rounded-lg transition flex items-center justify-center shadow-2xs cursor-pointer">
+                        class="w-8 h-8 bg-primary hover:bg-primary-dark text-white rounded-lg transition flex items-center justify-center shadow-2xs cursor-pointer shrink-0">
                     <i class="fa-solid fa-cloud-arrow-up text-xs"></i>
                 </button>
             <?php endif; ?>
-        <?php endif; ?>
-    </div>
-</div>
+        </div>
+    <?php $__env->stopSection(); ?>
 <?php endif; ?>
 <?php /**PATH E:\archive\university-archiving-system\uas_backend\resources\views/archive/partials/_tabs_bar.blade.php ENDPATH**/ ?>
