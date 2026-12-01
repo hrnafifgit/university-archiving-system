@@ -36,7 +36,7 @@ class EndToEndScreensAndRtlTest extends TestCase
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'full_name_ar' => 'أ.د. اختبار الواجهات ' . Str::upper(Str::random(4)),
+            'full_name_ar' => 'أ.د. اختبار الواجهات '.Str::upper(Str::random(4)),
         ], 'academic');
 
         $screens = [
@@ -105,7 +105,9 @@ class EndToEndScreensAndRtlTest extends TestCase
             ->assertStatus(200)
             ->getContent();
         $this->assertStringContainsString('submenu-reports-matrices', $matrixHtml);
-        $this->assertStringContainsString('btn-view-both', $matrixHtml);
+        $this->assertStringNotContainsString('btn-view-both', $matrixHtml);
+        $this->assertStringContainsString('matrix-table-container', $matrixHtml);
+        $this->assertStringContainsString('matrix-chart-container', $matrixHtml);
 
         $empShowHtml = $this->get(route('employees.show', $emp->employee_id))
             ->assertStatus(200)

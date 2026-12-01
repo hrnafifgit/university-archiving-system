@@ -2,13 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AcademicRank;
 use App\Models\AppUser;
 use App\Models\Employee;
-use App\Models\EmploymentStatus;
-use App\Models\JobPosition;
 use App\Models\OrganizationalUnit;
-use App\Models\PayrollStatus;
 use App\Services\ReferenceCacheService;
 use App\Services\ReportMatrixService;
 use App\Services\StatisticsService;
@@ -23,8 +19,7 @@ class ReportController extends Controller
         private readonly ReportMatrixService $matrixService,
         private readonly StatisticsService $statisticsService,
         private readonly XlsxSpreadsheetService $spreadsheet
-    ) {
-    }
+    ) {}
 
     /**
      * شاشة التقارير والمصفوفات الإحصائية الرسمية (4 تبويبات رئيسية)
@@ -70,16 +65,20 @@ class ReportController extends Controller
                 $empListQuery->search($s, false);
             }
 
-            $employeeList = $empListQuery->limit(150)->get();
+            $sidebarPage = max(1, (int) $request->input('sidebar_page', 1));
+            $paginator = $empListQuery->paginate(20, ['*'], 'sidebar_page', $sidebarPage);
+            $employeeList = $paginator->getCollection();
             $activeEmpId = $request->input('employee_id');
             $employee = $activeEmpId ? (object) ['employee_id' => $activeEmpId] : null;
 
             return response()->json([
-                'count' => $employeeList->count(),
+                'count' => $paginator->total(),
+                'has_more' => $paginator->hasMorePages(),
+                'next_page' => $paginator->currentPage() + 1,
                 'html' => view('reports.partials._individual_sidebar_list', compact('employeeList', 'employee'))->render(),
             ]);
         }
-        $scopeUnitIds = ($user && !$user->isSuperAdmin() && !$user->isUniversityAdmin())
+        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
             ? $user->accessibleUnitIds()
             : null;
 
@@ -96,7 +95,7 @@ class ReportController extends Controller
         $distinctPayrollStatuses = collect();
 
         if ($needsFilterLookups) {
-            $faculties = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
+            $faculties = OrganizationalUnit::topBranch()
                 ->where('is_active', true)
                 ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
                     if (empty($scopeUnitIds)) {
@@ -111,7 +110,7 @@ class ReportController extends Controller
                 ->orderBy('unit_name_ar')
                 ->get();
 
-            $departmentsQuery = OrganizationalUnit::where('unit_type', 'department')
+            $departmentsQuery = OrganizationalUnit::whereHas('unitType', fn (Builder $q) => $q->where('type_code', '!=', 'university')->where('is_top_branch', false))
                 ->where('is_active', true)
                 ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
                     if (empty($scopeUnitIds)) {
@@ -137,6 +136,8 @@ class ReportController extends Controller
 
         // متغيرات افتراضية لجميع التبويبات
         $employeeList = collect();
+        $sidebarHasMore = false;
+        $sidebarTotal = 0;
         $employee = null;
         $qualificationsByLevel = ['bachelor' => null, 'master' => null, 'phd' => null];
         $latestDecision = null;
@@ -160,7 +161,10 @@ class ReportController extends Controller
                 $empListQuery->search($s, false);
             }
 
-            $employeeList = $empListQuery->limit(150)->get();
+            $paginator = $empListQuery->paginate(20, ['*'], 'sidebar_page', 1);
+            $employeeList = $paginator->getCollection();
+            $sidebarHasMore = $paginator->hasMorePages();
+            $sidebarTotal = $paginator->total();
 
             $targetEmpId = $request->input('employee_id') ?? $employeeList->first()?->employee_id;
             if ($targetEmpId) {
@@ -229,7 +233,7 @@ class ReportController extends Controller
                 ? $request->input('faculty_id')
                 : null;
             $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
-            $dataDomain = ($user && !$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
+            $dataDomain = ($user && ! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
 
             $matrixData = match ($matrixCode) {
                 'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
@@ -244,7 +248,7 @@ class ReportController extends Controller
                 default => $this->matrixService->getSummaryStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain),
             };
 
-            if ($matrixCode !== 'star1' && !empty($matrixData)) {
+            if ($matrixCode !== 'star1' && ! empty($matrixData)) {
                 $matrixChartLabels = $matrixData['faculties'] ?? [];
                 $matrixChartDatasets = $matrixData['chartDatasets'] ?? [];
             }
@@ -262,6 +266,8 @@ class ReportController extends Controller
             'distinctAppointmentBases',
             'distinctPayrollStatuses',
             'employeeList',
+            'sidebarHasMore',
+            'sidebarTotal',
             'employee',
             'qualificationsByLevel',
             'latestDecision',
@@ -322,11 +328,11 @@ class ReportController extends Controller
     public function exportMatrix(Request $request, string $matrix)
     {
         $user = $this->currentUser();
-        $scopeUnitIds = ($user && !$user->isSuperAdmin() && !$user->isUniversityAdmin())
+        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
             ? $user->accessibleUnitIds()
             : null;
         $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
-        $dataDomain = ($user && !$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
+        $dataDomain = ($user && ! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
 
         $matrixData = match ($matrix) {
             'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
@@ -382,14 +388,11 @@ class ReportController extends Controller
         $query = Employee::visibleTo($user);
 
         if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
-            $facultyId = $request->input('faculty_id');
-            $query->whereHas('unitAssignments', function (Builder $u) use ($facultyId) {
+            $facultyIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id'));
+            $query->whereHas('unitAssignments', function (Builder $u) use ($facultyIds) {
                 $u->where('is_primary_unit', true)
                     ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
-                    ->where(function (Builder $match) use ($facultyId) {
-                        $match->where('organizational_unit_id', $facultyId)
-                            ->orWhereHas('organizationalUnit', fn ($p) => $p->where('parent_unit_id', $facultyId));
-                    });
+                    ->whereIn('organizational_unit_id', $facultyIds);
             });
         }
 
@@ -601,9 +604,9 @@ class ReportController extends Controller
     private function resolveSelectedColumns(Request $request, array $available): array
     {
         $requested = $request->input('columns');
-        if (is_array($requested) && !empty($requested)) {
+        if (is_array($requested) && ! empty($requested)) {
             $filtered = array_values(array_intersect($requested, array_keys($available)));
-            if (!empty($filtered)) {
+            if (! empty($filtered)) {
                 return $filtered;
             }
         }
@@ -693,7 +696,7 @@ class ReportController extends Controller
             'contract_end_date' => ($latestContract?->contract_end_date ?? $hourly?->contract_end_date)?->format('Y-m-d') ?? '—',
             'contract_status' => $latestContract?->contract_status_label ?? '—',
             'estimated_monthly_due' => $latestContract?->estimated_monthly_due !== null ? number_format((float) $latestContract->estimated_monthly_due, 2) : '—',
-            'approval_status' => \App\Support\StaffConstants::approvalStatusLabel($emp->approval_status ?? 'approved'),
+            'approval_status' => StaffConstants::approvalStatusLabel($emp->approval_status ?? 'approved'),
             'dual_role_conflict' => $emp->hasDualRoleConflict() ? 'نعم — تعارض أدوار' : 'لا',
         ];
     }

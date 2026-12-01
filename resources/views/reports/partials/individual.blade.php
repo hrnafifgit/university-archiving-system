@@ -7,7 +7,7 @@
             <!-- قائمة الكادر الجانبية للاختيار السريع عالي الكثافة (Print Hidden) -->
             <!-- على الشاشات الصغيرة تنطوي خارج الشاشة وتنزلق بالسهم الجانبي، وعلى الحواسيب تظل ثابتة بأناقة -->
             <div id="emp-sidebar" 
-                 class="fixed inset-y-0 right-0 z-50 w-72 max-w-[85vw] bg-white border-l border-slate-300 shadow-2xl flex flex-col min-h-0 print:hidden transition-transform duration-300 ease-in-out md:static md:w-64 lg:w-72 md:border md:shadow-xs md:rounded-xs md:transform-none md:transition-none translate-x-full md:translate-x-0 overflow-hidden shrink-0">
+                 class="fixed inset-y-0 right-0 z-40 md:z-auto w-72 max-w-[85vw] bg-white border-l border-slate-300 shadow-2xl flex flex-col min-h-0 print:hidden transition-transform duration-300 ease-in-out md:static md:w-64 lg:w-72 md:border md:shadow-xs md:rounded-xs md:transform-none md:transition-none translate-x-full md:translate-x-0 overflow-hidden shrink-0">
                 <div class="p-1 px-1.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-1">
                     <!-- زر السهم الجانبي لطي وإغلاق القائمة على شاشات الهاتف -->
                     <button type="button" onclick="closeEmpDrawer()" 
@@ -25,7 +25,7 @@
                         </div>
                     </form>
                     <span id="emp-sidebar-count" class="text-[10px] font-mono font-bold bg-primary-surface text-primary px-1.5 py-0.5 rounded border border-primary/20 shrink-0">
-                        {{ count($employeeList) }}
+                        {{ $sidebarTotal ?? count($employeeList) }}
                     </span>
                 </div>
 
@@ -49,6 +49,9 @@
                 let activeIndividualFetchController = null;
                 let activeSidebarSearchController = null;
                 let individualMobileMode = window.__individualMobileMode || 'cards';
+                let sidebarPage = 1;
+                let sidebarHasMore = @json($sidebarHasMore ?? false);
+                let sidebarLoadingMore = false;
 
                 window.openEmpDrawer = function () {
                     const sb = document.getElementById('emp-sidebar');
@@ -158,19 +161,23 @@
                     }
                 };
 
-                async function refreshSidebarList(searchTerm) {
+                async function refreshSidebarList(searchTerm, append = false) {
                     const listEl = document.getElementById('emp-sidebar-list');
                     const countEl = document.getElementById('emp-sidebar-count');
                     if (!listEl) return;
 
-                    if (activeSidebarSearchController) {
-                        activeSidebarSearchController.abort();
+                    if (!append) {
+                        sidebarPage = 1;
+                        if (activeSidebarSearchController) {
+                            activeSidebarSearchController.abort();
+                        }
+                        activeSidebarSearchController = new AbortController();
                     }
-                    activeSidebarSearchController = new AbortController();
 
                     const url = new URL(@json(route('reports.index')), window.location.origin);
                     url.searchParams.set('type', 'individual');
                     url.searchParams.set('partial', 'sidebar');
+                    url.searchParams.set('sidebar_page', String(sidebarPage));
                     if (searchTerm.trim() !== '') {
                         url.searchParams.set('search_emp', searchTerm.trim());
                     }
@@ -184,11 +191,17 @@
                                 'X-Requested-With': 'XMLHttpRequest',
                                 'Accept': 'application/json',
                             },
-                            signal: activeSidebarSearchController.signal,
+                            signal: activeSidebarSearchController ? activeSidebarSearchController.signal : undefined,
                         });
                         if (!res.ok) return;
                         const data = await res.json();
-                        listEl.innerHTML = data.html || '';
+                        if (append) {
+                            listEl.insertAdjacentHTML('beforeend', data.html || '');
+                        } else {
+                            listEl.innerHTML = data.html || '';
+                            listEl.scrollTop = 0;
+                        }
+                        sidebarHasMore = Boolean(data.has_more);
                         if (countEl && typeof data.count !== 'undefined') {
                             countEl.textContent = data.count;
                         }
@@ -199,6 +212,8 @@
 
                 function initIndividualSidebar() {
                     const listEl = document.getElementById('emp-sidebar-list');
+                    const searchInput = document.getElementById('emp-sidebar-search-input');
+
                     if (listEl) {
                         listEl.addEventListener('click', function (e) {
                             const link = e.target.closest('a[data-emp-link]');
@@ -213,10 +228,22 @@
                             }
                             window.loadIndividualEmployee(empId, link.href, true);
                         });
+
+                        listEl.addEventListener('scroll', async function () {
+                            if (!sidebarHasMore || sidebarLoadingMore) return;
+                            if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 60) {
+                                sidebarLoadingMore = true;
+                                sidebarPage += 1;
+                                try {
+                                    await refreshSidebarList(searchInput ? searchInput.value : '', true);
+                                } finally {
+                                    sidebarLoadingMore = false;
+                                }
+                            }
+                        });
                     }
 
                     const searchForm = document.getElementById('emp-sidebar-search-form');
-                    const searchInput = document.getElementById('emp-sidebar-search-input');
                     let searchTimer = null;
 
                     if (searchForm && searchInput) {

@@ -8,6 +8,92 @@
     ];
 @endphp
 
+{{-- 1.5 أنواع الوحدات التنظيمية --}}
+<div id="md-panel-unit_types" data-tab-panel="unit_types" class="{{ $tab === 'unit_types' ? '' : 'hidden' }} bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden flex-1 flex flex-col min-h-0">
+    <div class="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-extrabold text-slate-800">أنواع الوحدات التنظيمية</h3>
+        @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.create'))
+            <button type="button" onclick="openModal('modal-add-unittype')" class="bg-primary hover:bg-primary-dark text-white px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">+ إضافة نوع وحدة</button>
+        @endif
+    </div>
+    <div class="md:hidden divide-y divide-slate-100">
+        @forelse(($unitTypes ?? collect()) as $item)
+            <div class="p-3 text-xs space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-slate-900">{{ $item->type_name_ar }}</span>
+                    <div class="flex items-center gap-1">
+                        <x-status-badge :label="$item->is_active ? 'مفعل' : 'معطل'" :tone="$item->is_active ? 'success' : 'neutral'" />
+                        <span class="font-mono text-[10.5px] bg-slate-100 px-2 py-0.5 rounded">{{ $item->type_code }}</span>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                    <span>
+                        {{ $item->is_top_branch ? 'جهة عليا' : 'وحدة فرعية' }}
+                        • {{ (int) ($item->organizational_units_count ?? 0) }} وحدة
+                    </span>
+                    <div class="inline-flex items-center gap-1">
+                        @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
+                            <button type="button" data-update-url="{{ route('master_data.unit_types.update', $item->unit_type_id) }}" data-payload='@json($item)' onclick="openEditUnitType(this)" class="p-1 px-1.5 text-slate-600 hover:text-primary hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
+                        @endif
+                        @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete') && $item->type_code !== 'university')
+                            <form method="POST" action="{{ route('master_data.unit_types.destroy', $item->unit_type_id) }}" class="inline" onsubmit="return confirm('تأكيد الحذف؟')">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="p-1 px-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded border border-slate-200 transition text-xs cursor-pointer" title="حذف"><i class="fa-solid fa-trash-can"></i></button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+            </div>
+        @empty
+            <div class="p-6 text-center text-slate-400 text-xs">لا توجد أنواع وحدات مسجلة</div>
+        @endforelse
+    </div>
+    <div class="hidden md:block overflow-x-auto no-scrollbar">
+        <table class="w-full text-right text-xs">
+            <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
+                <tr>
+                    <th class="px-3 py-2">الرمز</th>
+                    <th class="px-3 py-2">النوع بالعربية</th>
+                    <th class="px-3 py-2">النوع بالإنجليزية</th>
+                    <th class="px-3 py-2 text-center">التصنيف</th>
+                    <th class="px-3 py-2 text-center">الوحدات</th>
+                    <th class="px-3 py-2 text-center">الحالة</th>
+                    <th class="px-3 py-2 text-center">الإجراءات</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                @forelse(($unitTypes ?? collect()) as $item)
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-3 py-2 font-mono">{{ $item->type_code }}</td>
+                        <td class="px-3 py-2 font-bold text-slate-800">{{ $item->type_name_ar }}</td>
+                        <td class="px-3 py-2 text-slate-500">{{ $item->type_name_en ?: '—' }}</td>
+                        <td class="px-3 py-2 text-center">
+                            <x-status-badge :label="$item->is_top_branch ? 'جهة عليا' : 'وحدة فرعية'" :tone="$item->is_top_branch ? 'info' : 'neutral'" />
+                        </td>
+                        <td class="px-3 py-2 text-center font-mono">{{ (int) ($item->organizational_units_count ?? 0) }}</td>
+                        <td class="px-3 py-2 text-center">
+                            <x-status-badge :label="$item->is_active ? 'مفعل' : 'معطل'" :tone="$item->is_active ? 'success' : 'neutral'" />
+                        </td>
+                        <td class="px-3 py-2 text-center whitespace-nowrap">
+                            @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
+                                <button type="button" data-update-url="{{ route('master_data.unit_types.update', $item->unit_type_id) }}" data-payload='@json($item)' onclick="openEditUnitType(this)" class="p-1 px-1.5 text-slate-600 hover:text-primary hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
+                            @endif
+                            @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete') && $item->type_code !== 'university')
+                                <form method="POST" action="{{ route('master_data.unit_types.destroy', $item->unit_type_id) }}" class="inline" onsubmit="return confirm('تأكيد الحذف؟')">
+                                    @csrf @method('DELETE')
+                                    <button type="submit" class="p-1 px-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded border border-slate-200 transition text-xs cursor-pointer" title="حذف"><i class="fa-solid fa-trash-can"></i></button>
+                                </form>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <x-empty-state colspan="7" title="لا توجد أنواع وحدات مسجلة" />
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
 {{-- 2. الرتب العلمية --}}
 <div id="md-panel-ranks" data-tab-panel="ranks" class="{{ $tab === 'ranks' ? '' : 'hidden' }} bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden flex-1 flex flex-col min-h-0">
     <div class="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">

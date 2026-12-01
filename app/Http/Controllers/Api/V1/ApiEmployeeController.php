@@ -12,6 +12,7 @@ use App\Models\ContractorContract;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Models\HourlyContractor;
+use App\Models\OrganizationalUnit;
 use App\Services\AuditLogService;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
@@ -63,14 +64,11 @@ class ApiEmployeeController extends Controller
         }
 
         if ($request->filled('unit_id') && Str::isUuid((string) $request->input('unit_id'))) {
-            $unitId = $request->input('unit_id');
+            $unitIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('unit_id'));
             $query->whereHas('unitAssignments', fn (Builder $q) => $q
                 ->where('is_primary_unit', true)
                 ->where(fn (Builder $c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
-                ->where(fn (Builder $m) => $m
-                    ->where('organizational_unit_id', $unitId)
-                    ->orWhereHas('organizationalUnit', fn (Builder $p) => $p->where('parent_unit_id', $unitId))
-                )
+                ->whereIn('organizational_unit_id', $unitIds)
             );
         }
 

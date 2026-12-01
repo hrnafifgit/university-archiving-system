@@ -25,6 +25,7 @@ use App\Models\PayrollRecord;
 use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
+use App\Models\UnitType;
 use App\Support\StaffConstants;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\SystemAuthSeeder;
@@ -55,6 +56,7 @@ abstract class TestCase extends BaseTestCase
             || ! AppPermission::where('permission_code', 'employees.update')->exists()
             || ! AppRole::where('role_code', 'EMPLOYEE_SELF')->where('default_scope_level', 'self')->exists()
             || JobGrade::count() < 15
+            || UnitType::count() === 0
             || OrganizationalUnit::count() === 0
             || DecisionType::count() === 0
         ) {
@@ -79,8 +81,10 @@ abstract class TestCase extends BaseTestCase
     protected function actingAsAppUser(AppUser $user): AppUser
     {
         $user->load(['roles.permissions', 'directPermissions']);
+        $sessionToken = $user->enforcesSingleActiveSession() ? bin2hex(random_bytes(16)) : null;
         session([
             'logged_user_id' => $user->user_id,
+            'logged_session_token' => $sessionToken,
             'logged_username' => $user->username,
             'logged_role_code' => $user->roles->first()?->role_code ?? 'EMPLOYEE_SELF',
             'logged_role_codes' => $user->roles->pluck('role_code')->values()->all(),
@@ -91,6 +95,10 @@ abstract class TestCase extends BaseTestCase
             'logged_employee_id' => $user->employee_id,
             'logged_permissions' => $user->effectivePermissions(),
         ]);
+
+        if ($sessionToken) {
+            $user->forceFill(['active_session_id' => hash('sha256', $sessionToken)])->save();
+        }
 
         return $user;
     }
@@ -132,10 +140,13 @@ abstract class TestCase extends BaseTestCase
 
     protected function createOrgHierarchy(): array
     {
-        $root = OrganizationalUnit::firstOrCreate(
-            ['unit_code' => 'UNIV_TEST_'.Str::upper(Str::random(4))],
-            ['unit_name_ar' => 'جامعة إب الاختبارية', 'unit_type' => 'university', 'is_active' => true]
-        );
+        $root = OrganizationalUnit::whereNull('parent_unit_id')->first()
+            ?? OrganizationalUnit::create([
+                'unit_code' => 'UNIV_TEST_'.Str::upper(Str::random(4)),
+                'unit_name_ar' => 'جامعة إب الاختبارية',
+                'unit_type' => 'university',
+                'is_active' => true,
+            ]);
 
         $facultyA = OrganizationalUnit::create([
             'parent_unit_id' => $root->organizational_unit_id,

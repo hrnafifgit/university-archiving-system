@@ -4,8 +4,12 @@
     $unitName = $currUnit?->unit_name_ar ?? 'غير محدد';
     $parentUnit = $currUnit?->parent?->unit_name_ar;
     $statusName = $currEmp?->employmentStatus?->status_name_ar ?? 'غير محدد';
-    $selfPerms = session('logged_permissions', []);
-    $canSubmitRequests = in_array('change_requests.create', $selfPerms);
+    $selfUser = \App\Models\AppUser::current();
+    $selfPerms = $selfUser ? $selfUser->effectivePermissions() : session('logged_permissions', []);
+    $canSubmitRequests = in_array('change_requests.create', $selfPerms, true);
+    $selfDecisionsHref = in_array('decisions.view', $selfPerms, true)
+        ? route('decisions.index')
+        : ($selfEmployee ? route('employees.show', ['id' => $selfEmployee->employee_id, 'tab' => 'decisions']) : '#');
     $selfPhotoVer = $selfEmployee?->photoDocument?->currentVersion;
 @endphp
 
@@ -95,7 +99,7 @@
             </div>
         </a>
 
-        <a href="{{ route('decisions.index') }}" class="bg-white rounded-lg border border-slate-200 hover:border-primary/40 p-3 shadow-2xs transition block">
+        <a href="{{ $selfDecisionsHref }}" class="bg-white rounded-lg border border-slate-200 hover:border-primary/40 p-3 shadow-2xs transition block">
             <div class="text-xs text-slate-500 font-medium">القرارات</div>
             <div class="mt-1 flex items-baseline justify-between">
                 <span class="text-xl font-extrabold text-slate-800 font-mono">{{ $selfDecisionsCount ?? 0 }}</span>
@@ -122,7 +126,7 @@
                     <i class="fa-solid fa-file-signature text-gold"></i>
                     قراراتي الإدارية
                 </h3>
-                <a href="{{ route('decisions.index') }}" class="text-[11px] font-bold text-primary hover:underline">عرض الكل</a>
+                <a href="{{ $selfDecisionsHref }}" class="text-[11px] font-bold text-primary hover:underline">عرض الكل</a>
             </div>
             <div class="divide-y divide-slate-100">
                 @forelse($selfDecisions ?? [] as $dec)

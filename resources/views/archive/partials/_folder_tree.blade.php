@@ -25,73 +25,13 @@
         @if($faculties->count() > 0)
             <ul class="space-y-0.5">
                 @foreach($faculties as $fac)
-                    @php
-                        $facDirectStaff = (int) ($staffCountsByUnit[$fac->organizational_unit_id] ?? 0);
-                        $facStaff = $facDirectStaff + $fac->children->sum(fn ($d) => (int) ($staffCountsByUnit[$d->organizational_unit_id] ?? 0));
-                        $facDocs = (int) ($docCountsByUnit[$fac->organizational_unit_id] ?? 0)
-                            + $fac->children->sum(fn ($d) => (int) ($docCountsByUnit[$d->organizational_unit_id] ?? 0));
-                    @endphp
-                    <li class="archive-unit-card"
-                        data-search-text="{{ $fac->unit_name_ar }} {{ $fac->children->pluck('unit_name_ar')->implode(' ') }}">
-
-                        {{-- صف الكلية / الجهة --}}
-                        <div class="group flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-transparent hover:bg-slate-50 transition-colors cursor-pointer select-none"
-                             onclick="toggleArchiveUnitNode(this.querySelector('.archive-toggle-btn'))">
-                            <button type="button"
-                                    onclick="event.stopPropagation(); toggleArchiveUnitNode(this)"
-                                    class="archive-toggle-btn w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary flex items-center justify-center text-[11px] font-mono leading-none cursor-pointer shrink-0 rounded-sm">+</button>
-                            <i class="fa-solid fa-building-columns text-primary text-xs shrink-0"></i>
-                            <span class="font-bold text-slate-900 truncate">{{ $fac->unit_name_ar }}</span>
-                            <span class="text-slate-400 font-normal text-[11px] shrink-0">
-                                ({{ $fac->children->count() }} {{ $fac->children->count() === 1 ? 'قسم' : 'أقسام' }} · {{ number_format($facStaff) }} كادر · {{ number_format($facDocs) }} وثيقة)
-                            </span>
-                        </div>
-
-                        {{-- الأبناء (الأقسام + أي كوادر مرتبطة مباشرة بالكلية) --}}
-                        <ul class="archive-children-list hidden border-r border-slate-200 mr-5 pr-2 mt-0.5 mb-1 space-y-0.5">
-                            @foreach($fac->children as $dept)
-                                @php
-                                    $deptStaff = (int) ($staffCountsByUnit[$dept->organizational_unit_id] ?? 0);
-                                    $deptDocs = (int) ($docCountsByUnit[$dept->organizational_unit_id] ?? 0);
-                                @endphp
-                                <li class="archive-dept-card" data-search-text="{{ $dept->unit_name_ar }}">
-                                    <div class="group flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-50 transition-colors cursor-pointer select-none"
-                                         onclick="toggleArchiveDeptEmployees(this.querySelector('.archive-dept-toggle-btn'), '{{ $dept->organizational_unit_id }}')">
-                                        <button type="button"
-                                                onclick="event.stopPropagation(); toggleArchiveDeptEmployees(this, '{{ $dept->organizational_unit_id }}')"
-                                                class="archive-dept-toggle-btn w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary flex items-center justify-center text-[11px] font-mono leading-none cursor-pointer shrink-0 rounded-sm">+</button>
-                                        <i class="fa-solid fa-folder text-amber-500 text-xs shrink-0"></i>
-                                        <span class="font-semibold text-slate-800 truncate">{{ $dept->unit_name_ar }}</span>
-                                        <span class="text-slate-400 font-normal text-[11px] shrink-0">
-                                            ({{ number_format($deptStaff) }} كادر · {{ number_format($deptDocs) }} وثيقة)
-                                        </span>
-                                    </div>
-
-                                    {{-- ملفات الكوادر داخل القسم (تفتح مضمّنة تحت القسم مباشرة) --}}
-                                    <div class="archive-dept-employees hidden border-r border-slate-200 mr-4 pr-3 py-1 space-y-0.5"
-                                         data-unit-id="{{ $dept->organizational_unit_id }}"
-                                         data-loaded="0"></div>
-                                </li>
-                            @endforeach
-
-                            @if($fac->children->isEmpty() || $facDirectStaff > 0)
-                                <li class="archive-dept-card">
-                                    <div class="group flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-50 transition-colors cursor-pointer select-none"
-                                         onclick="toggleArchiveDeptEmployees(this.querySelector('.archive-dept-toggle-btn'), '{{ $fac->organizational_unit_id }}')">
-                                        <button type="button"
-                                                onclick="event.stopPropagation(); toggleArchiveDeptEmployees(this, '{{ $fac->organizational_unit_id }}')"
-                                                class="archive-dept-toggle-btn w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary flex items-center justify-center text-[11px] font-mono leading-none cursor-pointer shrink-0 rounded-sm">+</button>
-                                        <i class="fa-regular fa-folder-open text-slate-500 text-xs shrink-0"></i>
-                                        <span class="font-semibold text-slate-700 truncate">كوادر {{ $fac->unit_name_ar }}</span>
-                                        <span class="text-slate-400 font-normal text-[11px] shrink-0">({{ number_format($facDirectStaff) }} كادر)</span>
-                                    </div>
-                                    <div class="archive-dept-employees hidden border-r border-slate-200 mr-4 pr-3 py-1 space-y-0.5"
-                                         data-unit-id="{{ $fac->organizational_unit_id }}"
-                                         data-loaded="0"></div>
-                                </li>
-                            @endif
-                        </ul>
-                    </li>
+                    @include('archive.partials._folder_tree_node', [
+                        'node'                 => $fac,
+                        'depth'                => 2,
+                        'archiveUnitsByParent' => $archiveUnitsByParent ?? collect(),
+                        'staffCountsByUnit'    => $staffCountsByUnit,
+                        'docCountsByUnit'      => $docCountsByUnit,
+                    ])
                 @endforeach
             </ul>
         @else

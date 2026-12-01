@@ -29,13 +29,13 @@ class ApiStatsController extends Controller
 
     public function dashboard(Request $request): JsonResponse
     {
-        $user              = AppUser::current($request);
-        $scopeUnitIds      = $user->accessibleUnitIds(); // null for university/system, array of unit + children for faculty/dept
+        $user = AppUser::current($request);
+        $scopeUnitIds = $user->accessibleUnitIds(); // null for university/system, array of unit + children for faculty/dept
         $allowedStaffTypes = $user->effectiveStaffTypes();
-        $dataDomain        = (!$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
+        $dataDomain = (! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
 
         $filters = [
-            'data_domain'         => $dataDomain,
+            'data_domain' => $dataDomain,
             'allowed_staff_types' => $allowedStaffTypes,
         ];
         if ($scopeUnitIds !== null) {
@@ -56,30 +56,30 @@ class ApiStatsController extends Controller
         // Return clean JSON summary without Eloquent model collections causing massive serialization if unnecessary, or keep structured scalar/array metrics
         return response()->json([
             'success' => true,
-            'data'    => [
-                'total_employees'              => $summary['totalEmployees'] ?? 0,
-                'academic_count'               => $summary['academicCount'] ?? 0,
-                'admin_count'                  => $summary['adminCount'] ?? 0,
-                'contract_count'               => $summary['contractCount'] ?? 0,
-                'active_duty_count'            => $summary['activeDutyCount'] ?? 0,
-                'inactive_duty_count'          => $summary['inactiveDutyCount'] ?? 0,
-                'male_count'                   => $summary['maleCount'] ?? 0,
-                'female_count'                 => $summary['femaleCount'] ?? 0,
-                'total_documents'              => $summary['totalDocuments'] ?? 0,
-                'total_storage_mb'             => $summary['totalStorageMB'] ?? 0,
-                'archive_completeness_rate'    => $summary['archiveCompletenessRate'] ?? 0,
-                'quality_score'                => $summary['qualityScore'] ?? 0,
-                'total_decisions'              => $summary['totalDecisions'] ?? 0,
-                'ranks_distribution'           => $summary['ranksDistribution'] ?? [],
-                'qualifications_distribution'  => $summary['qualificationsDistribution'] ?? [],
-                'colleges_stats'               => $summary['collegesStats'] ?? [],
+            'data' => [
+                'total_employees' => $summary['totalEmployees'] ?? 0,
+                'academic_count' => $summary['academicCount'] ?? 0,
+                'admin_count' => $summary['adminCount'] ?? 0,
+                'contract_count' => $summary['contractCount'] ?? 0,
+                'active_duty_count' => $summary['activeDutyCount'] ?? 0,
+                'inactive_duty_count' => $summary['inactiveDutyCount'] ?? 0,
+                'male_count' => $summary['maleCount'] ?? 0,
+                'female_count' => $summary['femaleCount'] ?? 0,
+                'total_documents' => $summary['totalDocuments'] ?? 0,
+                'total_storage_mb' => $summary['totalStorageMB'] ?? 0,
+                'archive_completeness_rate' => $summary['archiveCompletenessRate'] ?? 0,
+                'quality_score' => $summary['qualityScore'] ?? 0,
+                'total_decisions' => $summary['totalDecisions'] ?? 0,
+                'ranks_distribution' => $summary['ranksDistribution'] ?? [],
+                'qualifications_distribution' => $summary['qualificationsDistribution'] ?? [],
+                'colleges_stats' => $summary['collegesStats'] ?? [],
             ],
         ]);
     }
 
     public function staffByUnit(Request $request): JsonResponse
     {
-        $user        = AppUser::current($request);
+        $user = AppUser::current($request);
         $employeeIds = Employee::visibleTo($user)->pluck('employee_id')->all();
 
         if (empty($employeeIds)) {
@@ -88,45 +88,46 @@ class ApiStatsController extends Controller
 
         $data = DB::table('employee_organizational_units as eou')
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
+            ->leftJoin('unit_types as ut', 'ou.unit_type_id', '=', 'ut.unit_type_id')
             ->whereIn('eou.employee_id', $employeeIds)
             ->whereNull('eou.end_date')
             ->where('eou.is_primary_unit', true)
-            ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar', 'ou.unit_type')
-            ->selectRaw('ou.organizational_unit_id, ou.unit_name_ar, ou.unit_type, COUNT(*) as employee_count')
+            ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar', 'ou.unit_type_id', 'ut.type_code', 'ut.type_name_ar')
+            ->selectRaw('ou.organizational_unit_id, ou.unit_name_ar, ou.unit_type_id, ut.type_code as unit_type, ut.type_name_ar as unit_type_name, COUNT(*) as employee_count')
             ->orderByDesc('employee_count')
             ->get();
 
         return response()->json([
             'success' => true,
-            'data'    => $data,
+            'data' => $data,
         ]);
     }
 
     public function staffByType(Request $request): JsonResponse
     {
-        $user        = AppUser::current($request);
+        $user = AppUser::current($request);
         $employeeIds = Employee::visibleTo($user)->pluck('employee_id')->all();
         $distinctTotal = count($employeeIds);
 
         if ($distinctTotal === 0) {
             return response()->json([
                 'success' => true,
-                'data'    => [
+                'data' => [
                     ['type' => 'academic',       'type_label' => 'أكاديمي',        'count' => 0],
                     ['type' => 'administrative', 'type_label' => 'إداري',          'count' => 0],
                     ['type' => 'hourly',         'type_label' => 'متعاقد بالساعة', 'count' => 0],
-                    ['type' => 'total',          'type_label' => 'الإجمالي الفعلي','count' => 0],
+                    ['type' => 'total',          'type_label' => 'الإجمالي الفعلي', 'count' => 0],
                 ],
             ]);
         }
 
-        $academic       = DB::table('academic_staff')->whereIn('employee_id', $employeeIds)->count();
+        $academic = DB::table('academic_staff')->whereIn('employee_id', $employeeIds)->count();
         $administrative = DB::table('administrative_staff')->whereIn('employee_id', $employeeIds)->count();
-        $hourly         = DB::table('hourly_contractors')->whereIn('employee_id', $employeeIds)->count();
+        $hourly = DB::table('hourly_contractors')->whereIn('employee_id', $employeeIds)->count();
 
         return response()->json([
             'success' => true,
-            'data'    => [
+            'data' => [
                 ['type' => 'academic',       'type_label' => 'أكاديمي',         'count' => $academic],
                 ['type' => 'administrative', 'type_label' => 'إداري',           'count' => $administrative],
                 ['type' => 'hourly',         'type_label' => 'متعاقد بالساعة',  'count' => $hourly],
@@ -137,7 +138,7 @@ class ApiStatsController extends Controller
 
     public function staffByRank(Request $request): JsonResponse
     {
-        $user        = AppUser::current($request);
+        $user = AppUser::current($request);
         $employeeIds = Employee::visibleTo($user)->pluck('employee_id')->all();
 
         if (empty($employeeIds)) {
@@ -156,29 +157,29 @@ class ApiStatsController extends Controller
 
         return response()->json([
             'success' => true,
-            'data'    => $data,
+            'data' => $data,
         ]);
     }
 
     public function matrix(Request $request, string $matrix): JsonResponse
     {
-        $user              = AppUser::current($request);
-        $scopeUnitIds      = $user->accessibleUnitIds();
+        $user = AppUser::current($request);
+        $scopeUnitIds = $user->accessibleUnitIds();
         $allowedStaffTypes = $user->effectiveStaffTypes();
-        $dataDomain        = (!$user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
-        $code              = strtolower(trim($matrix));
+        $dataDomain = (! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
+        $code = strtolower(trim($matrix));
 
         $data = match ($code) {
-            'eh1'      => $this->matrices->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh2'      => $this->matrices->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh3'      => $this->matrices->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh4'      => $this->matrices->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh5'      => $this->matrices->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh6'      => $this->matrices->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh7'      => $this->matrices->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh8'      => $this->matrices->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh1' => $this->matrices->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh2' => $this->matrices->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh3' => $this->matrices->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh4' => $this->matrices->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh5' => $this->matrices->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh6' => $this->matrices->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh7' => $this->matrices->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh8' => $this->matrices->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
             'official' => $this->stats->computeOfficialMatrices($request->input('college_id'), $scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            default    => null,
+            default => null,
         };
 
         if ($data === null) {
@@ -190,8 +191,8 @@ class ApiStatsController extends Controller
 
         return response()->json([
             'success' => true,
-            'matrix'  => $code,
-            'data'    => $data,
+            'matrix' => $code,
+            'data' => $data,
         ]);
     }
 }

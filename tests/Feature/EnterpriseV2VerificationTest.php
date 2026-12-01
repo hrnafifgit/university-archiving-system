@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Models\ChangeRequest;
 use App\Models\Document;
@@ -231,6 +232,21 @@ class EnterpriseV2VerificationTest extends TestCase
         ]);
         $regResp->assertRedirect(route('login'));
         $this->assertNull(session('logged_user_id'));
+
+        // لا يُسمح بتسجيل الدخول قبل تفعيل الحساب واعتماده من إدارة النظام
+        $this->post(route('login.post'), [
+            'username' => 'reg_user_'.$suffix,
+            'password' => 'Pass1234',
+        ])->assertSessionHas('error');
+        $this->assertNull(session('logged_user_id'));
+
+        // مدير النظام يراجع ويفعل الحساب المسجل
+        $registeredUser = AppUser::where('username', 'reg_user_'.$suffix)->firstOrFail();
+        $this->assertFalse((bool) $registeredUser->is_active);
+        $this->actingAsSuperAdmin();
+        $this->post(route('users.toggle', $registeredUser->user_id))->assertRedirect();
+        $this->assertTrue((bool) $registeredUser->fresh()->is_active);
+        $this->post(route('logout'))->assertRedirect(route('login'));
 
         $this->post(route('login.post'), [
             'username' => 'reg_user_'.$suffix,

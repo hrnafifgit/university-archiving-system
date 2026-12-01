@@ -44,44 +44,49 @@
     $selectedCrFilter = request('status') && request('status') !== 'all'
         ? request('status')
         : ($activeQueue === 'my_turn' ? 'my_turn' : 'all');
+    $crFilterTabs = [];
+    if (!$user->isSelfOnly()) {
+        $crFilterTabs['my_turn'] = ['label' => 'بانتظار الموافقة', 'count' => $myTurnCount, 'queue' => 'my_turn', 'status' => null];
+    }
+    $crFilterTabs['applied'] = ['label' => 'المعتمدة', 'count' => (int) ($stats['applied'] ?? 0), 'queue' => 'all', 'status' => 'applied'];
+    $crFilterTabs['rejected'] = ['label' => 'المرفوضة', 'count' => (int) ($stats['rejected'] ?? 0), 'queue' => 'all', 'status' => 'rejected'];
+    $crFilterTabs['pending'] = ['label' => 'بانتظار المراجعة', 'count' => (int) ($stats['pending'] ?? 0), 'queue' => 'all', 'status' => 'pending'];
+    $crFilterTabs['in_review'] = ['label' => 'قيد المراجعة', 'count' => (int) ($stats['in_review'] ?? 0), 'queue' => 'all', 'status' => 'in_review'];
+    $crFilterTabs['all'] = ['label' => 'الكل', 'count' => (int) ($stats['total'] ?? 0), 'queue' => 'all', 'status' => null];
 @endphp
 
-@section('subnav_actions')
-    <form method="GET" action="{{ route('change_requests.index') }}" class="flex flex-wrap items-center gap-1.5 text-xs">
-        <input type="hidden" name="queue" id="cr-queue-input" value="{{ $activeQueue }}">
-        <input type="hidden" name="status" id="cr-status-input" value="{{ request('status', '') }}">
-
-        <select aria-label="تصفية الاعتمادات"
-                onchange="
-                    const v = this.value;
-                    const q = document.getElementById('cr-queue-input');
-                    const s = document.getElementById('cr-status-input');
-                    if (v === 'my_turn') { q.value = 'my_turn'; s.value = ''; }
-                    else if (v === 'all') { q.value = 'all'; s.value = ''; }
-                    else { q.value = 'all'; s.value = v; }
-                    this.form.requestSubmit();
-                "
-                class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-bold rounded-md w-44 shrink-0">
-            @if(!$user->isSelfOnly())
-                <option value="my_turn" @selected($selectedCrFilter === 'my_turn')>بانتظار الموافقة ({{ $myTurnCount }})</option>
-            @endif
-            <option value="applied" @selected($selectedCrFilter === 'applied')>المعتمدة ({{ $stats['applied'] ?? 0 }})</option>
-            <option value="rejected" @selected($selectedCrFilter === 'rejected')>المرفوضة ({{ $stats['rejected'] ?? 0 }})</option>
-            <option value="pending" @selected($selectedCrFilter === 'pending')>بانتظار المراجعة ({{ $stats['pending'] ?? 0 }})</option>
-            <option value="in_review" @selected($selectedCrFilter === 'in_review')>قيد المراجعة ({{ $stats['in_review'] ?? 0 }})</option>
-            <option value="all" @selected($selectedCrFilter === 'all')>الكل ({{ $stats['total'] ?? 0 }})</option>
-        </select>
-
-        <div class="relative w-44 sm:w-52 shrink-0">
-            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                   placeholder="بحث بالاسم أو الرقم..."
-                   class="w-full bg-slate-50 border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
-            <i class="fa-solid fa-search absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
-        </div>
-    </form>
-@endsection
-
 <div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
+    <div class="bg-white border border-slate-200 p-2 px-3 flex flex-wrap items-center justify-between gap-2 shrink-0 rounded-lg select-none">
+        <div class="inline-flex flex-wrap items-center bg-slate-100/80 border border-slate-200 rounded-md p-0.5 gap-0.5 text-xs">
+            @foreach($crFilterTabs as $tabKey => $tab)
+                @php
+                    $tabQuery = array_merge(request()->except(['queue', 'status', 'page']), ['queue' => $tab['queue']]);
+                    if ($tab['status'] !== null) {
+                        $tabQuery['status'] = $tab['status'];
+                    }
+                @endphp
+                <a href="{{ route('change_requests.index', $tabQuery) }}"
+                   class="px-2.5 py-1 rounded font-bold transition text-[11px] whitespace-nowrap {{ $selectedCrFilter === $tabKey ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-white' }}">
+                    {{ $tab['label'] }}
+                    <span class="font-mono text-[10px] opacity-80 mr-0.5">({{ $tab['count'] }})</span>
+                </a>
+            @endforeach
+        </div>
+
+        <form method="GET" action="{{ route('change_requests.index') }}" class="flex items-center gap-2 w-full sm:w-auto text-xs">
+            <input type="hidden" name="queue" value="{{ $activeQueue }}">
+            @if(request()->filled('status'))
+                <input type="hidden" name="status" value="{{ request('status') }}">
+            @endif
+
+            <div class="relative w-full sm:w-56">
+                <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                       placeholder="بحث بالاسم أو الرقم..."
+                       class="w-full bg-slate-50 border border-slate-300 pr-7 pl-2.5 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
+                <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+            </div>
+        </form>
+    </div>
 
     {{-- سجل الطلبات (بطاقات للهاتف + جدول مكتبي هادئ للديسكتوب) --}}
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">

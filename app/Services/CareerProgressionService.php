@@ -140,8 +140,6 @@ class CareerProgressionService
      * Prevents illogical combinations such as Doctorate holders appointed as Teaching Assistants (معيد)
      * or Bachelor holders appointed as Assistant Professors/Professors.
      *
-     * @param AcademicRank|string $rank
-     * @param QualificationLevel|int|string|null $qualificationLevel
      * @return string|null Error message if incompatible, null if valid.
      */
     public function validateRankQualificationCompatibility(
@@ -175,11 +173,10 @@ class CareerProgressionService
         $qualName = $qualLevel->level_name_ar ?: $levelCode;
 
         $isDoctorate = in_array($levelCode, ['DOCTORATE', 'PROF_DOCTORATE', 'BOARD', 'PHD'], true) || $levelOrder >= 9;
-        $isMaster = $levelCode === 'MASTER' || $levelOrder === 8;
+        $isMaster = in_array($levelCode, ['MASTER', 'MSC'], true) || $levelOrder === 8;
         $isBachelor = $levelCode === 'BACHELOR' || $levelOrder === 6;
-        $isBelowBachelor = $levelOrder < 6;
 
-        if ($isBelowBachelor) {
+        if ($this->isQualificationBelowBachelor($qualLevel)) {
             return "لا يمكن تسجيل الكادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل المحدد: {$qualName}).";
         }
 
@@ -208,6 +205,25 @@ class CareerProgressionService
         }
 
         return null;
+    }
+
+    /**
+     * Check whether a qualification level represents a degree below Bachelor's.
+     */
+    public function isQualificationBelowBachelor(QualificationLevel $qualLevel): bool
+    {
+        $levelCode = strtoupper(trim((string) $qualLevel->level_code));
+        $levelOrder = (int) $qualLevel->level_order;
+
+        if (in_array($levelCode, ['DOCTORATE', 'PROF_DOCTORATE', 'BOARD', 'PHD', 'MASTER', 'MSC', 'HIGHER_DIPLOMA', 'BACHELOR'], true)) {
+            return false;
+        }
+
+        if (str_starts_with($levelCode, 'MSC-') || str_starts_with($levelCode, 'PHD-')) {
+            return false;
+        }
+
+        return $levelOrder < 6;
     }
 
     /**

@@ -1,24 +1,7 @@
-        <div class="flex-1 bg-white border border-slate-300 shadow-xs flex flex-col min-h-0 rounded-xs w-full max-w-full overflow-hidden">
-            @if($matrixCode !== 'star1')
-                <!-- أدوات العرض (كلاهما / الجدول / المخطط) لمصفوفات الإحصاء -->
-                <div class="p-1.5 px-2 border-b border-slate-300 bg-slate-50 flex items-center justify-end gap-1.5 print:hidden select-none shrink-0 w-full max-w-full">
-                    <div class="inline-flex items-center bg-white border border-slate-300 rounded p-0.5 text-xs shadow-2xs">
-                        <button type="button" onclick="toggleMatrixView('both')" id="btn-view-both" class="px-2 py-0.5 rounded font-bold transition bg-primary text-white shadow-2xs cursor-pointer">
-                            كلاهما
-                        </button>
-                        <button type="button" onclick="toggleMatrixView('table')" id="btn-view-table" class="px-2 py-0.5 rounded font-bold transition text-slate-600 hover:text-primary cursor-pointer">
-                            الجدول
-                        </button>
-                        <button type="button" onclick="toggleMatrixView('chart')" id="btn-view-chart" class="px-2 py-0.5 rounded font-bold transition text-slate-600 hover:text-primary cursor-pointer">
-                            المخطط
-                        </button>
-                    </div>
-                </div>
-            @endif
-
+        <div class="flex-1 bg-white flex flex-col min-h-0 w-full max-w-full overflow-hidden">
             <!-- محتوى المصفوفة المحددة -->
-            <div class="flex-1 overflow-auto p-3 bg-slate-50 print:bg-white print:p-0">
-                <div class="bg-white p-4 border border-slate-300 shadow-sm print:border-none print:shadow-none print:p-0">
+            <div class="flex-1 overflow-auto p-2 sm:p-3 print:p-0">
+                <div class="bg-white print:p-0">
                     
                     {{-- 1. لوحة المؤشرات والمخططات البيانية star1 (مطابقة للواجهة الرئيسية والإكسل 1:1) --}}
                     @if($matrixCode === 'star1')
@@ -184,7 +167,7 @@
                         </div>
 
                         <!-- =================== الصفحة الثانية: ورقة الرسم البياني A4 منفصلة بالعرض =================== -->
-                        <div id="matrix-chart-container" class="print-chart-sheet mt-6 pt-4 border-t-2 border-slate-300 print:mt-0 print:pt-0 print:border-none">
+                        <div id="matrix-chart-container" class="print-chart-sheet mt-6 pt-4 border-t border-slate-200 print:mt-0 print:pt-0 print:border-none">
                             
                             <!-- ترويسة التقرير الرسمية لصفحة المخطط البياني في الطباعة -->
                             <div class="border-b-2 border-slate-700 pb-2 mb-3 hidden print:flex items-center justify-between select-none print:pb-1.5 print:mb-2">
@@ -207,7 +190,7 @@
                                 </div>
                             </div>
 
-                            <div class="bg-white p-3 border border-slate-300 rounded shadow-xs print:border-none print:p-0">
+                            <div class="bg-white p-1 sm:p-2 print:p-0">
                                 <h3 class="text-sm font-black text-slate-900 text-center mb-2 print:hidden">
                                     رسم بياني لاعداد اعضاء هيئة التدريس بالكليات والمراكز بحسب {{ $matrixData['colHeader'] }}
                                 </h3>
@@ -242,40 +225,6 @@
 @if($reportType === 'matrices')
     <script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}"></script>
     <script>
-        // دالة التبديل بين عرض الجدول والمخطط البياني في تقارير المصفوفات
-        function toggleMatrixView(mode) {
-            const tbl = document.getElementById('matrix-table-container');
-            const chrt = document.getElementById('matrix-chart-container');
-            const btnBoth = document.getElementById('btn-view-both');
-            const btnTbl = document.getElementById('btn-view-table');
-            const btnChrt = document.getElementById('btn-view-chart');
-
-            [btnBoth, btnTbl, btnChrt].forEach(b => {
-                if (b) {
-                    b.className = 'px-2 py-0.5 rounded font-bold transition text-slate-600 hover:text-primary cursor-pointer';
-                }
-            });
-
-            if (mode === 'table') {
-                if (tbl) tbl.classList.remove('hidden');
-                if (chrt) chrt.classList.add('hidden');
-                if (btnTbl) btnTbl.className = 'px-2 py-0.5 rounded font-bold transition bg-primary text-white shadow-2xs cursor-pointer';
-            } else if (mode === 'chart') {
-                if (tbl) tbl.classList.add('hidden');
-                if (chrt) chrt.classList.remove('hidden');
-                if (btnChrt) btnChrt.className = 'px-2 py-0.5 rounded font-bold transition bg-primary text-white shadow-2xs cursor-pointer';
-            } else {
-                if (tbl) tbl.classList.remove('hidden');
-                if (chrt) chrt.classList.remove('hidden');
-                if (btnBoth) btnBoth.className = 'px-2 py-0.5 rounded font-bold transition bg-primary text-white shadow-2xs cursor-pointer';
-            }
-            if (window.matrixChartInstance && (mode === 'chart' || mode === 'both')) {
-                setTimeout(function() {
-                    try { window.matrixChartInstance.resize(); } catch(e) {}
-                }, 50);
-            }
-        }
-
         (function() {
             let initAttempts = 0;
 

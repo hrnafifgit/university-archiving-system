@@ -24,62 +24,33 @@ use App\Models\PayrollRecord;
 use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
+use App\Models\UnitType;
 use App\Models\University;
 use App\Services\AuditLogService;
+use App\Services\ReferenceCacheService;
+use App\Services\ReferenceLookupService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class MasterDataController extends Controller
 {
-    private function normalizeCode(Request $request, string $field): void
-    {
-        if ($request->filled($field)) {
-            $request->merge([$field => strtoupper(trim((string) $request->input($field)))]);
-        }
-    }
-
-    private function wouldCreateUnitCycle(string $unitId, string $candidateParentId): bool
-    {
-        $visited = [$unitId];
-        $current = $candidateParentId;
-        while ($current !== null && $current !== '') {
-            if (in_array($current, $visited, true)) {
-                return true;
-            }
-            $visited[] = $current;
-            $current = OrganizationalUnit::where('organizational_unit_id', $current)->value('parent_unit_id');
-        }
-
-        return false;
-    }
-
-    private function wouldCreateSpecCycle(string $specId, string $candidateParentId): bool
-    {
-        $visited = [$specId];
-        $current = $candidateParentId;
-        while ($current !== null && $current !== '') {
-            if (in_array($current, $visited, true)) {
-                return true;
-            }
-            $visited[] = $current;
-            $current = Specialization::where('specialization_id', $current)->value('parent_specialization_id');
-        }
-
-        return false;
-    }
+    public function __construct(private readonly ReferenceLookupService $lookups) {}
 
     public function index(Request $request)
     {
         $tab = $request->query('tab', 'org_units');
 
-        $rootUniv = OrganizationalUnit::whereNull('parent_unit_id')
-            ->where('unit_type', 'university')
+        $rootUniv = OrganizationalUnit::with('unitType')
+            ->whereNull('parent_unit_id')
             ->first();
 
-        $facultiesQuery = OrganizationalUnit::with(['children' => function ($q) {
-            $q->withCount('unitAssignments')->orderBy('unit_name_ar');
-        }])
+        $facultiesQuery = OrganizationalUnit::with([
+            'unitType',
+            'children' => function ($q) {
+                $q->with('unitType')->withCount('unitAssignments')->orderBy('unit_name_ar');
+            },
+        ])
             ->withCount(['children', 'unitAssignments'])
             ->orderBy('unit_name_ar');
 
@@ -120,7 +91,17 @@ class MasterDataController extends Controller
             ->get()
             ->keyBy('organizational_unit_id');
 
-        $allParentUnits = OrganizationalUnit::orderBy('unit_name_ar')->get();
+        $allParentUnits = OrganizationalUnit::with('unitType')
+            ->withCount(['children', 'unitAssignments'])
+            ->orderBy('unit_name_ar')
+            ->get();
+        $orgUnitsByParent = $allParentUnits->groupBy('parent_unit_id');
+        $allUnitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions(null, onlyActive: false, includeRoot: true);
+        $unitTypes = UnitType::withCount('organizationalUnits')
+            ->orderBy('sort_order')
+            ->orderBy('type_name_ar')
+            ->get();
+        $activeUnitTypes = $unitTypes->where('is_active', true)->values();
 
         $ranks = AcademicRank::orderBy('rank_order')->get();
         $grades = JobGrade::orderByRaw('LENGTH(grade_code), grade_code')->get();
@@ -148,6 +129,10 @@ class MasterDataController extends Controller
             'docCountsByUnit',
             'staffStatsByUnit',
             'allParentUnits',
+            'orgUnitsByParent',
+            'allUnitHierarchyOptions',
+            'unitTypes',
+            'activeUnitTypes',
             'ranks',
             'grades',
             'statuses',
@@ -169,28 +154,39 @@ class MasterDataController extends Controller
     // ------------------------------------------------------------------
     public function storeUnit(Request $request)
     {
-        $this->normalizeCode($request, 'unit_code');
+        $this->lookups->normalizeCode($request, 'unit_code');
+        if ($request->filled('unit_type')) {
+            $request->merge(['unit_type' => strtolower(trim((string) $request->input('unit_type')))]);
+        }
+
         $validated = $request->validate([
             'unit_name_ar' => 'required|string|max:200',
             'unit_name_en' => 'nullable|string|max:200',
             'unit_code' => 'required|string|max:50|unique:organizational_units,unit_code',
-            'unit_type' => 'required|in:university,faculty,college,center,department,administration,office,other',
+            'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
+            'unit_type' => 'required_without:unit_type_id|nullable|string|max:30|exists:unit_types,type_code',
             'parent_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'is_active' => 'nullable|boolean',
         ]);
 
-        $unit = OrganizationalUnit::create([
-            'unit_name_ar' => $validated['unit_name_ar'],
-            'unit_name_en' => $validated['unit_name_en'] ?? null,
-            'unit_code' => strtoupper($validated['unit_code']),
-            'unit_type' => $validated['unit_type'],
-            'parent_unit_id' => $validated['parent_unit_id'] ?? null,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-            'created_at' => now(),
-        ]);
+        $unitType = $this->resolveUnitTypeModel($validated);
+        $validated['unit_type_id'] = $unitType->unit_type_id;
+        $validated['unit_type'] = $unitType->type_code;
 
-        AuditLogService::log('UNIT_CREATE', 'organizational_units', $unit->organizational_unit_id, null, $validated);
-        StaffConstants::clearStatsCache();
+        if (empty($validated['parent_unit_id'])) {
+            $existingRootId = OrganizationalUnit::rootUnitId();
+            if ($existingRootId !== null) {
+                if ($unitType->type_code === 'university') {
+                    return back()->withErrors([
+                        'parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
+                    ])->withInput();
+                }
+                $validated['parent_unit_id'] = $existingRootId;
+            }
+        }
+
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createUnit($validated, isQuickAdd: false, isActive: $isActive);
 
         return redirect()->route('master_data.index', ['tab' => 'org_units'])->with('success', 'تمت إضافة الوحدة التنظيمية بنجاح.');
     }
@@ -198,46 +194,154 @@ class MasterDataController extends Controller
     public function updateUnit(Request $request, $id)
     {
         $unit = OrganizationalUnit::findOrFail($id);
-        $this->normalizeCode($request, 'unit_code');
+        $this->lookups->normalizeCode($request, 'unit_code');
+        if ($request->filled('unit_type')) {
+            $request->merge(['unit_type' => strtolower(trim((string) $request->input('unit_type')))]);
+        }
+
         $validated = $request->validate([
             'unit_name_ar' => 'required|string|max:200',
             'unit_name_en' => 'nullable|string|max:200',
-            'unit_code' => 'required|string|max:50|unique:organizational_units,unit_code,' . $unit->organizational_unit_id . ',organizational_unit_id',
-            'unit_type' => 'required|in:university,faculty,college,center,department,administration,office,other',
+            'unit_code' => 'required|string|max:50|unique:organizational_units,unit_code,'.$unit->organizational_unit_id.',organizational_unit_id',
+            'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
+            'unit_type' => 'required_without:unit_type_id|nullable|string|max:30|exists:unit_types,type_code',
             'parent_unit_id' => 'nullable|uuid|exists:organizational_units,organizational_unit_id',
             'is_active' => 'nullable|boolean',
         ]);
 
+        $unitType = $this->resolveUnitTypeModel($validated);
         $parentId = $validated['parent_unit_id'] ?? null;
-        if ($parentId === $unit->organizational_unit_id || ($parentId && $this->wouldCreateUnitCycle($unit->organizational_unit_id, $parentId))) {
+        if ($parentId === null) {
+            $otherRootExists = OrganizationalUnit::whereNull('parent_unit_id')
+                ->where('organizational_unit_id', '!=', $unit->organizational_unit_id)
+                ->exists();
+            if ($otherRootExists) {
+                if ($unitType->type_code === 'university') {
+                    return back()->withErrors([
+                        'parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
+                    ])->withInput();
+                }
+                $parentId = OrganizationalUnit::rootUnitId();
+                $validated['parent_unit_id'] = $parentId;
+            }
+        }
+
+        if ($parentId === $unit->organizational_unit_id || ($parentId && $this->lookups->wouldCreateCycle(OrganizationalUnit::class, 'organizational_unit_id', 'parent_unit_id', $unit->organizational_unit_id, $parentId))) {
             return back()->withErrors(['parent_unit_id' => 'لا يمكن ربط الوحدة بنفسها أو إنشاء حلقة تبعية هرمية مغلقة.']);
         }
 
-        $old = ['unit_name_ar' => $unit->unit_name_ar, 'unit_code' => $unit->unit_code, 'is_active' => $unit->is_active];
+        $old = ['unit_name_ar' => $unit->unit_name_ar, 'unit_code' => $unit->unit_code, 'unit_type_id' => $unit->unit_type_id, 'is_active' => $unit->is_active];
         $unit->update([
             'unit_name_ar' => $validated['unit_name_ar'],
             'unit_name_en' => $validated['unit_name_en'] ?? null,
             'unit_code' => strtoupper($validated['unit_code']),
-            'unit_type' => $validated['unit_type'],
+            'unit_type_id' => $unitType->unit_type_id,
             'parent_unit_id' => $validated['parent_unit_id'] ?? null,
             'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $unit->is_active,
         ]);
 
-        AuditLogService::log('UNIT_UPDATE', 'organizational_units', $unit->organizational_unit_id, $old, $validated);
+        AuditLogService::log('UNIT_UPDATE', 'organizational_units', $unit->organizational_unit_id, $old, array_merge($validated, ['unit_type_id' => $unitType->unit_type_id]));
         StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'org_units'])->with('success', 'تم تحديث الوحدة التنظيمية بنجاح.');
+    }
+
+    private function resolveUnitTypeModel(array $validated): UnitType
+    {
+        if (! empty($validated['unit_type_id'])) {
+            return UnitType::findOrFail((int) $validated['unit_type_id']);
+        }
+
+        return UnitType::whereRaw('LOWER(type_code) = ?', [strtolower(trim((string) $validated['unit_type']))])->firstOrFail();
+    }
+
+    public function storeUnitType(Request $request)
+    {
+        if ($request->filled('type_code')) {
+            $request->merge(['type_code' => strtolower(trim((string) $request->input('type_code')))]);
+        }
+
+        $validated = $request->validate([
+            'type_code' => 'required|string|max:30|regex:/^[a-z0-9_]+$/|unique:unit_types,type_code',
+            'type_name_ar' => 'required|string|max:100|unique:unit_types,type_name_ar',
+            'type_name_en' => 'nullable|string|max:100',
+            'is_top_branch' => 'nullable|boolean',
+            'sort_order' => 'nullable|integer|min:0|max:999',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createUnitType($validated, isActive: $isActive);
+
+        return redirect()->route('master_data.index', ['tab' => 'unit_types'])->with('success', 'تمت إضافة نوع الوحدة بنجاح.');
+    }
+
+    public function updateUnitType(Request $request, $id)
+    {
+        $unitType = UnitType::findOrFail($id);
+        if ($request->filled('type_code')) {
+            $request->merge(['type_code' => strtolower(trim((string) $request->input('type_code')))]);
+        }
+
+        $validated = $request->validate([
+            'type_code' => 'required|string|max:30|regex:/^[a-z0-9_]+$/|unique:unit_types,type_code,'.$unitType->unit_type_id.',unit_type_id',
+            'type_name_ar' => 'required|string|max:100|unique:unit_types,type_name_ar,'.$unitType->unit_type_id.',unit_type_id',
+            'type_name_en' => 'nullable|string|max:100',
+            'is_top_branch' => 'nullable|boolean',
+            'sort_order' => 'nullable|integer|min:0|max:999',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        if ($unitType->type_code === 'university' && $validated['type_code'] !== 'university') {
+            return back()->withErrors(['type_code' => 'لا يمكن تغيير رمز النوع الجذري (university).'])->withInput();
+        }
+
+        $old = $unitType->toArray();
+        $unitType->update([
+            'type_code' => $validated['type_code'],
+            'type_name_ar' => trim($validated['type_name_ar']),
+            'type_name_en' => $validated['type_name_en'] ?? null,
+            'is_top_branch' => $request->has('is_top_branch') ? $request->boolean('is_top_branch') : $unitType->is_top_branch,
+            'sort_order' => (int) ($validated['sort_order'] ?? $unitType->sort_order),
+            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $unitType->is_active,
+        ]);
+
+        AuditLogService::log('UNIT_TYPE_UPDATE', 'unit_types', null, $old, $unitType->toArray());
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
+
+        return redirect()->route('master_data.index', ['tab' => 'unit_types'])->with('success', 'تم تحديث نوع الوحدة بنجاح.');
+    }
+
+    public function destroyUnitType($id)
+    {
+        $unitType = UnitType::findOrFail($id);
+
+        if ($unitType->type_code === 'university') {
+            return back()->with('error', 'لا يمكن حذف نوع الجذر الأساسي للجامعة.');
+        }
+
+        if (OrganizationalUnit::where('unit_type_id', $id)->exists()) {
+            return back()->with('error', 'لا يمكن حذف نوع وحدة مرتبط بوحدات تنظيمية قائمة.');
+        }
+
+        $name = $unitType->type_name_ar;
+        $unitType->delete();
+        AuditLogService::log('UNIT_TYPE_DELETE', 'unit_types', null, ['name' => $name], null);
+        ReferenceCacheService::clearCache();
+
+        return redirect()->route('master_data.index', ['tab' => 'unit_types'])->with('success', "تم حذف نوع الوحدة ({$name}).");
     }
 
     public function destroyUnit($id)
     {
         $unit = OrganizationalUnit::findOrFail($id);
 
-        $hasChildren = OrganizationalUnit::where('parent_unit_id', $id)->exists();
-        $hasEmployees = EmployeeUnitAssignment::where('organizational_unit_id', $id)->exists();
-        $hasScopedUsers = AppUser::where('scope_unit_id', $id)->exists();
-
-        if ($hasChildren || $hasEmployees || $hasScopedUsers) {
+        if (
+            OrganizationalUnit::where('parent_unit_id', $id)->exists()
+            || EmployeeUnitAssignment::where('organizational_unit_id', $id)->exists()
+            || AppUser::where('scope_unit_id', $id)->exists()
+        ) {
             return back()->with('error', 'لا يمكن حذف هذه الوحدة لارتباطها بأقسام فرعية أو سجلات كوادر أو مستخدمين.');
         }
 
@@ -254,7 +358,7 @@ class MasterDataController extends Controller
     // ------------------------------------------------------------------
     public function storeRank(Request $request)
     {
-        $this->normalizeCode($request, 'rank_code');
+        $this->lookups->normalizeCode($request, 'rank_code');
         $validated = $request->validate([
             'rank_code' => 'required|string|max:50|unique:academic_ranks,rank_code',
             'rank_name_ar' => 'required|string|max:120|unique:academic_ranks,rank_name_ar',
@@ -262,23 +366,11 @@ class MasterDataController extends Controller
             'rank_order' => 'required|integer|min:1|max:50|unique:academic_ranks,rank_order',
         ]);
 
-        // Block qualification-like names from being entered as academic ranks
-        $forbidden = ['بكالريوس','بكالوريوس','ماجستير','دكتوراه','دبلوم','ثانوية','بورد'];
-        foreach ($forbidden as $word) {
-            if (stripos($validated['rank_name_ar'], $word) !== false) {
-                return redirect()->back()->withErrors(['rank_name_ar' => "اسم الرتبة لا يمكن أن يحتوي على كلمة \"$word\" لأنها تخص مستويات المؤهل."]);
-            }
+        if ($error = $this->lookups->validateRankNameNotQualification($validated['rank_name_ar'])) {
+            return redirect()->back()->withErrors(['rank_name_ar' => $error]);
         }
 
-        $rank = AcademicRank::create([
-            'rank_code' => strtoupper($validated['rank_code']),
-            'rank_name_ar' => $validated['rank_name_ar'],
-            'rank_name_en' => $validated['rank_name_en'] ?? null,
-            'rank_order' => $validated['rank_order'],
-        ]);
-
-        AuditLogService::log('RANK_CREATE', 'academic_ranks', $rank->academic_rank_id, null, $validated);
-        StaffConstants::clearStatsCache();
+        $this->lookups->createRank($validated, isQuickAdd: false);
 
         return redirect()->route('master_data.index', ['tab' => 'ranks'])->with('success', 'تم إضافة الرتبة الأكاديمية بنجاح.');
     }
@@ -286,20 +378,16 @@ class MasterDataController extends Controller
     public function updateRank(Request $request, $id)
     {
         $rank = AcademicRank::findOrFail($id);
-        $this->normalizeCode($request, 'rank_code');
+        $this->lookups->normalizeCode($request, 'rank_code');
         $validated = $request->validate([
-            'rank_code' => 'required|string|max:50|unique:academic_ranks,rank_code,' . $rank->academic_rank_id . ',academic_rank_id',
-            'rank_name_ar' => 'required|string|max:120|unique:academic_ranks,rank_name_ar,' . $rank->academic_rank_id . ',academic_rank_id',
+            'rank_code' => 'required|string|max:50|unique:academic_ranks,rank_code,'.$rank->academic_rank_id.',academic_rank_id',
+            'rank_name_ar' => 'required|string|max:120|unique:academic_ranks,rank_name_ar,'.$rank->academic_rank_id.',academic_rank_id',
             'rank_name_en' => 'nullable|string|max:120',
-            'rank_order' => 'required|integer|min:1|max:50|unique:academic_ranks,rank_order,' . $rank->academic_rank_id . ',academic_rank_id',
+            'rank_order' => 'required|integer|min:1|max:50|unique:academic_ranks,rank_order,'.$rank->academic_rank_id.',academic_rank_id',
         ]);
 
-        // Block qualification-like names from being entered as academic ranks
-        $forbidden = ['بكالريوس','بكالوريوس','ماجستير','دكتوراه','دبلوم','ثانوية','بورد'];
-        foreach ($forbidden as $word) {
-            if (stripos($validated['rank_name_ar'], $word) !== false) {
-                return redirect()->back()->withErrors(['rank_name_ar' => "اسم الرتبة لا يمكن أن يحتوي على كلمة \"$word\" لأنها تخص مستويات المؤهل."]);
-            }
+        if ($error = $this->lookups->validateRankNameNotQualification($validated['rank_name_ar'])) {
+            return redirect()->back()->withErrors(['rank_name_ar' => $error]);
         }
 
         $old = ['rank_name_ar' => $rank->rank_name_ar];
@@ -336,7 +424,7 @@ class MasterDataController extends Controller
     // ------------------------------------------------------------------
     public function storeGrade(Request $request)
     {
-        $this->normalizeCode($request, 'grade_code');
+        $this->lookups->normalizeCode($request, 'grade_code');
         $validated = $request->validate([
             'grade_code' => 'required|string|max:50|unique:job_grades,grade_code',
             'grade_name_ar' => 'required|string|max:120|unique:job_grades,grade_name_ar',
@@ -344,15 +432,7 @@ class MasterDataController extends Controller
             'description' => 'nullable|string|max:500',
         ]);
 
-        $grade = JobGrade::create([
-            'grade_code' => strtoupper($validated['grade_code']),
-            'grade_name_ar' => $validated['grade_name_ar'],
-            'grade_name_en' => $validated['grade_name_en'] ?? null,
-            'description' => $validated['description'] ?? null,
-        ]);
-
-        AuditLogService::log('GRADE_CREATE', 'job_grades', $grade->job_grade_id, null, $validated);
-        StaffConstants::clearStatsCache();
+        $this->lookups->createGrade($validated, isQuickAdd: false);
 
         return redirect()->route('master_data.index', ['tab' => 'grades'])->with('success', 'تمت إضافة الدرجة الوظيفية بنجاح.');
     }
@@ -360,10 +440,10 @@ class MasterDataController extends Controller
     public function updateGrade(Request $request, $id)
     {
         $grade = JobGrade::findOrFail($id);
-        $this->normalizeCode($request, 'grade_code');
+        $this->lookups->normalizeCode($request, 'grade_code');
         $validated = $request->validate([
-            'grade_code' => 'required|string|max:50|unique:job_grades,grade_code,' . $grade->job_grade_id . ',job_grade_id',
-            'grade_name_ar' => 'required|string|max:120|unique:job_grades,grade_name_ar,' . $grade->job_grade_id . ',job_grade_id',
+            'grade_code' => 'required|string|max:50|unique:job_grades,grade_code,'.$grade->job_grade_id.',job_grade_id',
+            'grade_name_ar' => 'required|string|max:120|unique:job_grades,grade_name_ar,'.$grade->job_grade_id.',job_grade_id',
             'grade_name_en' => 'nullable|string|max:120',
             'description' => 'nullable|string|max:500',
         ]);
@@ -405,7 +485,7 @@ class MasterDataController extends Controller
     // ------------------------------------------------------------------
     public function storeStatus(Request $request)
     {
-        $this->normalizeCode($request, 'status_code');
+        $this->lookups->normalizeCode($request, 'status_code');
         $validated = $request->validate([
             'status_code' => 'required|string|max:40|unique:employment_statuses,status_code',
             'status_name_ar' => 'required|string|max:120|unique:employment_statuses,status_name_ar',
@@ -413,15 +493,7 @@ class MasterDataController extends Controller
             'is_active_status' => 'required|boolean',
         ]);
 
-        $status = EmploymentStatus::create([
-            'status_code' => strtoupper($validated['status_code']),
-            'status_name_ar' => $validated['status_name_ar'],
-            'status_name_en' => $validated['status_name_en'] ?? null,
-            'is_active_status' => (bool) $validated['is_active_status'],
-        ]);
-
-        AuditLogService::log('STATUS_CREATE', 'employment_statuses', null, null, array_merge($validated, ['id' => $status->employment_status_id]));
-        StaffConstants::clearStatsCache();
+        $this->lookups->createStatus($validated, isQuickAdd: false, isActiveStatus: (bool) $validated['is_active_status']);
 
         return redirect()->route('master_data.index', ['tab' => 'statuses'])->with('success', 'تم إضافة الحالة الوظيفية بنجاح.');
     }
@@ -429,10 +501,10 @@ class MasterDataController extends Controller
     public function updateStatus(Request $request, $id)
     {
         $status = EmploymentStatus::findOrFail($id);
-        $this->normalizeCode($request, 'status_code');
+        $this->lookups->normalizeCode($request, 'status_code');
         $validated = $request->validate([
-            'status_code' => 'required|string|max:40|unique:employment_statuses,status_code,' . $status->employment_status_id . ',employment_status_id',
-            'status_name_ar' => 'required|string|max:120|unique:employment_statuses,status_name_ar,' . $status->employment_status_id . ',employment_status_id',
+            'status_code' => 'required|string|max:40|unique:employment_statuses,status_code,'.$status->employment_status_id.',employment_status_id',
+            'status_name_ar' => 'required|string|max:120|unique:employment_statuses,status_name_ar,'.$status->employment_status_id.',employment_status_id',
             'status_name_en' => 'nullable|string|max:120',
             'is_active_status' => 'required|boolean',
         ]);
@@ -467,11 +539,11 @@ class MasterDataController extends Controller
     }
 
     // ------------------------------------------------------------------
-    // 5. المواقف الوظيفية (Job Positions - جديد مطابق للمخطط)
+    // 5. المواقف الوظيفية (Job Positions)
     // ------------------------------------------------------------------
     public function storeJobPosition(Request $request)
     {
-        $this->normalizeCode($request, 'position_code');
+        $this->lookups->normalizeCode($request, 'position_code');
         $validated = $request->validate([
             'position_code' => 'required|string|max:40|unique:job_positions,position_code',
             'position_name_ar' => 'required|string|max:120|unique:job_positions,position_name_ar',
@@ -479,15 +551,8 @@ class MasterDataController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
-        $pos = JobPosition::create([
-            'position_code' => strtoupper($validated['position_code']),
-            'position_name_ar' => $validated['position_name_ar'],
-            'position_name_en' => $validated['position_name_en'] ?? null,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
-
-        AuditLogService::log('POSITION_CREATE', 'job_positions', null, null, array_merge($validated, ['id' => $pos->job_position_id]));
-        StaffConstants::clearStatsCache();
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createJobPosition($validated, isQuickAdd: false, isActive: $isActive);
 
         return redirect()->route('master_data.index', ['tab' => 'job_positions'])->with('success', 'تم إضافة الموقف الوظيفي بنجاح.');
     }
@@ -495,10 +560,10 @@ class MasterDataController extends Controller
     public function updateJobPosition(Request $request, $id)
     {
         $pos = JobPosition::findOrFail($id);
-        $this->normalizeCode($request, 'position_code');
+        $this->lookups->normalizeCode($request, 'position_code');
         $validated = $request->validate([
-            'position_code' => 'required|string|max:40|unique:job_positions,position_code,' . $pos->job_position_id . ',job_position_id',
-            'position_name_ar' => 'required|string|max:120|unique:job_positions,position_name_ar,' . $pos->job_position_id . ',job_position_id',
+            'position_code' => 'required|string|max:40|unique:job_positions,position_code,'.$pos->job_position_id.',job_position_id',
+            'position_name_ar' => 'required|string|max:120|unique:job_positions,position_name_ar,'.$pos->job_position_id.',job_position_id',
             'position_name_en' => 'nullable|string|max:120',
             'is_active' => 'nullable|boolean',
         ]);
@@ -533,11 +598,11 @@ class MasterDataController extends Controller
     }
 
     // ------------------------------------------------------------------
-    // 6. حالات كشف الراتب (Payroll Statuses - جديد مطابق للمخطط)
+    // 6. حالات كشف الراتب (Payroll Statuses)
     // ------------------------------------------------------------------
     public function storePayrollStatus(Request $request)
     {
-        $this->normalizeCode($request, 'status_code');
+        $this->lookups->normalizeCode($request, 'status_code');
         $validated = $request->validate([
             'status_code' => 'required|string|max:40|unique:payroll_statuses,status_code',
             'status_name_ar' => 'required|string|max:120|unique:payroll_statuses,status_name_ar',
@@ -545,15 +610,8 @@ class MasterDataController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
-        $ps = PayrollStatus::create([
-            'status_code' => strtoupper($validated['status_code']),
-            'status_name_ar' => $validated['status_name_ar'],
-            'scope' => $validated['scope'],
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
-
-        AuditLogService::log('PAYROLL_STATUS_CREATE', 'payroll_statuses', null, null, array_merge($validated, ['id' => $ps->payroll_status_id]));
-        StaffConstants::clearStatsCache();
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createPayrollStatus($validated, isQuickAdd: false, isActive: $isActive);
 
         return redirect()->route('master_data.index', ['tab' => 'payroll_statuses'])->with('success', 'تم إضافة حالة كشف الراتب بنجاح.');
     }
@@ -561,10 +619,10 @@ class MasterDataController extends Controller
     public function updatePayrollStatus(Request $request, $id)
     {
         $ps = PayrollStatus::findOrFail($id);
-        $this->normalizeCode($request, 'status_code');
+        $this->lookups->normalizeCode($request, 'status_code');
         $validated = $request->validate([
-            'status_code' => 'required|string|max:40|unique:payroll_statuses,status_code,' . $ps->payroll_status_id . ',payroll_status_id',
-            'status_name_ar' => 'required|string|max:120|unique:payroll_statuses,status_name_ar,' . $ps->payroll_status_id . ',payroll_status_id',
+            'status_code' => 'required|string|max:40|unique:payroll_statuses,status_code,'.$ps->payroll_status_id.',payroll_status_id',
+            'status_name_ar' => 'required|string|max:120|unique:payroll_statuses,status_name_ar,'.$ps->payroll_status_id.',payroll_status_id',
             'scope' => 'required|in:all,academic,administrative',
             'is_active' => 'nullable|boolean',
         ]);
@@ -603,7 +661,7 @@ class MasterDataController extends Controller
     // ------------------------------------------------------------------
     public function storeDocType(Request $request)
     {
-        $this->normalizeCode($request, 'type_code');
+        $this->lookups->normalizeCode($request, 'type_code');
         $validated = $request->validate([
             'type_code' => 'required|string|max:60|unique:document_types,type_code',
             'type_name_ar' => 'required|string|max:160|unique:document_types,type_name_ar',
@@ -613,16 +671,8 @@ class MasterDataController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
-        $dt = DocumentType::create([
-            'type_code' => strtoupper($validated['type_code']),
-            'type_name_ar' => $validated['type_name_ar'],
-            'type_name_en' => $validated['type_name_en'] ?? null,
-            'applies_to' => $validated['applies_to'],
-            'is_required_by_default' => $request->boolean('is_required_by_default'),
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
-
-        AuditLogService::log('DOCTYPE_CREATE', 'document_types', $dt->document_type_id, null, $validated);
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createDocType($validated, isQuickAdd: false, isRequiredByDefault: $request->boolean('is_required_by_default'), isActive: $isActive);
 
         return redirect()->route('master_data.index', ['tab' => 'doc_types'])->with('success', 'تم إضافة نوع الوثيقة بنجاح.');
     }
@@ -630,10 +680,10 @@ class MasterDataController extends Controller
     public function updateDocType(Request $request, $id)
     {
         $dt = DocumentType::findOrFail($id);
-        $this->normalizeCode($request, 'type_code');
+        $this->lookups->normalizeCode($request, 'type_code');
         $validated = $request->validate([
-            'type_code' => 'required|string|max:60|unique:document_types,type_code,' . $dt->document_type_id . ',document_type_id',
-            'type_name_ar' => 'required|string|max:160|unique:document_types,type_name_ar,' . $dt->document_type_id . ',document_type_id',
+            'type_code' => 'required|string|max:60|unique:document_types,type_code,'.$dt->document_type_id.',document_type_id',
+            'type_name_ar' => 'required|string|max:160|unique:document_types,type_name_ar,'.$dt->document_type_id.',document_type_id',
             'type_name_en' => 'nullable|string|max:160',
             'applies_to' => 'required|in:employee,qualification,decision,employment,general',
             'is_required_by_default' => 'nullable|boolean',
@@ -670,7 +720,7 @@ class MasterDataController extends Controller
     }
 
     // ------------------------------------------------------------------
-    // 8. المسميات الوظيفية (Job Titles — مستقلة بدون تصنيف مصطنع)
+    // 8. المسميات الوظيفية (Job Titles)
     // ------------------------------------------------------------------
     public function storeJobTitle(Request $request)
     {
@@ -680,14 +730,8 @@ class MasterDataController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
-        $jt = JobTitle::create([
-            'title_name_ar' => $validated['title_name_ar'],
-            'title_name_en' => $validated['title_name_en'] ?? null,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
-
-        AuditLogService::log('JOBTITLE_CREATE', 'job_titles', $jt->job_title_id, null, $validated);
-        StaffConstants::clearStatsCache();
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createJobTitle($validated, isQuickAdd: false, isActive: $isActive);
 
         return redirect()->route('master_data.index', ['tab' => 'job_titles'])->with('success', 'تم إضافة المسمى الوظيفي بنجاح.');
     }
@@ -696,7 +740,7 @@ class MasterDataController extends Controller
     {
         $jt = JobTitle::findOrFail($id);
         $validated = $request->validate([
-            'title_name_ar' => 'required|string|max:180|unique:job_titles,title_name_ar,' . $jt->job_title_id . ',job_title_id',
+            'title_name_ar' => 'required|string|max:180|unique:job_titles,title_name_ar,'.$jt->job_title_id.',job_title_id',
             'title_name_en' => 'nullable|string|max:180',
             'is_active' => 'nullable|boolean',
         ]);
@@ -737,7 +781,7 @@ class MasterDataController extends Controller
     // ------------------------------------------------------------------
     public function storeDecisionType(Request $request)
     {
-        $this->normalizeCode($request, 'type_code');
+        $this->lookups->normalizeCode($request, 'type_code');
         $validated = $request->validate([
             'type_code' => 'required|string|max:50|unique:decision_types,type_code',
             'type_name_ar' => 'required|string|max:150|unique:decision_types,type_name_ar',
@@ -746,15 +790,8 @@ class MasterDataController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
-        $dt = DecisionType::create([
-            'type_code' => strtoupper($validated['type_code']),
-            'type_name_ar' => $validated['type_name_ar'],
-            'type_name_en' => $validated['type_name_en'] ?? null,
-            'requires_end_date' => $request->boolean('requires_end_date'),
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
-
-        AuditLogService::log('DECISIONTYPE_CREATE', 'decision_types', null, null, array_merge($validated, ['id' => $dt->decision_type_id]));
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createDecisionType($validated, isQuickAdd: false, requiresEndDate: $request->boolean('requires_end_date'), isActive: $isActive);
 
         return redirect()->route('master_data.index', ['tab' => 'decision_types'])->with('success', 'تم إضافة نوع القرار الإداري بنجاح.');
     }
@@ -762,10 +799,10 @@ class MasterDataController extends Controller
     public function updateDecisionType(Request $request, $id)
     {
         $dt = DecisionType::findOrFail($id);
-        $this->normalizeCode($request, 'type_code');
+        $this->lookups->normalizeCode($request, 'type_code');
         $validated = $request->validate([
-            'type_code' => 'required|string|max:50|unique:decision_types,type_code,' . $dt->decision_type_id . ',decision_type_id',
-            'type_name_ar' => 'required|string|max:150|unique:decision_types,type_name_ar,' . $dt->decision_type_id . ',decision_type_id',
+            'type_code' => 'required|string|max:50|unique:decision_types,type_code,'.$dt->decision_type_id.',decision_type_id',
+            'type_name_ar' => 'required|string|max:150|unique:decision_types,type_name_ar,'.$dt->decision_type_id.',decision_type_id',
             'type_name_en' => 'nullable|string|max:150',
             'requires_end_date' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
@@ -816,13 +853,7 @@ class MasterDataController extends Controller
             return back()->withErrors(['university_name_ar' => 'هذه الجامعة مسجلة بالفعل لهذه الدولة.']);
         }
 
-        $u = University::create([
-            'university_name_ar' => $validated['university_name_ar'],
-            'country_id' => $validated['country_id'] ?? null,
-            'is_active' => true,
-        ]);
-
-        AuditLogService::log('UNIVERSITY_CREATE', 'universities', $u->university_id, null, $validated);
+        $this->lookups->createUniversity($validated, isQuickAdd: false);
 
         return redirect()->route('master_data.index', ['tab' => 'universities'])->with('success', 'تمت إضافة الجامعة بنجاح.');
     }
@@ -888,15 +919,8 @@ class MasterDataController extends Controller
             return back()->withErrors(['specialization_name_ar' => 'هذا التخصص مسجل بالفعل بنفس النوع.']);
         }
 
-        $spec = Specialization::create([
-            'specialization_name_ar' => $validated['specialization_name_ar'],
-            'specialization_name_en' => $validated['specialization_name_en'] ?? null,
-            'specialization_type' => $validated['specialization_type'],
-            'parent_specialization_id' => $validated['parent_specialization_id'] ?? null,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
-
-        AuditLogService::log('SPEC_CREATE', 'specializations', $spec->specialization_id, null, $validated);
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createSpecialization($validated, isQuickAdd: false, isActive: $isActive);
 
         return redirect()->route('master_data.index', ['tab' => 'specializations'])->with('success', 'تمت إضافة التخصص العلمي بنجاح.');
     }
@@ -913,7 +937,7 @@ class MasterDataController extends Controller
         ]);
 
         $parentId = $validated['parent_specialization_id'] ?? null;
-        if ($parentId === $spec->specialization_id || ($parentId && $this->wouldCreateSpecCycle($spec->specialization_id, $parentId))) {
+        if ($parentId === $spec->specialization_id || ($parentId && $this->lookups->wouldCreateCycle(Specialization::class, 'specialization_id', 'parent_specialization_id', $spec->specialization_id, $parentId))) {
             return back()->withErrors(['parent_specialization_id' => 'لا يمكن ربط التخصص بنفسه أو إنشاء حلقة تبعية مغلقة.']);
         }
 
@@ -962,7 +986,7 @@ class MasterDataController extends Controller
     // ------------------------------------------------------------------
     public function storeQualificationLevel(Request $request)
     {
-        $this->normalizeCode($request, 'level_code');
+        $this->lookups->normalizeCode($request, 'level_code');
         $validated = $request->validate([
             'level_code' => 'required|string|max:40|unique:qualification_levels,level_code',
             'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar',
@@ -970,14 +994,7 @@ class MasterDataController extends Controller
             'level_order' => 'required|integer|min:1|max:50|unique:qualification_levels,level_order',
         ]);
 
-        $ql = QualificationLevel::create([
-            'level_code' => strtoupper($validated['level_code']),
-            'level_name_ar' => $validated['level_name_ar'],
-            'level_name_en' => $validated['level_name_en'] ?? null,
-            'level_order' => $validated['level_order'],
-        ]);
-
-        AuditLogService::log('QUALLEVEL_CREATE', 'qualification_levels', null, null, array_merge($validated, ['id' => $ql->qualification_level_id]));
+        $this->lookups->createQualificationLevel($validated, isQuickAdd: false);
 
         return redirect()->route('master_data.index', ['tab' => 'qualification_levels'])->with('success', 'تم إضافة المستوى العلمي بنجاح.');
     }
@@ -985,12 +1002,12 @@ class MasterDataController extends Controller
     public function updateQualificationLevel(Request $request, $id)
     {
         $ql = QualificationLevel::findOrFail($id);
-        $this->normalizeCode($request, 'level_code');
+        $this->lookups->normalizeCode($request, 'level_code');
         $validated = $request->validate([
-            'level_code' => 'required|string|max:40|unique:qualification_levels,level_code,' . $ql->qualification_level_id . ',qualification_level_id',
-            'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar,' . $ql->qualification_level_id . ',qualification_level_id',
+            'level_code' => 'required|string|max:40|unique:qualification_levels,level_code,'.$ql->qualification_level_id.',qualification_level_id',
+            'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar,'.$ql->qualification_level_id.',qualification_level_id',
             'level_name_en' => 'nullable|string|max:120',
-            'level_order' => 'required|integer|min:1|max:50|unique:qualification_levels,level_order,' . $ql->qualification_level_id . ',qualification_level_id',
+            'level_order' => 'required|integer|min:1|max:50|unique:qualification_levels,level_order,'.$ql->qualification_level_id.',qualification_level_id',
         ]);
 
         $old = ['level_name_ar' => $ql->level_name_ar];
@@ -1034,13 +1051,7 @@ class MasterDataController extends Controller
             'iso_code' => 'nullable|string|size:2|unique:countries,iso_code',
         ]);
 
-        $country = Country::create([
-            'country_name_ar' => $validated['country_name_ar'],
-            'country_name_en' => $validated['country_name_en'] ?? null,
-            'iso_code' => !empty($validated['iso_code']) ? strtoupper($validated['iso_code']) : null,
-        ]);
-
-        AuditLogService::log('COUNTRY_CREATE', 'countries', null, null, array_merge($validated, ['id' => $country->country_id]));
+        $this->lookups->createCountry($validated);
 
         return redirect()->route('master_data.index', ['tab' => 'countries'])->with('success', 'تم إضافة الدولة بنجاح.');
     }
@@ -1049,16 +1060,16 @@ class MasterDataController extends Controller
     {
         $country = Country::findOrFail($id);
         $validated = $request->validate([
-            'country_name_ar' => 'required|string|max:120|unique:countries,country_name_ar,' . $country->country_id . ',country_id',
+            'country_name_ar' => 'required|string|max:120|unique:countries,country_name_ar,'.$country->country_id.',country_id',
             'country_name_en' => 'nullable|string|max:120',
-            'iso_code' => 'nullable|string|size:2|unique:countries,iso_code,' . $country->country_id . ',country_id',
+            'iso_code' => 'nullable|string|size:2|unique:countries,iso_code,'.$country->country_id.',country_id',
         ]);
 
         $old = ['country_name_ar' => $country->country_name_ar, 'iso_code' => $country->iso_code];
         $country->update([
             'country_name_ar' => $validated['country_name_ar'],
             'country_name_en' => $validated['country_name_en'] ?? null,
-            'iso_code' => !empty($validated['iso_code']) ? strtoupper($validated['iso_code']) : null,
+            'iso_code' => ! empty($validated['iso_code']) ? strtoupper($validated['iso_code']) : null,
         ]);
 
         AuditLogService::log('COUNTRY_UPDATE', 'countries', null, $old, $validated);

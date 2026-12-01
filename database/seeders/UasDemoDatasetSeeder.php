@@ -49,6 +49,10 @@ class UasDemoDatasetSeeder extends Seeder
 {
     public function run(): void
     {
+        if (app()->isProduction() && ! filter_var(env('ALLOW_DEMO_SEEDER', false), FILTER_VALIDATE_BOOLEAN)) {
+            throw new \RuntimeException('يُمنع تشغيل بذور البيانات التجريبية (UasDemoDatasetSeeder) في بيئة الإنتاج.');
+        }
+
         $this->call([
             SystemAuthSeeder::class,
             PersonnelRecordsMasterSeeder::class,
@@ -704,7 +708,7 @@ class UasDemoDatasetSeeder extends Seeder
     {
         $roles = AppRole::all()->keyBy('role_code');
         $units = $lookups['units'];
-        $password = Hash::make('Uas@2026');
+        $password = Hash::make((string) env('UAS_DEMO_DEFAULT_PASSWORD', 'Uas@2026'));
 
         $accountsSpec = [
             'rector' => [

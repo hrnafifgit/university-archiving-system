@@ -23,7 +23,7 @@ class ApiChangeRequestController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $user    = AppUser::current($request);
+        $user = AppUser::current($request);
         $perPage = max(1, min((int) $request->input('per_page', 25), 100));
 
         $query = WorkflowService::getScopedQuery($user);
@@ -73,12 +73,12 @@ class ApiChangeRequestController extends Controller
 
         return response()->json([
             'success' => true,
-            'data'    => ChangeRequestResource::collection($paginator->items()),
-            'meta'    => [
-                'total'        => $paginator->total(),
-                'per_page'     => $paginator->perPage(),
+            'data' => ChangeRequestResource::collection($paginator->items()),
+            'meta' => [
+                'total' => $paginator->total(),
+                'per_page' => $paginator->perPage(),
                 'current_page' => $paginator->currentPage(),
-                'last_page'    => $paginator->lastPage(),
+                'last_page' => $paginator->lastPage(),
             ],
         ]);
     }
@@ -93,21 +93,21 @@ class ApiChangeRequestController extends Controller
         $channels = implode(',', array_keys(StaffConstants::REQUEST_CHANNELS));
 
         $validated = $request->validate([
-            'employee_id'         => 'required|uuid|exists:employees,employee_id',
-            'request_type'        => 'nullable|string|in:' . $types,
-            'change_category'     => 'required|string|in:' . $categories,
-            'competent_authority' => 'nullable|string|in:' . $authorities,
-            'request_channel'     => 'nullable|string|in:' . $channels,
-            'target_table'        => 'nullable|string|in:' . $tables,
-            'target_record_id'    => 'nullable|uuid',
-            'requested_values'    => 'required|array|min:1',
-            'old_values'          => 'nullable|array',
-            'notes'               => 'nullable|string|max:1000',
+            'employee_id' => 'required|uuid|exists:employees,employee_id',
+            'request_type' => 'nullable|string|in:'.$types,
+            'change_category' => 'required|string|in:'.$categories,
+            'competent_authority' => 'nullable|string|in:'.$authorities,
+            'request_channel' => 'nullable|string|in:'.$channels,
+            'target_table' => 'nullable|string|in:'.$tables,
+            'target_record_id' => 'nullable|uuid',
+            'requested_values' => 'required|array|min:1',
+            'old_values' => 'nullable|array',
+            'notes' => 'nullable|string|max:1000',
         ]);
 
         $employee = Employee::findOrFail($validated['employee_id']);
 
-        if (!$user->canAccessEmployee($employee)) {
+        if (! $user->canAccessEmployee($employee)) {
             return response()->json([
                 'success' => false,
                 'message' => 'غير مصرح لك بتقديم طلب تعديل على ملف خارج نطاق صلاحيتك الإدارية.',
@@ -121,11 +121,11 @@ class ApiChangeRequestController extends Controller
             $validated['requested_values'],
             $validated['change_category']
         );
-        if (!empty($payloadErrors)) {
+        if (! empty($payloadErrors)) {
             return response()->json([
                 'success' => false,
                 'message' => reset($payloadErrors),
-                'errors'  => $payloadErrors,
+                'errors' => $payloadErrors,
             ], 422);
         }
 
@@ -154,31 +154,31 @@ class ApiChangeRequestController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'تم تقديم طلب التعديل بنجاح.',
-            'data'    => new ChangeRequestResource($changeRequest),
+            'data' => new ChangeRequestResource($changeRequest),
         ], 201);
     }
 
     public function process(Request $request, string $id): JsonResponse
     {
-        if (!Str::isUuid($id)) {
+        if (! Str::isUuid($id)) {
             return response()->json(['success' => false, 'message' => 'معرف الطلب غير صالح.'], 404);
         }
 
         $user = AppUser::current($request);
         $validated = $request->validate([
-            'action'            => 'required|in:approved,rejected,revision_requested',
-            'approval_level'    => 'nullable|in:dept,faculty,university,system',
-            'notes'             => 'nullable|string|max:1000',
+            'action' => 'required|in:approved,rejected,revision_requested',
+            'approval_level' => 'nullable|in:dept,faculty,university,system',
+            'notes' => 'nullable|string|max:1000',
             'digital_signature' => 'nullable|string|max:200',
         ]);
 
         $changeRequest = ChangeRequest::with(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals'])->find($id);
-        if (!$changeRequest) {
+        if (! $changeRequest) {
             return response()->json(['success' => false, 'message' => 'طلب التعديل غير موجود.'], 404);
         }
 
         $level = WorkflowService::resolveApprovalLevel($user);
-        if (!$level) {
+        if (! $level) {
             return response()->json([
                 'success' => false,
                 'message' => 'لا تملك صلاحية اعتماد الطلبات في أي مرحلة من التسلسل.',
@@ -219,7 +219,7 @@ class ApiChangeRequestController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'تمت معالجة طلب التعديل عبر API بنجاح.',
-            'data'    => new ChangeRequestResource($changeRequest),
+            'data' => new ChangeRequestResource($changeRequest),
         ]);
     }
 }

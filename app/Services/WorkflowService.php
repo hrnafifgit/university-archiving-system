@@ -38,6 +38,7 @@ class WorkflowService
         'university' => 'الجهة المختصة بالجامعة',
         'system' => 'مدير النظام (الاعتماد النهائي)',
     ];
+
     /**
      * التحقق المسبق من توافق حمولة طلب التعديل مع جداول وقيود قاعدة البيانات قبل حفظه.
      *
@@ -165,7 +166,17 @@ class WorkflowService
                 'gender' => 'sometimes|required|in:male,female,M,F,ذكر,أنثى',
                 'date_of_birth' => 'nullable|date',
                 'place_of_birth' => 'nullable|string|max:180',
-                'national_id' => "nullable|string|max:50|unique:employees,national_id,{$empId},employee_id",
+                'national_id' => [
+                    'nullable',
+                    'string',
+                    'max:50',
+                    function (string $attribute, mixed $value, \Closure $fail) use ($empId) {
+                        $hash = EncryptionAtRestService::blindIndex((string) $value, 'pii');
+                        if ($hash && Employee::where('national_id_hash', $hash)->where('employee_id', '!=', $empId)->exists()) {
+                            $fail('الرقم الوطني مسجل مسبقاً لكادر آخر.');
+                        }
+                    },
+                ],
                 'phone_number' => 'nullable|string|max:40',
                 'address' => 'nullable|string|max:255',
                 'email' => 'nullable|email|max:180',
@@ -294,6 +305,9 @@ class WorkflowService
                 return $existingOpen;
             }
 
+            $encryptedOldValues = self::encryptPiiFields($oldValues);
+            $encryptedRequestedValues = self::encryptPiiFields($requestedValues);
+
             $changeRequest = ChangeRequest::create([
                 'employee_id' => $employee->employee_id,
                 'requested_by_user_id' => $user->user_id,
@@ -303,8 +317,8 @@ class WorkflowService
                 'request_channel' => $requestChannel,
                 'target_table' => $targetTable,
                 'target_record_id' => $targetRecordId,
-                'old_values' => $oldValues,
-                'requested_values' => $requestedValues,
+                'old_values' => $encryptedOldValues,
+                'requested_values' => $encryptedRequestedValues,
                 'status' => 'pending',
                 'notes' => $notes,
                 'submitted_at' => now(),
@@ -377,9 +391,17 @@ class WorkflowService
         return null;
     }
 
-    private static function normalizePayloadForComparison(mixed $value): mixed
+    private static function normalizePayloadForComparison(mixed $value, string $fieldKey = ''): mixed
     {
         if (! is_array($value)) {
+            if (is_string($value) && in_array($fieldKey, ['national_id', 'phone_number'], true)) {
+                try {
+                    return EncryptionAtRestService::decryptString($value, 'pii');
+                } catch (\Throwable) {
+                    return $value;
+                }
+            }
+
             return $value;
         }
 
@@ -388,10 +410,31 @@ class WorkflowService
         }
 
         foreach ($value as $k => $v) {
-            $value[$k] = self::normalizePayloadForComparison($v);
+            $value[$k] = self::normalizePayloadForComparison($v, (string) $k);
         }
 
         return $value;
+    }
+
+    /**
+     * تشفير الحقول الشخصية الحساسة قبل حفظها في حقول JSONB لطلبات التعديل.
+     *
+     * @param  array<string, mixed>|null  $values
+     * @return array<string, mixed>|null
+     */
+    private static function encryptPiiFields(?array $values): ?array
+    {
+        if ($values === null) {
+            return null;
+        }
+
+        foreach (['national_id', 'phone_number'] as $piiKey) {
+            if (array_key_exists($piiKey, $values) && $values[$piiKey] !== null && $values[$piiKey] !== '') {
+                $values[$piiKey] = EncryptionAtRestService::encryptString((string) $values[$piiKey], 'pii');
+            }
+        }
+
+        return $values;
     }
 
     public static function processApproval(
@@ -411,21 +454,21 @@ class WorkflowService
 
         return DB::transaction(function () use ($changeRequest, $approver, $action, $resolvedLevel, $notes, $signature) {
             $approval = ChangeRequestApproval::create([
-                'request_id'       => $changeRequest->request_id,
+                'request_id' => $changeRequest->request_id,
                 'approver_user_id' => $approver->user_id,
-                'approval_level'   => $resolvedLevel,
-                'action'           => $action,
+                'approval_level' => $resolvedLevel,
+                'action' => $action,
                 'digital_signature' => $signature ?: $approver->username,
-                'notes'            => $notes,
-                'acted_at'         => now(),
+                'notes' => $notes,
+                'acted_at' => now(),
             ]);
 
             if ($action === 'rejected') {
                 // الرفض من أي مستوى يوقف المسار نهائياً
                 $changeRequest->update([
-                    'status'           => 'rejected',
+                    'status' => 'rejected',
                     'rejection_reason' => $notes,
-                    'resolved_at'      => now(),
+                    'resolved_at' => now(),
                 ]);
                 if ($changeRequest->request_type === 'accreditation') {
                     Employee::where('employee_id', $changeRequest->employee_id)
@@ -454,7 +497,7 @@ class WorkflowService
                 // إعادة للمراجعة → يبقى الطلب مفتوحاً وتُصفَّر المراحل
                 $changeRequest->update([
                     'status' => 'in_review',
-                    'notes'  => $notes ?: $changeRequest->notes,
+                    'notes' => $notes ?: $changeRequest->notes,
                 ]);
                 if ($changeRequest->request_type === 'accreditation') {
                     Employee::where('employee_id', $changeRequest->employee_id)
@@ -463,8 +506,8 @@ class WorkflowService
             }
 
             AuditLogService::log('CHANGE_REQUEST_APPROVAL', 'change_requests', $changeRequest->request_id, null, [
-                'action'   => $action,
-                'level'    => $resolvedLevel,
+                'action' => $action,
+                'level' => $resolvedLevel,
                 'approver' => $approver->username,
             ]);
 
@@ -491,7 +534,9 @@ class WorkflowService
                 if (! empty($data)) {
                     switch ($table) {
                         case 'employees':
-                            Employee::where('employee_id', $employeeId)->update($data);
+                            $employeeModel = Employee::findOrFail($employeeId);
+                            $employeeModel->fill($data);
+                            $employeeModel->save();
                             $appliedToTarget = true;
                             break;
 
@@ -1079,8 +1124,9 @@ class WorkflowService
             // يجب أن يكون المستخدم في المرحلة الصحيحة
             if ($actingLevel !== $currentStage) {
                 $stageLabel = self::levelLabel($currentStage, $cr->competent_authority);
+
                 return [
-                    'code'    => 422,
+                    'code' => 422,
                     'message' => "لا يمكن تنفيذ الإجراء؛ الطلب حالياً بانتظار موافقة: {$stageLabel}.",
                 ];
             }

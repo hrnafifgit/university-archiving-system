@@ -30,201 +30,25 @@
 
         {{-- الشجرة --}}
         @php
-            $totalUnivMembers = max(1, (int) $faculties->sum(fn ($f) => ($f->unit_assignments_count ?? 0) + $f->children->sum('unit_assignments_count')));
-            $totalUnivDocs = max(1, (int) $faculties->sum(fn ($f) => ($docCountsByUnit[$f->organizational_unit_id] ?? 0) + $f->children->sum(fn ($d) => $docCountsByUnit[$d->organizational_unit_id] ?? 0)));
+            $totalUnivMembers = max(1, (int) ($allParentUnits ?? $faculties)->sum('unit_assignments_count'));
+            $totalUnivDocs = max(1, (int) collect($docCountsByUnit ?? [])->sum());
         @endphp
         <div class="flex-1 overflow-y-auto no-scrollbar px-2.5 py-2 text-xs" id="org-tree-list">
             @if($faculties->count() > 0)
                 <ul class="space-y-0.5">
                     @foreach($faculties as $fac)
-                        @php
-                            $facTotalMembers = ($fac->unit_assignments_count ?? 0) + $fac->children->sum('unit_assignments_count');
-                            $facTotalDocs = ($docCountsByUnit[$fac->organizational_unit_id] ?? 0)
-                                + $fac->children->sum(fn ($d) => $docCountsByUnit[$d->organizational_unit_id] ?? 0);
-                            $childrenStats = $fac->children->map(fn ($d) => [
-                                'name' => $d->unit_name_ar,
-                                'members' => (int) ($d->unit_assignments_count ?? 0),
-                                'docs' => (int) ($docCountsByUnit[$d->organizational_unit_id] ?? 0),
-                            ])->sortByDesc('members')->take(5)->values()->all();
-                            $facPayload = [
-                                'id'             => $fac->organizational_unit_id,
-                                'unit_name_ar'   => $fac->unit_name_ar,
-                                'unit_name_en'   => $fac->unit_name_en,
-                                'unit_code'      => $fac->unit_code,
-                                'unit_type'      => $fac->unit_type,
-                                'parent_name'    => $rootUniv ? $rootUniv->unit_name_ar : '—',
-                                'parent_unit_id' => $fac->parent_unit_id,
-                                'is_active'      => (bool) $fac->is_active,
-                                'children_count' => $fac->children_count,
-                                'members_count'  => $facTotalMembers,
-                                'docs_count'     => $facTotalDocs,
-                                'total_univ_members' => $totalUnivMembers,
-                                'total_univ_docs'    => $totalUnivDocs,
-                                'children_stats'     => $childrenStats,
-                                'update_url'     => route('master_data.units.update', $fac->organizational_unit_id),
-                                'destroy_url'    => route('master_data.units.destroy', $fac->organizational_unit_id),
-                                'employees_url'  => route('employees.index', ['college_id' => $fac->organizational_unit_id]),
-                                'add_employee_url' => route('employees.create', ['unit_id' => $fac->organizational_unit_id]),
-                                'archive_url'    => route('archive.index', ['unit_id' => $fac->organizational_unit_id]),
-                            ];
-                        @endphp
-                        <li class="org-unit-card"
-                            data-search-text="{{ $fac->unit_name_ar }} {{ $fac->unit_name_en }} {{ $fac->unit_code }} {{ $fac->children->pluck('unit_name_ar')->implode(' ') }}">
-
-                            {{-- صف الكلية / الجهة --}}
-                            <div class="org-row group flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-transparent hover:bg-slate-50 transition-colors cursor-pointer select-none"
-                                 data-unit="{{ json_encode($facPayload, JSON_UNESCAPED_UNICODE) }}"
-                                 onclick="selectOrgUnit(this)">
-                                <button type="button"
-                                        onclick="event.stopPropagation(); toggleOrgNode(this)"
-                                        class="org-toggle-btn w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary flex items-center justify-center text-[11px] font-mono leading-none cursor-pointer shrink-0 rounded-sm">+</button>
-                                <i class="org-folder-icon fa-solid fa-building-columns text-primary text-xs shrink-0"></i>
-                                <span class="font-bold text-slate-900 truncate">{{ $fac->unit_name_ar }}</span>
-                                <span class="text-slate-400 font-normal text-[11px] shrink-0">
-                                    ({{ $fac->children_count }} {{ $fac->children_count == 1 ? 'قسم' : 'أقسام' }} · {{ $facTotalMembers }} كادر)
-                                </span>
-                                @if(!$fac->is_active)
-                                    <span class="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0">معطلة</span>
-                                @endif
-                                <div class="mr-auto flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" onclick="event.stopPropagation()">
-                                    @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.create'))
-                                        <button type="button"
-                                                onclick="openAddDepartmentModal('{{ $fac->organizational_unit_id }}')"
-                                                class="px-2 py-0.5 rounded bg-primary hover:bg-primary-dark text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
-                                                title="إضافة قسم فرعي">
-                                            <i class="fa-solid fa-plus text-[9px]"></i> قسم
-                                        </button>
-                                    @endif
-                                    @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
-                                        <button type="button"
-                                                onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
-                                                class="p-1 px-1.5 rounded bg-white hover:bg-slate-100 text-slate-600 hover:text-primary border border-slate-200 text-[11px] cursor-pointer transition"
-                                                title="تعديل">
-                                            <i class="fa-solid fa-pen-to-square"></i>
-                                        </button>
-                                    @endif
-                                    @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
-                                        <button type="button"
-                                                onclick="deleteOrgUnitRow(this.closest('.org-row'))"
-                                                class="p-1 px-1.5 rounded bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-300 text-[11px] cursor-pointer transition"
-                                                title="حذف">
-                                            <i class="fa-solid fa-trash-can"></i>
-                                        </button>
-                                    @endif
-                                </div>
-                            </div>
-
-                            {{-- الأقسام الفرعية (مطوية افتراضياً) --}}
-                            <ul class="dept-list hidden border-r border-slate-200 mr-4 pr-3 py-1 space-y-1">
-                                @forelse($fac->children as $dept)
-                                    @php
-                                        $deptMembers = $dept->unit_assignments_count ?? 0;
-                                        $deptDocs = $docCountsByUnit[$dept->organizational_unit_id] ?? 0;
-                                        $deptPayload = [
-                                            'id'             => $dept->organizational_unit_id,
-                                            'unit_name_ar'   => $dept->unit_name_ar,
-                                            'unit_name_en'   => $dept->unit_name_en,
-                                            'unit_code'      => $dept->unit_code,
-                                            'unit_type'      => $dept->unit_type,
-                                            'parent_name'    => $fac->unit_name_ar,
-                                            'parent_unit_id' => $dept->parent_unit_id,
-                                            'is_active'      => (bool) $dept->is_active,
-                                            'children_count' => 0,
-                                            'members_count'  => $deptMembers,
-                                            'docs_count'     => $deptDocs,
-                                            'total_univ_members' => $totalUnivMembers,
-                                            'total_univ_docs'    => $totalUnivDocs,
-                                            'children_stats'     => [],
-                                            'update_url'     => route('master_data.units.update', $dept->organizational_unit_id),
-                                            'destroy_url'    => route('master_data.units.destroy', $dept->organizational_unit_id),
-                                            'employees_url'  => route('employees.index', ['unit_id' => $dept->organizational_unit_id]),
-                                            'add_employee_url' => route('employees.create', ['unit_id' => $dept->organizational_unit_id]),
-                                            'archive_url'    => route('archive.index', ['unit_id' => $dept->organizational_unit_id]),
-                                        ];
-                                    @endphp
-                                    <li class="org-dept-node" data-dept-text="{{ $dept->unit_name_ar }} {{ $dept->unit_name_en }} {{ $dept->unit_code }}">
-                                        <div class="org-dept-row org-row group flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-transparent hover:bg-slate-50 transition cursor-pointer select-none"
-                                             data-unit="{{ json_encode($deptPayload, JSON_UNESCAPED_UNICODE) }}"
-                                             onclick="selectOrgUnit(this)">
-                                            <button type="button"
-                                                    onclick="event.stopPropagation(); toggleDeptNode(this)"
-                                                    class="dept-toggle-btn w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary flex items-center justify-center text-[11px] font-mono leading-none cursor-pointer shrink-0 rounded-sm">+</button>
-                                            <i class="dept-folder-icon fa-solid fa-folder text-amber-500 text-xs shrink-0"></i>
-                                            <span class="font-semibold {{ $dept->is_active ? 'text-slate-800' : 'text-slate-400 line-through' }} truncate">{{ $dept->unit_name_ar }}</span>
-                                            <span class="text-slate-400 font-normal text-[11px] shrink-0">({{ $deptMembers }} كادر)</span>
-                                            @if(!$dept->is_active)
-                                                <span class="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0">معطل</span>
-                                            @endif
-                                            <div class="mr-auto flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" onclick="event.stopPropagation()">
-                                                @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
-                                                    <button type="button"
-                                                            onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
-                                                            class="p-1 px-1.5 rounded bg-white hover:bg-slate-100 text-slate-600 hover:text-primary border border-slate-200 text-[11px] cursor-pointer transition"
-                                                            title="تعديل القسم">
-                                                        <i class="fa-solid fa-pen-to-square"></i>
-                                                    </button>
-                                                @endif
-                                                @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
-                                                    <button type="button"
-                                                            onclick="deleteOrgUnitRow(this.closest('.org-row'))"
-                                                            class="p-1 px-1.5 rounded bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-300 text-[11px] cursor-pointer transition"
-                                                            title="حذف القسم">
-                                                        <i class="fa-solid fa-trash-can"></i>
-                                                    </button>
-                                                @endif
-                                            </div>
-                                        </div>
-
-                                        {{-- إحصائيات مباشرة للقسم (تظهر عند التوسيع أو التحديد) --}}
-                                        @php
-                                            $uStats = $staffStatsByUnit[$dept->organizational_unit_id] ?? null;
-                                            $deptActiveTotal = (int) ($uStats->active_total ?? $deptMembers);
-                                            $deptAcademic = (int) ($uStats->academic_count ?? 0);
-                                            $deptAdminAndContractor = (int) ($uStats->admin_count ?? 0) + (int) ($uStats->contractor_count ?? 0);
-                                        @endphp
-                                        <div class="dept-actions-list hidden border-r border-slate-200 mr-4 pr-3 py-1.5 space-y-1.5">
-                                            @php
-                                                $barTotal = max(1, $deptActiveTotal);
-                                                $acadPct = round(($deptAcademic / $barTotal) * 100);
-                                                $otherPct = max(0, 100 - $acadPct);
-                                            @endphp
-                                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                                                <span class="inline-flex items-center gap-1">
-                                                    <i class="fa-solid fa-users text-slate-400 text-[10px]"></i>
-                                                    <span>الكادر</span>
-                                                    <strong class="font-mono text-slate-900">{{ $deptActiveTotal }}</strong>
-                                                </span>
-                                                <span class="inline-flex items-center gap-1">
-                                                    <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-                                                    <span>أكاديمي</span>
-                                                    <strong class="font-mono text-primary">{{ $deptAcademic }}</strong>
-                                                </span>
-                                                <span class="inline-flex items-center gap-1">
-                                                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                                                    <span>إداري/متعاقد</span>
-                                                    <strong class="font-mono text-slate-800">{{ $deptAdminAndContractor }}</strong>
-                                                </span>
-                                                <span class="inline-flex items-center gap-1">
-                                                    <i class="fa-regular fa-file-lines text-amber-500 text-[10px]"></i>
-                                                    <span>الوثائق</span>
-                                                    <strong class="font-mono text-amber-700">{{ $deptDocs }}</strong>
-                                                </span>
-                                            </div>
-                                            @if($deptActiveTotal > 0)
-                                                <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden flex">
-                                                    <div class="h-full bg-primary" style="width: {{ $acadPct }}%" title="أكاديمي: {{ $acadPct }}%"></div>
-                                                    <div class="h-full bg-slate-400" style="width: {{ $otherPct }}%" title="إداري/متعاقد: {{ $otherPct }}%"></div>
-                                                </div>
-                                            @endif
-                                        </div>
-                                    </li>
-                                @empty
-                                    <li class="px-2.5 py-1 text-[11px] text-slate-400 italic">
-                                        لا توجد أقسام فرعية مسجلة تحت هذه الوحدة حتى الآن.
-                                    </li>
-                                @endforelse
-                            </ul>
-                        </li>
+                        @include('master_data.partials._org_tree_node', [
+                            'node'             => $fac,
+                            'depth'            => 2,
+                            'parentName'       => $rootUniv ? $rootUniv->unit_name_ar : '—',
+                            'orgUnitsByParent' => $orgUnitsByParent ?? collect(),
+                            'docCountsByUnit'  => $docCountsByUnit,
+                            'staffStatsByUnit' => $staffStatsByUnit ?? collect(),
+                            'totalUnivMembers' => $totalUnivMembers,
+                            'totalUnivDocs'    => $totalUnivDocs,
+                            'rootUniv'         => $rootUniv,
+                            'currentUser'      => $currentUser ?? null,
+                        ])
                     @endforeach
                 </ul>
             @else
@@ -435,9 +259,12 @@
         const modal = document.getElementById('modal-add-unit');
         if (modal) {
             const parentSelect = modal.querySelector('select[name="parent_unit_id"]');
-            const typeSelect   = modal.querySelector('select[name="unit_type"]');
+            const typeSelect   = modal.querySelector('select[name="unit_type_id"]');
             if (parentSelect && parentUnitId) parentSelect.value = parentUnitId;
-            if (typeSelect) typeSelect.value = 'department';
+            if (typeSelect) {
+                const deptOpt = Array.from(typeSelect.options).find(o => o.dataset.code === 'department');
+                if (deptOpt) typeSelect.value = deptOpt.value;
+            }
         }
         openModal('modal-add-unit');
     }
@@ -450,7 +277,7 @@
     });
 
     function populateDetailPanel(d) {
-        const typeLabel = formatUnitType(d.unit_type);
+        const typeLabel = d.unit_type_name || formatUnitType(d.unit_type);
         const members = Number(d.members_count ?? 0);
         const docs = Number(d.docs_count ?? 0);
         const totalM = Math.max(1, Number(d.total_univ_members ?? 1));
@@ -548,6 +375,7 @@
                 unit_name_ar:   d.unit_name_ar,
                 unit_name_en:   d.unit_name_en,
                 unit_code:      d.unit_code,
+                unit_type_id:   d.unit_type_id,
                 unit_type:      d.unit_type,
                 parent_unit_id: d.parent_unit_id,
                 is_active:      d.is_active,

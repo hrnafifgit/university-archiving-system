@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Services\ReferenceCacheService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -228,8 +229,26 @@ class PersonnelRecordsMasterSeeder extends Seeder
             }
         }
 
-        // 11. الهيكل التنظيمي الهرمي لجامعة إب (Organizational Units)
-        $existingUniv = DB::table('organizational_units')->where('unit_code', 'IBB_UNIV')->first();
+        // 11. أنواع الوحدات التنظيمية (Unit Types)
+        $unitTypes = [
+            ['type_code' => 'university', 'type_name_ar' => 'جامعة', 'type_name_en' => 'University', 'is_top_branch' => false, 'sort_order' => 1, 'is_active' => true],
+            ['type_code' => 'faculty', 'type_name_ar' => 'كلية', 'type_name_en' => 'Faculty', 'is_top_branch' => true, 'sort_order' => 2, 'is_active' => true],
+            ['type_code' => 'college', 'type_name_ar' => 'كلية فرعية', 'type_name_en' => 'College', 'is_top_branch' => true, 'sort_order' => 3, 'is_active' => true],
+            ['type_code' => 'center', 'type_name_ar' => 'مركز', 'type_name_en' => 'Center', 'is_top_branch' => true, 'sort_order' => 4, 'is_active' => true],
+            ['type_code' => 'institute', 'type_name_ar' => 'معهد', 'type_name_en' => 'Institute', 'is_top_branch' => true, 'sort_order' => 5, 'is_active' => true],
+            ['type_code' => 'administration', 'type_name_ar' => 'إدارة عامة', 'type_name_en' => 'Administration', 'is_top_branch' => true, 'sort_order' => 6, 'is_active' => true],
+            ['type_code' => 'department', 'type_name_ar' => 'قسم علمي / إداري', 'type_name_en' => 'Department', 'is_top_branch' => false, 'sort_order' => 7, 'is_active' => true],
+            ['type_code' => 'office', 'type_name_ar' => 'مكتب', 'type_name_en' => 'Office', 'is_top_branch' => false, 'sort_order' => 8, 'is_active' => true],
+            ['type_code' => 'unit', 'type_name_ar' => 'وحدة', 'type_name_en' => 'Unit', 'is_top_branch' => false, 'sort_order' => 9, 'is_active' => true],
+            ['type_code' => 'other', 'type_name_ar' => 'أخرى', 'type_name_en' => 'Other', 'is_top_branch' => false, 'sort_order' => 99, 'is_active' => true],
+        ];
+        foreach ($unitTypes as $ut) {
+            DB::table('unit_types')->updateOrInsert(['type_code' => $ut['type_code']], $ut);
+        }
+        $unitTypeIds = DB::table('unit_types')->pluck('unit_type_id', 'type_code');
+
+        // 12. الهيكل التنظيمي الهرمي لجامعة إب (Organizational Units)
+        $existingUniv = DB::table('organizational_units')->whereNull('parent_unit_id')->first();
         if ($existingUniv) {
             $univId = $existingUniv->organizational_unit_id;
         } else {
@@ -240,7 +259,7 @@ class PersonnelRecordsMasterSeeder extends Seeder
                 'unit_code' => 'IBB_UNIV',
                 'unit_name_ar' => 'جامعة إب',
                 'unit_name_en' => 'Ibb University',
-                'unit_type' => 'university',
+                'unit_type_id' => $unitTypeIds['university'],
                 'is_active' => true,
                 'created_at' => now(),
             ]);
@@ -303,23 +322,23 @@ class PersonnelRecordsMasterSeeder extends Seeder
                     'unit_code' => $college['code'],
                     'unit_name_ar' => $college['name'],
                     'unit_name_en' => $college['name'],
-                    'unit_type' => $college['type'],
+                    'unit_type_id' => $unitTypeIds[$college['type']] ?? $unitTypeIds['faculty'],
                     'is_active' => true,
                     'created_at' => now(),
                 ]);
             }
 
             foreach ($college['depts'] as $deptIndex => $deptName) {
-                $deptCode = $college['code'] . '_D' . ($deptIndex + 1);
+                $deptCode = $college['code'].'_D'.($deptIndex + 1);
                 $existingDept = DB::table('organizational_units')->where('unit_code', $deptCode)->first();
-                if (!$existingDept) {
+                if (! $existingDept) {
                     DB::table('organizational_units')->insert([
                         'organizational_unit_id' => Str::uuid()->toString(),
                         'parent_unit_id' => $collegeId,
                         'unit_code' => $deptCode,
-                        'unit_name_ar' => 'قسم ' . $deptName,
-                        'unit_name_en' => 'Department of ' . $deptName,
-                        'unit_type' => 'department',
+                        'unit_name_ar' => 'قسم '.$deptName,
+                        'unit_name_en' => 'Department of '.$deptName,
+                        'unit_type_id' => $unitTypeIds['department'],
                         'is_active' => true,
                         'created_at' => now(),
                     ]);
@@ -327,6 +346,6 @@ class PersonnelRecordsMasterSeeder extends Seeder
             }
         }
 
-        \App\Services\ReferenceCacheService::clearCache();
+        ReferenceCacheService::clearCache();
     }
 }

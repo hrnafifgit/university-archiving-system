@@ -14,6 +14,7 @@ use Tests\TestCase;
 class DashboardPermissionEnforcementTest extends TestCase
 {
     use DatabaseTransactions;
+
     public function test_user_with_dashboard_view_can_access_admin_dashboard_and_sees_nav_link(): void
     {
         $role = AppRole::create([
@@ -94,21 +95,16 @@ class DashboardPermissionEnforcementTest extends TestCase
     public function test_self_employee_without_dashboard_view_still_sees_self_portal(): void
     {
         $user = AppUser::whereNotNull('employee_id')
+            ->where('scope_level', 'self')
+            ->where('is_active', true)
             ->whereHas('roles', fn ($q) => $q->where('role_code', 'EMPLOYEE_SELF'))
             ->with(['roles', 'employee'])
             ->first();
 
         if (! $user) {
-            $emp = Employee::whereDoesntHave('user')->firstOrFail();
-            $role = AppRole::where('role_code', 'EMPLOYEE_SELF')->firstOrFail();
-            $user = AppUser::create([
-                'username' => 'u_self_'.Str::lower(Str::random(6)),
-                'password_hash' => Hash::make('password'),
-                'is_active' => true,
-                'scope_level' => 'self',
-                'employee_id' => $emp->employee_id,
-            ]);
-            $user->roles()->sync([$role->role_id]);
+            $emp = Employee::whereDoesntHave('userAccount')->first()
+                ?? $this->createEmployeeInUnit($this->createOrgHierarchy()['deptA1']->organizational_unit_id);
+            $user = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'self');
         }
 
         $response = $this->withSession([

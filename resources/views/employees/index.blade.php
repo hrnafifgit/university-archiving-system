@@ -2,49 +2,15 @@
 
 @section('title', 'جامعة إب - دليل وسجلات الكادر')
 
+@php
+    $activeEmpFilterCount = collect(['staff_type', 'college_id', 'rank_id'])
+        ->filter(fn ($k) => request()->filled($k))
+        ->count();
+    $hasAnyEmpFilter = $activeEmpFilterCount > 0 || request()->filled('search');
+@endphp
+
 @section('subnav_actions')
-    <div class="flex flex-wrap items-center gap-1.5 text-xs">
-        <form id="filter-form" method="GET" action="{{ route('employees.index') }}" class="flex flex-wrap items-center gap-1.5">
-            <div class="relative w-40 sm:w-48 shrink-0">
-                <input type="text" name="search" id="filter_search" value="{{ request('search') }}" data-auto-filter
-                       placeholder="بحث بالاسم أو الرقم..."
-                       class="w-full bg-slate-50 border border-slate-300 px-2.5 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white pr-7 font-medium rounded-md">
-                <i class="fa-solid fa-search absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
-            </div>
-
-            <select name="staff_type" id="filter_staff_type" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-24 shrink-0">
-                <option value="">الأصناف</option>
-                <option value="academic" {{ request('staff_type') == 'academic' ? 'selected' : '' }}>أكاديمي</option>
-                <option value="administrative" {{ request('staff_type') == 'administrative' ? 'selected' : '' }}>إداري</option>
-                <option value="dual" {{ request('staff_type') == 'dual' ? 'selected' : '' }}>مزدوج</option>
-                <option value="hourly" {{ request('staff_type') == 'hourly' ? 'selected' : '' }}>متعاقد بالساعة</option>
-            </select>
-
-            <select name="college_id" id="filter_college" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-32 shrink-0">
-                <option value="">الكليات والجهات</option>
-                @foreach($colleges as $col)
-                    <option value="{{ $col->organizational_unit_id }}" {{ request('college_id') == $col->organizational_unit_id ? 'selected' : '' }}>
-                        {{ $col->unit_name_ar }}
-                    </option>
-                @endforeach
-            </select>
-
-            <select name="rank_id" id="filter_rank" onchange="this.form.submit()" class="bg-slate-50 border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-24 shrink-0">
-                <option value="">الرتب</option>
-                @foreach($ranks as $rnk)
-                    <option value="{{ $rnk->academic_rank_id }}" {{ request('rank_id') == $rnk->academic_rank_id ? 'selected' : '' }}>
-                        {{ $rnk->rank_name_ar }}
-                    </option>
-                @endforeach
-            </select>
-
-            @if(request('search') || request('college_id') || request('staff_type') || request('rank_id'))
-                <a href="{{ route('employees.index') }}" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-1 px-2 rounded-md text-xs transition border border-slate-300 shrink-0" title="إلغاء التصفية">
-                    <i class="fa-solid fa-rotate-left text-[11px]"></i>
-                </a>
-            @endif
-        </form>
-
+    <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
         @if(in_array(session('logged_scope_level'), ['system', 'university']) || session('logged_role_code') === 'SUPER_ADMIN')
         <div class="inline-flex rounded-md bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold shrink-0">
             <a href="{{ route('employees.index', array_merge(request()->except('archived', 'status_filter', 'page'), ['archived' => 0])) }}"
@@ -84,6 +50,79 @@
 
     <!-- جدول السجلات المكتبي وبطاقات الهاتف المتكاملة -->
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
+
+        <!-- شريط التصفية المدمج (سطر واحد + لوحة فلاتر متقدمة قابلة للطي) -->
+        <form id="filter-form" method="GET" action="{{ route('employees.index') }}" class="m-0 px-2.5 py-1.5 border-b border-slate-200 bg-slate-50/60 text-xs shrink-0 print:hidden w-full max-w-full">
+            @if(request()->has('archived'))
+                <input type="hidden" name="archived" value="{{ request('archived') }}">
+            @endif
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <div class="relative w-48 sm:w-60">
+                        <input type="text" name="search" id="filter_search" value="{{ request('search') }}" data-auto-filter
+                               placeholder="بحث بالاسم أو الرقم..."
+                               class="w-full bg-white border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary font-medium rounded-md">
+                        <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+                    </div>
+
+                    <button type="button"
+                            onclick="document.getElementById('employees-adv-filters').classList.toggle('hidden')"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-bold cursor-pointer transition {{ $activeEmpFilterCount > 0 ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' }}">
+                        <i class="fa-solid fa-sliders text-[11px]"></i>
+                        <span>تصفية</span>
+                        @if($activeEmpFilterCount > 0)
+                            <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-[10px]">{{ $activeEmpFilterCount }}</span>
+                        @endif
+                    </button>
+
+                    @if($hasAnyEmpFilter)
+                        <a href="{{ route('employees.index', request()->has('archived') ? ['archived' => request('archived')] : []) }}"
+                           class="bg-white hover:bg-slate-100 text-slate-600 font-bold py-1 px-2 rounded-md text-xs transition border border-slate-300 shrink-0" title="إلغاء التصفية">
+                            <i class="fa-solid fa-rotate-left text-[11px]"></i>
+                        </a>
+                    @endif
+                </div>
+            </div>
+
+            <!-- لوحة التصفية المتقدمة القابلة للطي -->
+            <div id="employees-adv-filters" class="{{ $activeEmpFilterCount > 0 ? '' : 'hidden ' }}pt-2 mt-1.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div class="min-w-0">
+                    <label class="block text-[10.5px] font-bold text-slate-500 mb-1">التصنيف الوظيفي</label>
+                    <select name="staff_type" id="filter_staff_type" onchange="this.form.submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
+                        <option value="">كل الأصناف</option>
+                        <option value="academic" {{ request('staff_type') == 'academic' ? 'selected' : '' }}>أكاديمي</option>
+                        <option value="administrative" {{ request('staff_type') == 'administrative' ? 'selected' : '' }}>إداري</option>
+                        <option value="dual" {{ request('staff_type') == 'dual' ? 'selected' : '' }}>مزدوج</option>
+                        <option value="hourly" {{ request('staff_type') == 'hourly' ? 'selected' : '' }}>متعاقد بالساعة</option>
+                    </select>
+                </div>
+
+                <div class="min-w-0">
+                    <label class="block text-[10.5px] font-bold text-slate-500 mb-1">الكلية / الجهة</label>
+                    <select name="college_id" id="filter_college" onchange="this.form.submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md truncate">
+                        <option value="">كل الكليات والجهات</option>
+                        @foreach($colleges as $col)
+                            <option value="{{ $col->organizational_unit_id }}" {{ request('college_id') == $col->organizational_unit_id ? 'selected' : '' }}>
+                                {{ $col->unit_name_ar }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="min-w-0">
+                    <label class="block text-[10.5px] font-bold text-slate-500 mb-1">الرتبة العلمية</label>
+                    <select name="rank_id" id="filter_rank" onchange="this.form.submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
+                        <option value="">كل الرتب</option>
+                        @foreach($ranks as $rnk)
+                            <option value="{{ $rnk->academic_rank_id }}" {{ request('rank_id') == $rnk->academic_rank_id ? 'selected' : '' }}>
+                                {{ $rnk->rank_name_ar }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+        </form>
         
         <!-- 1) هيكلية الهاتف: بطاقات كادر مرتبة بدون تمرير أفقي أو تكدس -->
         <div id="employees-mobile-list" class="md:hidden divide-y divide-slate-200">
@@ -209,8 +248,8 @@
                 <label class="block font-bold mb-1 text-slate-700">الوحدة التنظيمية المستهدفة: <span class="text-rose-600">*</span></label>
                 <select name="organizational_unit_id" required class="w-full bg-slate-50 border border-slate-300 p-2 rounded-md text-xs font-medium focus:outline-none focus:border-primary">
                     <option value="">-- اختر الكلية أو القسم --</option>
-                    @foreach($units as $u)
-                        <option value="{{ $u->organizational_unit_id }}">{{ $u->unit_name_ar }}</option>
+                    @foreach($unitHierarchyOptions ?? [] as $opt)
+                        <option value="{{ $opt['id'] }}" title="{{ $opt['full_path'] }}">{{ $opt['indented_label'] }}</option>
                     @endforeach
                 </select>
             </div>

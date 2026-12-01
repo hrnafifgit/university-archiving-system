@@ -4,12 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\AppUser;
 use App\Models\ChangeRequest;
-use App\Models\Document;
 use App\Models\Employee;
-use App\Models\EmployeeDecision;
-use App\Models\EmployeeQualification;
 use App\Services\ReportMatrixService;
 use App\Services\StatisticsService;
+use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
@@ -23,9 +21,11 @@ class DashboardController extends Controller
     {
         $user = AppUser::current($request);
         $isSelf = $user ? $user->isSelfOnly() : false;
+        $hasDashboardView = $user && ($user->isSuperAdmin() || $user->hasPermission('dashboard.view'));
+        $showSelfPortal = $isSelf && ! $hasDashboardView;
 
         // التحويل السلس إلى الشاشة المخصصة لمن لا يملك صلاحية لوحة المؤشرات دون تنبيهات مزعجة
-        if (! $isSelf && ! $user?->isSuperAdmin() && ! $user?->hasPermission('dashboard.view')) {
+        if (! $showSelfPortal && ! $hasDashboardView) {
             $landing = $user?->defaultLandingRoute();
             if ($landing && $landing !== route('dashboard')) {
                 return redirect($landing);
@@ -50,7 +50,7 @@ class DashboardController extends Controller
             'scope_unit_ids' => $scopeUnitIds,
             'data_domain' => $dataDomain,
             'allowed_staff_types' => $allowedStaffTypes,
-            'employee_id' => $isSelf ? ($user?->employee_id ?? '00000000-0000-0000-0000-000000000000') : null,
+            'employee_id' => $showSelfPortal ? ($user?->employee_id ?? '00000000-0000-0000-0000-000000000000') : null,
         ];
         $forceRefresh = $request->boolean('refresh');
         if ($forceRefresh) {
@@ -58,7 +58,7 @@ class DashboardController extends Controller
         }
 
         $metrics = [];
-        $metrics['isSelf'] = $isSelf;
+        $metrics['isSelf'] = $showSelfPortal;
         $metrics['selfEmployee'] = null;
         $metrics['selfChangeRequests'] = collect();
         $metrics['selfDecisions'] = collect();
@@ -72,7 +72,7 @@ class DashboardController extends Controller
         $metrics['selfApprovedCRCount'] = 0;
         $metrics['matrixCode'] = 'star1';
         $roleCode = session('logged_role_code');
-        if ($isSelf) {
+        if ($showSelfPortal) {
             if ($user && $user->employee_id) {
                 $selfEmployee = Employee::with([
                     'currentUnitAssignment.organizationalUnit.parent',
@@ -148,7 +148,7 @@ class DashboardController extends Controller
         }
         $metrics['dashboardScopeInfo'] = [
             'spatial_label' => $user?->scopeUnit?->unit_name_ar
-                ?? (\App\Support\StaffConstants::SCOPE_LEVELS[$user?->scope_level ?? 'university'] ?? 'الجامعة ككل'),
+                ?? (StaffConstants::SCOPE_LEVELS[$user?->scope_level ?? 'university'] ?? 'الجامعة ككل'),
             'category_label' => $user ? $user->staff_types_label : 'الكل',
         ];
 

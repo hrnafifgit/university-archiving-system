@@ -3,7 +3,7 @@
 @endphp
 
 Chart.defaults.font.family = 'Cairo, sans-serif';
-Chart.defaults.font.size = 8;
+Chart.defaults.font.size = 9;
 
 const commonBarOptions = {
     responsive: true,
@@ -14,49 +14,55 @@ const commonBarOptions = {
         datalabels: {
             anchor: 'end',
             align: 'top',
-            offset: 0,
-            font: { weight: 'bold', size: 8 },
-            color: '#1e293b',
+            offset: 1,
+            font: { weight: 'bold', size: 9 },
+            color: '#0f172a',
             formatter: function(val) { return val > 0 ? val : ''; }
         }
+    },
+    layout: {
+        padding: { top: 14 }
     },
     scales: {
         y: {
             beginAtZero: true,
-            ticks: { font: { size: 7.5 }, stepSize: 5 },
-            grid: { color: '#e2e8f0' }
+            ticks: { font: { size: 8 }, precision: 0 },
+            grid: { color: '#e2e8f0', borderDash: [3, 3] },
+            border: { display: false }
         },
         x: {
-            ticks: { font: { size: 7, weight: 'bold' }, maxRotation: 45, minRotation: 45 },
+            ticks: { font: { size: 8, weight: '600' }, maxRotation: 35, minRotation: 0 },
             grid: { display: false }
         }
     }
 };
 
-// 1. رسم الجنس (Pie Chart)
+// 1. رسم الجنس (Doughnut Chart أنيق بألوان الهوية)
 safeCreateChart('chart-gender', {
-    type: 'pie',
+    type: 'doughnut',
     data: {
         labels: {!! json_encode($m['gender']['labels'] ?? []) !!},
         datasets: [{
             data: {!! json_encode($m['gender']['data'] ?? []) !!},
-            backgroundColor: ['#4682b4', '#d9534f', '#a0aec0'],
-            borderWidth: 1,
-            borderColor: '#ffffff'
+            backgroundColor: ['#0a6168', '#c69a47', '#94a3b8'],
+            borderWidth: 2,
+            borderColor: '#ffffff',
+            borderRadius: 4
         }]
     },
     options: {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
+        cutout: '56%',
         plugins: {
             legend: {
                 position: 'bottom',
-                labels: { boxWidth: 8, padding: 3, font: { size: 7.5, weight: 'bold' } }
+                labels: { boxWidth: 10, padding: 6, font: { size: 8.5, weight: 'bold' }, usePointStyle: true }
             },
             datalabels: {
                 color: '#ffffff',
-                font: { weight: 'bold', size: 8.5 },
+                font: { weight: 'bold', size: 9.5 },
                 formatter: function(val) { return val > 0 ? val : ''; }
             }
         }
@@ -70,8 +76,9 @@ safeCreateChart('chart-rank', {
         labels: {!! json_encode($m['ranks']['labels'] ?? []) !!},
         datasets: [{
             data: {!! json_encode($m['ranks']['data'] ?? []) !!},
-            backgroundColor: '#d0533f',
-            borderRadius: 1
+            backgroundColor: '#0d7982',
+            borderRadius: 5,
+            maxBarThickness: 28
         }]
     },
     options: commonBarOptions
@@ -84,8 +91,9 @@ safeCreateChart('chart-appointment', {
         labels: {!! json_encode($m['position']['labels'] ?? []) !!},
         datasets: [{
             data: {!! json_encode($m['position']['data'] ?? []) !!},
-            backgroundColor: '#8770a9',
-            borderRadius: 1
+            backgroundColor: '#6366f1',
+            borderRadius: 5,
+            maxBarThickness: 28
         }]
     },
     options: commonBarOptions
@@ -93,17 +101,17 @@ safeCreateChart('chart-appointment', {
 
 // 4. رسم الحالة بكشف الراتب
 let payOptions = JSON.parse(JSON.stringify(commonBarOptions));
-payOptions.scales.x.ticks.maxRotation = 60;
-payOptions.scales.x.ticks.minRotation = 60;
-payOptions.scales.x.ticks.font.size = 6.5;
+payOptions.scales.x.ticks.maxRotation = 35;
+payOptions.scales.x.ticks.font.size = 8;
 safeCreateChart('chart-payroll', {
     type: 'bar',
     data: {
         labels: {!! json_encode($m['payroll']['labels'] ?? []) !!},
         datasets: [{
             data: {!! json_encode($m['payroll']['data'] ?? []) !!},
-            backgroundColor: '#cc4c39',
-            borderRadius: 1
+            backgroundColor: '#10b981',
+            borderRadius: 5,
+            maxBarThickness: 28
         }]
     },
     options: payOptions
@@ -111,37 +119,62 @@ safeCreateChart('chart-payroll', {
 
 // 5. رسم المؤهل العلمي
 let qualOptions = JSON.parse(JSON.stringify(commonBarOptions));
-qualOptions.scales.x.ticks.maxRotation = 60;
-qualOptions.scales.x.ticks.minRotation = 60;
-qualOptions.scales.x.ticks.font.size = 6.5;
+qualOptions.scales.x.ticks.maxRotation = 40;
+qualOptions.scales.x.ticks.font.size = 7.5;
 safeCreateChart('chart-qualification', {
     type: 'bar',
     data: {
         labels: {!! json_encode($m['qualifications']['labels'] ?? []) !!},
         datasets: [{
             data: {!! json_encode($m['qualifications']['data'] ?? []) !!},
-            backgroundColor: '#b82e24',
-            borderRadius: 1
+            backgroundColor: '#c69a47',
+            borderRadius: 5,
+            maxBarThickness: 24
         }]
     },
     options: qualOptions
 });
 
-// 6. رسم الحالة بشؤون أكاديمية
-let acadOptions = JSON.parse(JSON.stringify(commonBarOptions));
-acadOptions.scales.y.ticks.stepSize = 1;
-acadOptions.scales.x.ticks.maxRotation = 90;
-acadOptions.scales.x.ticks.minRotation = 90;
-acadOptions.scales.x.ticks.font.size = 6;
+// 6. رسم الحالة بشؤون أكاديمية (أشرطة أفقية لقراءة الأسماء العربية بوضوح تام دون التفاف)
 safeCreateChart('chart-academic', {
     type: 'bar',
     data: {
         labels: {!! json_encode($m['academicStatus']['labels'] ?? []) !!},
         datasets: [{
             data: {!! json_encode($m['academicStatus']['data'] ?? []) !!},
-            backgroundColor: '#d0533f',
-            borderRadius: 1
+            backgroundColor: '#b91c1c',
+            borderRadius: 4,
+            maxBarThickness: 16
         }]
     },
-    options: acadOptions
+    options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        layout: { padding: { left: 18, right: 4 } },
+        plugins: {
+            legend: { display: false },
+            datalabels: {
+                anchor: 'end',
+                align: 'end',
+                offset: 2,
+                font: { weight: 'bold', size: 8.5 },
+                color: '#0f172a',
+                formatter: function(val) { return val > 0 ? val : ''; }
+            }
+        },
+        scales: {
+            x: {
+                beginAtZero: true,
+                ticks: { font: { size: 8 }, precision: 0 },
+                grid: { color: '#e2e8f0', borderDash: [3, 3] },
+                border: { display: false }
+            },
+            y: {
+                ticks: { font: { size: 8.5, weight: '600' }, autoSkip: false },
+                grid: { display: false }
+            }
+        }
+    }
 });

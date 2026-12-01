@@ -18,7 +18,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        if ($this->app->environment('production') || $this->isProxiedHttpsRequest()) {
+        if ($this->app->environment('production')) {
             URL::forceScheme('https');
         }
 
@@ -44,26 +44,5 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(60)->by($key);
         });
-    }
-
-    /**
-     * Detect requests arriving via an HTTPS reverse proxy or tunnel (e.g., Cloudflare Tunnel, ngrok, Render).
-     */
-    private function isProxiedHttpsRequest(): bool
-    {
-        if ($this->app->runningInConsole()) {
-            return false;
-        }
-
-        $request = request();
-        $forwardedProto = strtolower((string) $request->header('x-forwarded-proto', ''));
-
-        if ($forwardedProto !== '' && str_starts_with(trim(explode(',', $forwardedProto)[0]), 'https')) {
-            return true;
-        }
-
-        $cfVisitor = strtolower((string) $request->header('cf-visitor', ''));
-
-        return str_contains($cfVisitor, '"scheme":"https"');
     }
 }

@@ -18,7 +18,7 @@ class ChangeRequestController extends Controller
     public function index(Request $request)
     {
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             return redirect()->route('login');
         }
 
@@ -155,14 +155,14 @@ class ChangeRequestController extends Controller
     public function store(StoreChangeRequestRequest $request)
     {
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             return redirect()->route('login');
         }
 
         $validated = $request->validated();
         $employee = Employee::findOrFail($validated['employee_id']);
 
-        if (!$user->canAccessEmployee($employee)) {
+        if (! $user->canAccessEmployee($employee)) {
             return back()->with('error', 'غير مصرح لك بتقديم طلب تعديل على ملف خارج نطاق صلاحيتك الإدارية.');
         }
 
@@ -173,7 +173,7 @@ class ChangeRequestController extends Controller
             $validated['requested_values'],
             $validated['change_category']
         );
-        if (!empty($payloadErrors)) {
+        if (! empty($payloadErrors)) {
             return back()->withErrors($payloadErrors)->withInput();
         }
 
@@ -201,14 +201,14 @@ class ChangeRequestController extends Controller
     public function process(ProcessChangeRequestRequest $request, $id)
     {
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             return redirect()->route('login');
         }
 
         $validated = $request->validated();
         $changeRequest = ChangeRequest::with(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals'])->findOrFail($id);
 
-        if (!$changeRequest->employee) {
+        if (! $changeRequest->employee) {
             abort(404, 'ملف الكادر المرتبط بالطلب غير موجود.');
         }
 
@@ -250,8 +250,8 @@ class ChangeRequestController extends Controller
             : 'تم تسجيل موافقتك ورفع الطلب للمرحلة التالية في التسلسل.';
 
         $actionMessages = [
-            'approved'          => $approvedMsg,
-            'rejected'          => 'تم رفض طلب التعديل وتوثيق السبب في السجل.',
+            'approved' => $approvedMsg,
+            'rejected' => 'تم رفض طلب التعديل وتوثيق السبب في السجل.',
             'revision_requested' => 'تم إعادة الطلب للمراجعة وتعديل البيانات من مقدم الطلب.',
         ];
 
@@ -264,12 +264,12 @@ class ChangeRequestController extends Controller
     public function resubmit(Request $request, string $id)
     {
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             return redirect()->route('login');
         }
 
         $changeRequest = ChangeRequest::with(['employee', 'approvals'])->findOrFail($id);
-        if ($changeRequest->requested_by_user_id !== $user->user_id && !$user->isSuperAdmin()) {
+        if ($changeRequest->requested_by_user_id !== $user->user_id && ! $user->isSuperAdmin()) {
             abort(403, 'غير مصرح لك بتعديل هذا الطلب.');
         }
 
@@ -280,14 +280,14 @@ class ChangeRequestController extends Controller
         ]);
 
         $requestedValues = $validated['requested_values'] ?? null;
-        if (empty($requestedValues) && !empty($validated['proposed_changes_raw'])) {
+        if (empty($requestedValues) && ! empty($validated['proposed_changes_raw'])) {
             $decoded = json_decode($validated['proposed_changes_raw'], true);
             if (is_array($decoded)) {
                 $requestedValues = $decoded;
             }
         }
 
-        if (empty($requestedValues) || !$changeRequest->employee) {
+        if (empty($requestedValues) || ! $changeRequest->employee) {
             return back()->with('error', 'يجب إدخال القيم المعدلة بشكل صحيح قبل إعادة الإرسال.');
         }
 
@@ -298,7 +298,7 @@ class ChangeRequestController extends Controller
             $requestedValues,
             $changeRequest->change_category
         );
-        if (!empty($payloadErrors)) {
+        if (! empty($payloadErrors)) {
             return back()->withErrors($payloadErrors)->withInput();
         }
 
@@ -322,7 +322,7 @@ class ChangeRequestController extends Controller
     public function print(Request $request, string $id)
     {
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             return redirect()->route('login');
         }
 
@@ -335,7 +335,7 @@ class ChangeRequestController extends Controller
         $isOwner = $changeRequest->requested_by_user_id === $user->user_id
             || ($user->employee_id && $changeRequest->employee_id === $user->employee_id);
 
-        if (!$isOwner && (!$changeRequest->employee || !$user->canAccessEmployee($changeRequest->employee))) {
+        if (! $isOwner && (! $changeRequest->employee || ! $user->canAccessEmployee($changeRequest->employee))) {
             abort(403, 'غير مصرح لك بعرض أو طباعة طلب تعديل خارج نطاق وحدتك.');
         }
 
@@ -351,15 +351,15 @@ class ChangeRequestController extends Controller
     public function bulkProcess(Request $request)
     {
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             return redirect()->route('login');
         }
 
         $validated = $request->validate([
-            'request_ids'      => 'required|array|min:1|max:100',
-            'request_ids.*'    => 'uuid',
-            'action'           => 'required|in:approved,rejected',
-            'notes'            => 'nullable|string|max:1000',
+            'request_ids' => 'required|array|min:1|max:100',
+            'request_ids.*' => 'uuid',
+            'action' => 'required|in:approved,rejected',
+            'notes' => 'nullable|string|max:1000',
             'digital_signature' => 'nullable|string|max:200',
         ]);
 
@@ -377,13 +377,13 @@ class ChangeRequestController extends Controller
         }
 
         foreach ($items as $cr) {
-            if (!$cr->employee || !$user->canAccessEmployee($cr->employee)) {
+            if (! $cr->employee || ! $user->canAccessEmployee($cr->employee)) {
                 abort(403, 'تضمن التحديد طلباً يخص كادراً خارج نطاق صلاحيتك الإدارية.');
             }
         }
 
         $processedCount = 0;
-        $failedCount    = 0;
+        $failedCount = 0;
         foreach ($items as $cr) {
             if (in_array($cr->status, ['applied', 'approved', 'rejected'], true)) {
                 continue;
@@ -411,20 +411,11 @@ class ChangeRequestController extends Controller
             return back()->with('error', 'جميع الطلبات المحددة مغلقة مسبقاً أو لم تصل بعد لمرحلتك في التسلسل.');
         }
 
-        $verb   = $validated['action'] === 'approved'
+        $verb = $validated['action'] === 'approved'
             ? ($level === 'system' ? 'الاعتماد النهائي وتطبيق' : 'موافقة ورفع')
             : 'رفض';
         $suffix = $failedCount > 0 ? " (تعذر تطبيق {$failedCount} طلب لتعارض قيود البيانات)" : '';
 
         return back()->with('success', "تم {$verb} ({$processedCount}) طلب تعديل بنجاح.{$suffix}");
-    }
-
-    private function authorizeLevelForUser(AppUser $user, string $level): ?string
-    {
-        if (!in_array($level, WorkflowService::allowedApprovalLevels($user), true)) {
-            return 'مستوى الاعتماد المحدد يتجاوز نطاق صلاحيتك الإدارية.';
-        }
-
-        return null;
     }
 }

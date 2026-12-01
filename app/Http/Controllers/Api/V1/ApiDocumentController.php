@@ -12,10 +12,12 @@ use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\DocumentStorageService;
+use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -193,12 +195,32 @@ class ApiDocumentController extends Controller
             return response()->json(['success' => false, 'message' => 'الملف الفيزيائي غير موجود على القرص.'], 404);
         }
 
+        try {
+            $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document');
+        } catch (\Throwable $e) {
+            Log::error('API document decryption failed', [
+                'version_id' => $versionId,
+                'exception' => $e->getMessage(),
+            ]);
+
+            return response()->json(['success' => false, 'message' => 'تعذر فك تشفير محتوى الوثيقة.'], 500);
+        }
+
         AuditLogService::log('API_DOCUMENT_DOWNLOAD', 'documents', $version->document_id, null, [
             'version_id' => $version->document_version_id,
             'version_number' => $version->version_number,
         ]);
 
-        return response()->download($path, $version->original_file_name ?: basename($path));
+        $fileName = $version->original_file_name ?: basename($path);
+        $mime = $version->mime_type ?: 'application/octet-stream';
+
+        return response()->streamDownload(function () use ($plainBytes) {
+            echo $plainBytes;
+        }, $fileName, [
+            'Content-Type' => $mime,
+            'Content-Length' => (string) strlen($plainBytes),
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function store(Request $request): JsonResponse

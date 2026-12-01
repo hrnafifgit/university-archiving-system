@@ -53,13 +53,10 @@
                     <label class="block text-[11px] font-bold text-slate-700 mb-1">نقل/تسكين وحدة تنظيمية بالتزامن (اختياري — علاقة يعمل_في)</label>
                     <select name="organizational_unit_id" id="assignment_unit_select" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:bg-white focus:border-primary">
                         <option value="">-- الإبقاء على الوحدة التنظيمية الحالية دون نقل --</option>
-                        @foreach($colleges as $col)
-                            <optgroup label="{{ $col->unit_name_ar }}">
-                                <option value="{{ $col->organizational_unit_id }}">{{ $col->unit_name_ar }} (مباشرة بالكلية / الإدارة)</option>
-                                @foreach($col->children as $dept)
-                                    <option value="{{ $dept->organizational_unit_id }}">قسم: {{ $dept->unit_name_ar }}</option>
-                                @endforeach
-                            </optgroup>
+                        @foreach($unitHierarchyOptions ?? [] as $opt)
+                            <option value="{{ $opt['id'] }}" title="{{ $opt['full_path'] }}">
+                                {{ $opt['depth'] <= 2 ? $opt['name'].' (مباشرة بالكلية / الإدارة)' : $opt['indented_label'] }}
+                            </option>
                         @endforeach
                     </select>
                 </div>

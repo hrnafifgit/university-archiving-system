@@ -87,9 +87,20 @@ function openEditUnit(btn) {
         unit_name_ar: 'edit_unit_name_ar',
         unit_name_en: 'edit_unit_name_en',
         unit_code: 'edit_unit_code',
-        unit_type: 'edit_unit_type',
+        unit_type_id: 'edit_unit_type_id',
         parent_unit_id: 'edit_unit_parent_id',
         is_active: 'edit_unit_is_active',
+    });
+}
+
+function openEditUnitType(btn) {
+    openEditModalFromBtn(btn, 'form-edit-unittype', 'modal-edit-unittype', {
+        type_code: 'edit_unittype_code',
+        type_name_ar: 'edit_unittype_name_ar',
+        type_name_en: 'edit_unittype_name_en',
+        sort_order: 'edit_unittype_sort_order',
+        is_top_branch: 'edit_unittype_is_top_branch',
+        is_active: 'edit_unittype_is_active',
     });
 }
 

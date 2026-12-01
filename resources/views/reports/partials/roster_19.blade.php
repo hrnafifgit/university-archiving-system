@@ -1,143 +1,189 @@
         @php
-            $hasRosterFilters = request()->anyFilled(['faculty_id', 'department_id', 'rank_id', 'appointment_basis', 'payroll_status', 'status_id', 'staff_type', 'approval_status', 'contract_status', 'gender', 'search']);
+            $secondaryRosterKeys = ['faculty_id', 'department_id', 'rank_id', 'appointment_basis', 'payroll_status', 'status_id', 'approval_status', 'contract_status', 'gender'];
+            $activeSecondaryRosterCount = collect($secondaryRosterKeys)
+                ->filter(fn ($k) => request()->filled($k))
+                ->count();
+            $hasRosterFilters = $activeSecondaryRosterCount > 0 || request()->filled('staff_type') || request()->filled('search');
+            $staffTypePills = [
+                '' => 'الكل',
+                'academic' => 'أكاديمي',
+                'administrative' => 'إداري',
+                'dual' => 'مزدوج',
+                'hourly' => 'متعاقد',
+            ];
+            $currentStaffType = (string) request('staff_type', '');
         @endphp
-        <div class="flex-1 bg-white border border-slate-300 shadow-xs flex flex-col lg:min-h-0 rounded-xs w-full max-w-full overflow-hidden">
+        <style>
+            @page { size: A4 landscape; margin: 5mm 6mm; }
+            @media print {
+                #roster-19-wrapper,
+                #roster-19-wrapper .overflow-x-auto,
+                #roster-19-wrapper .overflow-y-auto {
+                    overflow: visible !important;
+                    height: auto !important;
+                    max-height: none !important;
+                    width: 100% !important;
+                }
+                #roster-19-wrapper table {
+                    width: 100% !important;
+                    font-size: 8px !important;
+                    white-space: normal !important;
+                    border-collapse: collapse !important;
+                }
+                #roster-19-wrapper th,
+                #roster-19-wrapper td {
+                    padding: 2px 3px !important;
+                    font-size: 8px !important;
+                    line-height: 1.2 !important;
+                }
+            }
+        </style>
+        <div id="roster-19-wrapper" class="flex-1 bg-white flex flex-col lg:min-h-0 w-full max-w-full overflow-hidden">
             
-            <!-- شريط طي وإظهار الفلاتر على الهاتف -->
-            <div class="md:hidden px-2.5 py-2 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 print:hidden">
-                <button type="button" onclick="document.getElementById('roster-filter-form').classList.toggle('hidden'); document.getElementById('roster-filter-form').classList.toggle('grid');" class="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 cursor-pointer">
-                    <i class="fa-solid fa-filter text-primary text-[11px]"></i>
-                    <span>فلاتر كشف الكادر</span>
-                    @if($hasRosterFilters)
-                        <span class="px-1.5 py-0.5 rounded bg-primary text-white text-[10px] font-mono">مفعل</span>
-                    @endif
-                    <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
-                </button>
-                <span class="text-[11px] font-mono text-slate-600 font-bold">النتائج: {{ $rosterEmployees->count() }}</span>
-            </div>
-
-            <!-- نموذج الفلترة والبحث المتجاوب (مطوي على الهاتف افتراضياً لتوفير المساحة إلا عند تفعيل فلتر) -->
-            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="p-2 border-b border-slate-300 bg-slate-50 {{ $hasRosterFilters ? 'grid' : 'hidden' }} md:grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 text-xs shrink-0 print:hidden w-full max-w-full">
+            <!-- شريط التصفية المدمج (سطر واحد + لوحة فلاتر متقدمة قابلة للطي) -->
+            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="m-0 px-2 sm:px-3 py-1.5 border-b border-slate-200 bg-slate-50/60 text-xs shrink-0 print:hidden w-full max-w-full">
                 <input type="hidden" name="type" value="roster_19">
+                <input type="hidden" name="staff_type" value="{{ $currentStaffType }}">
 
-                <!-- 1. الكلية -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">الكلية / المركز:</label>
-                    <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- كافة الكليات --</option>
-                        @foreach($faculties as $f)
-                            <option value="{{ $f->organizational_unit_id }}" {{ request('faculty_id') == $f->organizational_unit_id ? 'selected' : '' }}>{{ $f->unit_name_ar }}</option>
-                        @endforeach
-                    </select>
+                <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
+                        <div class="relative w-full sm:w-56">
+                            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter placeholder="بحث بالاسم أو الرقم..."
+                                   class="w-full bg-white border border-slate-300 pr-7 pl-2 py-1 rounded-md text-slate-700 focus:outline-none focus:border-primary">
+                            <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+                        </div>
+
+                        <div class="inline-flex flex-wrap items-center justify-between sm:justify-start bg-white border border-slate-200 rounded-md p-0.5 gap-0.5 w-full sm:w-auto">
+                            @foreach($staffTypePills as $stVal => $stLabel)
+                                @php
+                                    $pillQuery = array_merge(request()->except('staff_type'), ['type' => 'roster_19']);
+                                    if ($stVal !== '') {
+                                        $pillQuery['staff_type'] = $stVal;
+                                    }
+                                @endphp
+                                <a href="{{ route('reports.index', $pillQuery) }}"
+                                   class="flex-1 sm:flex-initial text-center px-2 py-0.5 rounded font-bold transition text-[11px] whitespace-nowrap {{ $currentStaffType === $stVal ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-slate-50' }}">
+                                    {{ $stLabel }}
+                                </a>
+                            @endforeach
+                        </div>
+
+                        <div class="flex items-center gap-1.5 w-full sm:w-auto justify-between sm:justify-start">
+                            <div class="flex items-center gap-1.5">
+                                <button type="button"
+                                        onclick="document.getElementById('roster-adv-filters').classList.toggle('hidden')"
+                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-bold cursor-pointer transition {{ $activeSecondaryRosterCount > 0 ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' }}">
+                                    <i class="fa-solid fa-sliders text-[11px]"></i>
+                                    <span>تصفية</span>
+                                    @if($activeSecondaryRosterCount > 0)
+                                        <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-[10px]">{{ $activeSecondaryRosterCount }}</span>
+                                    @endif
+                                </button>
+
+                                @if($hasRosterFilters)
+                                    <a href="{{ route('reports.index', ['type' => 'roster_19']) }}" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-600 rounded-md border border-slate-300 font-bold" title="إعادة ضبط التصفية">
+                                        <i class="fa-solid fa-rotate-left"></i>
+                                    </a>
+                                @endif
+                            </div>
+
+                            <span class="sm:hidden text-[11px] font-mono bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold shrink-0">
+                                النتائج: <strong class="text-primary">{{ $rosterEmployees->count() }}</strong>
+                            </span>
+                        </div>
+                    </div>
+
+                    <span class="hidden sm:inline-flex text-[11px] font-mono bg-white border border-slate-200 text-slate-700 px-2.5 py-1 rounded font-bold shrink-0">
+                        النتائج: <strong class="text-primary mr-1">{{ $rosterEmployees->count() }}</strong>
+                    </span>
                 </div>
 
-                <!-- 2. القسم -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">القسم العلمي:</label>
-                    <select name="department_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- كافة الأقسام --</option>
-                        @foreach($departments as $d)
-                            <option value="{{ $d->organizational_unit_id }}" {{ request('department_id') == $d->organizational_unit_id ? 'selected' : '' }}>{{ $d->unit_name_ar }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                <!-- لوحة التصفية المتقدمة القابلة للطي -->
+                <div id="roster-adv-filters" class="{{ $activeSecondaryRosterCount > 0 ? '' : 'hidden ' }}pt-2 mt-1.5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الكلية / المركز</label>
+                        <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- كافة الكليات --</option>
+                            @foreach($faculties as $f)
+                                <option value="{{ $f->organizational_unit_id }}" {{ request('faculty_id') == $f->organizational_unit_id ? 'selected' : '' }}>{{ $f->unit_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                <!-- 3. الرتبة الأكاديمية -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">الدرجة الحالية (الرتبة):</label>
-                    <select name="rank_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- كافة الرتب --</option>
-                        @foreach($ranks as $r)
-                            <option value="{{ $r->academic_rank_id }}" {{ request('rank_id') == $r->academic_rank_id ? 'selected' : '' }}>{{ $r->rank_name_ar }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">القسم العلمي</label>
+                        <select name="department_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- كافة الأقسام --</option>
+                            @foreach($departments as $d)
+                                <option value="{{ $d->organizational_unit_id }}" {{ request('department_id') == $d->organizational_unit_id ? 'selected' : '' }}>{{ $d->unit_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                <!-- 4. الموقف الوظيفي -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">الموقف الوظيفي:</label>
-                    <select name="appointment_basis" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- كافة المواقف --</option>
-                        @foreach($distinctAppointmentBases as $b)
-                            <option value="{{ $b }}" {{ request('appointment_basis') == $b ? 'selected' : '' }}>{{ $b }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الدرجة الحالية (الرتبة)</label>
+                        <select name="rank_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- كافة الرتب --</option>
+                            @foreach($ranks as $r)
+                                <option value="{{ $r->academic_rank_id }}" {{ request('rank_id') == $r->academic_rank_id ? 'selected' : '' }}>{{ $r->rank_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                <!-- 5. الحالة بكشف الراتب -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">الحالة بكشف الراتب:</label>
-                    <select name="payroll_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- الكل --</option>
-                        @foreach($distinctPayrollStatuses as $ps)
-                            <option value="{{ $ps }}" {{ request('payroll_status') == $ps ? 'selected' : '' }}>{{ $ps }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الموقف الوظيفي</label>
+                        <select name="appointment_basis" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- كافة المواقف --</option>
+                            @foreach($distinctAppointmentBases as $b)
+                                <option value="{{ $b }}" {{ request('appointment_basis') == $b ? 'selected' : '' }}>{{ $b }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                <!-- 6. الوضع الحالي الأكاديمي -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">الوضع الحالي (أكاديمي):</label>
-                    <select name="status_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- كافة الحالات --</option>
-                        @foreach($statuses as $st)
-                            <option value="{{ $st->employment_status_id }}" {{ request('status_id') == $st->employment_status_id ? 'selected' : '' }}>{{ $st->status_name_ar }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الحالة بكشف الراتب</label>
+                        <select name="payroll_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- الكل --</option>
+                            @foreach($distinctPayrollStatuses as $ps)
+                                <option value="{{ $ps }}" {{ request('payroll_status') == $ps ? 'selected' : '' }}>{{ $ps }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                <!-- 7. فئة الكادر -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">فئة الكادر:</label>
-                    <select name="staff_type" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- جميع الفئات --</option>
-                        <option value="academic" {{ request('staff_type') === 'academic' ? 'selected' : '' }}>أكاديمي</option>
-                        <option value="administrative" {{ request('staff_type') === 'administrative' ? 'selected' : '' }}>إداري</option>
-                        <option value="dual" {{ request('staff_type') === 'dual' ? 'selected' : '' }}>مزدوج</option>
-                        <option value="hourly" {{ request('staff_type') === 'hourly' ? 'selected' : '' }}>متعاقد</option>
-                    </select>
-                </div>
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الوضع الحالي</label>
+                        <select name="status_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- كافة الحالات --</option>
+                            @foreach($statuses as $st)
+                                <option value="{{ $st->employment_status_id }}" {{ request('status_id') == $st->employment_status_id ? 'selected' : '' }}>{{ $st->status_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                <!-- 8. حالة الاعتماد -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">حالة الاعتماد:</label>
-                    <select name="approval_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- الكل --</option>
-                        <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد ومدرج رسمياً</option>
-                        <option value="pending" {{ request('approval_status') === 'pending' ? 'selected' : '' }}>قيد انتظار الاعتماد</option>
-                        <option value="under_review" {{ request('approval_status') === 'under_review' ? 'selected' : '' }}>قيد المراجعة والتأكيد</option>
-                    </select>
-                </div>
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">حالة الاعتماد</label>
+                        <select name="approval_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- الكل --</option>
+                            <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد ومدرج رسمياً</option>
+                            <option value="pending" {{ request('approval_status') === 'pending' ? 'selected' : '' }}>قيد انتظار الاعتماد</option>
+                            <option value="under_review" {{ request('approval_status') === 'under_review' ? 'selected' : '' }}>قيد المراجعة والتأكيد</option>
+                        </select>
+                    </div>
 
-                <!-- 9. الجنس -->
-                <div class="min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">الجنس:</label>
-                    <select name="gender" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs truncate rounded-xs">
-                        <option value="">-- الكل --</option>
-                        <option value="male" {{ in_array(request('gender'), ['M', 'male'], true) ? 'selected' : '' }}>ذكور</option>
-                        <option value="female" {{ in_array(request('gender'), ['F', 'female'], true) ? 'selected' : '' }}>إناث</option>
-                    </select>
-                </div>
-
-                <!-- 10. بحث عام -->
-                <div class="col-span-1 sm:col-span-2 min-w-0">
-                    <label class="block text-[10px] font-bold text-dark mb-0.5 truncate">بحث بالاسم أو الرقم الوظيفي أو الوطني:</label>
-                    <input type="text" name="search" value="{{ request('search') }}" data-auto-filter placeholder="اكتب للبحث..." class="w-full max-w-full border border-slate-300 p-1 bg-white focus:outline-none focus:border-primary text-xs rounded-xs">
-                </div>
-
-                <!-- زر إعادة الضبط -->
-                <div class="col-span-1 sm:col-span-2 md:col-span-1 flex items-end gap-1">
-                    @if($hasRosterFilters)
-                        <a href="{{ route('reports.index', ['type' => 'roster_19']) }}" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 px-2.5 py-1 font-bold text-xs rounded transition text-center flex items-center justify-center gap-1">
-                            <i class="fa-solid fa-rotate-left text-[10px]"></i> تصفير
-                        </a>
-                    @endif
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الجنس</label>
+                        <select name="gender" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
+                            <option value="">-- الكل --</option>
+                            <option value="male" {{ in_array(request('gender'), ['M', 'male'], true) ? 'selected' : '' }}>ذكور</option>
+                            <option value="female" {{ in_array(request('gender'), ['F', 'female'], true) ? 'selected' : '' }}>إناث</option>
+                        </select>
+                    </div>
                 </div>
             </form>
 
             <!-- محتوى الكشف المطبوع بـ 19 عموداً (Landscape A4) -->
-            <div class="flex-1 overflow-auto p-2 bg-slate-50 print:bg-white print:p-0">
-                <div class="bg-white p-3 border border-slate-300 shadow-sm print:border-none print:shadow-none print:p-0">
+            <div class="flex-1 overflow-auto p-2 sm:p-3 print:p-0">
+                <div class="bg-white print:p-0">
                     
                     <!-- ترويسة الكشف الرسمية + بطاقة الفلاتر العلوية (مطابقة لـ Sheet2 Row 1-4) -->
                     <div class="border-b-2 border-primary pb-2 mb-2">

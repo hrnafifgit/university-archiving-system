@@ -260,19 +260,13 @@
                         <select id="create_dept_select" name="organizational_unit_id"
                                 @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('organizational_unit_id')])>
                             <option value="">-- اختر الوحدة التنظيمية --</option>
-                            @foreach($colleges as $col)
-                                <option value="{{ $col->organizational_unit_id }}"
-                                        data-parent="{{ $col->organizational_unit_id }}"
-                                        @selected(old('organizational_unit_id') == $col->organizational_unit_id)>
-                                    {{ $col->unit_name_ar }} (عام)
+                            @foreach($unitHierarchyOptions ?? [] as $opt)
+                                <option value="{{ $opt['id'] }}"
+                                        data-parent="{{ $opt['root_branch_id'] }}"
+                                        title="{{ $opt['full_path'] }}"
+                                        @selected(old('organizational_unit_id') == $opt['id'])>
+                                    {{ $opt['depth'] <= 2 ? $opt['name'].' (عام)' : $opt['indented_label'] }}
                                 </option>
-                                @foreach($col->children as $dept)
-                                    <option value="{{ $dept->organizational_unit_id }}"
-                                            data-parent="{{ $col->organizational_unit_id }}"
-                                            @selected(old('organizational_unit_id') == $dept->organizational_unit_id)>
-                                        {{ $col->unit_name_ar }} — {{ $dept->unit_name_ar }}
-                                    </option>
-                                @endforeach
                             @endforeach
                         </select>
                     </div>

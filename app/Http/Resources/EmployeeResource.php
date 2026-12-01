@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -36,28 +37,30 @@ class EmployeeResource extends JsonResource
         }
 
         return [
-            'employee_id'            => $this->employee_id,
-            'employee_number'        => $this->employee_number,
-            'national_id'            => $this->national_id,
-            'full_name_ar'           => $this->full_name_ar,
-            'gender'                 => $this->gender,
-            'gender_label'           => StaffConstants::genderLabel($this->gender),
-            'staff_type'             => $this->staff_type_label,
-            'staff_types'            => $types,
-            'is_active_record'       => (bool) $this->is_active_record,
-            'current_unit'           => $unit ? [
-                'unit_id'   => $unitAssignment->organizational_unit_id,
+            'employee_id' => $this->employee_id,
+            'employee_number' => $this->employee_number,
+            'national_id' => EncryptionAtRestService::maskIdentifier($this->national_id),
+            'full_name_ar' => $this->full_name_ar,
+            'gender' => $this->gender,
+            'gender_label' => StaffConstants::genderLabel($this->gender),
+            'staff_type' => $this->staff_type_label,
+            'staff_types' => $types,
+            'is_active_record' => (bool) $this->is_active_record,
+            'current_unit' => $unit ? [
+                'unit_id' => $unitAssignment->organizational_unit_id,
                 'unit_name' => $unit->unit_name_ar,
+                'unit_type_id' => $unit->unit_type_id,
                 'unit_type' => $unit->unit_type,
-                'since'     => $unitAssignment->start_date?->toDateString(),
+                'unit_type_name' => $unit->unit_type_name,
+                'since' => $unitAssignment->start_date?->toDateString(),
             ] : null,
-            'academic_rank'          => $rankAssignment?->academicRank?->rank_name_ar,
-            'phone_number'           => $this->phone_number,
+            'academic_rank' => $rankAssignment?->academicRank?->rank_name_ar,
+            'phone_number' => EncryptionAtRestService::maskIdentifier($this->phone_number),
             'first_appointment_date' => $this->first_appointment_date?->toDateString(),
-            'created_at'             => $this->created_at?->toIso8601String(),
-            'updated_at'             => $this->updated_at?->toIso8601String(),
-            '_links'                 => [
-                'self'      => url("/api/v1/employees/{$this->employee_id}"),
+            'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
+            '_links' => [
+                'self' => url("/api/v1/employees/{$this->employee_id}"),
                 'documents' => url("/api/v1/employees/{$this->employee_id}/documents"),
             ],
         ];

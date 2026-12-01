@@ -687,15 +687,24 @@ if (!window.__uasCoreBound) {
     function openSearchDropdown(wrapper) {
         const { dropdown } = getWrapperEls(wrapper);
         if (!dropdown) return;
-        if (wrapper.id === 'header-global-search-wrapper' && window.innerWidth >= 640) {
+        if (wrapper.id === 'header-global-search-wrapper' || wrapper.id === 'mobile-global-search-wrapper') {
             const rect = wrapper.getBoundingClientRect();
-            const width = Math.min(window.innerWidth - 24, 520);
-            const rightSpace = window.innerWidth - rect.right;
-            const maxRight = Math.max(8, window.innerWidth - width - 8);
-            dropdown.style.width = width + 'px';
-            dropdown.style.top = Math.round(rect.bottom + 6) + 'px';
-            dropdown.style.right = Math.max(8, Math.min(Math.round(rightSpace), maxRight)) + 'px';
-            dropdown.style.left = 'auto';
+            if (window.innerWidth >= 640) {
+                const width = Math.min(window.innerWidth - 24, 520);
+                const rightSpace = window.innerWidth - rect.right;
+                const maxRight = Math.max(8, window.innerWidth - width - 8);
+                dropdown.style.width = width + 'px';
+                dropdown.style.top = Math.round(rect.bottom + 6) + 'px';
+                dropdown.style.right = Math.max(8, Math.min(Math.round(rightSpace), maxRight)) + 'px';
+                dropdown.style.left = 'auto';
+                dropdown.style.maxHeight = '';
+            } else {
+                dropdown.style.width = 'auto';
+                dropdown.style.top = Math.round(rect.bottom + 6) + 'px';
+                dropdown.style.right = '8px';
+                dropdown.style.left = '8px';
+                dropdown.style.maxHeight = Math.max(180, window.innerHeight - Math.round(rect.bottom + 14)) + 'px';
+            }
         }
         dropdown.classList.remove('hidden');
         dropdown.classList.add('flex');
@@ -779,6 +788,10 @@ if (!window.__uasCoreBound) {
     }
 
     window.openGlobalSearch = function () {
+        if (window.innerWidth < 1024 && typeof window.openMobileGlobalSearch === 'function') {
+            window.openMobileGlobalSearch();
+            return;
+        }
         const wrapper = getVisibleSearchWrapper();
         const { input } = getWrapperEls(wrapper);
         if (!input) return;
@@ -846,6 +859,9 @@ if (!window.__uasCoreBound) {
 
         if (e.key === 'Escape') {
             closeSearchDropdown();
+            if (typeof window.closeMobileGlobalSearch === 'function') {
+                window.closeMobileGlobalSearch();
+            }
             if (activeWrapper && activeEl === getWrapperEls(activeWrapper).input) {
                 activeEl.blur();
             }

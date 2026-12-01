@@ -67,7 +67,7 @@ class AccountSecurityAndTokensTest extends TestCase
         $this->assertSame('read', $tokenRecord->abilities);
 
         // استخدام الرمز الصادر للتحقق من /api/v1/me
-        $this->withHeaders(['Authorization' => 'Bearer ' . $plainToken])
+        $this->withHeaders(['Authorization' => 'Bearer '.$plainToken])
             ->getJson('/api/v1/me')
             ->assertStatus(200)
             ->assertJsonPath('data.username', $selfUser->username);
@@ -85,8 +85,43 @@ class AccountSecurityAndTokensTest extends TestCase
             ->assertSessionHas('success');
 
         $this->assertDatabaseMissing('api_tokens', ['token_id' => $tokenRecord->token_id]);
-        $this->withHeaders(['Authorization' => 'Bearer ' . $plainToken])
+        $this->withHeaders(['Authorization' => 'Bearer '.$plainToken])
             ->getJson('/api/v1/me')
             ->assertStatus(401);
+    }
+
+    public function test_users_employees_search_excludes_linked_employees_and_respects_permissions(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $unlinked = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'سالم محسن الباحث', 'employee_number' => 'EMP-9901']);
+        $linked = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'سالم محسن المرتبط', 'employee_number' => 'EMP-9902']);
+        $linkedUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', $org['deptA1']->organizational_unit_id, $linked);
+
+        // مستخدم بدون صلاحية users.create|users.update مرفوض
+        $this->actingAsAppUser($linkedUser);
+        $this->getJson(route('users.employees_search', ['q' => 'سالم']))->assertStatus(403);
+
+        // مدير النظام يرى غير المرتبط فقط، ويرى المرتبط عند تمرير exclude_user_id
+        $admin = $this->createScopedUser('university', 'SUPER_ADMIN');
+        $this->actingAsAppUser($admin);
+
+        $this->getJson(route('users.employees_search', ['q' => 'س']))
+            ->assertStatus(200)
+            ->assertExactJson([]);
+
+        $res = $this->getJson(route('users.employees_search', ['q' => 'سالم']))
+            ->assertStatus(200)
+            ->json();
+
+        $ids = array_column($res, 'employee_id');
+        $this->assertContains($unlinked->employee_id, $ids);
+        $this->assertNotContains($linked->employee_id, $ids);
+
+        $resWithSelf = $this->getJson(route('users.employees_search', [
+            'q' => 'سالم',
+            'exclude_user_id' => $linkedUser->user_id,
+        ]))->assertStatus(200)->json();
+
+        $this->assertContains($linked->employee_id, array_column($resWithSelf, 'employee_id'));
     }
 }

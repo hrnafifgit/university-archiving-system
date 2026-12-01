@@ -14,10 +14,12 @@ use App\Models\HourlyContractor;
 use App\Models\JobPosition;
 use App\Models\OrganizationalUnit;
 use App\Services\AuditLogService;
+use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Validation\Rules\Password;
 
@@ -52,10 +54,14 @@ class AuthController extends Controller
 
     public function register(Request $request)
     {
+        $request->merge([
+            'username' => strtolower(trim((string) $request->input('username', ''))),
+        ]);
+
         $validated = $request->validate([
             'full_name_ar' => 'required|string|min:4|max:200',
             'username' => 'required|string|min:3|max:50|alpha_dash|unique:app_users,username',
-            'password' => ['required', 'string', Password::min(8)->letters()->numbers(), 'confirmed'],
+            'password' => ['required', 'string', Password::min(8)->letters()->mixedCase()->numbers(), 'confirmed'],
             'staff_type' => 'nullable|in:academic,administrative,dual,hourly',
             'national_id' => 'nullable|string|max:50',
             'employee_number' => 'nullable|string|max:50',
@@ -70,101 +76,109 @@ class AuthController extends Controller
             'full_name_ar.required' => 'الاسم الكامل الرباعي مطلوب للتحقق من هوية الكادر.',
         ]);
 
+        $username = $validated['username'];
+        if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+            return back()->withInput()->withErrors([
+                'username' => 'اسم المستخدم هذا محجوز مسبقاً، يرجى اختيار اسم مستخدم آخر.',
+            ]);
+        }
+
+        $empNumber = ! empty($validated['employee_number']) ? trim($validated['employee_number']) : null;
+        $natId = ! empty($validated['national_id']) ? trim($validated['national_id']) : null;
+
+        // منع ربط أي حساب عام مجهول بسجل موظف قائم أو كشف أسماء المستخدمين أو تعديل بياناته
+        $matchedEmployee = null;
+        if ($empNumber) {
+            $empNumHash = EncryptionAtRestService::blindIndex($empNumber, 'pii');
+            $matchedEmployee = Employee::where('employee_number', $empNumber)
+                ->when($empNumHash, fn ($q) => $q->orWhere('national_id_hash', $empNumHash))
+                ->first();
+        }
+        if (! $matchedEmployee && $natId) {
+            $natHash = EncryptionAtRestService::blindIndex($natId, 'pii');
+            $matchedEmployee = Employee::query()
+                ->when($natHash, fn ($q) => $q->where('national_id_hash', $natHash))
+                ->orWhere('employee_number', $natId)
+                ->first();
+        }
+
+        if ($matchedEmployee) {
+            AuditLogService::log('REGISTER_EXISTING_MATCH_BLOCKED', 'employees', $matchedEmployee->employee_id, null, [
+                'attempted_username' => $username,
+            ]);
+
+            return back()->withInput($request->except(['password', 'password_confirmation']))
+                ->with('error', 'تعذر إتمام التسجيل الذاتي بالبيانات المدخلة؛ إذا كان لديك سجل وظيفي قائم فيرجى التواصل مع إدارة النظام لتفعيل حسابك.');
+        }
+
         DB::beginTransaction();
         try {
-            $employee = null;
-            $empNumber = !empty($validated['employee_number']) ? trim($validated['employee_number']) : null;
-            $natId = !empty($validated['national_id']) ? trim($validated['national_id']) : null;
+            $staffType = $validated['staff_type'] ?? 'academic';
+            $today = now()->toDateString();
 
-            if ($empNumber) {
-                $employee = Employee::where('employee_number', $empNumber)
-                    ->orWhere('national_id', $empNumber)
-                    ->first();
-            }
-            if (!$employee && $natId) {
-                $employee = Employee::where('national_id', $natId)
-                    ->orWhere('employee_number', $natId)
-                    ->first();
-            }
+            $employee = Employee::create([
+                'full_name_ar' => trim($validated['full_name_ar']),
+                'employee_number' => $empNumber,
+                'national_id' => $natId,
+                'gender' => StaffConstants::normalizeGender($validated['gender']) ?? StaffConstants::GENDER_MALE,
+                'phone_number' => ! empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
+                'approval_status' => 'pending',
+                'is_active_record' => false,
+            ]);
 
-            if ($employee) {
-                $existingUser = AppUser::where('employee_id', $employee->employee_id)->first();
-                if ($existingUser) {
-                    DB::rollBack();
-                    return back()->withInput()->with('error', 'هذا السجل الوظيفي مرتبط بحساب مسجل مسبقاً باسم المستخدم (' . $existingUser->username . '). يرجى تسجيل الدخول أو التواصل مع إدارة النظام.');
-                }
-
-                if (empty($employee->phone_number) && !empty($validated['phone_number'])) {
-                    $employee->update(['phone_number' => trim($validated['phone_number'])]);
-                }
-            } else {
-                $staffType = $validated['staff_type'] ?? 'academic';
-                $today = now()->toDateString();
-
-                $employee = Employee::create([
-                    'full_name_ar' => trim($validated['full_name_ar']),
-                    'employee_number' => $empNumber,
-                    'national_id' => $natId,
-                    'gender' => StaffConstants::normalizeGender($validated['gender']) ?? StaffConstants::GENDER_MALE,
-                    'phone_number' => !empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
-                    'is_active_record' => true,
+            // تطبيق Total ISA الإلزامي عند إنشاء الكادر
+            if (in_array($staffType, ['academic', 'dual'], true)) {
+                AcademicStaff::create([
+                    'employee_id' => $employee->employee_id,
+                    'academic_appointment_date' => $today,
+                    'is_department_head' => false,
                 ]);
-
-                // تطبيق Total ISA الإلزامي عند إنشاء الكادر
-                if (in_array($staffType, ['academic', 'dual'], true)) {
-                    AcademicStaff::create([
-                        'employee_id' => $employee->employee_id,
-                        'academic_appointment_date' => $today,
-                        'is_department_head' => false,
-                    ]);
-                }
-                if (in_array($staffType, ['administrative', 'dual'], true)) {
-                    AdministrativeStaff::create([
-                        'employee_id' => $employee->employee_id,
-                        'admin_appointment_date' => $today,
-                        'contract_type' => 'دائم',
-                    ]);
-                }
-                if ($staffType === 'hourly') {
-                    HourlyContractor::create([
-                        'employee_id' => $employee->employee_id,
-                        'first_contract_date' => $today,
-                        'contract_start_date' => $today,
-                    ]);
-                }
-
-                if (!empty($validated['organizational_unit_id'])) {
-                    EmployeeUnitAssignment::create([
-                        'employee_id' => $employee->employee_id,
-                        'organizational_unit_id' => $validated['organizational_unit_id'],
-                        'start_date' => $today,
-                        'is_primary_unit' => true,
-                    ]);
-                }
-
-                $activeStatus = EmploymentStatus::where('is_active_status', true)->first()
-                    ?? EmploymentStatus::first();
-                $defaultPos = JobPosition::where('position_code', 'PERMANENT')->first()
-                    ?? JobPosition::first();
-
-                if ($activeStatus) {
-                    EmploymentRecord::create([
-                        'employee_id' => $employee->employee_id,
-                        'employment_status_id' => $activeStatus->employment_status_id,
-                        'job_position_id' => $defaultPos?->job_position_id,
-                        'start_date' => $today,
-                        'is_primary' => true,
-                        'notes' => 'تم إنشاء السجل آلياً عبر بوابة التسجيل الذاتي لمنتسبي الجامعة',
-                    ]);
-                }
+            }
+            if (in_array($staffType, ['administrative', 'dual'], true)) {
+                AdministrativeStaff::create([
+                    'employee_id' => $employee->employee_id,
+                    'admin_appointment_date' => $today,
+                    'contract_type' => 'دائم',
+                ]);
+            }
+            if ($staffType === 'hourly') {
+                HourlyContractor::create([
+                    'employee_id' => $employee->employee_id,
+                    'first_contract_date' => $today,
+                    'contract_start_date' => $today,
+                ]);
             }
 
-            $username = strtolower(trim($validated['username']));
+            if (! empty($validated['organizational_unit_id'])) {
+                EmployeeUnitAssignment::create([
+                    'employee_id' => $employee->employee_id,
+                    'organizational_unit_id' => $validated['organizational_unit_id'],
+                    'start_date' => $today,
+                    'is_primary_unit' => true,
+                ]);
+            }
+
+            $activeStatus = EmploymentStatus::where('is_active_status', true)->first()
+                ?? EmploymentStatus::first();
+            $defaultPos = JobPosition::where('position_code', 'PERMANENT')->first()
+                ?? JobPosition::first();
+
+            if ($activeStatus) {
+                EmploymentRecord::create([
+                    'employee_id' => $employee->employee_id,
+                    'employment_status_id' => $activeStatus->employment_status_id,
+                    'job_position_id' => $defaultPos?->job_position_id,
+                    'start_date' => $today,
+                    'is_primary' => true,
+                    'notes' => 'طلب تسجيل ذاتي بانتظار مراجعة واعتماد إدارة النظام',
+                ]);
+            }
+
             $user = AppUser::create([
                 'employee_id' => $employee->employee_id,
                 'username' => $username,
                 'password_hash' => Hash::make($validated['password']),
-                'is_active' => true,
+                'is_active' => false,
                 'scope_level' => 'self',
                 'data_domain' => 'self',
                 'allowed_staff_types' => [],
@@ -180,14 +194,18 @@ class AuthController extends Controller
                 'username' => $username,
                 'full_name_ar' => $validated['full_name_ar'],
                 'scope_level' => 'self',
+                'is_active' => false,
             ]);
 
             DB::commit();
 
-            return redirect()->route('login')->with('success', 'تهانينا! تم إنشاء حسابك بنجاح في منظومة جامعة إب، يمكنك الآن تسجيل الدخول مباشرة.');
+            return redirect()->route('login')->with('success', 'تم استلام طلب تسجيل حسابك بنجاح، وسيتم تفعيله بعد مراجعة واعتماد إدارة النظام.');
         } catch (\Throwable $e) {
             DB::rollBack();
-            return back()->withInput()->with('error', 'حدث خطأ أثناء إنشاء الحساب: ' . $e->getMessage());
+            Log::error('Self-registration failed', ['exception' => $e->getMessage()]);
+
+            return back()->withInput($request->except(['password', 'password_confirmation']))
+                ->with('error', 'تعذر إتمام طلب إنشاء الحساب حالياً، يرجى التحقق من البيانات والمحاولة لاحقاً أو مراجعة إدارة النظام.');
         }
     }
 
@@ -199,20 +217,27 @@ class AuthController extends Controller
         ]);
 
         $loginIdentifier = trim($request->username);
+        $identifierHash = EncryptionAtRestService::blindIndex($loginIdentifier, 'pii');
 
         $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
             ->leftJoin('employees', 'app_users.employee_id', '=', 'employees.employee_id')
             ->where('app_users.is_active', true)
-            ->where(function ($query) use ($loginIdentifier) {
+            ->where(function ($query) use ($loginIdentifier, $identifierHash) {
                 $query->whereRaw('LOWER(app_users.username) = LOWER(?)', [$loginIdentifier])
-                    ->orWhere('employees.employee_number', $loginIdentifier)
-                    ->orWhere('employees.national_id', $loginIdentifier)
-                    ->orWhere('employees.phone_number', $loginIdentifier);
+                    ->orWhere('employees.employee_number', $loginIdentifier);
+                if ($identifierHash) {
+                    $query->orWhere('employees.national_id_hash', $identifierHash)
+                        ->orWhere('employees.phone_number_hash', $identifierHash);
+                }
             })
             ->select('app_users.*')
             ->first();
 
-        if ($user && Hash::check($request->password, $user->password_hash)) {
+        if ($user && AppUser::verifyPasswordHash($request->password, $user->password_hash)) {
+            if (Hash::needsRehash($user->password_hash)) {
+                $user->forceFill(['password_hash' => Hash::make($request->password)])->save();
+            }
+
             $this->establishUserSession($request, $user, 'LOGIN');
 
             return $this->redirectToLanding($user)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
@@ -279,8 +304,30 @@ class AuthController extends Controller
 
     private function establishUserSession(Request $request, AppUser $user, string $auditAction = 'LOGIN'): void
     {
+        $previousTokenHash = $user->active_session_id;
         $request->session()->regenerate();
-        $user->update(['last_login_at' => now()]);
+        $sessionToken = bin2hex(random_bytes(32));
+        $sessionTokenHash = hash('sha256', $sessionToken);
+
+        $enforceSingleSession = $user->enforcesSingleActiveSession();
+        $updatePayload = [
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+            'last_user_agent' => mb_substr((string) $request->userAgent(), 0, 512),
+        ];
+        if ($enforceSingleSession) {
+            $updatePayload['active_session_id'] = $sessionTokenHash;
+        }
+        $user->update($updatePayload);
+
+        if ($enforceSingleSession && $previousTokenHash && ! hash_equals($previousTokenHash, $sessionTokenHash)) {
+            AuditLogService::log('SESSION_REPLACED', 'app_users', $user->user_id, null, [
+                'username' => $user->username,
+                'terminated_session_hash' => substr($previousTokenHash, 0, 12).'...',
+                'new_ip' => $request->ip(),
+            ]);
+        }
+
         $user->loadMissing(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit']);
 
         $primaryRole = $user->roles->first();
@@ -288,6 +335,7 @@ class AuthController extends Controller
 
         Session::put([
             'logged_user_id' => $user->user_id,
+            'logged_session_token' => $enforceSingleSession ? $sessionToken : null,
             'logged_username' => $user->username,
             'logged_role_name' => $primaryRole?->role_name ?? 'مستخدم نظام',
             'logged_role_code' => $primaryRole?->role_code ?? 'EMPLOYEE_SELF',
@@ -332,6 +380,7 @@ class AuthController extends Controller
                     'label' => "{$roleTitle} — [إنشاء حساب تجربة تلقائي]",
                     'group' => 'أدوار جاهزة للتجربة',
                 ];
+
                 continue;
             }
 
@@ -363,7 +412,7 @@ class AuthController extends Controller
 
         $unitId = null;
         if (! empty($profile['requires_unit'])) {
-            $unitId = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college'])
+            $unitId = OrganizationalUnit::ofType(['faculty', 'college'])
                 ->where('is_active', true)
                 ->orderBy('unit_name_ar')
                 ->value('organizational_unit_id')
@@ -403,8 +452,15 @@ class AuthController extends Controller
     {
         $userId = Session::get('logged_user_id');
         $username = Session::get('logged_username');
+        $sessionToken = Session::get('logged_session_token');
 
         if ($userId) {
+            if ($sessionToken) {
+                AppUser::where('user_id', $userId)
+                    ->where('active_session_id', hash('sha256', (string) $sessionToken))
+                    ->update(['active_session_id' => null]);
+            }
+
             AuditLogService::log('LOGOUT', 'app_users', $userId, null, [
                 'username' => $username,
             ]);

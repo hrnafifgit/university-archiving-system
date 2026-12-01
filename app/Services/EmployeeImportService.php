@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AcademicRank;
 use App\Models\AcademicRankHistory;
 use App\Models\AcademicStaff;
+use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
@@ -22,6 +23,7 @@ use App\Models\PayrollStatus;
 use App\Models\Specialization;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -83,8 +85,7 @@ class EmployeeImportService
 
     public function __construct(
         private readonly XlsxSpreadsheetService $spreadsheet
-    ) {
-    }
+    ) {}
 
     /**
      * تحليل وفحص ملف البيانات المرفوع وإنتاج معاينة كاملة دون كتابة أي سجل في قاعدة البيانات.
@@ -103,15 +104,44 @@ class EmployeeImportService
         $rawRows = $parsed['rows'];
 
         $columnMap = $this->mapHeaderIndexes($rawHeaders);
-        if (!isset($columnMap['full_name_ar'])) {
+        if (! isset($columnMap['full_name_ar'])) {
             throw new \InvalidArgumentException('تعذر العثور على عمود "الاسم الكامل" أو "الاسم" في صف الترويسات.');
         }
 
-        $existingByEmpNum = Employee::whereNotNull('employee_number')
-            ->get(['employee_id', 'employee_number'])
-            ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->employee_number)));
+        $rawEmpNums = [];
+        $rawNatHashes = [];
+        foreach ($rawRows as $rawRow) {
+            if (isset($columnMap['employee_number'])) {
+                $numVal = $this->cleanPlaceholder(trim((string) ($rawRow[$columnMap['employee_number']] ?? '')));
+                if ($numVal !== '') {
+                    $rawEmpNums[mb_strtolower($numVal)] = true;
+                }
+            }
+            if (isset($columnMap['national_id'])) {
+                $natVal = $this->cleanPlaceholder(trim((string) ($rawRow[$columnMap['national_id']] ?? '')));
+                if ($natVal !== '') {
+                    $hash = EncryptionAtRestService::blindIndex($natVal, 'pii');
+                    if ($hash) {
+                        $rawNatHashes[$hash] = true;
+                    }
+                }
+            }
+        }
 
-        $existingByNatId = Employee::whereNotNull('national_id')
+        $existingByEmpNum = empty($rawEmpNums)
+            ? collect()
+            : Employee::whereIn(DB::raw('LOWER(TRIM(employee_number))'), array_keys($rawEmpNums))
+                ->get(['employee_id', 'employee_number'])
+                ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->employee_number)));
+
+        $existingByNatHash = empty($rawNatHashes)
+            ? collect()
+            : Employee::whereIn('national_id_hash', array_keys($rawNatHashes))
+                ->get(['employee_id', 'national_id_hash'])
+                ->keyBy('national_id_hash');
+
+        $legacyByNatId = Employee::whereNotNull('national_id')
+            ->whereNull('national_id_hash')
             ->get(['employee_id', 'national_id'])
             ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->national_id)));
 
@@ -199,8 +229,10 @@ class EmployeeImportService
             $matchedEmployee = null;
             if ($empNumber !== '' && $existingByEmpNum->has(mb_strtolower($empNumber))) {
                 $matchedEmployee = $existingByEmpNum->get(mb_strtolower($empNumber));
-            } elseif ($nationalId !== '' && $existingByNatId->has(mb_strtolower($nationalId))) {
-                $matchedEmployee = $existingByNatId->get(mb_strtolower($nationalId));
+            } elseif ($nationalId !== '') {
+                $natHash = EncryptionAtRestService::blindIndex($nationalId, 'pii');
+                $matchedEmployee = ($natHash ? $existingByNatHash->get($natHash) : null)
+                    ?? $legacyByNatId->get(mb_strtolower($nationalId));
             }
             $matchedEmployeeId = $matchedEmployee?->employee_id;
 
@@ -213,9 +245,9 @@ class EmployeeImportService
             }
 
             // فحص نطاق الوحدة التنظيمية للمستخدمين المقيدين بنطاق كلية/قسم
-            if ($user && !$user->isSuperAdmin() && !$user->isUniversityAdmin()) {
+            if ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin()) {
                 $targetUnit = $this->findExistingTargetUnit($facultyName, $deptName, $rootUnit);
-                if (!$targetUnit || !$user->canAccessUnit($targetUnit->organizational_unit_id)) {
+                if (! $targetUnit || ! $user->canAccessUnit($targetUnit->organizational_unit_id)) {
                     $errors[] = 'الوحدة التنظيمية المحددة غير موجودة أو خارج نطاق صلاحيتك.';
                 }
             }
@@ -241,7 +273,7 @@ class EmployeeImportService
             $gender = StaffConstants::normalizeGender($genderRaw) ?? StaffConstants::GENDER_MALE;
 
             $action = 'create';
-            if (!empty($errors)) {
+            if (! empty($errors)) {
                 $action = 'error';
                 $stats['errors']++;
             } elseif ($matchedEmployeeId !== null) {
@@ -292,18 +324,29 @@ class EmployeeImportService
 
         $token = (string) Str::uuid();
         $importDir = storage_path('app/private/imports');
-        if (!is_dir($importDir)) {
+        if (! is_dir($importDir)) {
             mkdir($importDir, 0775, true);
         }
 
+        // حذف جلسات المعاينة المنتهية (أقدم من ساعتين) لتقليص بقاء البيانات الحساسة
+        $expireCutoff = time() - 7200;
+        foreach (glob($importDir.DIRECTORY_SEPARATOR.'*.json') ?: [] as $oldFile) {
+            if (is_file($oldFile) && (filemtime($oldFile) ?: time()) < $expireCutoff) {
+                @unlink($oldFile);
+            }
+        }
+
+        $jsonPayload = json_encode([
+            'user_id' => $user?->user_id,
+            'mode' => $mode,
+            'created_at' => now()->toIso8601String(),
+            'rows' => $rows,
+        ], JSON_UNESCAPED_UNICODE);
+
         file_put_contents(
-            $importDir . DIRECTORY_SEPARATOR . $token . '.json',
-            json_encode([
-                'user_id' => $user?->user_id,
-                'mode' => $mode,
-                'created_at' => now()->toIso8601String(),
-                'rows' => $rows,
-            ], JSON_UNESCAPED_UNICODE)
+            $importDir.DIRECTORY_SEPARATOR.$token.'.json',
+            EncryptionAtRestService::encryptBytes((string) $jsonPayload, 'import'),
+            LOCK_EX
         );
 
         return [
@@ -321,17 +364,18 @@ class EmployeeImportService
      */
     public function commit(string $token, AppUser $user): array
     {
-        if (!Str::isUuid($token)) {
+        if (! Str::isUuid($token)) {
             throw new \InvalidArgumentException('رمز جلسة الاستيراد غير صالح.');
         }
 
-        $path = storage_path('app/private/imports/' . $token . '.json');
-        if (!file_exists($path)) {
+        $path = storage_path('app/private/imports/'.$token.'.json');
+        if (! file_exists($path)) {
             throw new \RuntimeException('انتهت صلاحية جلسة معاينة الاستيراد أو تم تنفيذها مسبقاً.');
         }
 
-        $data = json_decode(file_get_contents($path) ?: '{}', true);
-        if (!is_array($data) || ($data['user_id'] ?? null) !== $user->user_id) {
+        $decryptedJson = EncryptionAtRestService::decryptFileContents($path, 'import');
+        $data = json_decode($decryptedJson ?: '{}', true);
+        if (! is_array($data) || ($data['user_id'] ?? null) !== $user->user_id) {
             abort(403, 'غير مصرح لك بتنفيذ جلسة استيراد تخص مستخدماً آخر.');
         }
 
@@ -351,6 +395,7 @@ class EmployeeImportService
                 $action = $row['action'] ?? 'error';
                 if ($action === 'error' || $action === 'skip') {
                     $skipped++;
+
                     continue;
                 }
 
@@ -369,31 +414,76 @@ class EmployeeImportService
                 $statusObj = $this->resolveStatus($p['employment_status']);
                 $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
 
-                if ($action === 'update' && !empty($row['matched_employee_id'])) {
+                if ($action === 'update' && ! empty($row['matched_employee_id'])) {
                     if (! $user->hasPermission('employees.update')) {
                         $skipped++;
+
                         continue;
                     }
                     $employee = Employee::find($row['matched_employee_id']);
-                    if (!$employee || ! $user->canAccessEmployee($employee)) {
+                    if (! $employee || ! $user->canAccessEmployee($employee)) {
                         $skipped++;
+
                         continue;
                     }
 
-                    $employee->update([
+                    $candidateValues = [
                         'full_name_ar' => $p['full_name_ar'],
                         'national_id' => $p['national_id'] ?? $employee->national_id,
                         'gender' => $p['gender'],
                         'phone_number' => $p['phone_number'] ?? $employee->phone_number,
                         'first_appointment_date' => $p['first_appointment_date'] ?? $employee->first_appointment_date,
                         'exact_specialization_id' => $specId ?? $employee->exact_specialization_id,
+                    ];
+
+                    if (! $user->isSuperAdmin()) {
+                        $diffNew = [];
+                        $diffOld = [];
+                        foreach ($candidateValues as $field => $val) {
+                            $oldVal = $employee->{$field} instanceof CarbonInterface
+                                ? $employee->{$field}->toDateString()
+                                : $employee->{$field};
+                            if ((string) ($oldVal ?? '') !== (string) ($val ?? '')) {
+                                $diffNew[$field] = $val;
+                                $diffOld[$field] = $oldVal;
+                            }
+                        }
+
+                        $queuedAny = false;
+                        if (! empty($diffNew)) {
+                            WorkflowService::submitChangeRequest(
+                                $user,
+                                $employee,
+                                'personal_data',
+                                $diffNew,
+                                'employees',
+                                $employee->employee_id,
+                                $diffOld,
+                                'طلب تعديل بيانات كادر عبر استيراد Excel',
+                                'modification',
+                                null,
+                                $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+                            );
+                            $queuedAny = true;
+                        }
+
+                        if ($queuedAny) {
+                            $updated++;
+                        } else {
+                            $skipped++;
+                        }
+
+                        continue;
+                    }
+
+                    $employee->update(array_merge($candidateValues, [
                         'is_active_record' => $isActive,
-                    ]);
+                    ]));
 
                     $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
                     $updated++;
                 } else {
-                    $empNumber = $p['employee_number'] ?: ('EMP-' . now()->format('y') . '-' . strtoupper(Str::random(5)));
+                    $empNumber = $p['employee_number'] ?: ('EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)));
                     $requiresAccreditation = ! $user->isSuperAdmin();
 
                     $employee = Employee::create([
@@ -437,7 +527,7 @@ class EmployeeImportService
                     $positionObj = $p['job_position'] !== ''
                         ? JobPosition::firstOrCreate(
                             ['position_name_ar' => $p['job_position']],
-                            ['position_code' => 'POS_' . Str::upper(Str::substr(md5($p['job_position']), 0, 8)), 'is_active' => true]
+                            ['position_code' => 'POS_'.Str::upper(Str::substr(md5($p['job_position']), 0, 8)), 'is_active' => true]
                         )
                         : JobPosition::where('position_code', 'PERMANENT')->first();
 
@@ -448,7 +538,7 @@ class EmployeeImportService
                     $gradeObj = $p['job_grade'] !== ''
                         ? JobGrade::firstOrCreate(
                             ['grade_name_ar' => $p['job_grade']],
-                            ['grade_code' => 'GRD_' . Str::upper(Str::substr(md5($p['job_grade']), 0, 8))]
+                            ['grade_code' => 'GRD_'.Str::upper(Str::substr(md5($p['job_grade']), 0, 8))]
                         )
                         : null;
 
@@ -463,7 +553,7 @@ class EmployeeImportService
                     ]);
 
                     if ($gradeObj && in_array('administrative', $p['subtypes'], true)) {
-                        \App\Models\AdministrativeGradeHistory::create([
+                        AdministrativeGradeHistory::create([
                             'employee_id' => $employee->employee_id,
                             'job_grade_id' => $gradeObj->job_grade_id,
                             'start_date' => $startDate,
@@ -474,7 +564,7 @@ class EmployeeImportService
                     if ($p['payroll_status'] !== '') {
                         $psObj = PayrollStatus::firstOrCreate(
                             ['status_name_ar' => $p['payroll_status']],
-                            ['status_code' => 'PS_' . Str::upper(Str::substr(md5($p['payroll_status']), 0, 8)), 'scope' => 'all', 'is_active' => true]
+                            ['status_code' => 'PS_'.Str::upper(Str::substr(md5($p['payroll_status']), 0, 8)), 'scope' => 'all', 'is_active' => true]
                         );
 
                         PayrollRecord::create([
@@ -528,7 +618,7 @@ class EmployeeImportService
     }
 
     /**
-     * @param array<int, string> $rawHeaders
+     * @param  array<int, string>  $rawHeaders
      * @return array<string, int>
      */
     private function mapHeaderIndexes(array $rawHeaders): array
@@ -663,14 +753,14 @@ class EmployeeImportService
         string $deptName,
         ?AppUser $user
     ): string {
-        $allowAutoCreate = !$user || $user->isSuperAdmin() || $user->isUniversityAdmin();
+        $allowAutoCreate = ! $user || $user->isSuperAdmin() || $user->isUniversityAdmin();
 
         $targetUnit = $this->findExistingTargetUnit($facultyName, $deptName, null);
         if ($targetUnit) {
             return $targetUnit->organizational_unit_id;
         }
 
-        if (!$allowAutoCreate || $facultyName === '') {
+        if (! $allowAutoCreate || $facultyName === '') {
             return $root->organizational_unit_id;
         }
 
@@ -678,7 +768,7 @@ class EmployeeImportService
             ?? OrganizationalUnit::create([
                 'unit_name_ar' => $facultyName,
                 'parent_unit_id' => $root->organizational_unit_id,
-                'unit_code' => 'FAC_' . Str::upper(Str::random(8)),
+                'unit_code' => 'FAC_'.Str::upper(Str::random(8)),
                 'unit_type' => 'faculty',
                 'is_active' => true,
             ]);
@@ -690,7 +780,7 @@ class EmployeeImportService
                 ?? OrganizationalUnit::create([
                     'unit_name_ar' => $deptName,
                     'parent_unit_id' => $faculty->organizational_unit_id,
-                    'unit_code' => 'DEPT_' . Str::upper(Str::random(8)),
+                    'unit_code' => 'DEPT_'.Str::upper(Str::random(8)),
                     'unit_type' => 'department',
                     'is_active' => true,
                 ]);
@@ -710,7 +800,7 @@ class EmployeeImportService
         return EmploymentStatus::where('status_name_ar', $statusRaw)->first()
             ?? EmploymentStatus::firstOrCreate(
                 ['status_name_ar' => $statusRaw],
-                ['status_code' => 'ST_' . Str::upper(Str::substr(md5($statusRaw), 0, 8)), 'is_active_status' => true]
+                ['status_code' => 'ST_'.Str::upper(Str::substr(md5($statusRaw), 0, 8)), 'is_active_status' => true]
             );
     }
 
@@ -751,7 +841,7 @@ class EmployeeImportService
         }
 
         if (preg_match('/^\d{4}$/', $raw)) {
-            return $raw . '-01-01';
+            return $raw.'-01-01';
         }
 
         try {

@@ -198,20 +198,4 @@ class ApiDecisionController extends Controller
             'data' => new DecisionResource($decision),
         ], 201);
     }
-
-    private function nextAnnualNumberForYear(int $year): int
-    {
-        $numbers = EmployeeDecision::where('decision_year', $year)
-            ->whereNotNull('annual_number')
-            ->pluck('annual_number');
-
-        $max = 0;
-        foreach ($numbers as $num) {
-            if (preg_match('/^\d+$/', trim((string) $num))) {
-                $max = max($max, (int) $num);
-            }
-        }
-
-        return $max + 1;
-    }
 }

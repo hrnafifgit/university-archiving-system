@@ -22,7 +22,7 @@ class ScanOperationalAlertsCommand extends Command
         }
 
         $result = $alertService->scanAndCache(true);
-        $this->info('اكتمل فحص التنبيهات التشغيلية: تم رصد ' . count($result['items']) . ' تنبيه.');
+        $this->info('اكتمل فحص التنبيهات التشغيلية: تم رصد '.count($result['items']).' تنبيه.');
 
         return self::SUCCESS;
     }

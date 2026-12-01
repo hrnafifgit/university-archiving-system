@@ -22,15 +22,6 @@
 
     $activeRole = $roles->firstWhere('role_id', $selectedRoleId) ?? $roles->first();
 
-    $isSelfTarget = ($matrixMode === 'roles' && $activeRole?->role_code === 'EMPLOYEE_SELF')
-        || ($matrixMode === 'users' && $activeMatrixUser?->isSelfOnly());
-    if ($isSelfTarget) {
-        $screens = array_diff_key(
-            $screens,
-            array_flip(\App\Support\StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS)
-        );
-    }
-
     $activeRolePermIds = $activeRole ? $activeRole->permissions->pluck('permission_id')->all() : [];
     $inheritedPermIds = $activeMatrixUser
         ? $activeMatrixUser->roles->flatMap(fn ($r) => $r->permissions->pluck('permission_id'))->unique()->values()->all()
@@ -213,10 +204,11 @@
                                             <input type="checkbox"
                                                    name="permissions[]"
                                                    value="{{ $perm->permission_id }}"
+                                                   data-perm-code="{{ $perm->permission_code }}"
                                                    data-row="{{ $rowIndex }}"
                                                    data-col="{{ $actionKey }}"
                                                    data-default-title="{{ $defaultTitle }}"
-                                                   onchange="syncMatrixToggles()"
+                                                   onchange="onMatrixPermChange(this)"
                                                    {{ $isChecked ? 'checked' : '' }}
                                                    {{ $isDependentDisabled ? 'disabled' : '' }}
                                                    title="{{ $isDependentDisabled ? 'يتطلب تفعيل صلاحية العرض أولاً' : $defaultTitle }}"

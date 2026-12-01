@@ -4,6 +4,8 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\View;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -14,6 +16,14 @@ class SecurityHeadersMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
+        $cspNonce = base64_encode(random_bytes(16));
+        $request->attributes->set('csp_nonce', $cspNonce);
+        View::share('cspNonce', $cspNonce);
+
+        if ($request->isSecure()) {
+            URL::forceScheme('https');
+        }
+
         /** @var Response $response */
         $response = $next($request);
 
@@ -23,10 +33,12 @@ class SecurityHeadersMiddleware
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin', true);
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()', true);
         $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin', true);
+        $response->headers->set('Cross-Origin-Resource-Policy', 'same-origin', true);
+        $response->headers->set('X-Permitted-Cross-Domain-Policies', 'none', true);
         $response->headers->set('X-XSS-Protection', '0', true);
 
-        if (!$response->headers->has('Content-Security-Policy')) {
-            $csp = implode('; ', [
+        if (! $response->headers->has('Content-Security-Policy')) {
+            $directives = [
                 "default-src 'self'",
                 "script-src 'self' 'unsafe-inline'",
                 "style-src 'self' 'unsafe-inline'",
@@ -35,11 +47,14 @@ class SecurityHeadersMiddleware
                 "connect-src 'self'",
                 "frame-src 'self' blob:",
                 "frame-ancestors 'self'",
-                "object-src 'self'",
+                "object-src 'none'",
                 "base-uri 'self'",
                 "form-action 'self'",
-            ]);
-            $response->headers->set('Content-Security-Policy', $csp, true);
+            ];
+            if ($request->isSecure()) {
+                $directives[] = 'upgrade-insecure-requests';
+            }
+            $response->headers->set('Content-Security-Policy', implode('; ', $directives), true);
         }
 
         if ($request->isSecure()) {

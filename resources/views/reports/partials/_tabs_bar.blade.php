@@ -1,52 +1,49 @@
 @php
     $xlsxUrl = null;
-    $csvUrl = null;
     $currentMatrix = $matrixCode ?? 'eh2';
 
     if ($activeTab === 'matrices' && $currentMatrix !== 'star1') {
         $xlsxUrl = route('reports.matrix.export', array_merge(['matrix' => $currentMatrix, 'format' => 'xlsx'], request()->except('matrix', 'format')));
-        $csvUrl = route('reports.matrix.export', array_merge(['matrix' => $currentMatrix, 'format' => 'csv'], request()->except('matrix', 'format')));
     } elseif (in_array($activeTab, ['roster_19', 'custom_builder'], true)) {
         $xlsxUrl = route('reports.export', array_merge(request()->query(), ['format' => 'xlsx']));
-        $csvUrl = route('reports.export', array_merge(request()->query(), ['format' => 'csv']));
     } elseif ($activeTab === 'decisions') {
         $xlsxUrl = route('reports.decisions', array_merge(request()->query(), ['format' => 'xlsx']));
-        $csvUrl = route('reports.decisions', array_merge(request()->query(), ['format' => 'csv']));
     } elseif ($activeTab === 'contractors') {
         $xlsxUrl = route('reports.contractors', array_merge(request()->query(), ['format' => 'xlsx']));
-        $csvUrl = route('reports.contractors', array_merge(request()->query(), ['format' => 'csv']));
     }
 @endphp
 
-@if($activeTab === 'matrices' && $currentMatrix === 'star1')
-    <button type="button"
-            onclick="window.print()"
-            title="طباعة رسمية"
-            aria-label="طباعة رسمية"
-            class="fixed bottom-8 left-4 z-40 w-10 h-10 rounded-full bg-primary hover:bg-primary-dark text-white flex items-center justify-center shadow-lg transition cursor-pointer border border-primary-dark print:hidden">
-        <i class="fa-solid fa-print text-gold text-sm"></i>
-    </button>
-@else
-    @section('subnav_actions')
-        <div class="flex flex-wrap items-center justify-end gap-1.5 text-xs shrink-0">
-            @if($xlsxUrl && $csvUrl)
-                <div class="inline-flex items-center rounded overflow-hidden shadow-2xs border border-emerald-800">
-                    <a href="{{ $xlsxUrl }}"
-                       class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2.5 py-1 text-xs transition flex items-center gap-1 cursor-pointer">
-                        <i class="fa-solid fa-file-excel text-emerald-200 text-[10px]"></i> Excel (.xlsx)
-                    </a>
-                    <a href="{{ $csvUrl }}"
-                       class="bg-emerald-800 hover:bg-emerald-900 text-emerald-100 font-bold px-2 py-1 text-[11px] border-r border-emerald-600 transition cursor-pointer" title="CSV UTF-8">
-                        CSV
-                    </a>
-                </div>
-            @endif
+@section('subnav_actions')
+    <div class="flex items-center gap-1.5 shrink-0 print:hidden">
+        @if($xlsxUrl)
+            <a href="{{ $xlsxUrl }}"
+               title="تصدير Excel (.xlsx)"
+               aria-label="تصدير Excel"
+               class="w-8 h-8 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center shadow-2xs transition border border-emerald-800 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M14 2v6h6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M9.5 11.5l5 6m0-6l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+            </a>
+        @else
+            <span title="تصدير Excel غير متاح في هذا التبويب"
+                  aria-label="تصدير Excel غير متاح"
+                  class="w-8 h-8 rounded-lg bg-slate-100 text-slate-300 flex items-center justify-center border border-slate-200 cursor-not-allowed">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M14 2v6h6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M9.5 11.5l5 6m0-6l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+            </span>
+        @endif
 
-            <button type="button" onclick="window.print()"
-                    class="bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1 rounded text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer border border-primary-dark">
-                <i class="fa-solid fa-print text-gold text-xs"></i>
-                <span>طباعة رسمية</span>
-            </button>
-        </div>
-    @endsection
-@endif
+        <button type="button"
+                onclick="window.print()"
+                title="طباعة التقرير"
+                aria-label="طباعة التقرير"
+                class="w-8 h-8 rounded-lg bg-primary hover:bg-primary-dark text-white flex items-center justify-center shadow-2xs transition border border-primary-dark cursor-pointer">
+            <i class="fa-solid fa-print text-gold text-sm"></i>
+        </button>
+    </div>
+@endsection

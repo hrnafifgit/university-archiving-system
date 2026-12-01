@@ -17,6 +17,7 @@ use App\Services\ReferenceCacheService;
 use App\Services\XlsxSpreadsheetService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class DecisionController extends Controller
 {
@@ -396,11 +397,11 @@ class DecisionController extends Controller
     public function contractorsReport(Request $request)
     {
         $user = AppUser::current($request);
-        $scopeUnitIds = ($user && !$user->isSuperAdmin() && !$user->isUniversityAdmin())
+        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
             ? $user->accessibleUnitIds()
             : null;
 
-        $faculties = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
+        $faculties = OrganizationalUnit::topBranch()
             ->where('is_active', true)
             ->when($scopeUnitIds !== null, function ($q) use ($scopeUnitIds) {
                 if (empty($scopeUnitIds)) {
@@ -424,14 +425,11 @@ class DecisionController extends Controller
         $query = clone $baseQuery;
 
         if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
-            $facultyId = $request->input('faculty_id');
-            $query->whereHas('employee.unitAssignments', function ($u) use ($facultyId) {
+            $facultyIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id'));
+            $query->whereHas('employee.unitAssignments', function ($u) use ($facultyIds) {
                 $u->where('is_primary_unit', true)
                     ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
-                    ->where(function ($match) use ($facultyId) {
-                        $match->where('organizational_unit_id', $facultyId)
-                            ->orWhereHas('organizationalUnit', fn ($p) => $p->where('parent_unit_id', $facultyId));
-                    });
+                    ->whereIn('organizational_unit_id', $facultyIds);
             });
         }
 
@@ -460,7 +458,7 @@ class DecisionController extends Controller
 
         if ($request->filled('search')) {
             $s = trim((string) $request->input('search'));
-            $op = \Illuminate\Support\Facades\DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $op = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
             $query->where(function ($q) use ($s, $op) {
                 $q->where('contract_number', $op, ArabicSearchService::likePattern($s))
                     ->orWhereHas('employee', fn ($eq) => $eq->search($s, false));
@@ -563,7 +561,7 @@ class DecisionController extends Controller
             $totalsRow = [
                 'الإجمالي',
                 '',
-                'عدد العقود: ' . $contracts->count(),
+                'عدد العقود: '.$contracts->count(),
                 '',
                 '',
                 '',
@@ -603,21 +601,5 @@ class DecisionController extends Controller
         if ($user && ! $user->canAccessEmployee($employee)) {
             abort(403, $message);
         }
-    }
-
-    private function nextAnnualNumberForYear(int $year): int
-    {
-        $numbers = EmployeeDecision::where('decision_year', $year)
-            ->whereNotNull('annual_number')
-            ->pluck('annual_number');
-
-        $max = 0;
-        foreach ($numbers as $num) {
-            if (preg_match('/^\d+$/', trim((string) $num))) {
-                $max = max($max, (int) $num);
-            }
-        }
-
-        return $max + 1;
     }
 }

@@ -360,10 +360,12 @@ class SchemaUiParityTest extends TestCase
             'entity_id' => $doc->document_id,
         ]);
 
-        // فحص واجهة المستخدمين (تصفية الحالة + البحث) وسجل التدقيق (جدول الفروقات) والتنقل العالمي
+        // فحص واجهة المستخدمين (تصفية الحالة + البحث) وروابط أدوات النظام في الهيدر الفرعي وسجل التدقيق والتنقل العالمي
         $this->get(route('users.index', ['status' => 'active']))
             ->assertStatus(200)
-            ->assertSee('الحسابات النشطة');
+            ->assertSee('الحسابات النشطة')
+            ->assertSee(route('maintenance.system.index'))
+            ->assertSee(route('developer.api_docs'));
 
         $this->get(route('audit_logs.index'))
             ->assertStatus(200)
@@ -373,8 +375,7 @@ class SchemaUiParityTest extends TestCase
 
         $this->get(route('dashboard'))
             ->assertStatus(200)
-            ->assertSee(route('maintenance.system.index'))
-            ->assertSee(route('developer.api_docs'))
+            ->assertSee(route('users.index'))
             ->assertSee(route('account.show'));
     }
 }

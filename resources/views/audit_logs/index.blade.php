@@ -2,59 +2,79 @@
 
 @section('title', 'جامعة إب - سجل التدقيق والرقابة الأمنية')
 
-@section('content')
-<div class="flex-1 flex flex-col gap-2 lg:min-h-0 pb-2 lg:pb-0">
+@php
+    $activeAuditFilterCount = collect(['action_code', 'entity_name'])
+        ->filter(fn ($k) => request()->filled($k))
+        ->count();
+    $hasAnyAuditFilter = $activeAuditFilterCount > 0 || request()->filled('search');
+@endphp
 
-    {{-- 1. شريط التصفية المباشرة --}}
-    <div class="bg-white border border-slate-200 rounded-lg p-2 px-3 shadow-xs shrink-0 select-none">
-        <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2">
-            <form id="audit-filter-form" method="GET" action="{{ route('audit_logs.index') }}" class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 flex-1 min-w-0">
-                <div class="relative w-full sm:flex-1 sm:min-w-[200px] md:max-w-xs">
-                    <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                        placeholder="بحث بالرمز، الكيان، IP، المستخدم..."
-                        class="w-full text-xs pr-8 pl-3 py-1.5 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary focus:bg-white">
-                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                </div>
+@section('subnav_actions')
+    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
+        <form id="audit-filter-form" method="GET" action="{{ route('audit_logs.index') }}" class="m-0 flex items-center gap-1 flex-1 min-w-[180px] sm:flex-initial sm:min-w-0">
+            <div class="relative flex-1 min-w-[120px] sm:flex-none sm:w-48 xl:w-52">
+                <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                    placeholder="بحث بالرمز، الكيان، IP..."
+                    class="w-full text-xs pr-2.5 pl-8 py-1 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary focus:bg-white font-medium">
+                <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+            </div>
 
-                <div class="grid grid-cols-2 sm:flex items-center gap-2">
-                    <select name="action_code" onchange="this.form.requestSubmit()" class="w-full sm:w-auto text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
-                        <option value="">جميع العمليات</option>
-                        @foreach($actionCodes as $code)
-                            <option value="{{ $code }}" {{ request('action_code') == $code ? 'selected' : '' }}>
-                                {{ \App\Models\AuditLog::actionLabelFor($code) }}
-                            </option>
-                        @endforeach
-                    </select>
-
-                    <select name="entity_name" onchange="this.form.requestSubmit()" class="w-full sm:w-auto text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
-                        <option value="">جميع الكيانات والوثائق</option>
-                        @foreach($entityNames as $entity)
-                            <option value="{{ $entity }}" {{ request('entity_name') == $entity ? 'selected' : '' }}>
-                                {{ \App\Models\AuditLog::entityLabelFor($entity) }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                @if(request()->anyFilled(['search', 'action_code', 'entity_name']))
-                    <a href="{{ route('audit_logs.index') }}" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-md border border-slate-300 transition-colors text-center" title="إعادة الضبط">
-                        <i class="fa-solid fa-rotate-left"></i>
-                    </a>
+            <button type="button"
+                    onclick="document.getElementById('audit-adv-filters')?.classList.toggle('hidden')"
+                    class="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 {{ $activeAuditFilterCount > 0 ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' }}"
+                    title="تصفية حسب العملية أو الكيان">
+                <i class="fa-solid fa-sliders text-[10.5px]"></i>
+                <span>تصفية</span>
+                @if($activeAuditFilterCount > 0)
+                    <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-[10px]">{{ $activeAuditFilterCount }}</span>
                 @endif
-            </form>
+            </button>
 
-            <div class="text-xs text-slate-600 font-mono shrink-0 flex items-center justify-between md:justify-end gap-1.5">
-                <span class="md:hidden text-slate-500 font-sans font-bold">السجلات المعروضة:</span>
-                <span class="flex items-center gap-1.5">
-                    <i class="fa-solid fa-shield-halved text-gold"></i>
-                    <span><strong id="audit-loaded-count" class="text-primary">{{ min($logs->perPage(), $logs->total()) }}</strong> / <strong class="text-slate-900">{{ $logs->total() }}</strong></span>
-                </span>
+            @if($hasAnyAuditFilter)
+                <a href="{{ route('audit_logs.index') }}" class="px-1.5 py-1 bg-white hover:bg-slate-100 text-slate-600 text-xs font-bold rounded-md border border-slate-300 transition shrink-0" title="إعادة الضبط">
+                    <i class="fa-solid fa-rotate-left text-[10.5px]"></i>
+                </a>
+            @endif
+        </form>
+
+        <span class="inline-flex items-center gap-1 bg-primary/5 border border-primary/20 text-slate-800 font-bold px-2 py-1 rounded-md font-mono text-[11px] whitespace-nowrap shrink-0" title="السجلات المعروضة من الإجمالي">
+            <i class="fa-solid fa-shield-halved text-gold text-[10px]"></i>
+            <strong id="audit-loaded-count" class="text-primary">{{ min($logs->perPage(), $logs->total()) }}</strong>/<strong class="text-slate-600">{{ $logs->total() }}</strong>
+        </span>
+    </div>
+@endsection
+
+@section('content')
+<div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
+
+    {{-- سجلات التدقيق (بطاقات للهاتف + جدول مكتبي للديسكتوب) --}}
+    <div class="flex-1 bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden flex flex-col lg:min-h-0">
+        {{-- لوحة التصفية المتقدمة القابلة للطي --}}
+        <div id="audit-adv-filters" class="{{ $activeAuditFilterCount > 0 ? '' : 'hidden ' }}px-3 py-2 border-b border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs shrink-0">
+            <div class="min-w-0">
+                <label class="block text-[10.5px] font-bold text-slate-500 mb-1">نوع العملية</label>
+                <select name="action_code" form="audit-filter-form" onchange="this.form.requestSubmit()" class="w-full text-xs py-1 px-2 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+                    <option value="">جميع العمليات</option>
+                    @foreach($actionCodes as $code)
+                        <option value="{{ $code }}" {{ request('action_code') == $code ? 'selected' : '' }}>
+                            {{ \App\Models\AuditLog::actionLabelFor($code) }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div class="min-w-0">
+                <label class="block text-[10.5px] font-bold text-slate-500 mb-1">الكيان / الوثيقة</label>
+                <select name="entity_name" form="audit-filter-form" onchange="this.form.requestSubmit()" class="w-full text-xs py-1 px-2 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+                    <option value="">جميع الكيانات والوثائق</option>
+                    @foreach($entityNames as $entity)
+                        <option value="{{ $entity }}" {{ request('entity_name') == $entity ? 'selected' : '' }}>
+                            {{ \App\Models\AuditLog::entityLabelFor($entity) }}
+                        </option>
+                    @endforeach
+                </select>
             </div>
         </div>
-    </div>
-
-    {{-- 2. سجلات التدقيق (بطاقات للهاتف + جدول مكتبي للديسكتوب) --}}
-    <div class="flex-1 bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden flex flex-col lg:min-h-0">
         <div id="audit-logs-mobile-list" class="md:hidden divide-y divide-slate-200">
             @include('audit_logs._mobile_cards', ['logs' => $logs])
         </div>

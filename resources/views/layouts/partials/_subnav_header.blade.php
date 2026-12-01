@@ -6,10 +6,10 @@
     $subnavTitle = 'لوحة التحكم';
     $subnavIcon = 'fa-chart-pie';
 
-    $canEmployees = (!$isSelf && ($isAdmin || in_array('employees.view', $perms))) || in_array('employees.view', $directPerms ?? []);
-    $canDecisions = (!$isSelf && ($isAdmin || in_array('decisions.view', $perms))) || in_array('decisions.view', $directPerms ?? []);
-    $canReports   = (!$isSelf && ($isAdmin || in_array('reports.view', $perms))) || in_array('reports.view', $directPerms ?? []);
-    $canArchive   = (!$isSelf && ($isAdmin || in_array('archive.view', $perms))) || in_array('archive.view', $directPerms ?? []);
+    $canEmployees = $canViewEmployeesNav ?? false;
+    $canDecisions = $canViewDecisionsNav ?? false;
+    $canReports   = $canViewReportsNav ?? false;
+    $canArchive   = $canViewArchiveNav ?? false;
 
     if ($isEmployeesNavActive && $canEmployees) {
         $subnavTitle = 'الكادر';
@@ -82,12 +82,6 @@
         ];
         if ($isAdmin || in_array('decisions.export', $perms) || in_array('reports.view', $perms)) {
             $subnavItems[] = [
-                'label' => 'القرارات',
-                'icon' => 'fa-gavel',
-                'url' => route('reports.decisions'),
-                'active' => request()->routeIs('reports.decisions'),
-            ];
-            $subnavItems[] = [
                 'label' => 'المتعاقدون',
                 'icon' => 'fa-file-signature',
                 'url' => route('reports.contractors'),
@@ -103,7 +97,7 @@
             'url' => route('archive.index'),
             'active' => request()->routeIs('archive.index'),
         ];
-        if ($isAdmin || in_array('archive.compliance', $perms) || in_array('audit_logs.view', $perms)) {
+        if ($isAdmin || in_array('archive.view', $perms, true) || in_array('reports.view', $perms, true) || in_array('audit_logs.view', $perms, true)) {
             $subnavItems[] = [
                 'label' => 'اكتمال الأرشيف',
                 'icon' => 'fa-list-check',
@@ -163,7 +157,7 @@
         $subnavTitle = 'إعدادات الحساب والأمان';
         $subnavIcon = 'fa-shield-halved';
     } elseif (request()->routeIs('dashboard')) {
-        $subnavTitle = $isSelf ? 'بوابة الكادر الذاتية' : 'لوحة المؤشرات الرئيسية';
+        $subnavTitle = ($isSelf && ! ($canViewDashboard ?? false)) ? 'بوابة الكادر الذاتية' : 'لوحة المؤشرات الرئيسية';
         $subnavIcon = 'fa-chart-pie';
     }
 
@@ -181,30 +175,31 @@
     ];
 @endphp
 
-<div id="system-subnav-header" class="bg-white border-b border-slate-200 px-3 sm:px-4 shrink-0 select-none print:hidden">
-    <div class="min-h-12 py-1 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar min-w-0">
-            <span class="inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-700 shrink-0 pl-2.5 border-l border-slate-200">
+@if(!empty($subnavItems))
+<div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 sm:px-4 shrink-0 select-none print:hidden">
+    <div class="min-h-12 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+        <div class="flex items-center gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar min-w-0 max-w-full">
+            <span class="inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-700 shrink-0 pl-2 sm:pl-2.5 border-l border-slate-200">
                 <i class="fa-solid {{ $subnavIcon }} text-primary text-sm"></i>
-                <span>{{ $subnavTitle }}</span>
+                <span class="whitespace-nowrap">{{ $subnavTitle }}</span>
             </span>
 
-            @if(!empty($subnavItems))
-                <nav class="flex items-center gap-1.5" aria-label="التنقل الفرعي">
-                    @foreach($subnavItems as $item)
-                        <a href="{{ $item['url'] }}"
-                           class="px-2.5 py-1 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[54px] {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
-                            <i class="fa-solid {{ $item['icon'] }} text-sm {{ $item['active'] ? 'text-gold' : 'text-slate-500' }}"></i>
-                            <span class="text-[10px] leading-tight">{{ $item['label'] }}</span>
-                        </a>
-                    @endforeach
-                </nav>
-            @endif
+            <nav class="flex items-center gap-1 sm:gap-1.5" aria-label="التنقل الفرعي">
+                @foreach($subnavItems as $item)
+                    <a href="{{ $item['url'] }}"
+                       class="px-2 sm:px-2.5 py-1 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] sm:min-w-[54px] {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
+                        <i class="fa-solid {{ $item['icon'] }} text-sm {{ $item['active'] ? 'text-gold' : 'text-slate-500' }}"></i>
+                        <span class="text-[10px] leading-tight">{{ $item['label'] }}</span>
+                    </a>
+                @endforeach
+            </nav>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
-            @yield('subnav_actions')
-        </div>
+        @hasSection('subnav_actions')
+            <div class="flex flex-wrap items-center justify-end gap-1.5 grow max-w-full min-w-0">
+                @yield('subnav_actions')
+            </div>
+        @endif
     </div>
 
     @if($isMatricesActive)
@@ -219,3 +214,4 @@
         </div>
     @endif
 </div>
+@endif

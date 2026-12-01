@@ -176,7 +176,7 @@ class GlobalSearchController extends Controller
                         'id' => $u->organizational_unit_id,
                         'title' => $u->unit_name_ar,
                         'subtitle' => ($u->unit_code ? $u->unit_code.' • ' : '').($u->parent?->unit_name_ar ?? 'الهيكل التنظيمي'),
-                        'badge' => (string) $u->unit_type,
+                        'badge' => $u->unit_type_name,
                         'url' => $targetUrl,
                     ];
                 })

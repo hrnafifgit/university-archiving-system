@@ -7,7 +7,7 @@
     $canManageSystemAlerts = $alertUser && ($alertUser->isSuperAdmin() || $alertUser->hasPermission('users.view|audit_logs.view'));
 @endphp
 
-<div class="relative shrink-0" id="header-alerts-wrapper"
+<div class="relative z-[9950] shrink-0" id="header-alerts-wrapper" style="z-index: 9960;"
      data-csrf="{{ csrf_token() }}"
      data-scan-url="{{ route('alerts.scan') }}"
      data-dismiss-url="{{ route('alerts.dismiss') }}"
@@ -26,7 +26,8 @@
 
     {{-- نافذة/نموذج التنبيهات العائمة داخل حدود الشاشة --}}
     <div id="header-alerts-popover"
-         class="hidden fixed bottom-14 inset-x-2 sm:inset-x-auto sm:absolute sm:bottom-full sm:top-auto sm:right-0 sm:left-auto sm:mb-1.5 sm:w-80 max-w-[calc(100vw-1rem)] bg-white border border-slate-200 rounded-lg shadow-xl z-[80] overflow-hidden text-xs">
+         style="z-index: 9970;"
+         class="hidden fixed bottom-2 right-[70px] left-2 sm:inset-x-auto sm:absolute sm:bottom-full sm:top-auto sm:right-0 sm:left-auto sm:mb-1.5 sm:w-80 max-w-[calc(100vw-1rem)] bg-white border border-slate-200 rounded-lg shadow-xl z-[9960] overflow-hidden text-xs">
         <div class="bg-slate-50 text-slate-800 px-3.5 py-2.5 flex items-center justify-between border-b border-slate-200">
             <div class="flex items-center gap-2">
                 <i class="fa-regular fa-bell text-primary text-xs"></i>

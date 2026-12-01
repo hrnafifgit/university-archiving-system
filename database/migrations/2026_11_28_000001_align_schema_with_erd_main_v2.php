@@ -11,23 +11,23 @@ return new class extends Migration
     {
         // 1. كادر: إضافة العنوان والبريد الإلكتروني
         Schema::table('employees', function (Blueprint $table) {
-            if (!Schema::hasColumn('employees', 'address')) {
+            if (! Schema::hasColumn('employees', 'address')) {
                 $table->string('address', 255)->nullable()->after('phone_number');
             }
-            if (!Schema::hasColumn('employees', 'email')) {
+            if (! Schema::hasColumn('employees', 'email')) {
                 $table->string('email', 180)->nullable()->after('address');
             }
         });
 
         // 2. القرار الإداري: الرقم السنوي، السنة، البيان + تحويل العلاقة مع الكادر إلى M:N (يشمل)
         Schema::table('employee_decisions', function (Blueprint $table) {
-            if (!Schema::hasColumn('employee_decisions', 'annual_number')) {
+            if (! Schema::hasColumn('employee_decisions', 'annual_number')) {
                 $table->string('annual_number', 60)->nullable()->after('decision_number');
             }
-            if (!Schema::hasColumn('employee_decisions', 'decision_year')) {
+            if (! Schema::hasColumn('employee_decisions', 'decision_year')) {
                 $table->smallInteger('decision_year')->nullable()->after('annual_number');
             }
-            if (!Schema::hasColumn('employee_decisions', 'statement')) {
+            if (! Schema::hasColumn('employee_decisions', 'statement')) {
                 $table->text('statement')->nullable()->after('notes');
             }
         });
@@ -36,7 +36,7 @@ return new class extends Migration
             DB::statement('ALTER TABLE employee_decisions ALTER COLUMN employee_id DROP NOT NULL;');
         }
 
-        if (!Schema::hasTable('employee_decision_members')) {
+        if (! Schema::hasTable('employee_decision_members')) {
             Schema::create('employee_decision_members', function (Blueprint $table) {
                 $table->uuid('employee_id');
                 $table->uuid('decision_id');
@@ -46,17 +46,27 @@ return new class extends Migration
                 $table->foreign('decision_id')->references('decision_id')->on('employee_decisions')->cascadeOnDelete();
             });
 
-            DB::statement("
-                INSERT INTO employee_decision_members (employee_id, decision_id)
-                SELECT employee_id, decision_id
-                FROM employee_decisions
-                WHERE employee_id IS NOT NULL
-                ON CONFLICT DO NOTHING;
-            ");
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('
+                    INSERT INTO employee_decision_members (employee_id, decision_id)
+                    SELECT employee_id, decision_id
+                    FROM employee_decisions
+                    WHERE employee_id IS NOT NULL
+                    ON CONFLICT DO NOTHING;
+                ');
+            } else {
+                DB::table('employee_decision_members')->insertOrIgnore(
+                    DB::table('employee_decisions')
+                        ->whereNotNull('employee_id')
+                        ->get(['employee_id', 'decision_id'])
+                        ->map(fn ($r) => ['employee_id' => $r->employee_id, 'decision_id' => $r->decision_id])
+                        ->all()
+                );
+            }
         }
 
         // 3. الدرجة الوظيفية: فصلها عن السجل الوظيفي العام وقصرها على الإداري بعلاقة تاريخية (ينال_درجة M:N)
-        if (!Schema::hasTable('administrative_grade_histories')) {
+        if (! Schema::hasTable('administrative_grade_histories')) {
             Schema::create('administrative_grade_histories', function (Blueprint $table) {
                 $table->uuid('admin_grade_history_id')->primary()->default(DB::raw('gen_random_uuid()'));
                 $table->uuid('employee_id');
@@ -71,26 +81,28 @@ return new class extends Migration
                 $table->foreign('job_grade_id')->references('job_grade_id')->on('job_grades')->restrictOnDelete();
             });
 
-            DB::statement('CREATE INDEX ix_admin_grade_hist_emp ON administrative_grade_histories(employee_id, start_date DESC);');
-            DB::statement('CREATE UNIQUE INDEX uq_current_admin_grade ON administrative_grade_histories(employee_id) WHERE is_current = TRUE AND end_date IS NULL;');
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('CREATE INDEX ix_admin_grade_hist_emp ON administrative_grade_histories(employee_id, start_date DESC);');
+                DB::statement('CREATE UNIQUE INDEX uq_current_admin_grade ON administrative_grade_histories(employee_id) WHERE is_current = TRUE AND end_date IS NULL;');
 
-            // ترحيل الدرجات الوظيفية الحالية من السجل الوظيفي للإداريين مع الحفاظ على قيد السجل الحالي الواحد
-            DB::statement("
-                INSERT INTO administrative_grade_histories (employee_id, job_grade_id, start_date, end_date, is_current, created_at, updated_at)
-                SELECT
-                    er.employee_id,
-                    er.job_grade_id,
-                    er.start_date,
-                    er.end_date,
-                    (er.is_primary AND er.end_date IS NULL),
-                    er.created_at,
-                    er.updated_at
-                FROM employment_records er
-                INNER JOIN administrative_staff adm ON adm.employee_id = er.employee_id
-                WHERE er.job_grade_id IS NOT NULL
-                ORDER BY er.start_date DESC
-                ON CONFLICT DO NOTHING;
-            ");
+                // ترحيل الدرجات الوظيفية الحالية من السجل الوظيفي للإداريين مع الحفاظ على قيد السجل الحالي الواحد
+                DB::statement('
+                    INSERT INTO administrative_grade_histories (employee_id, job_grade_id, start_date, end_date, is_current, created_at, updated_at)
+                    SELECT
+                        er.employee_id,
+                        er.job_grade_id,
+                        er.start_date,
+                        er.end_date,
+                        (er.is_primary AND er.end_date IS NULL),
+                        er.created_at,
+                        er.updated_at
+                    FROM employment_records er
+                    INNER JOIN administrative_staff adm ON adm.employee_id = er.employee_id
+                    WHERE er.job_grade_id IS NOT NULL
+                    ORDER BY er.start_date DESC
+                    ON CONFLICT DO NOTHING;
+                ');
+            }
         }
 
         if (DB::getDriverName() === 'pgsql') {
@@ -169,10 +181,10 @@ return new class extends Migration
 
         // 4. المؤهل العلمي: نمط الدراسة + قرار الإيفاد (بقرار_إيفاد N:1)
         Schema::table('employee_qualifications', function (Blueprint $table) {
-            if (!Schema::hasColumn('employee_qualifications', 'study_mode')) {
+            if (! Schema::hasColumn('employee_qualifications', 'study_mode')) {
                 $table->string('study_mode', 30)->nullable()->after('grade_or_gpa'); // internal, external
             }
-            if (!Schema::hasColumn('employee_qualifications', 'dispatch_decision_id')) {
+            if (! Schema::hasColumn('employee_qualifications', 'dispatch_decision_id')) {
                 $table->uuid('dispatch_decision_id')->nullable()->after('study_mode');
                 $table->foreign('dispatch_decision_id')
                     ->references('decision_id')
@@ -183,7 +195,7 @@ return new class extends Migration
 
         // 5. مستخدم النظام: مجال البيانات (all, self, academic, administrative, dispatched, legal)
         Schema::table('app_users', function (Blueprint $table) {
-            if (!Schema::hasColumn('app_users', 'data_domain')) {
+            if (! Schema::hasColumn('app_users', 'data_domain')) {
                 $table->string('data_domain', 30)->default('all')->after('scope_unit_id');
             }
         });
@@ -227,7 +239,7 @@ return new class extends Migration
             }
         });
 
-        if (!Schema::hasColumn('employment_records', 'job_grade_id')) {
+        if (! Schema::hasColumn('employment_records', 'job_grade_id')) {
             Schema::table('employment_records', function (Blueprint $table) {
                 $table->uuid('job_grade_id')->nullable()->after('job_title_id');
                 $table->foreign('job_grade_id')->references('job_grade_id')->on('job_grades')->nullOnDelete();

@@ -2,8 +2,8 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\AppUser;
 use App\Models\ApiToken;
+use App\Models\AppUser;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,22 +19,23 @@ class EnsureApiBearerToken
     {
         $raw = $this->extractToken($request);
 
-        if (!$raw) {
+        if (! $raw) {
             return response()->json([
                 'success' => false,
                 'message' => 'مطلوب رمز تفويض Bearer. أرسل Authorization: Bearer <token>',
             ], 401);
         }
 
-        $hash = hash('sha256', $raw);
-        $apiToken = ApiToken::where('token_hash', $hash)
+        $hmacHash = hash_hmac('sha256', $raw, (string) config('app.key'));
+        $legacyHash = hash('sha256', $raw);
+        $apiToken = ApiToken::whereIn('token_hash', [$hmacHash, $legacyHash])
             ->where(function ($q) {
                 $q->whereNull('expires_at')
-                  ->orWhere('expires_at', '>', now());
+                    ->orWhere('expires_at', '>', now());
             })
             ->first();
 
-        if (!$apiToken) {
+        if (! $apiToken) {
             return response()->json([
                 'success' => false,
                 'message' => 'الرمز غير صالح أو منتهي الصلاحية.',
@@ -46,7 +47,7 @@ class EnsureApiBearerToken
             ->where('is_active', true)
             ->first();
 
-        if (!$user) {
+        if (! $user) {
             return response()->json([
                 'success' => false,
                 'message' => 'الحساب المرتبط بهذا الرمز معطّل أو محذوف.',
@@ -68,6 +69,11 @@ class EnsureApiBearerToken
         $request->attributes->set('api_abilities', $abilities);
 
         return $next($request);
+    }
+
+    public function terminate(Request $request, Response $response): void
+    {
+        $this->setPostgresAuditUser(null);
     }
 
     private function extractToken(Request $request): ?string

@@ -11,8 +11,7 @@ class AlertController extends Controller
 {
     public function __construct(
         private readonly OperationalAlertService $alertService
-    ) {
-    }
+    ) {}
 
     /**
      * تحديث وفحص التنبيهات التشغيلية فوراً
@@ -44,7 +43,7 @@ class AlertController extends Controller
         ]);
 
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             abort(403);
         }
 
@@ -63,7 +62,7 @@ class AlertController extends Controller
     public function reset(Request $request)
     {
         $user = AppUser::current($request);
-        if (!$user) {
+        if (! $user) {
             abort(403);
         }
 

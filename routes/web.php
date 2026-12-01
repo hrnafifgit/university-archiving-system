@@ -112,8 +112,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/change-requests/bulk-process', [ChangeRequestController::class, 'bulkProcess'])->middleware(EnsureHasPermission::class.':change_requests.approve')->name('change_requests.bulk_process');
     Route::post('/change-requests/{id}/process', [ChangeRequestController::class, 'process'])->whereUuid('id')->middleware(EnsureHasPermission::class.':change_requests.approve')->name('change_requests.process');
     Route::get('/change-requests/{id}/print', [ChangeRequestController::class, 'print'])->whereUuid('id')->middleware(EnsureHasPermission::class.':change_requests.view')->name('change_requests.print');
-    Route::post('/change-requests/submit', [ChangeRequestController::class, 'store'])->middleware(EnsureHasPermission::class.':change_requests.create')->name('change_requests.submit');
-    Route::get('/change-requests/list', [ChangeRequestController::class, 'index'])->middleware(EnsureHasPermission::class.':change_requests.view')->name('change-requests.index');
 
     // مركز التقارير وبيان الحالة والمصفوفات الإحصائية
     Route::get('/reports', [ReportController::class, 'index'])->middleware(EnsureHasPermission::class.':reports.view')->name('reports.index');
@@ -127,6 +125,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     Route::middleware([EnsureHasPermission::class.':master_data.create'])->group(function () {
         Route::post('/master-data/units', [MasterDataController::class, 'storeUnit'])->name('master_data.units.store');
+        Route::post('/master-data/unit-types', [MasterDataController::class, 'storeUnitType'])->name('master_data.unit_types.store');
         Route::post('/master-data/ranks', [MasterDataController::class, 'storeRank'])->name('master_data.ranks.store');
         Route::post('/master-data/doc-types', [MasterDataController::class, 'storeDocType'])->name('master_data.doctypes.store');
         Route::post('/master-data/grades', [MasterDataController::class, 'storeGrade'])->name('master_data.grades.store');
@@ -143,6 +142,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     Route::middleware([EnsureHasPermission::class.':master_data.update'])->group(function () {
         Route::put('/master-data/units/{id}', [MasterDataController::class, 'updateUnit'])->whereUuid('id')->name('master_data.units.update');
+        Route::put('/master-data/unit-types/{id}', [MasterDataController::class, 'updateUnitType'])->name('master_data.unit_types.update');
         Route::put('/master-data/ranks/{id}', [MasterDataController::class, 'updateRank'])->name('master_data.ranks.update');
         Route::put('/master-data/doc-types/{id}', [MasterDataController::class, 'updateDocType'])->name('master_data.doctypes.update');
         Route::put('/master-data/grades/{id}', [MasterDataController::class, 'updateGrade'])->name('master_data.grades.update');
@@ -159,6 +159,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     Route::middleware([EnsureHasPermission::class.':master_data.delete'])->group(function () {
         Route::delete('/master-data/units/{id}', [MasterDataController::class, 'destroyUnit'])->whereUuid('id')->name('master_data.units.destroy');
+        Route::delete('/master-data/unit-types/{id}', [MasterDataController::class, 'destroyUnitType'])->name('master_data.unit_types.destroy');
         Route::delete('/master-data/ranks/{id}', [MasterDataController::class, 'destroyRank'])->name('master_data.ranks.destroy');
         Route::delete('/master-data/doc-types/{id}', [MasterDataController::class, 'destroyDocType'])->name('master_data.doctypes.destroy');
         Route::delete('/master-data/grades/{id}', [MasterDataController::class, 'destroyGrade'])->name('master_data.grades.destroy');
@@ -201,6 +202,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     // إدارة الحسابات ومصفوفة الصلاحيات
     Route::get('/users', [UserController::class, 'index'])->middleware(EnsureHasPermission::class.':users.view|roles.view')->name('users.index');
     Route::get('/users/matrix-search', [UserController::class, 'matrixSearch'])->middleware(EnsureHasPermission::class.':users.view|roles.view')->name('users.matrix_search');
+    Route::get('/users/employees-search', [UserController::class, 'employeesSearch'])->middleware(EnsureHasPermission::class.':users.create|users.update')->name('users.employees_search');
     Route::post('/users', [UserController::class, 'store'])->middleware(EnsureHasPermission::class.':users.create')->name('users.store');
     Route::put('/users/{id}', [UserController::class, 'update'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.update');
     Route::post('/users/{id}/toggle', [UserController::class, 'toggleStatus'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.toggle');

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\ArabicSearchService;
+use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -32,11 +33,13 @@ class Employee extends Model
     protected $fillable = [
         'employee_number',
         'national_id',
+        'national_id_hash',
         'full_name_ar',
         'gender',
         'date_of_birth',
         'place_of_birth',
         'phone_number',
+        'phone_number_hash',
         'address',
         'email',
         'first_appointment_date',
@@ -47,6 +50,39 @@ class Employee extends Model
         'approval_status',
         'is_active_record',
     ];
+
+    protected $hidden = [
+        'national_id_hash',
+        'phone_number_hash',
+    ];
+
+    public function getNationalIdAttribute($value): ?string
+    {
+        return EncryptionAtRestService::decryptString($value, 'pii');
+    }
+
+    public function setNationalIdAttribute($value): void
+    {
+        $trimmed = $value !== null ? trim((string) $value) : null;
+        $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
+        $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
+        $this->attributes['national_id'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        $this->attributes['national_id_hash'] = EncryptionAtRestService::blindIndex($plain, 'pii');
+    }
+
+    public function getPhoneNumberAttribute($value): ?string
+    {
+        return EncryptionAtRestService::decryptString($value, 'pii');
+    }
+
+    public function setPhoneNumberAttribute($value): void
+    {
+        $trimmed = $value !== null ? trim((string) $value) : null;
+        $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
+        $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
+        $this->attributes['phone_number'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        $this->attributes['phone_number_hash'] = EncryptionAtRestService::blindIndex($plain, 'pii');
+    }
 
     protected $casts = [
         'date_of_birth' => 'date',
@@ -381,16 +417,14 @@ class Employee extends Model
 
             if (in_array('academic', $normalized, true)) {
                 $catQ->orWhere(function (Builder $aq) use ($retiredClause) {
-                    $aq->where('employees.is_active_record', true)
-                        ->whereNot($retiredClause)
+                    $aq->whereNot($retiredClause)
                         ->whereHas('academicStaff');
                 });
             }
 
             if (in_array('administrative', $normalized, true)) {
                 $catQ->orWhere(function (Builder $adq) use ($retiredClause) {
-                    $adq->where('employees.is_active_record', true)
-                        ->whereNot($retiredClause)
+                    $adq->whereNot($retiredClause)
                         ->where(function (Builder $sub) {
                             $sub->whereHas('administrativeStaff')
                                 ->orWhereHas('hourlyContractor');
@@ -486,10 +520,13 @@ class Employee extends Model
         return $query->where(function (Builder $sub) use ($raw, $includePhone) {
             ArabicSearchService::whereNormalizedMatch($sub, 'employees.full_name_ar', $raw, true, 'where');
             ArabicSearchService::whereIdentifierMatch($sub, 'employees.employee_number', $raw, 'or');
-            ArabicSearchService::whereIdentifierMatch($sub, 'employees.national_id', $raw, 'or');
 
-            if ($includePhone) {
-                ArabicSearchService::whereIdentifierMatch($sub, 'employees.phone_number', $raw, 'or');
+            $blindHash = EncryptionAtRestService::blindIndex($raw, 'pii');
+            if ($blindHash) {
+                $sub->orWhere('employees.national_id_hash', $blindHash);
+                if ($includePhone) {
+                    $sub->orWhere('employees.phone_number_hash', $blindHash);
+                }
             }
         });
     }

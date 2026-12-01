@@ -49,11 +49,11 @@ class AuditLogController extends Controller
                 $q->where('action_code', $op, $pattern)
                     ->orWhere('entity_name', $op, $pattern);
 
-                if (!empty($matchingActions)) {
+                if (! empty($matchingActions)) {
                     $q->orWhereIn('action_code', $matchingActions);
                 }
 
-                if (!empty($matchingEntities)) {
+                if (! empty($matchingEntities)) {
                     $q->orWhereIn('entity_name', $matchingEntities);
                 }
 

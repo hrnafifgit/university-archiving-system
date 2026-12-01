@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\DecisionType;
 use App\Models\Document;
 use App\Models\DocumentType;
+use App\Models\EmployeeDecision;
 use App\Services\BackupIntegrityService;
+use App\Services\EncryptionAtRestService;
 use App\Services\OperationalAlertService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -25,28 +27,28 @@ class AlertsAndBackupIntegrityTest extends TestCase
         $suffix = Str::upper(Str::random(5));
 
         $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'full_name_ar' => 'م. سامي ساعات أ ' . $suffix,
+            'full_name_ar' => 'م. سامي ساعات أ '.$suffix,
         ], 'hourly');
         $empA->hourlyContractor()->update([
             'contract_end_date' => now()->addDays(5)->toDateString(),
         ]);
 
         $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
-            'full_name_ar' => 'م. عادل ساعات ب ' . $suffix,
+            'full_name_ar' => 'م. عادل ساعات ب '.$suffix,
         ], 'hourly');
         $empB->hourlyContractor()->update([
             'contract_end_date' => now()->addDays(3)->toDateString(),
         ]);
 
         // قرار إداري سارٍ يقترب تاريخ انتهائه في وحدة الكلية أ
-        $decType = \App\Models\DecisionType::firstOrCreate(
+        $decType = DecisionType::firstOrCreate(
             ['type_code' => 'SABBATICAL_TEST'],
             ['type_name_ar' => 'تفرغ علمي', 'requires_end_date' => true, 'is_active' => true]
         );
-        $expiringDecision = \App\Models\EmployeeDecision::create([
+        $expiringDecision = EmployeeDecision::create([
             'employee_id' => $empA->employee_id,
             'decision_type_id' => $decType->decision_type_id,
-            'decision_number' => 'DEC-EXP-' . $suffix,
+            'decision_number' => 'DEC-EXP-'.$suffix,
             'issue_date' => now()->subMonths(6)->toDateString(),
             'effective_start_date' => now()->subMonths(6)->toDateString(),
             'effective_end_date' => now()->addDays(10)->toDateString(),
@@ -129,7 +131,7 @@ class AlertsAndBackupIntegrityTest extends TestCase
 
         $this->actingAsSuperAdmin();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'full_name_ar' => 'د. فحص السلامة ' . Str::random(4),
+            'full_name_ar' => 'د. فحص السلامة '.Str::random(4),
         ]);
         $docType = DocumentType::firstOrFail();
 
@@ -137,7 +139,7 @@ class AlertsAndBackupIntegrityTest extends TestCase
             'employee_id' => $emp->employee_id,
             'document_type_id' => $docType->document_type_id,
             'document_title' => 'وثيقة اختبار سلامة البصمة',
-            'auto_link_number' => 'INT-' . Str::random(5),
+            'auto_link_number' => 'INT-'.Str::random(5),
             'document_file' => $this->fakePdf('integrity_test.pdf'),
         ])->assertRedirect(route('archive.index'));
 
@@ -145,7 +147,7 @@ class AlertsAndBackupIntegrityTest extends TestCase
         $version = $doc->versions->firstOrFail();
 
         $createdBackupFilename = null;
-        $integrityReportPath = app(BackupIntegrityService::class)->backupDirectory() . DIRECTORY_SEPARATOR . 'last_integrity_report.json';
+        $integrityReportPath = app(BackupIntegrityService::class)->backupDirectory().DIRECTORY_SEPARATOR.'last_integrity_report.json';
         $hadIntegrityBefore = file_exists($integrityReportPath) ? file_get_contents($integrityReportPath) : null;
 
         try {
@@ -179,10 +181,18 @@ class AlertsAndBackupIntegrityTest extends TestCase
                 ->assertSessionHas('success');
 
             $backupPath = app(BackupIntegrityService::class)->resolveSafeBackupPath($createdBackupFilename);
-            $zip = new ZipArchive();
-            $this->assertTrue($zip->open($backupPath) === true);
-            $this->assertNotFalse($zip->getFromName('manifest.json'));
-            $zip->close();
+            $this->assertTrue(EncryptionAtRestService::isEncryptedFile($backupPath));
+            $tempZip = EncryptionAtRestService::decryptToTempFile($backupPath, 'backup');
+            try {
+                $zip = new ZipArchive;
+                $this->assertTrue($zip->open($tempZip) === true);
+                $this->assertNotFalse($zip->getFromName('manifest.json'));
+                $zip->close();
+            } finally {
+                if (file_exists($tempZip)) {
+                    @unlink($tempZip);
+                }
+            }
 
             $this->get(route('maintenance.backups.download', $createdBackupFilename))
                 ->assertStatus(200);

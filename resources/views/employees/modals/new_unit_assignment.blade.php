@@ -16,13 +16,10 @@
                 <label class="block text-[11px] font-bold text-slate-700 mb-1">الوحدة التنظيمية (الكلية / القسم / المركز) <span class="text-rose-600">*</span></label>
                 <select name="organizational_unit_id" id="unit_modal_org_id" required class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:bg-white focus:border-primary">
                     <option value="">-- اختر الوحدة التنظيمية --</option>
-                    @foreach($colleges as $col)
-                        <optgroup label="{{ $col->unit_name_ar }}">
-                            <option value="{{ $col->organizational_unit_id }}">{{ $col->unit_name_ar }} (عام)</option>
-                            @foreach($col->children as $dept)
-                                <option value="{{ $dept->organizational_unit_id }}">قسم: {{ $dept->unit_name_ar }}</option>
-                            @endforeach
-                        </optgroup>
+                    @foreach($unitHierarchyOptions ?? [] as $opt)
+                        <option value="{{ $opt['id'] }}" title="{{ $opt['full_path'] }}">
+                            {{ $opt['depth'] <= 2 ? $opt['name'].' (عام)' : $opt['indented_label'] }}
+                        </option>
                     @endforeach
                 </select>
             </div>

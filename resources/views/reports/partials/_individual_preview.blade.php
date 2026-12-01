@@ -182,6 +182,33 @@
 @endif
 
 <!-- مساحة المعاينة الحاوية القابلة للتمرير والقرص باللمس (مخفية افتراضياً على الهاتف حتى يضغط المستخدم ورقة A4، ودائمة الظهور في الطباعة والديسكتوب) -->
+<style>
+    @page { size: A4 portrait; margin: 5mm 7mm; }
+    @media print {
+        #a4-paper {
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            font-size: 10px !important;
+            line-height: 1.25 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+        #a4-paper > * + * {
+            margin-top: 4px !important;
+        }
+        #a4-paper td,
+        #a4-paper th {
+            padding: 1.5px 3px !important;
+            font-size: 9.5px !important;
+            line-height: 1.2 !important;
+        }
+    }
+</style>
 <div id="report-preview-container" class="allow-zoom {{ $employee ? 'hidden md:flex' : 'flex' }} print:!flex flex-1 overflow-auto p-2 justify-center items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
     @if(!$employee)
         <div class="bg-white p-6 text-center rounded border border-slate-300 my-auto text-xs shadow-md max-w-sm mx-auto">

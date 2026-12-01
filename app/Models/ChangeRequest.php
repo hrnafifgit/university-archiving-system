@@ -2,7 +2,11 @@
 
 namespace App\Models;
 
+use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
+use App\Services\WorkflowService;
+use App\Support\StaffConstants;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,9 +18,13 @@ class ChangeRequest extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'change_requests';
+
     protected $primaryKey = 'request_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -81,32 +89,32 @@ class ChangeRequest extends Model
 
     public function getCategoryLabelAttribute(): string
     {
-        return \App\Support\StaffConstants::changeRequestCategoryLabel($this->change_category);
+        return StaffConstants::changeRequestCategoryLabel($this->change_category);
     }
 
     public function getStatusLabelAttribute(): string
     {
-        return \App\Support\StaffConstants::changeRequestStatusLabel($this->status);
+        return StaffConstants::changeRequestStatusLabel($this->status);
     }
 
     public function getRequestTypeLabelAttribute(): string
     {
-        return \App\Support\StaffConstants::changeRequestTypeLabel($this->request_type);
+        return StaffConstants::changeRequestTypeLabel($this->request_type);
     }
 
     public function getCompetentAuthorityLabelAttribute(): string
     {
-        return \App\Support\StaffConstants::competentAuthorityLabel($this->competent_authority);
+        return StaffConstants::competentAuthorityLabel($this->competent_authority);
     }
 
     public function getRequestChannelLabelAttribute(): string
     {
-        return \App\Support\StaffConstants::requestChannelLabel($this->request_channel);
+        return StaffConstants::requestChannelLabel($this->request_channel);
     }
 
     public function getCurrentStageAttribute(): ?string
     {
-        return \App\Services\WorkflowService::currentStage($this);
+        return WorkflowService::currentStage($this);
     }
 
     public function getCurrentStageLabelAttribute(): string
@@ -116,7 +124,7 @@ class ChangeRequest extends Model
             return $this->status_label;
         }
 
-        return \App\Services\WorkflowService::levelLabel($stage, $this->competent_authority);
+        return WorkflowService::levelLabel($stage, $this->competent_authority);
     }
 
     /**
@@ -128,7 +136,8 @@ class ChangeRequest extends Model
 
         if ($this->request_type === 'document_attachment') {
             $docTitle = $requested['document_title'] ?? $requested['title'] ?? null;
-            return $docTitle ? 'إرفاق: ' . $docTitle : ($this->notes ?: 'إرفاق وثيقة جديدة');
+
+            return $docTitle ? 'إرفاق: '.$docTitle : ($this->notes ?: 'إرفاق وثيقة جديدة');
         }
 
         if ($this->request_type === 'accreditation') {
@@ -138,14 +147,16 @@ class ChangeRequest extends Model
         $changes = $this->formatted_changes;
         if (count($changes) === 1) {
             $first = $changes[0];
-            $val = mb_strlen($first['new']) > 35 ? mb_substr($first['new'], 0, 35) . '…' : $first['new'];
-            return $first['label'] . ': ' . $val;
+            $val = mb_strlen($first['new']) > 35 ? mb_substr($first['new'], 0, 35).'…' : $first['new'];
+
+            return $first['label'].': '.$val;
         }
 
         if (count($changes) > 1) {
             $labels = array_column(array_slice($changes, 0, 3), 'label');
             $extra = count($changes) - count($labels);
             $summary = implode('، ', $labels);
+
             return $extra > 0 ? "{$summary} (+{$extra})" : $summary;
         }
 
@@ -172,6 +183,14 @@ class ChangeRequest extends Model
         $strVal = trim((string) $val);
 
         switch ($field) {
+            case 'national_id':
+            case 'phone_number':
+                try {
+                    return (string) (EncryptionAtRestService::decryptString($strVal, 'pii') ?? $strVal);
+                } catch (\Throwable) {
+                    return '****';
+                }
+
             case 'gender':
                 return match (strtolower($strVal)) {
                     'male', 'm', 'ذكر' => 'ذكر',
@@ -201,67 +220,80 @@ class ChangeRequest extends Model
             case 'specialization_id':
                 $spec = ReferenceCacheService::specializations()->firstWhere('specialization_id', $strVal)
                     ?? Specialization::find($strVal);
+
                 return $spec?->specialization_name_ar ?: $strVal;
 
             case 'appointment_qual_level_id':
             case 'qualification_level_id':
                 $qual = ReferenceCacheService::qualificationLevels()->firstWhere('qualification_level_id', (int) $strVal)
                     ?? QualificationLevel::find($strVal);
+
                 return $qual?->level_name_ar ?: $strVal;
 
             case 'organizational_unit_id':
                 $unit = ReferenceCacheService::activeUnits()->firstWhere('organizational_unit_id', $strVal)
                     ?? OrganizationalUnit::find($strVal);
+
                 return $unit?->unit_name_ar ?: $strVal;
 
             case 'academic_rank_id':
                 $rank = ReferenceCacheService::academicRanks()->firstWhere('academic_rank_id', $strVal)
                     ?? AcademicRank::find($strVal);
+
                 return $rank?->rank_name_ar ?: $strVal;
 
             case 'employment_status_id':
                 $status = ReferenceCacheService::employmentStatuses()->firstWhere('employment_status_id', $strVal)
                     ?? EmploymentStatus::find($strVal);
+
                 return $status?->status_name_ar ?: $strVal;
 
             case 'job_position_id':
                 $pos = ReferenceCacheService::jobPositions()->firstWhere('job_position_id', $strVal)
                     ?? JobPosition::find($strVal);
+
                 return $pos?->position_name_ar ?: $strVal;
 
             case 'job_title_id':
                 $title = ReferenceCacheService::jobTitles()->firstWhere('job_title_id', $strVal)
                     ?? JobTitle::find($strVal);
+
                 return $title?->title_name_ar ?: $strVal;
 
             case 'job_grade_id':
                 $grade = ReferenceCacheService::jobGrades()->firstWhere('job_grade_id', $strVal)
                     ?? JobGrade::find($strVal);
+
                 return $grade ? ($grade->grade_name_ar ?: $grade->grade_code) : $strVal;
 
             case 'payroll_status_id':
                 $pStatus = ReferenceCacheService::payrollStatuses()->firstWhere('payroll_status_id', $strVal)
                     ?? PayrollStatus::find($strVal);
+
                 return $pStatus?->status_name_ar ?: $strVal;
 
             case 'university_id':
                 $univ = ReferenceCacheService::universities()->firstWhere('university_id', $strVal)
                     ?? University::find($strVal);
+
                 return $univ?->university_name_ar ?: $strVal;
 
             case 'country_id':
                 $country = ReferenceCacheService::countries()->firstWhere('country_id', (int) $strVal)
                     ?? Country::find($strVal);
+
                 return $country?->country_name_ar ?: $strVal;
 
             case 'document_type_id':
                 $docType = ReferenceCacheService::documentTypes()->firstWhere('document_type_id', $strVal)
                     ?? DocumentType::find($strVal);
+
                 return $docType?->type_name_ar ?: $strVal;
 
             case 'decision_type_id':
                 $decType = ReferenceCacheService::decisionTypes()->firstWhere('decision_type_id', $strVal)
                     ?? DecisionType::find($strVal);
+
                 return $decType?->type_name_ar ?: $strVal;
 
             default:
@@ -305,7 +337,7 @@ class ChangeRequest extends Model
         foreach ($requested as $key => $newVal) {
             $rows[] = [
                 'field' => (string) $key,
-                'label' => \App\Support\StaffConstants::fieldLabel((string) $key),
+                'label' => StaffConstants::fieldLabel((string) $key),
                 'old' => array_key_exists($key, $old) ? self::humanizeFieldValue((string) $key, $old[$key]) : '—',
                 'new' => self::humanizeFieldValue((string) $key, $newVal),
             ];
@@ -314,7 +346,7 @@ class ChangeRequest extends Model
         return $rows;
     }
 
-    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, ?AppUser $user): \Illuminate\Database\Eloquent\Builder
+    public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
         if (! $user) {
             return $query->whereRaw('1 = 0');

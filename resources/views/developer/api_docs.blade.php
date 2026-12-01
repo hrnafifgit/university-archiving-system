@@ -2,7 +2,6 @@
 
 @section('title', 'جامعة إب - مستكشف وتوثيق API v1 (OpenAPI 3.1)')
 
-@section('content')
 @php
     $endpoints = [];
     $tags = [];
@@ -20,39 +19,58 @@
     }
     $uniqueTags = array_keys($tags);
 @endphp
-<div class="flex-1 flex flex-col gap-2 pb-4 lg:min-h-0 overflow-y-auto">
 
-    {{-- شريط الإجراءات --}}
-    <div class="bg-white border border-slate-200 rounded-lg p-2 px-3 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-2 shrink-0 select-none">
-        <span class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-            <i class="fa-solid fa-code text-primary"></i>
-            <span>مستكشف وتوثيق واجهة التكامل البرمجي (REST API v1)</span>
-        </span>
+@section('subnav_actions')
+    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
+        <span class="sr-only">مستكشف وتوثيق واجهة التكامل البرمجي (REST API v1)</span>
 
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <div class="flex items-center gap-1 flex-1 min-w-[180px] sm:flex-initial sm:min-w-0">
+            <div class="relative flex-1 min-w-[120px] sm:flex-none sm:w-44 xl:w-48">
+                <input type="text"
+                       id="api-docs-search"
+                       oninput="filterApiEndpoints()"
+                       placeholder="بحث في المسارات..."
+                       class="w-full bg-slate-50 border border-slate-300 rounded-md pr-2.5 pl-8 py-1 text-xs focus:outline-none focus:border-primary focus:bg-white font-medium">
+                <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+            </div>
+
+            <button type="button" id="api-docs-filter-toggle"
+                    onclick="document.getElementById('api-docs-adv-filters')?.classList.toggle('hidden')"
+                    class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
+                    title="تصفية حسب التصنيف (Tag)">
+                <i class="fa-solid fa-sliders text-[10.5px]"></i>
+                <span>تصفية</span>
+                <span id="api-docs-filter-badge" class="hidden px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-[10px]">1</span>
+            </button>
+
+            <button type="button" id="api-docs-reset-btn"
+                    onclick="resetApiFilters()"
+                    class="hidden px-1.5 py-1 bg-white hover:bg-slate-100 text-slate-600 text-xs font-bold rounded-md border border-slate-300 transition shrink-0 cursor-pointer"
+                    title="إلغاء التصفية">
+                <i class="fa-solid fa-rotate-left text-[10.5px]"></i>
+            </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             <a href="{{ route('api.v1.openapi') }}" target="_blank"
-               class="px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-mono font-bold inline-flex items-center gap-1.5 transition">
-                <i class="fa-solid fa-file-code"></i> OpenAPI JSON
+               class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-mono font-bold inline-flex items-center gap-1 transition whitespace-nowrap">
+                <i class="fa-solid fa-file-code text-[11px]"></i> OpenAPI JSON
             </a>
             <a href="{{ route('account.show') }}"
-               class="px-3 py-1 rounded-md bg-primary hover:bg-primary-dark text-white font-bold transition inline-flex items-center gap-1.5">
-                <i class="fa-solid fa-key"></i> إصدار رمز
+               class="px-2.5 py-1 rounded-md bg-primary hover:bg-primary-dark text-white font-bold transition inline-flex items-center gap-1 whitespace-nowrap">
+                <i class="fa-solid fa-key text-[11px]"></i> إصدار رمز
             </a>
         </div>
     </div>
+@endsection
 
-    {{-- شريط البحث والتصفية --}}
-    <div class="bg-white border border-slate-200 rounded-lg p-2 px-3 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-2 shrink-0 text-xs select-none">
-        <div class="relative w-full md:w-64 shrink-0">
-            <input type="search"
-                   id="api-docs-search"
-                   oninput="filterApiEndpoints()"
-                   placeholder="بحث في المسارات..."
-                   class="w-full bg-slate-50 border border-slate-300 rounded-md pr-8 pl-3 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white">
-            <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-        </div>
+@section('content')
+<div class="flex-1 flex flex-col gap-2 pb-4 lg:min-h-0 overflow-y-auto">
 
-        <div class="flex flex-wrap items-center gap-1" id="api-docs-tags">
+    {{-- لوحة التصفية بالتصنيفات (Tags) القابلة للطي --}}
+    <div id="api-docs-adv-filters" class="hidden bg-white border border-slate-200 rounded-lg p-2 px-3 shadow-2xs shrink-0 text-xs select-none">
+        <div class="flex flex-wrap items-center gap-1.5" id="api-docs-tags">
+            <span class="text-[10.5px] font-bold text-slate-500 ml-1">التصنيف:</span>
             <button type="button" data-tag="all" onclick="selectApiTag('all', this)"
                     class="api-tag-btn px-2.5 py-1 rounded-md font-bold text-[11px] bg-primary text-white cursor-pointer transition">
                 الكل
@@ -136,7 +154,28 @@ function selectApiTag(tag, btn) {
         el.classList.toggle('border', !isActive);
         el.classList.toggle('border-slate-200', !isActive);
     });
+
+    const hasTag = tag !== 'all';
+    const toggleBtn = document.getElementById('api-docs-filter-toggle');
+    const badge = document.getElementById('api-docs-filter-badge');
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('bg-primary/10', hasTag);
+        toggleBtn.classList.toggle('border-primary/40', hasTag);
+        toggleBtn.classList.toggle('text-primary', hasTag);
+        toggleBtn.classList.toggle('bg-white', !hasTag);
+        toggleBtn.classList.toggle('border-slate-300', !hasTag);
+        toggleBtn.classList.toggle('text-slate-700', !hasTag);
+    }
+    if (badge) badge.classList.toggle('hidden', !hasTag);
+
     filterApiEndpoints();
+}
+
+function resetApiFilters() {
+    const search = document.getElementById('api-docs-search');
+    if (search) search.value = '';
+    const allBtn = document.querySelector('#api-docs-tags .api-tag-btn[data-tag="all"]');
+    selectApiTag('all', allBtn);
 }
 
 function filterApiEndpoints() {
@@ -153,6 +192,9 @@ function filterApiEndpoints() {
         card.classList.toggle('hidden', !show);
         if (show) visibleCount++;
     });
+
+    const resetBtn = document.getElementById('api-docs-reset-btn');
+    if (resetBtn) resetBtn.classList.toggle('hidden', q === '' && activeApiTag === 'all');
 
     const emptyBox = document.getElementById('api-docs-empty');
     if (emptyBox) emptyBox.classList.toggle('hidden', visibleCount > 0);

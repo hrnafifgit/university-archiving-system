@@ -1,101 +1,126 @@
-        <div class="flex-1 flex flex-col min-h-0 gap-1 pb-0 w-full max-w-full overflow-hidden">
+        @php
+            $customStaffPills = [
+                'all' => 'الكل',
+                'academic' => 'أكاديمي',
+                'administrative' => 'إداري',
+                'dual' => 'مزدوج',
+                'hourly' => 'متعاقد',
+            ];
+            $currentCustomStaff = (string) request('staff_type', 'all');
+            $activeCustomAdvCount = collect(['faculty_id', 'approval_status', 'contract_status'])
+                ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
+                ->count();
+            $hasCustomFilter = $activeCustomAdvCount > 0 || ($currentCustomStaff !== 'all' && $currentCustomStaff !== '');
+        @endphp
+        <div id="custom-builder-wrapper" class="flex-1 flex flex-col min-h-0 gap-1 pb-0 w-full max-w-full overflow-hidden">
             
             <!-- لوحة التحكم وتحديد الأعمدة المدمجة بهوية النظام (Print Hidden) -->
-            <form method="GET" action="{{ route('reports.index') }}" class="bg-white border border-slate-300 shadow-xs shrink-0 rounded-xs select-none print:hidden flex flex-col w-full max-w-full">
+            <form method="GET" action="{{ route('reports.index') }}" class="bg-white border border-slate-200 shadow-xs shrink-0 rounded-xs select-none print:hidden flex flex-col w-full max-w-full">
                 <input type="hidden" name="type" value="custom_builder">
+                <input type="hidden" name="staff_type" id="custom-staff-type-input" value="{{ $currentCustomStaff }}">
 
-                <!-- شريط الإجراءات والفلترة العلوي المدمج -->
-                <div class="p-1 px-2 sm:px-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 w-full max-w-full">
-                    <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
-                        <!-- اختيار الكلية / الجهة -->
-                        <div class="flex items-center gap-1.5 text-xs w-full sm:w-auto min-w-0">
-                            <label class="font-bold text-dark text-xs whitespace-nowrap shrink-0">الجهة / الكلية:</label>
-                            <select name="faculty_id" class="bg-white border border-slate-300 px-2 py-0.5 text-xs text-dark font-bold focus:outline-none focus:border-primary rounded-xs w-full sm:w-auto max-w-full truncate">
-                                <option value="all">-- كافة الكليات والمراكز (الكل) --</option>
-                                @foreach($faculties as $f)
-                                    <option value="{{ $f->organizational_unit_id }}" {{ request('faculty_id') == $f->organizational_unit_id ? 'selected' : '' }}>
-                                        {{ $f->unit_name_ar }}
-                                    </option>
-                                @endforeach
-                            </select>
+                <!-- شريط الإجراءات والفلترة العلوي المدمج (سطر واحد) -->
+                <div class="px-3 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 w-full max-w-full text-xs">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <div class="inline-flex flex-wrap items-center bg-slate-100/80 border border-slate-200 rounded-md p-0.5 gap-0.5">
+                            @foreach($customStaffPills as $stVal => $stLabel)
+                                <button type="button"
+                                        onclick="document.getElementById('custom-staff-type-input').value='{{ $stVal }}'; this.form.requestSubmit();"
+                                        class="px-2 py-0.5 rounded font-bold transition text-[11px] whitespace-nowrap cursor-pointer {{ $currentCustomStaff === $stVal ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-white' }}">
+                                    {{ $stLabel }}
+                                </button>
+                            @endforeach
                         </div>
 
-                        <!-- فئة الكادر -->
-                        <div class="flex items-center gap-1 text-xs w-full sm:w-auto min-w-0">
-                            <label class="font-bold text-dark text-xs whitespace-nowrap shrink-0">الفئة:</label>
-                            <select name="staff_type" class="bg-white border border-slate-300 px-2 py-0.5 text-xs text-dark font-bold focus:outline-none focus:border-primary rounded-xs">
-                                <option value="all">الكل</option>
-                                <option value="academic" {{ request('staff_type') === 'academic' ? 'selected' : '' }}>أكاديمي</option>
-                                <option value="administrative" {{ request('staff_type') === 'administrative' ? 'selected' : '' }}>إداري</option>
-                                <option value="dual" {{ request('staff_type') === 'dual' ? 'selected' : '' }}>مزدوج</option>
-                                <option value="hourly" {{ request('staff_type') === 'hourly' ? 'selected' : '' }}>متعاقد</option>
-                            </select>
-                        </div>
+                        <button type="button"
+                                onclick="document.getElementById('custom-adv-filters').classList.toggle('hidden')"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-bold cursor-pointer transition {{ $activeCustomAdvCount > 0 ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' }}">
+                            <i class="fa-solid fa-sliders text-[11px]"></i>
+                            <span>تصفية</span>
+                            @if($activeCustomAdvCount > 0)
+                                <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-[10px]">{{ $activeCustomAdvCount }}</span>
+                            @endif
+                        </button>
 
-                        <!-- حالة الاعتماد -->
-                        <div class="flex items-center gap-1 text-xs w-full sm:w-auto min-w-0">
-                            <label class="font-bold text-dark text-xs whitespace-nowrap shrink-0">الاعتماد:</label>
-                            <select name="approval_status" class="bg-white border border-slate-300 px-2 py-0.5 text-xs text-dark font-bold focus:outline-none focus:border-primary rounded-xs">
-                                <option value="all">الكل</option>
-                                <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد رسمياً</option>
-                                <option value="pending" {{ request('approval_status') === 'pending' ? 'selected' : '' }}>قيد انتظار الاعتماد</option>
-                                <option value="under_review" {{ request('approval_status') === 'under_review' ? 'selected' : '' }}>قيد المراجعة</option>
-                            </select>
-                        </div>
+                        <button type="button" onclick="toggleColumnsPanel()" id="btn-toggle-columns"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold cursor-pointer transition"
+                                title="طي أو إظهار لوحة اختيار الأعمدة">
+                            <i id="icon-toggle-columns" class="fa-solid fa-table-columns text-primary text-[11px]"></i>
+                            <span id="text-toggle-columns">الأعمدة</span>
+                            <span id="custom-selected-count-badge" class="bg-primary/10 text-primary font-mono px-1.5 py-0.2 rounded-full text-[10px]">{{ count($selectedColumns) }}</span>
+                        </button>
 
-                        <!-- حالة العقد -->
-                        <div class="flex items-center gap-1 text-xs w-full sm:w-auto min-w-0">
-                            <label class="font-bold text-dark text-xs whitespace-nowrap shrink-0">العقد:</label>
-                            <select name="contract_status" class="bg-white border border-slate-300 px-2 py-0.5 text-xs text-dark font-bold focus:outline-none focus:border-primary rounded-xs">
-                                <option value="all">الكل</option>
-                                <option value="active" {{ request('contract_status') === 'active' ? 'selected' : '' }}>سارٍ</option>
-                                <option value="expired" {{ request('contract_status') === 'expired' ? 'selected' : '' }}>منتهٍ</option>
-                                <option value="upcoming" {{ request('contract_status') === 'upcoming' ? 'selected' : '' }}>قادم</option>
-                            </select>
-                        </div>
-
-                        <!-- شارة إحصائية سريعة -->
-                        <span class="text-[11px] font-mono bg-primary-surface text-primary px-2 py-0.5 rounded border border-primary/20 font-bold shrink-0">
-                            النتائج: <strong class="text-dark">{{ count($customReportData) }}</strong> كادر | الأعمدة: <strong id="custom-selected-count-badge" class="text-gold">{{ count($selectedColumns) }}</strong>
-                        </span>
+                        @if($hasCustomFilter)
+                            <a href="{{ route('reports.index', ['type' => 'custom_builder']) }}" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-md border border-slate-300 font-bold" title="إعادة ضبط التصفية">
+                                <i class="fa-solid fa-rotate-left"></i>
+                            </a>
+                        @endif
                     </div>
 
-                    <!-- أزرار العمليات والتصدير والطباعة وطي لوحة الأعمدة -->
-                    <div class="flex flex-wrap items-center gap-1 text-xs w-full md:w-auto justify-end">
-                        <!-- زر قفل / طي وإظهار لوحة اختيار الأعمدة لتوفير المساحة -->
-                        <button type="button" onclick="toggleColumnsPanel()" id="btn-toggle-columns" 
-                                class="bg-white hover:bg-slate-100 text-slate-800 font-bold px-2 py-0.5 rounded text-[11px] border border-slate-300 transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                                title="طي أو إظهار لوحة اختيار الأعمدة لتوفير المساحة للشاشة والجدول">
-                            <i id="icon-toggle-columns" class="fa-solid fa-chevron-up text-primary text-[10px]"></i>
-                            <span id="text-toggle-columns">خيارات الأعمدة</span>
-                        </button>
-
-                        <button type="button" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = true); updateColumnsCount();" 
-                                class="bg-slate-100 hover:bg-slate-200 text-dark font-bold px-1.5 py-0.5 rounded text-[11px] border border-slate-300 transition cursor-pointer">
-                            تحديد الكل
-                        </button>
-                        <button type="button" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = false); updateColumnsCount();" 
-                                class="bg-slate-100 hover:bg-slate-200 text-dark font-bold px-1.5 py-0.5 rounded text-[11px] border border-slate-300 transition cursor-pointer">
-                            إلغاء التحديد
-                        </button>
-                        
-                        <button type="submit" 
-                                class="bg-primary hover:bg-primary-dark text-white font-bold px-2.5 py-0.5 rounded text-xs transition border border-primary-dark flex items-center gap-1 shadow-2xs cursor-pointer">
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="text-[11px] font-mono bg-slate-50 border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold">
+                            النتائج: <strong class="text-primary">{{ count($customReportData) }}</strong>
+                        </span>
+                        <button type="submit"
+                                class="bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1 rounded-md text-xs transition border border-primary-dark flex items-center gap-1 shadow-2xs cursor-pointer">
                             <i class="fa-solid fa-arrows-rotate text-gold text-[10px]"></i>
                             <span>توليد</span>
-                        </button>
-
-                        <button type="button" onclick="window.print()" 
-                                class="bg-gold hover:bg-gold-light text-slate-900 font-bold px-2 py-0.5 rounded text-xs transition border border-gold-light flex items-center gap-1 shadow-2xs cursor-pointer">
-                            <i class="fa-solid fa-print text-xs"></i>
-                            <span>طباعة</span>
                         </button>
                     </div>
                 </div>
 
-                <!-- شبكة اختيار الأعمدة الحديثة عالية الكثافة (قابلة للطي والإغلاق) -->
-                <div id="columns-selection-panel" class="transition-all duration-200 w-full max-w-full">
-                    <div class="p-2 bg-white w-full max-w-full">
+                <!-- لوحة الفلاتر المتقدمة القابلة للطي -->
+                <div id="custom-adv-filters" class="{{ $activeCustomAdvCount > 0 ? '' : 'hidden ' }}px-3 py-2 bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1">الجهة / الكلية</label>
+                        <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-dark font-medium focus:outline-none focus:border-primary rounded-md truncate">
+                            <option value="all">-- كافة الكليات والمراكز (الكل) --</option>
+                            @foreach($faculties as $f)
+                                <option value="{{ $f->organizational_unit_id }}" {{ request('faculty_id') == $f->organizational_unit_id ? 'selected' : '' }}>
+                                    {{ $f->unit_name_ar }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1">حالة الاعتماد</label>
+                        <select name="approval_status" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-dark font-medium focus:outline-none focus:border-primary rounded-md">
+                            <option value="all">الكل</option>
+                            <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد رسمياً</option>
+                            <option value="pending" {{ request('approval_status') === 'pending' ? 'selected' : '' }}>قيد انتظار الاعتماد</option>
+                            <option value="under_review" {{ request('approval_status') === 'under_review' ? 'selected' : '' }}>قيد المراجعة</option>
+                        </select>
+                    </div>
+
+                    <div class="min-w-0">
+                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1">حالة العقد</label>
+                        <select name="contract_status" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-dark font-medium focus:outline-none focus:border-primary rounded-md">
+                            <option value="all">الكل</option>
+                            <option value="active" {{ request('contract_status') === 'active' ? 'selected' : '' }}>سارٍ</option>
+                            <option value="expired" {{ request('contract_status') === 'expired' ? 'selected' : '' }}>منتهٍ</option>
+                            <option value="upcoming" {{ request('contract_status') === 'upcoming' ? 'selected' : '' }}>قادم</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- شبكة اختيار الأعمدة الحديثة عالية الكثافة (مطوية افتراضياً لتوفير المساحة) -->
+                <div id="columns-selection-panel" class="hidden transition-all duration-200 w-full max-w-full border-b border-slate-200">
+                    <div class="px-2 pt-1.5 pb-2 bg-white w-full max-w-full">
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-2 text-[11px]">
+                            <span class="text-slate-500 font-semibold">اختر الأعمدة المطلوب تضمينها في التقرير:</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = true); updateColumnsCount();" 
+                                        class="text-primary hover:underline font-bold cursor-pointer">
+                                    تحديد الكل
+                                </button>
+                                <span class="text-slate-300">|</span>
+                                <button type="button" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = false); updateColumnsCount();" 
+                                        class="text-slate-500 hover:text-dark hover:underline font-semibold cursor-pointer">
+                                    إلغاء التحديد
+                                </button>
+                            </div>
+                        </div>
                         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-1.5 text-xs w-full max-w-full">
                             @foreach($availableColumns as $cKey => $cLabel)
                                 <label class="flex items-center gap-1.5 p-1 px-1.5 rounded-xs border border-slate-200 hover:bg-primary-surface hover:border-primary/40 cursor-pointer transition select-none text-[11px] font-semibold text-slate-800 min-w-0 overflow-hidden">
@@ -123,50 +148,30 @@
                     const checked = document.querySelectorAll('.cb-col-check:checked').length;
                     const badge = document.getElementById('custom-selected-count-badge');
                     if (badge) badge.textContent = checked;
-
-                    const panel = document.getElementById('columns-selection-panel');
-                    const text = document.getElementById('text-toggle-columns');
-                    if (panel && panel.classList.contains('hidden') && text) {
-                        text.textContent = `إظهار الأعمدة (${checked})`;
-                    }
                 }
 
                 function toggleColumnsPanel() {
                     const panel = document.getElementById('columns-selection-panel');
-                    const icon = document.getElementById('icon-toggle-columns');
-                    const text = document.getElementById('text-toggle-columns');
                     const btn = document.getElementById('btn-toggle-columns');
                     if (!panel) return;
 
                     const isHidden = panel.classList.contains('hidden');
-                    if (isHidden) {
-                        panel.classList.remove('hidden');
-                        if (icon) icon.className = 'fa-solid fa-chevron-up text-primary text-[10px]';
-                        if (text) text.textContent = 'طي خيارات الأعمدة';
-                        if (btn) btn.className = 'bg-white hover:bg-slate-100 text-slate-800 font-bold px-2.5 py-0.5 rounded text-[11px] border border-slate-300 transition cursor-pointer flex items-center gap-1.5 shadow-2xs';
-                        localStorage.setItem('uas_custom_columns_collapsed', 'false');
-                    } else {
-                        panel.classList.add('hidden');
-                        if (icon) icon.className = 'fa-solid fa-chevron-down text-primary text-[10px]';
-                        const count = document.querySelectorAll('.cb-col-check:checked').length;
-                        if (text) text.textContent = `إظهار الأعمدة (${count})`;
-                        if (btn) btn.className = 'bg-primary-surface hover:bg-primary/10 text-primary font-bold px-2.5 py-0.5 rounded text-[11px] border border-primary/40 transition cursor-pointer flex items-center gap-1.5 shadow-2xs';
-                        localStorage.setItem('uas_custom_columns_collapsed', 'true');
+                    panel.classList.toggle('hidden', !isHidden);
+                    if (btn) {
+                        btn.classList.toggle('bg-primary/10', isHidden);
+                        btn.classList.toggle('border-primary/40', isHidden);
+                        btn.classList.toggle('text-primary', isHidden);
                     }
+                    localStorage.setItem('uas_custom_columns_collapsed', isHidden ? 'false' : 'true');
                 }
 
                 function restoreCustomColumnsState() {
-                    if (localStorage.getItem('uas_custom_columns_collapsed') === 'true') {
+                    if (localStorage.getItem('uas_custom_columns_collapsed') === 'false') {
                         const panel = document.getElementById('columns-selection-panel');
-                        const icon = document.getElementById('icon-toggle-columns');
-                        const text = document.getElementById('text-toggle-columns');
                         const btn = document.getElementById('btn-toggle-columns');
-                        if (panel) {
-                            panel.classList.add('hidden');
-                            if (icon) icon.className = 'fa-solid fa-chevron-down text-primary text-[10px]';
-                            const count = document.querySelectorAll('.cb-col-check:checked').length;
-                            if (text) text.textContent = `إظهار الأعمدة (${count})`;
-                            if (btn) btn.className = 'bg-primary-surface hover:bg-primary/10 text-primary font-bold px-2.5 py-0.5 rounded text-[11px] border border-primary/40 transition cursor-pointer flex items-center gap-1.5 shadow-2xs';
+                        if (panel) panel.classList.remove('hidden');
+                        if (btn) {
+                            btn.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
                         }
                     }
                 }

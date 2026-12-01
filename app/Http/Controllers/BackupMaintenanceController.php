@@ -4,14 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\AppUser;
 use App\Services\BackupIntegrityService;
+use App\Services\EncryptionAtRestService;
 use Illuminate\Http\Request;
 
 class BackupMaintenanceController extends Controller
 {
     public function __construct(
         private readonly BackupIntegrityService $backupService
-    ) {
-    }
+    ) {}
 
     public function index()
     {
@@ -36,6 +36,11 @@ class BackupMaintenanceController extends Controller
     public function download(string $filename)
     {
         $path = $this->backupService->resolveSafeBackupPath($filename);
+        if (EncryptionAtRestService::isEncryptedFile($path)) {
+            $tmpZip = EncryptionAtRestService::decryptToTempFile($path, 'backup');
+
+            return response()->download($tmpZip, basename($path))->deleteFileAfterSend(true);
+        }
 
         return response()->download($path, basename($path));
     }
@@ -66,10 +71,10 @@ class BackupMaintenanceController extends Controller
         $msg = "اكتمل فحص سلامة الأرشيف: {$report['healthy_count']} سليم من أصل {$report['total_versions']}";
         if ($report['issues_count'] > 0) {
             return redirect()->route('maintenance.backups.index')
-                ->with('error', $msg . " (تم رصد {$report['issues_count']} ملاحظة تحتاج للمراجعة).");
+                ->with('error', $msg." (تم رصد {$report['issues_count']} ملاحظة تحتاج للمراجعة).");
         }
 
         return redirect()->route('maintenance.backups.index')
-            ->with('success', $msg . ' دون أي أخطاء أو ملفات مفقودة.');
+            ->with('success', $msg.' دون أي أخطاء أو ملفات مفقودة.');
     }
 }

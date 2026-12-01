@@ -54,7 +54,7 @@ class DocumentStorageService
         $docTitle = $data['document_title'] ?? 'وثيقة رسمية مؤرشفة';
         $autoLink = $data['auto_link_number'] ?? ($data['document_number'] ?? null);
 
-        $file->storeAs($folder, $fileName, 'local');
+        EncryptionAtRestService::encryptUploadedFileToDisk($file, 'local', $storageKey, 'document');
 
         try {
             $document = DB::transaction(function () use ($employee, $docTypeId, $data, $docTitle, $autoLink, $storageKey, $file, $canonicalMime, $sha256) {
@@ -117,7 +117,7 @@ class DocumentStorageService
         $pStorageKey = $pFolder.'/'.$pFileName;
 
         $sha256 = self::computeUploadedChecksum($photo);
-        $photo->storeAs($pFolder, $pFileName, 'local');
+        EncryptionAtRestService::encryptUploadedFileToDisk($photo, 'local', $pStorageKey, 'document');
 
         try {
             return DB::transaction(function () use ($employee, $photoDocType, $pStorageKey, $photo, $canonicalMime, $sha256) {
@@ -169,7 +169,7 @@ class DocumentStorageService
         $storageKey = $folder.'/'.$fileName;
 
         $sha256 = self::computeUploadedChecksum($file);
-        $file->storeAs($folder, $fileName, 'local');
+        EncryptionAtRestService::encryptUploadedFileToDisk($file, 'local', $storageKey, 'document');
 
         try {
             return DB::transaction(function () use ($decision, $docType, $storageKey, $file, $canonicalMime, $sha256) {
@@ -229,7 +229,7 @@ class DocumentStorageService
                 $fileName = $uuid.'_v'.$nextVersionNum.'.'.$ext;
                 $storedKey = $folder.'/'.$fileName;
 
-                $file->storeAs($folder, $fileName, 'local');
+                EncryptionAtRestService::encryptUploadedFileToDisk($file, 'local', $storedKey, 'document');
 
                 return DocumentVersion::create([
                     'document_id' => $document->document_id,
@@ -400,6 +400,7 @@ class DocumentStorageService
         if (! is_dir($tmpDir)) {
             mkdir($tmpDir, 0775, true);
         }
+        EncryptionAtRestService::cleanupExpiredTempFiles();
 
         $zipPath = $tmpDir.DIRECTORY_SEPARATOR.'emp_zip_'.Str::uuid().'.zip';
         $zip = new ZipArchive;
@@ -408,7 +409,8 @@ class DocumentStorageService
         }
 
         foreach ($filesToPack as $item) {
-            $zip->addFile($item['physical'], $item['entry']);
+            $plainBytes = EncryptionAtRestService::decryptFileContents($item['physical'], 'document');
+            $zip->addFromString($item['entry'], $plainBytes);
         }
         $zip->addFromString('INDEX_MANIFEST.txt', implode("\r\n", $manifestLines)."\r\n");
         $zip->close();

@@ -2,7 +2,12 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Employee;
+use App\Models\QualificationLevel;
 use App\Rules\ValidFileSignature;
+use App\Services\CareerProgressionService;
+use App\Services\EncryptionAtRestService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreEmployeeRequest extends FormRequest
@@ -18,7 +23,17 @@ class StoreEmployeeRequest extends FormRequest
             // بيانات الكادر الأساسية (جدول employees المشترك)
             'full_name_ar' => 'required|string|max:250',
             'employee_number' => 'nullable|string|max:50|unique:employees,employee_number',
-            'national_id' => 'nullable|string|max:50|unique:employees,national_id',
+            'national_id' => [
+                'nullable',
+                'string',
+                'max:50',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    $hash = EncryptionAtRestService::blindIndex((string) $value, 'pii');
+                    if ($hash && Employee::where('national_id_hash', $hash)->exists()) {
+                        $fail('الرقم الوطني مسجل مسبقاً لكادر آخر.');
+                    }
+                },
+            ],
             'gender' => 'required|in:male,female,M,F,ذكر,أنثى',
             'phone_number' => 'nullable|string|max:40',
             'address' => 'nullable|string|max:255',
@@ -127,12 +142,12 @@ class StoreEmployeeRequest extends FormRequest
     {
         $validator->after(function ($validator) {
             $data = $this->all();
-            $careerService = app(\App\Services\CareerProgressionService::class);
+            $careerService = app(CareerProgressionService::class);
 
             // 1. التحقق من التوافق الزمني لتاريخ الميلاد مع تواريخ التعيين والبدء والانتهاء
             if (! empty($data['date_of_birth'])) {
                 try {
-                    $dob = \Carbon\Carbon::parse($data['date_of_birth']);
+                    $dob = Carbon::parse($data['date_of_birth']);
                     $minAge = 18;
 
                     $appointmentDates = [
@@ -146,7 +161,7 @@ class StoreEmployeeRequest extends FormRequest
 
                     foreach ($appointmentDates as $field => $label) {
                         if (! empty($data[$field])) {
-                            $appDate = \Carbon\Carbon::parse($data[$field]);
+                            $appDate = Carbon::parse($data[$field]);
                             if ($appDate->lte($dob)) {
                                 $validator->errors()->add($field, "{$label} ({$data[$field]}) لا يمكن أن يكون مساوياً أو سابقاً لتاريخ الميلاد ({$data['date_of_birth']}).");
                             } elseif ($dob->diffInYears($appDate) < $minAge) {
@@ -159,11 +174,11 @@ class StoreEmployeeRequest extends FormRequest
                     if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
                         foreach ($data['qualifications'] as $qIdx => $qual) {
                             if (! empty($qual['graduation_date'])) {
-                                $gradDate = \Carbon\Carbon::parse($qual['graduation_date']);
+                                $gradDate = Carbon::parse($qual['graduation_date']);
                                 if ($gradDate->lte($dob)) {
-                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", "تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.");
+                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", 'تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
                                 } elseif ($dob->diffInYears($gradDate) < 16) {
-                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", "العمر عند التخرج غير منطقي (أقل من 16 عاماً).");
+                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", 'العمر عند التخرج غير منطقي (أقل من 16 عاماً).');
                                 }
                             }
                         }
@@ -190,7 +205,7 @@ class StoreEmployeeRequest extends FormRequest
                     } elseif ($qualRows->isNotEmpty()) {
                         // البحث عن أعلى مستوى علمي بناءً على ترتيب المستوى
                         $levelIds = $qualRows->pluck('qualification_level_id')->unique()->all();
-                        $highestQualLevelId = \App\Models\QualificationLevel::whereIn('qualification_level_id', $levelIds)
+                        $highestQualLevelId = QualificationLevel::whereIn('qualification_level_id', $levelIds)
                             ->orderByDesc('level_order')
                             ->value('qualification_level_id');
                     }
@@ -215,8 +230,8 @@ class StoreEmployeeRequest extends FormRequest
                         $validator->errors()->add('appointment_qual_level_id', $compatError);
                     }
                 } elseif ($effectiveQualId) {
-                    $ql = \App\Models\QualificationLevel::find($effectiveQualId);
-                    if ($ql && (int) $ql->level_order < 6) {
+                    $ql = QualificationLevel::find($effectiveQualId);
+                    if ($ql && $careerService->isQualificationBelowBachelor($ql)) {
                         $validator->errors()->add('appointment_qual_level_id', "لا يمكن تسجيل كادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل المحدد: {$ql->level_name_ar}).");
                     }
                 }

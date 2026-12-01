@@ -12,7 +12,6 @@ use App\Services\ReferenceCacheService;
 use App\Services\ReportMatrixService;
 use App\Support\StaffConstants;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -32,8 +31,8 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
             'idx_employees_name_norm_trgm',
             'idx_employees_name_trgm',
             'idx_employees_number_trgm',
-            'idx_employees_national_id_trgm',
-            'idx_employees_phone_trgm',
+            'uq_employees_nat_id_hash',
+            'ix_employees_phone_hash',
             'idx_documents_title_norm_trgm',
             'idx_documents_autolink_trgm',
             'idx_decisions_num_trgm',
@@ -75,14 +74,14 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         $uniqueCode = Str::upper(Str::random(5));
 
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'full_name_ar'    => "أ.د. إِبرَاهِيم عَلي حَسَن الحَدَّاد {$uniqueCode}",
-            'employee_number' => '984512' . random_int(10, 99),
-            'national_id'     => '109080' . random_int(100, 999),
+            'full_name_ar' => "أ.د. إِبرَاهِيم عَلي حَسَن الحَدَّاد {$uniqueCode}",
+            'employee_number' => '984512'.random_int(10, 99),
+            'national_id' => '109080'.random_int(100, 999),
         ], 'academic');
 
         $other = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
-            'full_name_ar'    => "د. سَالم سَعِيد ب {$uniqueCode}",
-            'employee_number' => '112233' . random_int(10, 99),
+            'full_name_ar' => "د. سَالم سَعِيد ب {$uniqueCode}",
+            'employee_number' => '112233'.random_int(10, 99),
         ], 'administrative');
 
         DocumentStorageService::storeEmployeeDocument(
@@ -90,7 +89,7 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
             $this->fakePdf('cert.pdf'),
             [
                 'document_type_id' => $lookups['docType']->document_type_id,
-                'document_title'   => "شَهَادَة مَاجِستِير إِدَارة الأَعمَال — فَاطِمَة {$uniqueCode}",
+                'document_title' => "شَهَادَة مَاجِستِير إِدَارة الأَعمَال — فَاطِمَة {$uniqueCode}",
                 'auto_link_number' => "AUTO-7788-{$uniqueCode}",
             ]
         );
@@ -133,27 +132,27 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         // 4. بحث عبر REST API v1 بنفس التطبيع العربي وحماية محارف LIKE الخاصة (%, _)
         $rawToken = Str::random(64);
         ApiToken::create([
-            'user_id'    => $user->user_id,
+            'user_id' => $user->user_id,
             'token_hash' => hash('sha256', $rawToken),
             'token_name' => 'Search Test Token',
-            'abilities'  => 'read,write',
+            'abilities' => 'read,write',
         ]);
-        $headers = ['Authorization' => 'Bearer ' . $rawToken];
+        $headers = ['Authorization' => 'Bearer '.$rawToken];
 
         $this->withHeaders($headers)
-            ->getJson('/api/v1/employees/search?q=' . urlencode("ابراهيم الحداد {$uniqueCode}"))
+            ->getJson('/api/v1/employees/search?q='.urlencode("ابراهيم الحداد {$uniqueCode}"))
             ->assertStatus(200)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.employee_id', $emp->employee_id);
 
         $this->withHeaders($headers)
-            ->getJson('/api/v1/documents?search=' . urlencode("ادارة فاطمه {$uniqueCode}"))
+            ->getJson('/api/v1/documents?search='.urlencode("ادارة فاطمه {$uniqueCode}"))
             ->assertStatus(200)
             ->assertJsonCount(1, 'data');
 
         // محارف % و _ المهربة يجب ألا تُطابق كل الصفوف!
         $this->withHeaders($headers)
-            ->getJson('/api/v1/employees/search?q=' . urlencode('%%__'))
+            ->getJson('/api/v1/employees/search?q='.urlencode('%%__'))
             ->assertStatus(200)
             ->assertJsonCount(0, 'data');
     }
@@ -169,14 +168,14 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         // تعبئة الكاش المرجعي والتحقق من استخدامه
         $ranks1 = ReferenceCacheService::academicRanks();
         $units1 = ReferenceCacheService::orgChildrenMap();
-        $this->assertTrue(Cache::has('uas_ref_v' . $vBefore . '_academic_ranks_arr'));
+        $this->assertTrue(Cache::has('uas_ref_v'.$vBefore.'_academic_ranks_arr'));
         $this->assertArrayHasKey($org['facultyA']->organizational_unit_id, $units1);
 
         // تعديل عبر Eloquent يبطل إصدار كاش المراجع تلقائياً عبر Trait InvalidatesReferenceCache
         $newRank = AcademicRank::create([
-            'rank_code'    => 'TST_RNK_' . Str::upper(Str::random(4)),
-            'rank_name_ar' => 'رتبة بحثية اختبارية ' . Str::random(4),
-            'rank_order'   => 99,
+            'rank_code' => 'TST_RNK_'.Str::upper(Str::random(4)),
+            'rank_name_ar' => 'رتبة بحثية اختبارية '.Str::random(4),
+            'rank_order' => 99,
         ]);
 
         $vAfter = ReferenceCacheService::version();
@@ -189,10 +188,10 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         // إضافة وحدة جديدة يبطل خريطة الأطفال تلقائياً (فلا تبقى بيانات قديمة لنطاق المستخدم)
         $deptNew = OrganizationalUnit::create([
             'parent_unit_id' => $org['facultyA']->organizational_unit_id,
-            'unit_code'      => 'DEP_NEW_' . Str::upper(Str::random(4)),
-            'unit_name_ar'   => 'قسم الذكاء الاصطناعي الاختباري',
-            'unit_type'      => 'department',
-            'is_active'      => true,
+            'unit_code' => 'DEP_NEW_'.Str::upper(Str::random(4)),
+            'unit_name_ar' => 'قسم الذكاء الاصطناعي الاختباري',
+            'unit_type' => 'department',
+            'is_active' => true,
         ]);
         $units2 = ReferenceCacheService::orgChildrenMap();
         $this->assertContains($deptNew->organizational_unit_id, $units2[$org['facultyA']->organizational_unit_id] ?? []);
@@ -201,7 +200,7 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         $matrixService = app(ReportMatrixService::class);
         $statsV1 = (int) Cache::get('uas_stats_version', 1);
         $matrixService->getMatrixEh5(null);
-        $key = 'uas_v' . $statsV1 . '_matrix_eh5_' . md5(json_encode(null));
+        $key = 'uas_v'.$statsV1.'_matrix_eh5_'.md5(json_encode(null));
         $this->assertTrue(Cache::has($key));
 
         StaffConstants::clearStatsCache();
@@ -224,7 +223,7 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
             $this->assertGreaterThanOrEqual(1, $ranksSecond->count());
             $this->assertInstanceOf(AcademicRank::class, $ranksSecond->first());
             $this->assertSame($ranksFirst->pluck('academic_rank_id')->all(), $ranksSecond->pluck('academic_rank_id')->all());
-            $this->assertTrue(Cache::store('database')->has('uas_ref_v' . $v . '_academic_ranks_arr'));
+            $this->assertTrue(Cache::store('database')->has('uas_ref_v'.$v.'_academic_ranks_arr'));
 
             $units = ReferenceCacheService::activeUnits();
             $this->assertInstanceOf(OrganizationalUnit::class, $units->first());

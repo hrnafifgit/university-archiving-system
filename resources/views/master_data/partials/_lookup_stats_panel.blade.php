@@ -1,5 +1,10 @@
 @php
     $lookupStatsMap = [
+        'unit_types' => [
+            'title' => 'أنواع الوحدات التنظيمية',
+            'total' => ($unitTypes ?? collect())->count(),
+            'bars' => ($unitTypes ?? collect())->sortByDesc('organizational_units_count')->take(5)->map(fn ($ut) => ['label' => $ut->type_name_ar, 'value' => (int) ($ut->organizational_units_count ?? 0)])->values()->all(),
+        ],
         'ranks' => [
             'title' => 'الرتب الأكاديمية',
             'total' => $ranks->count(),

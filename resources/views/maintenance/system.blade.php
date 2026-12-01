@@ -2,51 +2,40 @@
 
 @section('title', 'جامعة إب - مراقبة صحة النظام')
 
+@section('subnav_actions')
+    <div class="flex flex-wrap items-center justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
+        <span class="sr-only">مراقب صحة النظام</span>
+        <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
+            @csrf
+            <input type="hidden" name="task" value="verify_archive">
+            <button type="submit" class="bg-white hover:bg-slate-50 text-slate-700 font-bold px-2.5 py-1 rounded-md border border-slate-300 inline-flex items-center gap-1 cursor-pointer transition whitespace-nowrap">
+                <i class="fa-solid fa-fingerprint text-primary text-[11px]"></i>
+                <span>فحص الأرشيف</span>
+            </button>
+        </form>
+
+        <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
+            @csrf
+            <input type="hidden" name="task" value="clear_cache">
+            <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer transition whitespace-nowrap">
+                <i class="fa-solid fa-broom text-[11px]"></i>
+                <span>تحديث الكاش</span>
+            </button>
+        </form>
+
+        <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
+            @csrf
+            <input type="hidden" name="task" value="alerts_scan">
+            <button type="submit" class="bg-primary hover:bg-primary-dark text-white font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer transition whitespace-nowrap">
+                <i class="fa-solid fa-bell text-[11px]"></i>
+                <span>فحص التنبيهات</span>
+            </button>
+        </form>
+    </div>
+@endsection
+
 @section('content')
 <div class="flex-1 flex flex-col gap-2.5 lg:min-h-0 overflow-y-auto pb-4">
-
-    {{-- شريط الإجراءات --}}
-    <div class="bg-white border border-slate-200 p-2 px-3 rounded-lg shadow-xs flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
-        <span class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-            <i class="fa-solid fa-heart-pulse text-primary"></i>
-            <span>مراقب صحة النظام</span>
-        </span>
-
-        <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
-            <a href="{{ route('maintenance.backups.index') }}"
-               class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-1 rounded-md border border-slate-300 inline-flex items-center gap-1.5 transition">
-                <i class="fa-solid fa-database text-primary"></i>
-                <span>النسخ الاحتياطي</span>
-            </a>
-
-            <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline">
-                @csrf
-                <input type="hidden" name="task" value="verify_archive">
-                <button type="submit" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-1 rounded-md border border-slate-300 inline-flex items-center gap-1.5 cursor-pointer transition">
-                    <i class="fa-solid fa-fingerprint text-primary"></i>
-                    <span>فحص الأرشيف</span>
-                </button>
-            </form>
-
-            <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline">
-                @csrf
-                <input type="hidden" name="task" value="clear_cache">
-                <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition">
-                    <i class="fa-solid fa-broom"></i>
-                    <span>تحديث الكاش</span>
-                </button>
-            </form>
-
-            <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline">
-                @csrf
-                <input type="hidden" name="task" value="alerts_scan">
-                <button type="submit" class="bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition">
-                    <i class="fa-solid fa-bell"></i>
-                    <span>فحص التنبيهات</span>
-                </button>
-            </form>
-        </div>
-    </div>
 
     {{-- مؤشرات الحالة --}}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs shrink-0">

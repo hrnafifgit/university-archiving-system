@@ -3,20 +3,28 @@
 namespace App\Models;
 
 use App\Models\Concerns\InvalidatesReferenceCache;
+use App\Services\ReferenceCacheService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class OrganizationalUnit extends Model
 {
     use HasFactory, HasUuids, InvalidatesReferenceCache;
 
     protected $table = 'organizational_units';
+
     protected $primaryKey = 'organizational_unit_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -24,15 +32,132 @@ class OrganizationalUnit extends Model
         'unit_code',
         'unit_name_ar',
         'unit_name_en',
+        'unit_type_id',
         'unit_type',
         'is_active',
         'created_at',
     ];
 
     protected $casts = [
+        'unit_type_id' => 'integer',
         'is_active' => 'boolean',
         'created_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (OrganizationalUnit $unit): void {
+            if (empty($unit->unit_type_id)) {
+                $fallbackCode = $unit->parent_unit_id ? 'department' : 'faculty';
+                $unit->unit_type_id = UnitType::ensureByCode($fallbackCode)->unit_type_id;
+            }
+
+            if ($unit->parent_unit_id === null && $unit->unit_type !== 'university') {
+                $rootId = static::rootUnitId();
+                if ($rootId !== null) {
+                    $unit->parent_unit_id = $rootId;
+                }
+            }
+        });
+    }
+
+    public function unitType(): BelongsTo
+    {
+        return $this->belongsTo(UnitType::class, 'unit_type_id', 'unit_type_id');
+    }
+
+    public function getUnitTypeAttribute(): ?string
+    {
+        if ($this->relationLoaded('unitType')) {
+            $rel = $this->getRelation('unitType');
+            if ($rel) {
+                return $rel->type_code;
+            }
+        }
+
+        return $this->unit_type_id
+            ? UnitType::codeForId((int) $this->unit_type_id)
+            : null;
+    }
+
+    public function setUnitTypeAttribute(?string $value): void
+    {
+        $code = strtolower(trim((string) $value));
+        if ($code !== '') {
+            $this->attributes['unit_type_id'] = UnitType::ensureByCode($code)->unit_type_id;
+        }
+    }
+
+    public function getUnitTypeNameAttribute(): string
+    {
+        if ($this->relationLoaded('unitType')) {
+            $rel = $this->getRelation('unitType');
+            if ($rel) {
+                return (string) $rel->type_name_ar;
+            }
+        }
+
+        if ($this->unit_type_id) {
+            $ut = ReferenceCacheService::unitTypes()->firstWhere('unit_type_id', (int) $this->unit_type_id);
+            if ($ut) {
+                return (string) $ut->type_name_ar;
+            }
+        }
+
+        return (string) ($this->unit_type ?? '—');
+    }
+
+    public function getIsTopBranchAttribute(): bool
+    {
+        if ($this->relationLoaded('unitType')) {
+            $rel = $this->getRelation('unitType');
+            if ($rel) {
+                return (bool) $rel->is_top_branch;
+            }
+        }
+
+        if ($this->unit_type_id) {
+            $ut = ReferenceCacheService::unitTypes()->firstWhere('unit_type_id', (int) $this->unit_type_id);
+            if ($ut) {
+                return (bool) $ut->is_top_branch;
+            }
+        }
+
+        return false;
+    }
+
+    public function scopeOfType(Builder $query, string|array $typeCodes): Builder
+    {
+        $codes = array_values(array_filter(array_map(fn ($c) => strtolower(trim((string) $c)), (array) $typeCodes)));
+        if (empty($codes)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        $ids = ReferenceCacheService::unitTypes()
+            ->filter(fn (UnitType $ut) => in_array(strtolower((string) $ut->type_code), $codes, true))
+            ->pluck('unit_type_id')
+            ->all();
+
+        if (! empty($ids)) {
+            return $query->whereIn($this->getTable().'.unit_type_id', $ids);
+        }
+
+        return $query->whereHas('unitType', fn (Builder $q) => $q->whereIn('type_code', $codes));
+    }
+
+    public function scopeTopBranch(Builder $query): Builder
+    {
+        $ids = ReferenceCacheService::unitTypes()
+            ->filter(fn (UnitType $ut) => (bool) $ut->is_top_branch)
+            ->pluck('unit_type_id')
+            ->all();
+
+        if (! empty($ids)) {
+            return $query->whereIn($this->getTable().'.unit_type_id', $ids);
+        }
+
+        return $query->whereHas('unitType', fn (Builder $q) => $q->where('is_top_branch', true));
+    }
 
     public function parent(): BelongsTo
     {
@@ -80,5 +205,164 @@ class OrganizationalUnit extends Model
         }
 
         return $allIds;
+    }
+
+    /**
+     * استرجاع الجذر الوحيد للشجرة التنظيمية (الجامعة).
+     */
+    public static function rootUnit(): ?self
+    {
+        return static::whereNull('parent_unit_id')->first();
+    }
+
+    /**
+     * استرجاع معرّف الجذر الوحيد للشجرة التنظيمية.
+     */
+    public static function rootUnitId(): ?string
+    {
+        return static::whereNull('parent_unit_id')->value('organizational_unit_id');
+    }
+
+    /**
+     * استرجاع سلسلة الوحدات الأعلى من الجذر وصولاً إلى الوحدة الحالية.
+     *
+     * @return Collection<int, OrganizationalUnit>
+     */
+    public function hierarchyChain(): Collection
+    {
+        $chain = collect();
+        $visited = [];
+        $current = $this;
+
+        while ($current !== null) {
+            if (in_array($current->organizational_unit_id, $visited, true)) {
+                break;
+            }
+            $visited[] = $current->organizational_unit_id;
+            $chain->prepend($current);
+            $current = $current->parent_unit_id
+                ? ($current->relationLoaded('parent') ? $current->parent : static::find($current->parent_unit_id))
+                : null;
+        }
+
+        return $chain->values();
+    }
+
+    /**
+     * حساب عمق الوحدة داخل الشجرة (الجذر = 1، المستوى التالي = 2، وهكذا).
+     */
+    public function depth(): int
+    {
+        return $this->hierarchyChain()->count();
+    }
+
+    /**
+     * المسار الهرمي الكامل للوحدة بدءاً من الجذر (مثلاً: جامعة إب / كلية العلوم / قسم علوم الحاسوب).
+     */
+    public function hierarchyPath(string $separator = ' / '): string
+    {
+        return $this->hierarchyChain()
+            ->pluck('unit_name_ar')
+            ->filter()
+            ->implode($separator);
+    }
+
+    /**
+     * جلب الشجرة التنظيمية كاملة مع العمق والمسار باستخدام استعلام تكراري في PostgreSQL.
+     *
+     * @return array<int, object>
+     */
+    public static function recursiveHierarchy(bool $onlyActive = false): array
+    {
+        $anchorFilter = $onlyActive ? 'AND u.is_active = true' : '';
+        $childFilter = $onlyActive ? 'WHERE u.is_active = true' : '';
+
+        return DB::select("
+            WITH RECURSIVE org_tree AS (
+                SELECT
+                    u.organizational_unit_id,
+                    u.parent_unit_id,
+                    u.unit_code,
+                    u.unit_name_ar,
+                    u.unit_type_id,
+                    COALESCE(ut.type_code, 'other')::text AS unit_type,
+                    COALESCE(ut.type_name_ar, '')::text AS unit_type_name_ar,
+                    COALESCE(ut.is_top_branch, false) AS is_top_branch,
+                    u.is_active,
+                    1 AS depth,
+                    u.unit_name_ar::text AS full_path
+                FROM organizational_units u
+                LEFT JOIN unit_types ut ON ut.unit_type_id = u.unit_type_id
+                WHERE u.parent_unit_id IS NULL {$anchorFilter}
+                UNION ALL
+                SELECT
+                    u.organizational_unit_id,
+                    u.parent_unit_id,
+                    u.unit_code,
+                    u.unit_name_ar,
+                    u.unit_type_id,
+                    COALESCE(ut.type_code, 'other')::text AS unit_type,
+                    COALESCE(ut.type_name_ar, '')::text AS unit_type_name_ar,
+                    COALESCE(ut.is_top_branch, false) AS is_top_branch,
+                    u.is_active,
+                    t.depth + 1 AS depth,
+                    (t.full_path || ' / ' || u.unit_name_ar)::text AS full_path
+                FROM organizational_units u
+                LEFT JOIN unit_types ut ON ut.unit_type_id = u.unit_type_id
+                INNER JOIN org_tree t ON u.parent_unit_id = t.organizational_unit_id
+                {$childFilter}
+            )
+            SELECT * FROM org_tree
+            ORDER BY depth ASC, full_path ASC
+        ");
+    }
+
+    /**
+     * بناء قائمة مسطحة مرتبة هرمياً (DFS) لخيارات الوحدات التنظيمية في القوائم المنسدلة.
+     *
+     * @param  array<int, string>|null  $allowedUnitIds
+     * @return array<int, array<string, mixed>>
+     */
+    public static function buildHierarchyOptions(?array $allowedUnitIds = null, bool $onlyActive = true, bool $includeRoot = false): array
+    {
+        $rows = static::recursiveHierarchy($onlyActive);
+        $childrenByParent = [];
+
+        foreach ($rows as $row) {
+            $parentKey = $row->parent_unit_id ?? '__ROOT__';
+            $childrenByParent[$parentKey][] = $row;
+        }
+
+        $options = [];
+        $walk = function (string $parentKey, ?string $rootBranchId) use (&$walk, &$options, $childrenByParent, $allowedUnitIds, $includeRoot): void {
+            foreach ($childrenByParent[$parentKey] ?? [] as $row) {
+                $id = $row->organizational_unit_id;
+                $depth = (int) $row->depth;
+                $branchId = $depth === 2 ? $id : $rootBranchId;
+
+                if (($depth > 1 || $includeRoot) && ($allowedUnitIds === null || in_array($id, $allowedUnitIds, true))) {
+                    $indent = str_repeat('— ', max(0, $depth - 2));
+                    $options[] = [
+                        'id' => $id,
+                        'name' => $row->unit_name_ar,
+                        'unit_type_id' => (int) $row->unit_type_id,
+                        'unit_type' => $row->unit_type,
+                        'unit_type_name_ar' => $row->unit_type_name_ar,
+                        'is_top_branch' => (bool) $row->is_top_branch,
+                        'depth' => $depth,
+                        'parent_id' => $row->parent_unit_id,
+                        'root_branch_id' => $branchId ?? $id,
+                        'full_path' => $row->full_path,
+                        'indented_label' => $indent.$row->unit_name_ar,
+                    ];
+                }
+
+                $walk($id, $branchId);
+            }
+        };
+
+        $walk('__ROOT__', null);
+
+        return $options;
     }
 }

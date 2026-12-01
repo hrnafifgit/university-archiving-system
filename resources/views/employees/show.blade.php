@@ -76,7 +76,7 @@
                         <i class="fa-solid fa-pen text-[10px] text-primary"></i> تعديل
                     </button>
                 @endif
-                @if($canManageChangeRequests)
+                @if($canManageChangeRequests && !$canManage)
                     <button type="button" onclick="openModal('modal-new-change-request')" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold px-3 py-1.5 rounded text-xs transition flex items-center gap-1.5 cursor-pointer">
                         <i class="fa-solid fa-code-pull-request text-[10px] text-gold"></i> طلب تعديل
                     </button>
@@ -91,7 +91,7 @@
                         <i class="fa-solid fa-print text-slate-400 text-[10px]"></i> بيان حالة
                     </a>
                 @endif
-                <a href="{{ $isSelf ? route('dashboard') : route('employees.index') }}" class="bg-white hover:bg-slate-50 text-slate-600 font-semibold px-3 py-1.5 rounded text-xs transition border border-slate-300 flex items-center gap-1.5">
+                <a href="{{ ($isSelf && ! ($authUser?->hasElevatedPermissions() ?? false)) ? route('dashboard') : route('employees.index') }}" class="bg-white hover:bg-slate-50 text-slate-600 font-semibold px-3 py-1.5 rounded text-xs transition border border-slate-300 flex items-center gap-1.5">
                     <i class="fa-solid fa-arrow-right text-[10px]"></i> رجوع
                 </a>
             </div>
@@ -588,7 +588,7 @@
             <section id="content-tab-change-requests" class="p-5 space-y-3 text-xs">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">سجل طلبات التعديل ({{ $employee->changeRequests->count() }})</h2>
-                    @if($canManageChangeRequests)
+                    @if($canManageChangeRequests && !$canManage)
                         <button type="button" onclick="openModal('modal-new-change-request')" class="font-bold text-xs text-primary hover:underline cursor-pointer">+ طلب تعديل</button>
                     @endif
                 </div>

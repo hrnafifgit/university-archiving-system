@@ -100,7 +100,8 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
         $this->assertTrue($empOther->decisions()->where('employee_decisions.decision_id', $decision->decision_id)->exists());
 
         // 3. مؤهل علمي بنمط الدراسة وقرار الإيفاد (بقرار_إيفاد N:1)
-        $ql = QualificationLevel::first() ?? QualificationLevel::create(['level_code' => 'PHD-V2', 'level_name_ar' => 'دكتوراه', 'level_order' => 1]);
+        $ql = QualificationLevel::whereIn('level_code', ['DOCTORATE', 'PHD'])->first()
+            ?? QualificationLevel::create(['level_code' => 'PHD-V2', 'level_name_ar' => 'دكتوراه', 'level_order' => 9]);
         $this->post(route('employees.qualifications.store', $empAdm->employee_id), [
             'qualification_level_id' => $ql->qualification_level_id,
             'degree_title' => 'ماجستير إدارة عامة',
@@ -135,7 +136,7 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
             'country_id' => $country->country_id,
             'is_active' => true,
         ]);
-        $ql2 = QualificationLevel::create(['level_code' => 'MSC-V2-'.Str::random(3), 'level_name_ar' => 'ماجستير V2', 'level_order' => 2]);
+        $ql2 = QualificationLevel::create(['level_code' => 'MSC-V2-'.Str::random(3), 'level_name_ar' => 'ماجستير V2', 'level_order' => 8]);
 
         $multiNum = 'MULTI-Q-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [

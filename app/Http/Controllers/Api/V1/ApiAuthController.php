@@ -25,9 +25,9 @@ class ApiAuthController extends Controller
     {
         $username = trim((string) $request->input('username', ''));
         $password = (string) $request->input('password', '');
-        $name     = mb_substr(trim((string) $request->input('token_name', 'API Token')), 0, 100) ?: 'API Token';
-        $ttlDays  = $request->has('expires_days') ? (int) $request->input('expires_days') : 90;
-        $ttlDays  = max(0, min($ttlDays, 3650));
+        $name = mb_substr(trim((string) $request->input('token_name', 'API Token')), 0, 100) ?: 'API Token';
+        $ttlDays = $request->has('expires_days') ? (int) $request->input('expires_days') : 90;
+        $ttlDays = max(0, min($ttlDays, 3650));
 
         if ($username === '' || $password === '') {
             return response()->json([
@@ -37,50 +37,55 @@ class ApiAuthController extends Controller
         }
 
         $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
-            ->where('username', $username)
+            ->whereRaw('LOWER(username) = LOWER(?)', [$username])
             ->where('is_active', true)
             ->first();
 
-        if (!$user || !password_verify($password, $user->password_hash)) {
+        if (! $user || ! AppUser::verifyPasswordHash($password, $user->password_hash)) {
             return response()->json([
                 'success' => false,
                 'message' => 'بيانات الاعتماد غير صحيحة.',
             ], 401);
         }
 
-        $requestedAbility = strtolower(trim((string) $request->input('abilities', '')));
-        $canWrite = $user->canIssueWriteToken();
-
-        if ($requestedAbility === 'read') {
-            $abilities = 'read';
-        } else {
-            $abilities = $canWrite ? 'read,write' : 'read';
+        $requestedAbility = strtolower(trim((string) $request->input('abilities', 'read')));
+        if ($requestedAbility === '') {
+            $requestedAbility = 'read';
+        }
+        if (! in_array($requestedAbility, ['read', 'read,write'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'قيمة الصلاحية abilities غير صالحة؛ القيم المسموحة هي read أو read,write فقط.',
+            ], 422);
         }
 
+        $canWrite = $user->canIssueWriteToken();
+        $abilities = ($requestedAbility === 'read,write' && $canWrite) ? 'read,write' : 'read';
+
         $rawToken = Str::random(64);
-        $hash     = hash('sha256', $rawToken);
+        $hash = hash_hmac('sha256', $rawToken, (string) config('app.key'));
 
         $apiToken = ApiToken::create([
-            'user_id'    => $user->user_id,
+            'user_id' => $user->user_id,
             'token_hash' => $hash,
             'token_name' => $name,
-            'abilities'  => $abilities,
+            'abilities' => $abilities,
             'expires_at' => $ttlDays > 0 ? now()->addDays($ttlDays) : null,
         ]);
 
         $request->attributes->set('auth_user', $user);
         AuditLogService::log('API_TOKEN_CREATED', 'api_tokens', $apiToken->token_id, null, [
             'token_name' => $name,
-            'abilities'  => $abilities,
+            'abilities' => $abilities,
         ]);
 
         return response()->json([
-            'success'    => true,
-            'message'    => 'تم إنشاء الرمز بنجاح.',
-            'token'      => $rawToken,
-            'token_id'   => $apiToken->token_id,
+            'success' => true,
+            'message' => 'تم إنشاء الرمز بنجاح.',
+            'token' => $rawToken,
+            'token_id' => $apiToken->token_id,
             'token_name' => $apiToken->token_name,
-            'abilities'  => $apiToken->abilities,
+            'abilities' => $apiToken->abilities,
             'expires_at' => $apiToken->expires_at?->toIso8601String(),
         ], 201);
     }
@@ -104,37 +109,48 @@ class ApiAuthController extends Controller
 
     public function listTokens(Request $request): JsonResponse
     {
-        $user   = AppUser::current($request);
+        $user = AppUser::current($request);
         $tokens = ApiToken::where('user_id', $user->user_id)
             ->orderByDesc('created_at')
             ->get(['token_id', 'token_name', 'abilities', 'expires_at', 'last_used_at', 'created_at']);
 
         return response()->json([
             'success' => true,
-            'data'    => $tokens->map(fn ($t) => [
-                'token_id'     => $t->token_id,
-                'token_name'   => $t->token_name,
-                'abilities'    => $t->abilities,
-                'expires_at'   => $t->expires_at?->toIso8601String(),
+            'data' => $tokens->map(fn ($t) => [
+                'token_id' => $t->token_id,
+                'token_name' => $t->token_name,
+                'abilities' => $t->abilities,
+                'expires_at' => $t->expires_at?->toIso8601String(),
                 'last_used_at' => $t->last_used_at?->toIso8601String(),
-                'created_at'   => $t->created_at?->toIso8601String(),
-                'is_expired'   => $t->isExpired(),
+                'created_at' => $t->created_at?->toIso8601String(),
+                'is_expired' => $t->isExpired(),
             ]),
         ]);
     }
 
     public function revokeTokenById(Request $request, string $tokenId): JsonResponse
     {
-        if (!Str::isUuid($tokenId)) {
+        if (! Str::isUuid($tokenId)) {
             return response()->json(['success' => false, 'message' => 'معرف الرمز غير صالح.'], 404);
         }
 
-        $user  = AppUser::current($request);
+        $currentToken = $request->attributes->get('api_token');
+        $abilities = (array) $request->attributes->get('api_abilities', []);
+        $isSelfRevoke = $currentToken instanceof ApiToken && (string) $currentToken->token_id === $tokenId;
+
+        if (! $isSelfRevoke && ! in_array('write', $abilities, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'رمز القراءة فقط لا يملك صلاحية إلغاء رموز أخرى.',
+            ], 403);
+        }
+
+        $user = AppUser::current($request);
         $token = ApiToken::where('token_id', $tokenId)
             ->where('user_id', $user->user_id)
             ->first();
 
-        if (!$token) {
+        if (! $token) {
             return response()->json(['success' => false, 'message' => 'الرمز غير موجود.'], 404);
         }
 
@@ -147,26 +163,26 @@ class ApiAuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        $user  = AppUser::current($request);
+        $user = AppUser::current($request);
         $token = $request->attributes->get('api_token');
 
         return response()->json([
             'success' => true,
-            'data'    => [
-                'user_id'          => $user->user_id,
-                'username'         => $user->username,
-                'display_name'     => $user->display_name,
-                'scope_level'      => $user->scope_level,
-                'scope_unit_id'       => $user->scope_unit_id,
-                'scope_unit_name'     => $user->scopeUnit?->unit_name_ar,
-                'data_domain'         => $user->data_domain ?? 'all',
+            'data' => [
+                'user_id' => $user->user_id,
+                'username' => $user->username,
+                'display_name' => $user->display_name,
+                'scope_level' => $user->scope_level,
+                'scope_unit_id' => $user->scope_unit_id,
+                'scope_unit_name' => $user->scopeUnit?->unit_name_ar,
+                'data_domain' => $user->data_domain ?? 'all',
                 'allowed_staff_types' => $user->effectiveStaffTypes(),
-                'staff_types_label'   => $user->staff_types_label,
-                'roles'            => $user->roles->pluck('role_code')->values(),
-                'permissions'      => $user->effectivePermissions(),
-                'employee_id'      => $user->employee_id,
-                'api_abilities'    => $token?->abilities,
-                'token_name'       => $token?->token_name,
+                'staff_types_label' => $user->staff_types_label,
+                'roles' => $user->roles->pluck('role_code')->values(),
+                'permissions' => $user->effectivePermissions(),
+                'employee_id' => $user->employee_id,
+                'api_abilities' => $token?->abilities,
+                'token_name' => $token?->token_name,
                 'token_expires_at' => $token?->expires_at?->toIso8601String(),
             ],
         ]);

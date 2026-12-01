@@ -19,8 +19,9 @@ class EnsureDesktopAuthenticated
     public function handle(Request $request, Closure $next): Response
     {
         $userId = Session::get('logged_user_id');
-        if (!$userId) {
+        if (! $userId) {
             $this->setPostgresAuditUser(null);
+
             return $this->unauthenticated($request, 'يجب تسجيل الدخول أولاً للوصول إلى نظام إدارة وأرشفة الكادر.');
         }
 
@@ -29,7 +30,7 @@ class EnsureDesktopAuthenticated
             ->where('is_active', true)
             ->first();
 
-        if (!$user) {
+        if (! $user) {
             $this->setPostgresAuditUser(null);
             Session::forget([
                 'logged_user_id',
@@ -46,6 +47,38 @@ class EnsureDesktopAuthenticated
             ]);
 
             return $this->unauthenticated($request, 'انتهت صلاحية الجلسة أو تم تعطيل الحساب.');
+        }
+
+        $sessionToken = Session::get('logged_session_token');
+        if ($user->enforcesSingleActiveSession()) {
+            $sessionTokenHash = $sessionToken ? hash('sha256', (string) $sessionToken) : '';
+            if ($user->active_session_id && ($sessionTokenHash === '' || ! hash_equals((string) $user->active_session_id, $sessionTokenHash))) {
+                $this->setPostgresAuditUser(null);
+                Session::forget([
+                    'logged_user_id',
+                    'logged_session_token',
+                    'logged_username',
+                    'logged_role_name',
+                    'logged_role_code',
+                    'logged_role_codes',
+                    'logged_is_super_admin',
+                    'logged_is_self',
+                    'logged_scope_level',
+                    'logged_scope_unit_id',
+                    'logged_employee_id',
+                    'logged_permissions',
+                ]);
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return $this->unauthenticated($request, 'تم تسجيل الدخول إلى هذا الحساب من جهاز أو متصفح آخر، فتم إنهاء هذه الجلسة تلقائياً.');
+            }
+
+            if (! $user->active_session_id) {
+                $newToken = bin2hex(random_bytes(32));
+                Session::put('logged_session_token', $newToken);
+                $user->forceFill(['active_session_id' => hash('sha256', $newToken)])->save();
+            }
         }
 
         $this->setPostgresAuditUser($user->user_id);

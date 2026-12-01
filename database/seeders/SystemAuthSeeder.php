@@ -143,12 +143,21 @@ class SystemAuthSeeder extends Seeder
         $existingAdmin = DB::table('app_users')->where('username', 'admin')->first();
 
         if (! $existingAdmin) {
+            $defaultPassword = trim((string) env('UAS_ADMIN_DEFAULT_PASSWORD', ''));
+            if ($defaultPassword === '') {
+                if (app()->isProduction()) {
+                    throw new \RuntimeException('يجب تعيين المتغير البيئي UAS_ADMIN_DEFAULT_PASSWORD بكلمة مرور قوية قبل تشغيل البذر في بيئة الإنتاج.');
+                }
+
+                $defaultPassword = 'admin123';
+            }
+
             $superUserId = Str::uuid()->toString();
             DB::table('app_users')->insert([
                 'user_id' => $superUserId,
                 'employee_id' => null,
                 'username' => 'admin',
-                'password_hash' => Hash::make('admin123'),
+                'password_hash' => Hash::make($defaultPassword),
                 'is_active' => true,
                 'scope_level' => 'system',
                 'scope_unit_id' => null,

@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Employee;
 use App\Rules\ValidFileSignature;
+use App\Services\EncryptionAtRestService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateEmployeeBasicRequest extends FormRequest
@@ -18,8 +21,18 @@ class UpdateEmployeeBasicRequest extends FormRequest
 
         return [
             'full_name_ar' => 'required|string|max:250',
-            'employee_number' => 'nullable|string|max:50|unique:employees,employee_number,' . $employeeId . ',employee_id',
-            'national_id' => 'nullable|string|max:50|unique:employees,national_id,' . $employeeId . ',employee_id',
+            'employee_number' => 'nullable|string|max:50|unique:employees,employee_number,'.$employeeId.',employee_id',
+            'national_id' => [
+                'nullable',
+                'string',
+                'max:50',
+                function (string $attribute, mixed $value, \Closure $fail) use ($employeeId) {
+                    $hash = EncryptionAtRestService::blindIndex((string) $value, 'pii');
+                    if ($hash && Employee::where('national_id_hash', $hash)->where('employee_id', '!=', $employeeId)->exists()) {
+                        $fail('الرقم الوطني مسجل مسبقاً لكادر آخر.');
+                    }
+                },
+            ],
             'gender' => 'required|in:male,female,M,F,ذكر,أنثى',
             'phone_number' => 'nullable|string|max:40',
             'address' => 'nullable|string|max:255',
@@ -43,8 +56,8 @@ class UpdateEmployeeBasicRequest extends FormRequest
 
             if ($dob && $appDate) {
                 try {
-                    $cDob = \Carbon\Carbon::parse($dob);
-                    $cApp = \Carbon\Carbon::parse($appDate);
+                    $cDob = Carbon::parse($dob);
+                    $cApp = Carbon::parse($appDate);
 
                     if ($cApp->lte($cDob)) {
                         $validator->errors()->add('first_appointment_date', "تاريخ التعيين الأول ({$appDate}) لا يمكن أن يكون مساوياً أو سابقاً لتاريخ الميلاد ({$dob}).");

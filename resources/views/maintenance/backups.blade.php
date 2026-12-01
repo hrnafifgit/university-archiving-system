@@ -2,44 +2,33 @@
 
 @section('title', 'جامعة إب - النسخ الاحتياطي وسلامة الأرشيف')
 
+@section('subnav_actions')
+    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
+        <span class="sr-only">النسخ الاحتياطي وسلامة الأرشيف</span>
+        <form method="POST" action="{{ route('maintenance.archive.verify') }}" class="inline m-0 shrink-0">
+            @csrf
+            <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer transition whitespace-nowrap">
+                <i class="fa-solid fa-fingerprint text-[11px]"></i>
+                <span>فحص السلامة</span>
+            </button>
+        </form>
+
+        <form method="POST" action="{{ route('maintenance.backups.store') }}" class="m-0 flex flex-wrap items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-md pr-2 pl-0.5 py-0.5 max-w-full">
+            @csrf
+            <label class="inline-flex items-center gap-1 font-bold text-slate-700 cursor-pointer whitespace-nowrap text-[11px]">
+                <input type="checkbox" name="include_archives" value="1" checked class="rounded border-slate-300 text-primary focus:ring-primary">
+                <span>تضمين الأرشيف</span>
+            </label>
+            <button type="submit" class="bg-primary hover:bg-primary-dark text-white font-bold px-2.5 py-1 rounded text-xs inline-flex items-center gap-1 cursor-pointer transition whitespace-nowrap">
+                <i class="fa-solid fa-cloud-arrow-down text-[11px]"></i>
+                <span>نسخ احتياطي</span>
+            </button>
+        </form>
+    </div>
+@endsection
+
 @section('content')
 <div class="flex-1 flex flex-col gap-2.5 lg:min-h-0 overflow-y-auto pb-4">
-
-    {{-- شريط الإجراءات --}}
-    <div class="bg-white border border-slate-200 p-2 px-3 rounded-lg shadow-xs flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
-        <span class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-            <i class="fa-solid fa-database text-primary"></i>
-            <span>النسخ الاحتياطي وسلامة الأرشيف</span>
-        </span>
-
-        <div class="flex flex-wrap items-center gap-1.5 shrink-0 text-xs">
-            <a href="{{ route('maintenance.system.index') }}"
-               class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-3 py-1 rounded-md inline-flex items-center gap-1.5 transition">
-                <i class="fa-solid fa-heart-pulse text-primary"></i>
-                <span>صحة النظام</span>
-            </a>
-
-            <form method="POST" action="{{ route('maintenance.archive.verify') }}" class="inline">
-                @csrf
-                <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition">
-                    <i class="fa-solid fa-fingerprint"></i>
-                    <span>فحص السلامة</span>
-                </button>
-            </form>
-
-            <form method="POST" action="{{ route('maintenance.backups.store') }}" class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-0.5">
-                @csrf
-                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
-                    <input type="checkbox" name="include_archives" value="1" checked class="rounded border-slate-300 text-primary focus:ring-primary">
-                    <span>تضمين الأرشيف</span>
-                </label>
-                <button type="submit" class="bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1 rounded text-xs inline-flex items-center gap-1.5 cursor-pointer transition">
-                    <i class="fa-solid fa-cloud-arrow-down"></i>
-                    <span>نسخ احتياطي</span>
-                </button>
-            </form>
-        </div>
-    </div>
 
     {{-- فحص سلامة الأرشيف --}}
     <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-3 shrink-0">

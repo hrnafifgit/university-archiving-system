@@ -6,8 +6,17 @@
     $perms = $authUser ? $authUser->effectivePermissions() : session('logged_permissions', []);
     $directPerms = $authUser ? $authUser->directPermissionCodes() : [];
     $loggedEmpId = $authUser?->employee_id ?? session('logged_employee_id');
-    $canViewDashboard = (! $isSelf && ($isAdmin || in_array('dashboard.view', $perms))) || in_array('dashboard.view', $directPerms);
-    $canUseGlobalSearch = ! $isSelf || $isAdmin || ! empty($directPerms);
+    $hasElevatedPerms = $authUser
+        ? $authUser->hasElevatedPermissions()
+        : (! $isSelf || count(array_diff($perms, \App\Support\StaffConstants::ROLE_DEFAULT_PERMISSIONS['EMPLOYEE_SELF'] ?? [])) > 0);
+    $canViewDashboard = $isAdmin || in_array('dashboard.view', $perms, true);
+    $canViewEmployeesNav = $isAdmin || ((! $isSelf || $hasElevatedPerms || in_array('employees.view', $directPerms, true)) && in_array('employees.view', $perms, true));
+    $canViewDecisionsNav = $isAdmin || in_array('decisions.view', $perms, true);
+    $canViewReportsNav = $isAdmin || in_array('reports.view', $perms, true);
+    $canViewArchiveNav = $isAdmin || ((! $isSelf || $hasElevatedPerms || in_array('archive.view', $directPerms, true)) && in_array('archive.view', $perms, true));
+    $canViewChangesNav = $isAdmin || in_array('change_requests.view', $perms, true) || in_array('change_requests.create', $perms, true) || in_array('change_requests.approve', $perms, true);
+    $canViewMasterNav = $isAdmin || in_array('master_data.view', $perms, true);
+    $canUseGlobalSearch = ! $isSelf || $isAdmin || $hasElevatedPerms || ! empty($directPerms);
     $isOwnProfileRoute = request()->routeIs('profile.self')
         || ($loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId);
     $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute;
@@ -158,14 +167,137 @@
             transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
         }
 
-        /* حالة طي القائمة الجانبية (Collapsed Mode - للديسكتوب فقط) */
+        /* حالة طي القائمة الجانبية (شريط جانبي نحيف ثابت على الهاتف + زر لإخفائه لأيقونة علوية، ووضع طي للديسكتوب) */
         .sidebar-short-label {
             display: none;
+        }
+        @media (max-width: 1023.98px) {
+            #system-sidebar-slot {
+                width: 64px;
+                min-width: 64px;
+                max-width: 64px;
+                transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1), min-width 0.2s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            #system-sidebar {
+                width: 64px !important;
+                min-width: 64px !important;
+                max-width: 64px !important;
+                border-left: 1.5px solid rgba(198, 154, 71, 0.55) !important;
+                transition: opacity 0.18s ease;
+            }
+            #system-sidebar > div:first-child {
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                height: auto !important;
+                padding: 0.45rem 0.2rem !important;
+                gap: 0.3rem !important;
+            }
+            #system-sidebar > div:first-child .sidebar-text,
+            #sidebar-search-box,
+            #system-sidebar-nav .sidebar-full-label {
+                display: none !important;
+            }
+            #system-sidebar-nav .sidebar-short-label {
+                display: block !important;
+            }
+            #sidebar-toggle-btn {
+                width: 2.25rem !important;
+                height: 1.25rem !important;
+                border: 1px solid #e2e8f0 !important;
+                background-color: #f8fafc !important;
+            }
+            #sidebar-toggle-icon {
+                transform: rotate(0deg);
+            }
+            #system-sidebar-nav {
+                padding: 0.375rem 2px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 2px !important;
+            }
+            #system-sidebar-nav > * {
+                margin-top: 0 !important;
+                margin-bottom: 0 !important;
+            }
+            #system-sidebar .sidebar-btn-wrapper {
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                flex-shrink: 0 !important;
+                padding: 0.38rem 0.1rem !important;
+                gap: 0.2rem !important;
+                text-align: center !important;
+                border-right-width: 2.5px !important;
+            }
+            #system-sidebar .sidebar-icon {
+                margin: 0 !important;
+                font-size: 15px !important;
+                width: auto !important;
+                line-height: 1 !important;
+            }
+            #system-sidebar-nav .sidebar-text:not(.sidebar-full-label) {
+                display: block !important;
+                font-size: 9px !important;
+                line-height: 1.2 !important;
+                font-weight: 700 !important;
+                text-align: center !important;
+                max-width: 100% !important;
+                overflow: hidden !important;
+                white-space: nowrap !important;
+                text-overflow: ellipsis !important;
+            }
+            #sidebar-bottom-bar {
+                padding: 0.375rem 0.2rem !important;
+            }
+            #sidebar-bottom-actions {
+                flex-direction: column !important;
+                align-items: center !important;
+                gap: 0.35rem !important;
+            }
+            body.mobile-sidebar-hidden #system-sidebar-slot {
+                width: 0 !important;
+                min-width: 0 !important;
+                max-width: 0 !important;
+                overflow: hidden !important;
+            }
+            body.mobile-sidebar-hidden #system-sidebar {
+                opacity: 0 !important;
+                pointer-events: none !important;
+            }
+            body.mobile-sidebar-hidden #mobile-sidebar-reopen-btn {
+                display: flex !important;
+            }
+        }
+        @media (min-width: 640px) and (max-width: 1023.98px) {
+            #system-sidebar-slot {
+                width: 72px;
+                min-width: 72px;
+                max-width: 72px;
+            }
+            #system-sidebar {
+                width: 72px !important;
+                min-width: 72px !important;
+                max-width: 72px !important;
+            }
+            #system-sidebar .sidebar-icon {
+                font-size: 16px !important;
+            }
+            #system-sidebar-nav .sidebar-text:not(.sidebar-full-label) {
+                font-size: 9.5px !important;
+            }
         }
         @media (min-width: 1024px) {
             body.sidebar-is-collapsed #system-sidebar {
                 width: 5.25rem !important; /* 84px */
+                min-width: 5.25rem !important;
+                max-width: 5.25rem !important;
                 border-left: 1.5px solid rgba(198, 154, 71, 0.6) !important;
+            }
+            body.sidebar-is-collapsed #system-sidebar > div:first-child {
+                padding-left: 0.45rem !important;
+                padding-right: 0.45rem !important;
+                gap: 0.25rem !important;
             }
             body.sidebar-is-collapsed #system-sidebar > div:first-child .sidebar-text,
             body.sidebar-is-collapsed #sidebar-search-box,
@@ -367,9 +499,9 @@
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
-            header, footer, aside, #sidebar-backdrop, .print\:hidden, #globalQuickAddModal { display: none !important; }
+            #system-sidebar-slot, header, footer, aside, #sidebar-backdrop, .print\:hidden, #globalQuickAddModal { display: none !important; }
             main { padding: 0 !important; margin: 0 !important; background: transparent !important; overflow: visible !important; height: auto !important; width: 100% !important; }
-            @page { size: auto; margin: 6mm 8mm; }
+            @page { margin: 6mm 8mm; }
             table { 
                 page-break-inside: auto; 
                 -webkit-print-color-adjust: exact !important; 
@@ -395,11 +527,6 @@
     <!-- شريط تقدم التحميل المتدرج العلوي (Progressive Navigation Top Bar) -->
     <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-all duration-200 opacity-0" style="background: linear-gradient(90deg, #c69a47, #0a6168, #10b981, #c69a47); width: 0%;"></div>
 
-    <!-- طبقة التعتيم للشاشات الصغيرة عند فتح القائمة الجانبية (Mobile Backdrop Overlay) -->
-    <div id="sidebar-backdrop" 
-         onclick="closeMobileSidebar()"
-         class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden lg:hidden transition-opacity duration-200"></div>
-
     @php
         $homeRoute = ($isSelf || $canViewDashboard)
             ? route('dashboard')
@@ -422,12 +549,26 @@
     <!-- ========================================================================= -->
     <!-- 1. شريط التنقل الرأسي الجانبي (Vertical Sidebar) على يمين الشاشة (RTL)      -->
     <!-- ========================================================================= -->
+    <script>
+        (function () {
+            try {
+                if (window.innerWidth >= 1024) {
+                    if (localStorage.getItem('uas_sidebar_collapsed') === 'true') {
+                        document.body.classList.add('sidebar-is-collapsed');
+                    }
+                } else if (localStorage.getItem('uas_mobile_sidebar_hidden') === 'true') {
+                    document.body.classList.add('mobile-sidebar-hidden');
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <div id="system-sidebar-slot" class="shrink-0 h-full flex">
     <aside id="system-sidebar" 
-           class="sidebar-transition bg-white border-l border-gray-200 select-none shrink-0 z-50 flex flex-col h-full fixed lg:static inset-y-0 right-0 w-72 lg:w-60 max-w-[85vw] max-lg:translate-x-full max-lg:shadow-2xl">
+           class="sidebar-transition bg-white border-l border-gray-200 select-none shrink-0 flex flex-col h-full lg:static lg:w-60 lg:min-w-60 lg:max-w-60">
         
         <!-- ترويسة القائمة الجانبية: الشعار + اسم الجامعة + التنبيهات + زر الطي / الإغلاق -->
         <div class="h-[52px] lg:h-[58px] px-3 flex items-center justify-between border-b border-gray-200 shrink-0">
-            <a href="{{ $homeRoute }}" class="flex items-center gap-2 overflow-hidden group min-w-0" title="{{ $isSelf ? 'ملفي الشخصي' : 'الرئيسية' }}">
+            <a href="{{ $homeRoute }}" class="flex items-center gap-2 overflow-hidden group min-w-0" title="{{ ($isSelf && ! $canViewDashboard) ? 'ملفي الشخصي' : 'الرئيسية' }}">
                 <x-university-logo
                     class="w-8 h-8 rounded-full border border-gold/70 bg-white p-0.5 shrink-0"
                     fallbackSize="text-xs text-primary" />
@@ -493,7 +634,7 @@
         @include('layouts.partials._sidebar_nav')
 
         <!-- أسفل القائمة الجانبية: صف أيقونات مدمج (الملف الشخصي + التنبيهات + الأمان + تسجيل الخروج) -->
-        <div class="border-t border-gray-200 px-2 py-2 shrink-0 bg-slate-50/70">
+        <div id="sidebar-bottom-bar" class="border-t border-gray-200 px-2 py-2 shrink-0 bg-slate-50/70">
             <div id="sidebar-bottom-actions" class="flex items-center justify-around gap-1.5">
                 <a href="{{ $profileLink }}"
                    class="relative w-8 h-8 rounded-full border border-slate-200 bg-white hover:border-gold hover:bg-gold/10 text-primary flex items-center justify-center transition shrink-0 {{ $isOwnProfileRoute ? 'border-gold bg-gold/10 ring-1 ring-gold/40' : '' }}"
@@ -503,7 +644,7 @@
                     <span class="absolute bottom-0 left-0 w-2 h-2 bg-emerald-500 border border-white rounded-full"></span>
                 </a>
 
-                @if(!$isSelf)
+                @if(!$isSelf || $hasElevatedPerms)
                     <x-header-alerts />
                 @endif
 
@@ -527,64 +668,80 @@
         </div>
 
     </aside>
+    </div>
 
     <!-- ========================================================================= -->
     <!-- 2. منطقة العمل الرئيسية والمحتوى (Main Content Area)                          -->
     <!-- ========================================================================= -->
-    <div class="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white relative">
+    <div id="system-main-shell" class="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white relative">
 
-        {{-- شريط علوي للهاتف والتابلت (Mobile Top Header) يمنع تكدس الأزرار ويوفر ترويسة تطبيق احترافية --}}
-        <header id="mobile-top-header" class="lg:hidden h-12 bg-white border-b border-slate-200 px-3 flex items-center justify-between shrink-0 z-30 select-none shadow-2xs">
-            <a href="{{ $homeRoute }}" class="flex items-center gap-2 min-w-0" title="{{ $isSelf ? 'ملفي الشخصي' : 'الرئيسية' }}">
-                <x-university-logo
-                    class="w-7 h-7 rounded-full border border-gold/70 bg-white p-0.5 shrink-0"
-                    fallbackSize="text-xs text-primary" />
-                <div class="flex flex-col leading-tight min-w-0">
-                    <span class="font-black text-xs text-gray-900 flex items-center gap-1">
-                        <span>جامعة إب</span>
-                        <span class="text-[8px] bg-primary/10 text-primary px-1 py-0.2 rounded font-bold">UAS</span>
-                    </span>
-                    <span class="text-[9px] text-slate-500 font-medium truncate">نظام الأرشفة والكادر</span>
-                </div>
-            </a>
-
-            <div class="flex items-center gap-1.5 shrink-0">
-                @if(!$isSelf)
-                    <button type="button"
-                            onclick="openMobileSidebar(); setTimeout(() => document.getElementById('global-search-input')?.focus(), 250);"
-                            class="w-8 h-8 rounded-lg text-slate-500 hover:text-primary hover:bg-slate-100 flex items-center justify-center transition"
-                            title="بحث"
-                            aria-label="بحث">
-                        <i class="fa-solid fa-magnifying-glass text-xs"></i>
-                    </button>
-                    <button type="button"
-                            id="mobile-alerts-toggle"
-                            onclick="toggleMobileAlerts()"
-                            class="relative w-8 h-8 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-primary flex items-center justify-center transition cursor-pointer"
-                            title="التنبيهات"
-                            aria-label="التنبيهات">
-                        <i class="fa-regular fa-bell text-sm"></i>
-                        <span id="mobile-alerts-badge"
-                              class="hidden absolute -top-1 -left-1 min-w-[17px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs"></span>
-                    </button>
-                @endif
-
-                <a href="{{ $profileLink }}" 
-                   class="w-8 h-8 rounded-full bg-slate-50 border border-slate-200 text-slate-600 hover:text-primary flex items-center justify-center transition text-xs" 
-                   title="الملف الشخصي: {{ $userDisplayName }}"
-                   aria-label="الملف الشخصي">
-                    <i class="fa-solid fa-user text-xs"></i>
-                </a>
-
+        {{-- شريط علوي مختصر للهاتف والتابلت (Mobile Top Header) يعرض زر إظهار القائمة عند إخفائها والهوية والبحث --}}
+        <header id="mobile-top-header" class="lg:hidden relative min-h-[42px] py-1 bg-white border-b border-slate-200 px-2.5 flex items-center justify-between gap-2 shrink-0 select-none">
+            <div class="flex items-center gap-2 min-w-0">
                 <button type="button"
-                        id="mobile-menu-toggle"
-                        onclick="openMobileSidebar()"
-                        class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 flex items-center justify-center cursor-pointer transition focus:outline-none"
-                        aria-label="فتح القائمة الرئيسية"
-                        title="القائمة">
-                    <i class="fa-solid fa-bars text-sm"></i>
+                        id="mobile-sidebar-reopen-btn"
+                        onclick="toggleMobileSidebarVisibility(false)"
+                        class="hidden w-7 h-7 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-primary items-center justify-center cursor-pointer transition shrink-0"
+                        title="إظهار القائمة الجانبية"
+                        aria-label="إظهار القائمة الجانبية">
+                    <i class="fa-solid fa-chevron-left text-xs"></i>
                 </button>
+
+                <a href="{{ $homeRoute }}" class="flex items-center gap-1.5 min-w-0" title="{{ ($isSelf && ! $canViewDashboard) ? 'ملفي الشخصي' : 'الرئيسية' }}">
+                    <span class="font-black text-xs text-gray-900 flex items-center gap-1 shrink-0">
+                        <span>جامعة إب</span>
+                        <span class="text-[8.5px] bg-primary/10 text-primary px-1 py-0.2 rounded font-bold">UAS</span>
+                    </span>
+                    <span class="text-[10px] text-slate-400 font-medium truncate">شؤون الكادر والأرشفة</span>
+                </a>
             </div>
+
+            @if($canUseGlobalSearch)
+                <button type="button"
+                        onclick="openMobileGlobalSearch()"
+                        class="h-7 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-primary flex items-center gap-1.5 text-[11px] font-medium cursor-pointer transition shrink-0"
+                        title="بحث شامل"
+                        aria-label="بحث شامل">
+                    <i class="fa-solid fa-magnifying-glass text-[11px] text-primary/70"></i>
+                    <span>بحث...</span>
+                </button>
+
+                {{-- شريط البحث السريع المدمج للهاتف (يعمل دون فتح قائمة عريضة) --}}
+                <div id="mobile-search-bar" class="hidden absolute inset-0 bg-white px-2 items-center gap-1.5 z-40">
+                    <div id="mobile-global-search-wrapper"
+                         data-global-search-wrapper
+                         data-search-url="{{ route('search.global', [], false) }}"
+                         class="relative flex-1 min-w-0">
+                        <div class="relative flex items-center">
+                            <i class="fa-solid fa-magnifying-glass text-primary/70 text-xs absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input type="search"
+                                   id="mobile-global-search-input"
+                                   data-global-search-input
+                                   autocomplete="off"
+                                   placeholder="ابحث بالاسم، الرقم الوظيفي، القرار، أو الوثيقة..."
+                                   aria-label="بحث شامل"
+                                   class="w-full bg-slate-50 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-primary/40 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-lg pr-7 pl-6 py-1 text-xs font-medium focus:outline-none">
+                            <button type="button"
+                                    data-global-search-clear
+                                    class="hidden w-4 h-4 rounded-full text-slate-400 hover:text-slate-700 items-center justify-center text-[10px] cursor-pointer transition absolute left-1.5 top-1/2 -translate-y-1/2"
+                                    title="مسح البحث">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+                        <div data-global-search-dropdown
+                             class="hidden fixed top-12 right-2 left-2 bg-white border border-slate-200 rounded-xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
+                            <div class="overflow-y-auto p-2.5 space-y-2.5 text-xs divide-y divide-slate-100 max-h-[64vh]" data-global-search-results></div>
+                        </div>
+                    </div>
+                    <button type="button"
+                            onclick="closeMobileGlobalSearch()"
+                            class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs cursor-pointer shrink-0"
+                            title="إغلاق البحث"
+                            aria-label="إغلاق البحث">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            @endif
         </header>
 
         @include('layouts.partials._subnav_header')
@@ -640,67 +797,53 @@
             } catch (e) {}
         }
 
-        function openMobileSidebar() {
-            document.body.classList.remove('sidebar-is-collapsed');
-            const sidebar = document.getElementById('system-sidebar');
-            const backdrop = document.getElementById('sidebar-backdrop');
-            if (sidebar) sidebar.classList.remove('max-lg:translate-x-full');
-            if (backdrop) backdrop.classList.remove('hidden');
-            document.body.classList.add('overflow-hidden');
+        function toggleMobileSidebarVisibility(forceHidden) {
+            const isHidden = typeof forceHidden === 'boolean'
+                ? forceHidden
+                : !document.body.classList.contains('mobile-sidebar-hidden');
+            document.body.classList.toggle('mobile-sidebar-hidden', isHidden);
+            if (isHidden) {
+                document.getElementById('header-alerts-popover')?.classList.add('hidden');
+            }
+            try {
+                localStorage.setItem('uas_mobile_sidebar_hidden', isHidden ? 'true' : 'false');
+            } catch (e) {}
         }
 
-        function closeMobileSidebar() {
-            const sidebar = document.getElementById('system-sidebar');
-            const backdrop = document.getElementById('sidebar-backdrop');
-            if (sidebar) sidebar.classList.add('max-lg:translate-x-full');
-            if (backdrop) backdrop.classList.add('hidden');
-            document.body.classList.remove('overflow-hidden');
+        function openMobileGlobalSearch() {
+            const bar = document.getElementById('mobile-search-bar');
+            const input = document.getElementById('mobile-global-search-input');
+            if (!bar || !input) return;
+            bar.classList.remove('hidden');
+            bar.classList.add('flex');
+            setTimeout(() => {
+                input.focus();
+                input.select();
+            }, 30);
+        }
+
+        function closeMobileGlobalSearch() {
+            const bar = document.getElementById('mobile-search-bar');
+            if (bar) {
+                bar.classList.add('hidden');
+                bar.classList.remove('flex');
+            }
+            if (typeof window.closeGlobalSearch === 'function') {
+                window.closeGlobalSearch();
+            }
         }
 
         function handleSidebarToggleClick() {
             if (window.innerWidth < 1024) {
-                closeMobileSidebar();
+                toggleMobileSidebarVisibility(true);
             } else {
                 toggleSystemSidebar();
             }
         }
 
-        function syncMobileAlertsBadge() {
-            const desktopBadge = document.getElementById('header-alerts-badge');
-            const mobileBadge = document.getElementById('mobile-alerts-badge');
-            if (!desktopBadge || !mobileBadge) return;
-            mobileBadge.textContent = desktopBadge.textContent.trim();
-            mobileBadge.classList.toggle('hidden', desktopBadge.classList.contains('hidden'));
-        }
-
-        function toggleMobileAlerts() {
-            const panel = document.getElementById('header-alerts-popover');
-            if (!panel) return;
-            if (!panel.dataset.originParent) {
-                panel.dataset.originParent = 'header-alerts-wrapper';
-            }
-            if (panel.parentElement !== document.body) {
-                document.body.appendChild(panel);
-            }
-            panel.classList.remove('bottom-14', 'sm:bottom-full', 'sm:absolute');
-            panel.classList.add('fixed', 'top-13', 'bottom-auto', 'inset-x-2', 'z-[90]');
-            panel.classList.toggle('hidden');
-        }
-
-        function restoreDesktopAlertsPopover() {
-            const panel = document.getElementById('header-alerts-popover');
-            const wrapper = document.getElementById('header-alerts-wrapper');
-            if (!panel || !wrapper) return;
-            if (panel.parentElement !== wrapper) {
-                wrapper.appendChild(panel);
-                panel.classList.remove('top-13', 'bottom-auto', 'z-[90]');
-                panel.classList.add('bottom-14', 'sm:bottom-full', 'sm:absolute');
-            }
-        }
-
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape' && window.innerWidth < 1024) {
-                closeMobileSidebar();
+                closeMobileGlobalSearch();
             }
         });
 
@@ -708,8 +851,8 @@
             try {
                 const expandBtn = document.getElementById('desktop-expand-sidebar-btn');
                 if (window.innerWidth >= 1024) {
-                    closeMobileSidebar();
-                    restoreDesktopAlertsPopover();
+                    document.body.classList.remove('mobile-sidebar-hidden');
+                    closeMobileGlobalSearch();
                     const isCollapsed = localStorage.getItem('uas_sidebar_collapsed') === 'true';
                     document.body.classList.toggle('sidebar-is-collapsed', isCollapsed);
                     if (expandBtn) {
@@ -718,17 +861,14 @@
                     }
                 } else {
                     document.body.classList.remove('sidebar-is-collapsed');
+                    const isMobileHidden = localStorage.getItem('uas_mobile_sidebar_hidden') === 'true';
+                    document.body.classList.toggle('mobile-sidebar-hidden', isMobileHidden);
                 }
             } catch (e) {}
         }
 
-        // استعادة حالة طي القائمة ومزامنة شارة التنبيهات عند التحميل وتغيير حجم الشاشة
+        // استعادة حالة طي القائمة عند التحميل وتغيير حجم الشاشة
         syncSidebarStateForViewport();
-        syncMobileAlertsBadge();
-        const _desktopAlertBadge = document.getElementById('header-alerts-badge');
-        if (_desktopAlertBadge && typeof MutationObserver !== 'undefined') {
-            new MutationObserver(syncMobileAlertsBadge).observe(_desktopAlertBadge, { childList: true, attributes: true, attributeFilter: ['class'] });
-        }
         window.addEventListener('resize', syncSidebarStateForViewport);
     </script>
 
@@ -884,7 +1024,7 @@
         };
     </script>
 
-    @if(!$isSelf && ($isAdmin || in_array('master_data.create', $perms)))
+    @if($isAdmin || in_array('master_data.create', $perms, true))
     <!-- نافذة الإضافة السريعة للتصنيفات والقوائم المنسدلة (Quick Add Modal) - متاحة حصرياً لمدراء النظام والتهيئة -->
     <div id="globalQuickAddModal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 select-none" style="display: none; z-index: 99999;">
         <div class="bg-white border border-primary w-full max-w-sm rounded-lg shadow-2xl overflow-hidden">
@@ -1103,6 +1243,10 @@
                     const currSubnavHeader = document.getElementById('system-subnav-header');
                     if (nextSubnavHeader && currSubnavHeader) {
                         currSubnavHeader.replaceWith(nextSubnavHeader);
+                    } else if (!nextSubnavHeader && currSubnavHeader) {
+                        currSubnavHeader.remove();
+                    } else if (nextSubnavHeader && !currSubnavHeader) {
+                        document.getElementById('system-main-container')?.before(nextSubnavHeader);
                     }
 
                     const nextScriptsWrap = doc.getElementById('pjax-page-scripts');
@@ -1117,8 +1261,8 @@
                         window.history.pushState({ pjax: true, url: finalUrl }, '', finalUrl);
                     }
 
-                    if (typeof closeMobileSidebar === 'function') {
-                        closeMobileSidebar();
+                    if (typeof closeMobileGlobalSearch === 'function') {
+                        closeMobileGlobalSearch();
                     }
 
                     await executePjaxScripts([
@@ -1174,11 +1318,14 @@
                 if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                 const targetEl = e.target instanceof Element ? e.target : null;
                 if (!targetEl) return;
-                const link = targetEl.closest('#system-sidebar a[href], #system-subnav-header a[href], #system-main-container a[href]');
+                const link = targetEl.closest('#system-sidebar a[href], #mobile-search-bar a[href], #system-subnav-header a[href], #system-main-container a[href]');
                 if (!isPjaxEligibleLink(link)) return;
                 const url = link.href;
                 if (url === window.location.href) {
                     e.preventDefault();
+                    if (typeof closeMobileGlobalSearch === 'function') {
+                        closeMobileGlobalSearch();
+                    }
                     return;
                 }
 

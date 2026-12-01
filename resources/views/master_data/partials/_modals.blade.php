@@ -19,25 +19,20 @@
             </div>
             <div>
                 <label class="block font-bold text-slate-700 mb-1">نوع الوحدة *</label>
-                <select name="unit_type" required class="w-full border border-slate-300 rounded px-2.5 py-1.5">
-                    <option value="faculty">كلية (Faculty)</option>
-                    <option value="college">كلية فرعية</option>
-                    <option value="center">مركز</option>
-                    <option value="administration">إدارة عامة</option>
-                    <option value="department">قسم علمي / إداري</option>
-                    <option value="office">مكتب</option>
-                    <option value="other">أخرى</option>
+                <select name="unit_type_id" required class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+                    @foreach(($activeUnitTypes ?? $unitTypes ?? collect())->where('type_code', '!=', 'university') as $ut)
+                        <option value="{{ $ut->unit_type_id }}" data-code="{{ $ut->type_code }}" @selected($ut->type_code === 'faculty')>{{ $ut->type_name_ar }}</option>
+                    @endforeach
                 </select>
             </div>
         </div>
         <div>
             <label class="block font-bold text-slate-700 mb-1">يتبع للوحدة العليا</label>
             <select name="parent_unit_id" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
-                @if($rootUniv)
-                    <option value="{{ $rootUniv->organizational_unit_id }}">{{ $rootUniv->unit_name_ar }}</option>
-                @endif
-                @foreach($faculties as $fac)
-                    <option value="{{ $fac->organizational_unit_id }}">{{ $fac->unit_name_ar }}</option>
+                @foreach($allUnitHierarchyOptions ?? [] as $opt)
+                    <option value="{{ $opt['id'] }}" title="{{ $opt['full_path'] }}">
+                        {{ $opt['depth'] === 1 ? $opt['name'].' (الجذر)' : $opt['indented_label'] }}
+                    </option>
                 @endforeach
             </select>
         </div>
@@ -73,14 +68,10 @@
             </div>
             <div>
                 <label class="block font-bold text-slate-700 mb-1">نوع الوحدة *</label>
-                <select name="unit_type" id="edit_unit_type" required class="w-full border border-slate-300 rounded px-2.5 py-1.5">
-                    <option value="faculty">كلية (Faculty)</option>
-                    <option value="college">كلية فرعية</option>
-                    <option value="center">مركز</option>
-                    <option value="administration">إدارة عامة</option>
-                    <option value="department">قسم علمي / إداري</option>
-                    <option value="office">مكتب</option>
-                    <option value="other">أخرى</option>
+                <select name="unit_type_id" id="edit_unit_type_id" required class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+                    @foreach(($unitTypes ?? collect()) as $ut)
+                        <option value="{{ $ut->unit_type_id }}" data-code="{{ $ut->type_code }}">{{ $ut->type_name_ar }}</option>
+                    @endforeach
                 </select>
             </div>
         </div>
@@ -88,11 +79,10 @@
             <label class="block font-bold text-slate-700 mb-1">يتبع للوحدة العليا</label>
             <select name="parent_unit_id" id="edit_unit_parent_id" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
                 <option value="">-- مستوى جذري --</option>
-                @if($rootUniv)
-                    <option value="{{ $rootUniv->organizational_unit_id }}">{{ $rootUniv->unit_name_ar }}</option>
-                @endif
-                @foreach($faculties as $fac)
-                    <option value="{{ $fac->organizational_unit_id }}">{{ $fac->unit_name_ar }}</option>
+                @foreach($allUnitHierarchyOptions ?? [] as $opt)
+                    <option value="{{ $opt['id'] }}" title="{{ $opt['full_path'] }}">
+                        {{ $opt['depth'] === 1 ? $opt['name'].' (الجذر)' : $opt['indented_label'] }}
+                    </option>
                 @endforeach
             </select>
         </div>
@@ -104,6 +94,91 @@
         <div class="pt-2 flex justify-end gap-2">
             <button type="button" onclick="closeModal('modal-edit-unit')" class="px-3 py-1.5 rounded bg-slate-100 text-slate-700 font-bold cursor-pointer">إلغاء</button>
             <button type="submit" class="px-4 py-1.5 rounded bg-primary text-white font-bold cursor-pointer">تحديث</button>
+        </div>
+    </form>
+</x-modal>
+
+{{-- 1.5 أنواع الوحدات التنظيمية --}}
+<x-modal id="modal-add-unittype" title="إضافة نوع وحدة تنظيمية جديد" icon="fa-solid fa-tags">
+    <form method="POST" action="{{ route('master_data.unit_types.store') }}" class="p-4 space-y-3 text-xs">
+        @csrf
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الرمز البرمجي (بالإنجليزية) *</label>
+                <input type="text" name="type_code" required placeholder="deanery" class="w-full border border-slate-300 rounded px-2.5 py-1.5 font-mono lowercase">
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الترتيب</label>
+                <input type="number" name="sort_order" value="10" min="0" max="999" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+            </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الاسم بالعربية *</label>
+                <input type="text" name="type_name_ar" required placeholder="عمادة / شعبة..." class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الاسم بالإنجليزية</label>
+                <input type="text" name="type_name_en" placeholder="Deanery" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+            </div>
+        </div>
+        <div class="flex flex-wrap gap-4 pt-1">
+            <label class="inline-flex items-center gap-2 font-bold cursor-pointer">
+                <input type="hidden" name="is_top_branch" value="0">
+                <input type="checkbox" name="is_top_branch" value="1" class="rounded text-primary">
+                <span>يُعد جهة عليا في الفلاتر والتقارير</span>
+            </label>
+            <label class="inline-flex items-center gap-2 font-bold cursor-pointer">
+                <input type="hidden" name="is_active" value="0">
+                <input type="checkbox" name="is_active" value="1" checked class="rounded text-primary">
+                <span>مفعل</span>
+            </label>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+            <button type="button" onclick="closeModal('modal-add-unittype')" class="px-3 py-1.5 rounded bg-slate-100 text-slate-700 font-bold cursor-pointer">إلغاء</button>
+            <button type="submit" class="px-4 py-1.5 rounded bg-primary text-white font-bold cursor-pointer">حفظ النوع</button>
+        </div>
+    </form>
+</x-modal>
+
+<x-modal id="modal-edit-unittype" title="تعديل نوع الوحدة التنظيمية" icon="fa-solid fa-tags">
+    <form id="form-edit-unittype" method="POST" action="" class="p-4 space-y-3 text-xs">
+        @csrf @method('PUT')
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الرمز البرمجي *</label>
+                <input type="text" name="type_code" id="edit_unittype_code" required class="w-full border border-slate-300 rounded px-2.5 py-1.5 font-mono lowercase">
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الترتيب</label>
+                <input type="number" name="sort_order" id="edit_unittype_sort_order" min="0" max="999" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+            </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الاسم بالعربية *</label>
+                <input type="text" name="type_name_ar" id="edit_unittype_name_ar" required class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">الاسم بالإنجليزية</label>
+                <input type="text" name="type_name_en" id="edit_unittype_name_en" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
+            </div>
+        </div>
+        <div class="flex flex-wrap gap-4 pt-1">
+            <label class="inline-flex items-center gap-2 font-bold cursor-pointer">
+                <input type="hidden" name="is_top_branch" value="0">
+                <input type="checkbox" name="is_top_branch" id="edit_unittype_is_top_branch" value="1" class="rounded text-primary">
+                <span>يُعد جهة عليا في الفلاتر والتقارير</span>
+            </label>
+            <label class="inline-flex items-center gap-2 font-bold cursor-pointer">
+                <input type="hidden" name="is_active" value="0">
+                <input type="checkbox" name="is_active" id="edit_unittype_is_active" value="1" class="rounded text-primary">
+                <span>مفعل</span>
+            </label>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+            <button type="button" onclick="closeModal('modal-edit-unittype')" class="px-3 py-1.5 rounded bg-slate-100 text-slate-700 font-bold cursor-pointer">إلغاء</button>
+            <button type="submit" class="px-4 py-1.5 rounded bg-primary text-white font-bold cursor-pointer">تحديث النوع</button>
         </div>
     </form>
 </x-modal>

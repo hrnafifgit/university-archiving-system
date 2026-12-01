@@ -305,11 +305,25 @@ class StatisticsService
                 DB::raw('(SELECT COUNT(*) FROM employee_qualifications WHERE employee_qualifications.employee_id = e.employee_id) as qual_count')
             )
             ->limit(10)
-            ->get();
+            ->get()
+            ->map(function ($row) {
+                $row->has_national_id = ! empty($row->national_id);
+                $row->has_phone_number = ! empty($row->phone_number);
+                unset($row->national_id, $row->phone_number);
+
+                return $row;
+            });
 
         // 4. المحور الرابع: الكليات وسعة الهيكل التنظيمي (مقيد بالنطاق المكاني والنوعي)
         $collegesStatsQuery = DB::table('organizational_units as ou')
-            ->whereIn('ou.unit_type', ['faculty', 'college', 'center', 'institute'])
+            ->join('unit_types as ut', 'ou.unit_type_id', '=', 'ut.unit_type_id')
+            ->where(function ($q) {
+                $q->whereIn('ut.type_code', ['faculty', 'college', 'center', 'institute'])
+                    ->orWhere(function ($customTop) {
+                        $customTop->where('ut.is_top_branch', true)
+                            ->whereNotIn('ut.type_code', ['university', 'administration', 'department', 'office', 'unit', 'other']);
+                    });
+            })
             ->leftJoin('organizational_units as children', 'ou.organizational_unit_id', '=', 'children.parent_unit_id')
             ->leftJoin('employee_organizational_units as eou', function ($j) {
                 $j->on(function ($cond) {
@@ -402,50 +416,59 @@ class StatisticsService
             ->limit(6)
             ->get();
 
-        // 6. المحور السادس: سجل الأنشطة والرقابة
-        $auditBase = DB::table('audit_logs');
-        if ($periodStart) {
-            $auditBase->where('occurred_at', '>=', $periodStart);
+        // 6. المحور السادس: سجل الأنشطة والرقابة (معطل افتراضياً عن كاش اللوحة الإحصائية لعدم كشف حركات وعناوين IP لغير المخولين)
+        $includeAuditSummary = (bool) ($filters['include_audit_summary'] ?? false);
+        $totalAuditLogs = 0;
+        $successfulLogins = 0;
+        $failedLogins = 0;
+        $documentsUploadedLogs = 0;
+        $recentAuditLogs = [];
+
+        if ($includeAuditSummary) {
+            $auditBase = DB::table('audit_logs');
+            if ($periodStart) {
+                $auditBase->where('occurred_at', '>=', $periodStart);
+            }
+            $totalAuditLogs = (clone $auditBase)->count();
+            $successfulLogins = (clone $auditBase)->where('action_code', 'LOGIN')->count();
+            $failedLogins = (clone $auditBase)->where('action_code', 'LOGIN_FAILED')->count();
+            $documentsUploadedLogs = (clone $auditBase)->where('action_code', 'DOCUMENT_UPLOAD')->count();
+
+            $recentAuditLogs = DB::table('audit_logs as al')
+                ->leftJoin('app_users as u', 'al.user_id', '=', 'u.user_id')
+                ->leftJoin('employees as e', 'u.employee_id', '=', 'e.employee_id')
+                ->when($periodStart, fn ($q) => $q->where('al.occurred_at', '>=', $periodStart))
+                ->select(
+                    'al.audit_log_id',
+                    'al.action_code',
+                    'al.entity_name',
+                    'al.occurred_at',
+                    'al.ip_address',
+                    'u.username',
+                    DB::raw("COALESCE(e.full_name_ar, u.username, 'مستخدم النظام') as user_full_name")
+                )
+                ->orderByDesc('al.occurred_at')
+                ->limit(10)
+                ->get()
+                ->map(function ($log) {
+                    $log->action_label = match ($log->action_code) {
+                        'DOCUMENT_UPLOAD' => 'رفع وثيقة جديدة',
+                        'DOCUMENT_DELETE' => 'حذف وثيقة',
+                        'DOCUMENT_VERSION_UPGRADE' => 'تحديث إصدار وثيقة',
+                        'LOGIN' => 'تسجيل دخول ناجح',
+                        'LOGIN_FAILED' => 'محاولة دخول فاشلة',
+                        'EMPLOYEE_CREATE' => 'إدراج كادر جديد',
+                        'EMPLOYEE_UPDATE' => 'تحديث بيانات كادر',
+                        'DECISION_CREATE' => 'إصدار قرار إداري',
+                        'DB_INSERT' => 'إدراج سجل (Trigger)',
+                        'DB_UPDATE' => 'تعديل سجل (Trigger)',
+                        'DB_DELETE' => 'حذف سجل (Trigger)',
+                        default => $log->action_code,
+                    };
+
+                    return (array) $log;
+                })->toArray();
         }
-        $totalAuditLogs = (clone $auditBase)->count();
-        $successfulLogins = (clone $auditBase)->where('action_code', 'LOGIN')->count();
-        $failedLogins = (clone $auditBase)->where('action_code', 'LOGIN_FAILED')->count();
-        $documentsUploadedLogs = (clone $auditBase)->where('action_code', 'DOCUMENT_UPLOAD')->count();
-
-        $recentAuditLogs = DB::table('audit_logs as al')
-            ->leftJoin('app_users as u', 'al.user_id', '=', 'u.user_id')
-            ->leftJoin('employees as e', 'u.employee_id', '=', 'e.employee_id')
-            ->when($periodStart, fn ($q) => $q->where('al.occurred_at', '>=', $periodStart))
-            ->select(
-                'al.audit_log_id',
-                'al.action_code',
-                'al.entity_name',
-                'al.occurred_at',
-                'al.ip_address',
-                'u.username',
-                DB::raw("COALESCE(e.full_name_ar, u.username, 'مستخدم النظام') as user_full_name")
-            )
-            ->orderByDesc('al.occurred_at')
-            ->limit(10)
-            ->get()
-            ->map(function ($log) {
-                $log->action_label = match ($log->action_code) {
-                    'DOCUMENT_UPLOAD' => 'رفع وثيقة جديدة',
-                    'DOCUMENT_DELETE' => 'حذف وثيقة',
-                    'DOCUMENT_VERSION_UPGRADE' => 'تحديث إصدار وثيقة',
-                    'LOGIN' => 'تسجيل دخول ناجح',
-                    'LOGIN_FAILED' => 'محاولة دخول فاشلة',
-                    'EMPLOYEE_CREATE' => 'إدراج كادر جديد',
-                    'EMPLOYEE_UPDATE' => 'تحديث بيانات كادر',
-                    'DECISION_CREATE' => 'إصدار قرار إداري',
-                    'DB_INSERT' => 'إدراج سجل (Trigger)',
-                    'DB_UPDATE' => 'تعديل سجل (Trigger)',
-                    'DB_DELETE' => 'حذف سجل (Trigger)',
-                    default => $log->action_code,
-                };
-
-                return (array) $log;
-            })->toArray();
 
         // 7. أحدث السجلات المضافة ضمن النطاق المكاني والنوعي
         $recentEmployeesQuery = Employee::with([
@@ -480,7 +503,13 @@ class StatisticsService
         // 8. المصفوفات الإحصائية الستة (مقيدة بالنطاق المكاني والنوعي)
         $excelMatrices = $this->computeOfficialMatrices($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain);
 
-        $allCollegesQuery = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'institute']);
+        $allCollegesQuery = OrganizationalUnit::whereHas('unitType', function ($q) {
+            $q->whereIn('type_code', ['faculty', 'college', 'center', 'institute'])
+                ->orWhere(function ($customTop) {
+                    $customTop->where('is_top_branch', true)
+                        ->whereNotIn('type_code', ['university', 'administration', 'department', 'office', 'unit', 'other']);
+                });
+        });
         if ($scopeUnitIds !== null) {
             if (empty($scopeUnitIds)) {
                 $allCollegesQuery->whereRaw('1 = 0');
@@ -959,35 +988,5 @@ class StatisticsService
         }
 
         return $collegeDescendantIds ?? $scopeUnitIds;
-    }
-
-    private function scopedCountExpression(?array $unitIds, string $employeeExpr, string $unitColumn): string
-    {
-        if ($unitIds === null) {
-            return "COUNT({$employeeExpr})";
-        }
-
-        if (empty($unitIds)) {
-            return '0';
-        }
-
-        $quoted = implode(', ', array_map(fn ($id) => DB::getPdo()->quote((string) $id), $unitIds));
-
-        return "COUNT(CASE WHEN {$unitColumn} IN ({$quoted}) THEN {$employeeExpr} END)";
-    }
-
-    private function scopedDistinctCountExpression(?array $unitIds, string $employeeExpr, string $unitColumn): string
-    {
-        if ($unitIds === null) {
-            return "COUNT(DISTINCT {$employeeExpr})";
-        }
-
-        if (empty($unitIds)) {
-            return '0';
-        }
-
-        $quoted = implode(', ', array_map(fn ($id) => DB::getPdo()->quote((string) $id), $unitIds));
-
-        return "COUNT(DISTINCT CASE WHEN {$unitColumn} IN ({$quoted}) THEN {$employeeExpr} END)";
     }
 }

@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Services\AuditLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -54,29 +55,39 @@ class AccountSecurityController extends Controller
 
         $validated = $request->validate([
             'current_password' => 'required|string',
-            'password' => ['required', 'string', Password::min(8)->letters()->numbers(), 'confirmed'],
+            'password' => ['required', 'string', Password::min(8)->letters()->mixedCase()->numbers(), 'confirmed'],
         ], [
             'current_password.required' => 'يرجى إدخال كلمة المرور الحالية للتحقق.',
             'password.min' => 'يجب ألا تقل كلمة المرور الجديدة عن 8 خانات وتضم أحرفاً وأرقاماً.',
             'password.confirmed' => 'تأكيد كلمة المرور الجديدة غير متطابق.',
         ]);
 
-        if (!Hash::check($validated['current_password'], $user->password_hash)) {
+        if (! AppUser::verifyPasswordHash($validated['current_password'], $user->password_hash)) {
             return back()->withErrors(['current_password' => 'كلمة المرور الحالية غير صحيحة.'])->with('error', 'كلمة المرور الحالية غير صحيحة.');
         }
 
-        $user->update([
+        $updatePayload = [
             'password_hash' => Hash::make($validated['password']),
-        ]);
+        ];
 
         $request->session()->regenerate();
+
+        if ($user->enforcesSingleActiveSession()) {
+            $newSessionToken = bin2hex(random_bytes(32));
+            $updatePayload['active_session_id'] = hash('sha256', $newSessionToken);
+            Session::put('logged_session_token', $newSessionToken);
+        }
+
+        $user->update($updatePayload);
+        ApiToken::where('user_id', $user->user_id)->delete();
 
         AuditLogService::log('PASSWORD_CHANGED', 'app_users', $user->user_id, null, [
             'username' => $user->username,
             'self_service' => true,
+            'sessions_and_tokens_rotated' => true,
         ]);
 
-        return redirect()->route('account.show')->with('success', 'تم تحديث كلمة المرور وتأمين جلستك بنجاح.');
+        return redirect()->route('account.show')->with('success', 'تم تحديث كلمة المرور وتأمين جلستك وإلغاء الجلسات والرموز السابقة بنجاح.');
     }
 
     /**
@@ -100,8 +111,11 @@ class AccountSecurityController extends Controller
         $abilities = ($requestedAbilities === 'read,write' && $canWrite) ? 'read,write' : 'read';
 
         $ttlDays = (int) ($validated['expires_days'] ?? 90);
-        $rawToken = Str::random(64);
-        $hash = hash('sha256', $rawToken);
+        if ($ttlDays <= 0 && ! $user->isSelfOnly()) {
+            $ttlDays = 90;
+        }
+        $rawToken = bin2hex(random_bytes(32));
+        $hash = hash_hmac('sha256', $rawToken, (string) config('app.key'));
 
         $apiToken = ApiToken::create([
             'user_id' => $user->user_id,
@@ -128,7 +142,7 @@ class AccountSecurityController extends Controller
      */
     public function revokeToken(Request $request, string $tokenId)
     {
-        if (!Str::isUuid($tokenId)) {
+        if (! Str::isUuid($tokenId)) {
             abort(404);
         }
 

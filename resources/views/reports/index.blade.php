@@ -75,8 +75,6 @@
                 .print-table-sheet {
                     page-break-after: always !important;
                     break-after: page !important;
-                    page-break-inside: avoid !important;
-                    break-inside: avoid !important;
                     display: block !important;
                     width: 100% !important;
                 }
@@ -111,6 +109,23 @@
                     max-height: 135mm !important;
                 }
             @endif
+        @elseif(in_array($reportType, ['roster_19', 'custom_builder'], true))
+            @page {
+                size: A4 landscape;
+                margin: 5mm 6mm;
+            }
+            #custom-builder-wrapper table {
+                width: 100% !important;
+                font-size: 8.5px !important;
+                white-space: normal !important;
+                border-collapse: collapse !important;
+            }
+            #custom-builder-wrapper th,
+            #custom-builder-wrapper td {
+                padding: 2px 3px !important;
+                font-size: 8.5px !important;
+                line-height: 1.25 !important;
+            }
         @else
             @page {
                 size: A4 portrait;
@@ -122,17 +137,28 @@
             margin: 0 !important;
             padding: 0 !important;
             overflow: visible !important;
+            display: block !important;
+            height: auto !important;
         }
-        header, footer, nav, aside, .print\:hidden, #globalQuickAddModal {
+        header, footer, nav, aside, .print\:hidden, #globalQuickAddModal, #globalDocViewerModal, #emp-sidebar, #emp-drawer-backdrop, #individual-mobile-summary {
             display: none !important;
         }
-        main, #report-preview-container {
+        body > div.flex-1,
+        main,
+        #report-preview-container,
+        #reports-workspace,
+        #reports-workspace > div:not(.print\:hidden),
+        #reports-workspace .overflow-auto:not(.hidden):not(.print\:hidden),
+        #reports-workspace .overflow-hidden:not(.hidden):not(.print\:hidden) {
             padding: 0 !important;
             margin: 0 !important;
             background: transparent !important;
             overflow: visible !important;
             height: auto !important;
+            max-height: none !important;
             display: block !important;
+            border: none !important;
+            box-shadow: none !important;
         }
         #a4-paper {
             zoom: 1 !important;

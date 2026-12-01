@@ -14,6 +14,7 @@ use App\Models\OrganizationalUnit;
 use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
+use App\Models\UnitType;
 use App\Models\University;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -43,7 +44,7 @@ final class ReferenceCacheService
 
     private static function rememberArray(string $suffix, callable $resolver): array
     {
-        $key = 'uas_ref_v' . self::version() . '_' . $suffix;
+        $key = 'uas_ref_v'.self::version().'_'.$suffix;
 
         try {
             $cached = Cache::get($key);
@@ -71,7 +72,7 @@ final class ReferenceCacheService
             if ($item instanceof \__PHP_Incomplete_Class || is_object($item)) {
                 return false;
             }
-            if (is_array($item) && !self::containsNoIncompleteObjects($item)) {
+            if (is_array($item) && ! self::containsNoIncompleteObjects($item)) {
                 return false;
             }
         }
@@ -124,13 +125,27 @@ final class ReferenceCacheService
 
         $allUnits = OrganizationalUnit::hydrate($payload);
         $byId = $allUnits->keyBy('organizational_unit_id');
+        $unitTypes = self::unitTypes()->keyBy('unit_type_id');
 
         $active = $allUnits->filter(fn (OrganizationalUnit $u) => (bool) $u->is_active)->values();
         foreach ($active as $unit) {
             $unit->setRelation('parent', $unit->parent_unit_id ? $byId->get($unit->parent_unit_id) : null);
+            $unit->setRelation('unitType', $unit->unit_type_id ? $unitTypes->get((int) $unit->unit_type_id) : null);
         }
 
         return new Collection($active->all());
+    }
+
+    public static function unitTypes(): Collection
+    {
+        return self::rememberHydrated('unit_types_arr', UnitType::class, fn () => UnitType::orderBy('sort_order')->orderBy('type_name_ar')->get());
+    }
+
+    public static function activeUnitTypes(): Collection
+    {
+        return new Collection(
+            self::unitTypes()->filter(fn (UnitType $ut) => (bool) $ut->is_active)->values()->all()
+        );
     }
 
     public static function academicRanks(): Collection

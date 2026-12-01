@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AppUser;
 use App\Rules\ValidFileSignature;
 use App\Services\EmployeeImportService;
 use App\Services\XlsxSpreadsheetService;
@@ -13,8 +12,7 @@ class EmployeeImportController extends Controller
     public function __construct(
         private readonly EmployeeImportService $importService,
         private readonly XlsxSpreadsheetService $spreadsheet
-    ) {
-    }
+    ) {}
 
     /**
      * شاشة بوابة الاستيراد التفاعلية من ملفات Excel
@@ -111,7 +109,7 @@ class EmployeeImportController extends Controller
         ]);
 
         $user = $this->currentUser();
-        if (!$user) {
+        if (! $user) {
             abort(403);
         }
 

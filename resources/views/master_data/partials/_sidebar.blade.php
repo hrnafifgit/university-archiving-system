@@ -1,6 +1,7 @@
 @php
     $navTabs = [
         ['key' => 'org_units',            'label' => 'الكليات والأقسام',   'icon' => 'fa-sitemap',           'count' => ($faculties->count() + ($rootUniv ? 1 : 0))],
+        ['key' => 'unit_types',           'label' => 'أنواع الوحدات',      'icon' => 'fa-tags',              'count' => ($unitTypes ?? collect())->count()],
         ['key' => 'ranks',                'label' => 'الرتب الأكاديمية',   'icon' => 'fa-award',             'count' => $ranks->count()],
         ['key' => 'grades',               'label' => 'الدرجات الوظيفية',   'icon' => 'fa-briefcase',         'count' => $grades->count()],
         ['key' => 'statuses',             'label' => 'الحالات الوظيفية',   'icon' => 'fa-user-check',        'count' => $statuses->count()],

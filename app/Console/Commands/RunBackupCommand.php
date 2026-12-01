@@ -13,7 +13,7 @@ class RunBackupCommand extends Command
 
     public function handle(BackupIntegrityService $backupService): int
     {
-        $includeArchives = !$this->option('no-archives');
+        $includeArchives = ! $this->option('no-archives');
         $keep = max(1, (int) $this->option('keep'));
 
         $meta = $backupService->createBackup($includeArchives, 'scheduler');

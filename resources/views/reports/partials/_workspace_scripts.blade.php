@@ -203,6 +203,12 @@
                 workspace.innerHTML = nextWorkspace.innerHTML;
                 workspace.classList.remove('opacity-60');
 
+                const nextSubnav = doc.getElementById('system-subnav-header');
+                const currSubnav = document.getElementById('system-subnav-header');
+                if (nextSubnav && currSubnav) {
+                    currSubnav.innerHTML = nextSubnav.innerHTML;
+                }
+
                 await executeWorkspaceScripts(workspace);
                 window.initReportPreviewZoom(false);
 

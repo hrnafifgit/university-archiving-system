@@ -84,13 +84,19 @@ class BackupIntegrityService
             $zip->addFromString('manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
             $zip->close();
 
+            EncryptionAtRestService::encryptFileInPlace($zipPath, 'backup');
+
             $sha256 = hash_file('sha256', $zipPath);
+            $hmacSha256 = EncryptionAtRestService::computeFileHmac($zipPath, 'backup');
             $sizeBytes = filesize($zipPath) ?: 0;
 
             $meta = array_merge($manifest, [
                 'filename' => $zipFilename,
                 'size_bytes' => $sizeBytes,
                 'sha256' => $sha256,
+                'hmac_sha256' => $hmacSha256,
+                'encrypted' => true,
+                'cipher' => EncryptionAtRestService::CIPHER_NAME,
             ]);
 
             file_put_contents(
@@ -208,13 +214,36 @@ class BackupIntegrityService
         $expectedSha = $meta['sha256'] ?? null;
         $checksumMatch = $expectedSha ? hash_equals($expectedSha, $actualSha) : true;
 
-        $zip = new ZipArchive;
-        $zipIntact = $zip->open($path, ZipArchive::CHECKCONS) === true;
-        if ($zipIntact) {
-            $zip->close();
+        $expectedHmac = $meta['hmac_sha256'] ?? null;
+        $hmacMatch = $expectedHmac
+            ? hash_equals($expectedHmac, EncryptionAtRestService::computeFileHmac($path, 'backup'))
+            : true;
+
+        $zipPathToCheck = $path;
+        $tempDecrypted = null;
+        $decryptOk = true;
+        if (EncryptionAtRestService::isEncryptedFile($path)) {
+            try {
+                $tempDecrypted = EncryptionAtRestService::decryptToTempFile($path, 'backup');
+                $zipPathToCheck = $tempDecrypted;
+            } catch (\Throwable) {
+                $decryptOk = false;
+            }
         }
 
-        $valid = $checksumMatch && $zipIntact;
+        $zipIntact = false;
+        if ($decryptOk) {
+            $zip = new ZipArchive;
+            $zipIntact = $zip->open($zipPathToCheck, ZipArchive::CHECKCONS) === true;
+            if ($zipIntact) {
+                $zip->close();
+            }
+        }
+        if ($tempDecrypted && file_exists($tempDecrypted)) {
+            @unlink($tempDecrypted);
+        }
+
+        $valid = $checksumMatch && $hmacMatch && $decryptOk && $zipIntact;
 
         AuditLogService::log('SYSTEM_BACKUP_VERIFY', 'system_backups', null, null, [
             'filename' => basename($path),
@@ -275,7 +304,7 @@ class BackupIntegrityService
             }
 
             if (! empty($version->checksum_sha256)) {
-                $actual = hash_file('sha256', $physicalPath);
+                $actual = EncryptionAtRestService::computePlaintextSha256($physicalPath, 'document');
                 if (! hash_equals(strtolower($version->checksum_sha256), strtolower($actual))) {
                     $checksumMismatches[] = [
                         'version_id' => $version->document_version_id,

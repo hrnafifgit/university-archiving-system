@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Session;
 
 class AppUser extends Model
@@ -39,6 +40,9 @@ class AppUser extends Model
         'data_domain', // all, self, academic, administrative, dispatched, legal
         'allowed_staff_types', // ['academic', 'administrative', 'retired'] or ['all']
         'last_login_at',
+        'active_session_id',
+        'last_login_ip',
+        'last_user_agent',
     ];
 
     protected $hidden = [
@@ -238,7 +242,7 @@ class AppUser extends Model
         }
 
         if (str_ends_with($permissionCode, '.update')) {
-            $editAlias = substr($permissionCode, 0, -7) . '.edit';
+            $editAlias = substr($permissionCode, 0, -7).'.edit';
             if (in_array($editAlias, $effective, true)) {
                 return true;
             }
@@ -301,12 +305,81 @@ class AppUser extends Model
         return $this->scope_level === 'self' || $this->hasRole('EMPLOYEE_SELF');
     }
 
+    public static function verifyPasswordHash(string $plain, ?string $hash): bool
+    {
+        if (! $hash) {
+            return false;
+        }
+
+        if (str_starts_with($hash, '$2y$') || str_starts_with($hash, '$2a$') || str_starts_with($hash, '$2b$')) {
+            return Hash::driver('bcrypt')->check($plain, $hash);
+        }
+
+        return Hash::check($plain, $hash);
+    }
+
+    /**
+     * فرض سياسة الجلسة الواحدة النشطة على حسابات الإدارة والمسؤولين (خارج الخدمة الذاتية فقط).
+     */
+    public function enforcesSingleActiveSession(): bool
+    {
+        return ! $this->isSelfOnly();
+    }
+
+    /**
+     * التحقق مما إذا كان المستخدم يملك صلاحيات إضافية تتجاوز نطاق بوابة الخدمة الذاتية الافتراضية.
+     */
+    public function hasElevatedPermissions(): bool
+    {
+        if (! $this->isSelfOnly()) {
+            return true;
+        }
+
+        $selfDefaultCodes = StaffConstants::ROLE_DEFAULT_PERMISSIONS['EMPLOYEE_SELF'] ?? [];
+        foreach ($this->effectivePermissions() as $code) {
+            if (! in_array($code, $selfDefaultCodes, true)) {
+                return true;
+            }
+        }
+
+        $directCodes = $this->directPermissionCodes();
+
+        return in_array('employees.view', $directCodes, true)
+            || in_array('archive.view', $directCodes, true);
+    }
+
+    public function canAccessEmployeesDirectory(): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if (! $this->hasPermission('employees.view')) {
+            return false;
+        }
+
+        return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
+    }
+
+    public function canAccessArchiveDirectory(): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if (! $this->hasPermission('archive.view')) {
+            return false;
+        }
+
+        return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
+    }
+
     /**
      * المسار الافتراضي لتوجيه المستخدم بناءً على صلاحياته ونمطه (الخدمة الذاتية أو لوحة المؤشرات أو الشاشات المتاحة).
      */
     public function defaultLandingRoute(): string
     {
-        if ($this->isSelfOnly()) {
+        if ($this->isSelfOnly() && ! $this->hasPermission('dashboard.view')) {
             return route('dashboard');
         }
 
@@ -314,7 +387,7 @@ class AppUser extends Model
             return route('dashboard');
         }
 
-        if ($this->hasPermission('employees.view')) {
+        if ($this->canAccessEmployeesDirectory()) {
             return route('employees.index');
         }
 
@@ -326,7 +399,7 @@ class AppUser extends Model
             return route('reports.index');
         }
 
-        if ($this->hasPermission('archive.view')) {
+        if ($this->canAccessArchiveDirectory()) {
             return route('archive.index');
         }
 

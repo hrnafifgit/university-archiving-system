@@ -13,11 +13,13 @@ use App\Services\ArabicSearchService;
 use App\Services\ArchiveComplianceService;
 use App\Services\AuditLogService;
 use App\Services\DocumentStorageService;
+use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
 use App\Services\XlsxSpreadsheetService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -57,21 +59,28 @@ class ArchiveController extends Controller
                 ->orderByDesc('documents.created_at')
                 ->paginate(25)
                 ->withQueryString()
-            : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 25);
+            : new LengthAwarePaginator([], 0, 25);
 
         $documentTypes = ReferenceCacheService::documentTypes();
 
         $accessibleUnitIds = $user?->accessibleUnitIds();
-        $faculties = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center', 'administration'])
+        $allArchiveUnits = OrganizationalUnit::query()
             ->when($accessibleUnitIds !== null, function ($q) use ($accessibleUnitIds) {
-                $q->where(function ($sub) use ($accessibleUnitIds) {
-                    $sub->whereIn('organizational_unit_id', $accessibleUnitIds)
-                        ->orWhereHas('children', fn ($cq) => $cq->whereIn('organizational_unit_id', $accessibleUnitIds));
-                });
+                if (empty($accessibleUnitIds)) {
+                    $q->whereRaw('1 = 0');
+                } else {
+                    $q->whereIn('organizational_unit_id', $accessibleUnitIds);
+                }
             })
-            ->with(['children' => fn ($q) => $q->orderBy('unit_name_ar')->select(['organizational_unit_id', 'parent_unit_id', 'unit_name_ar', 'unit_type'])])
+            ->with('unitType')
             ->orderBy('unit_name_ar')
-            ->get(['organizational_unit_id', 'unit_name_ar', 'unit_type']);
+            ->get(['organizational_unit_id', 'parent_unit_id', 'unit_name_ar', 'unit_type_id']);
+
+        $archiveUnitsByParent = $allArchiveUnits->groupBy('parent_unit_id');
+        $visibleUnitIdSet = $allArchiveUnits->pluck('organizational_unit_id')->flip();
+        $faculties = $allArchiveUnits
+            ->filter(fn ($u) => $u->unit_type !== 'university' && (! $u->parent_unit_id || ! $visibleUnitIdSet->has($u->parent_unit_id) || ($u->is_top_branch && $allArchiveUnits->firstWhere('organizational_unit_id', $u->parent_unit_id)?->unit_type === 'university')))
+            ->values();
 
         $docCountsByType = (clone $baseVisibleQuery)
             ->select('document_type_id', DB::raw('COUNT(*) as total'))
@@ -145,6 +154,7 @@ class ArchiveController extends Controller
             'documents',
             'documentTypes',
             'faculties',
+            'archiveUnitsByParent',
             'docCountsByType',
             'docCountsByUnit',
             'staffCountsByUnit',
@@ -166,10 +176,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
 
-        $unitIds = array_values(array_unique(array_merge(
-            [$unitId],
-            OrganizationalUnit::where('parent_unit_id', $unitId)->pluck('organizational_unit_id')->all()
-        )));
+        $unitIds = OrganizationalUnit::selfAndDescendantIds($unitId);
 
         $q = trim((string) $request->input('q', ''));
         $employees = Employee::visibleTo($user)
@@ -362,11 +369,7 @@ class ArchiveController extends Controller
         }
 
         if ($request->filled('unit_id') && Str::isUuid((string) $request->input('unit_id'))) {
-            $unitId = (string) $request->input('unit_id');
-            $unitIds = array_values(array_unique(array_merge(
-                [$unitId],
-                OrganizationalUnit::where('parent_unit_id', $unitId)->pluck('organizational_unit_id')->all()
-            )));
+            $unitIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('unit_id'));
             $query->whereHas('employee.unitAssignments', function ($uq) use ($unitIds) {
                 $uq->whereIn('organizational_unit_id', $unitIds)->whereNull('end_date');
             });
@@ -484,13 +487,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with('employee')->findOrFail($docId);
 
-        if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
-            abort(403, 'غير مصرح لك بتعديل بيانات وثيقة تخص كادراً خارج نطاق صلاحيتك.');
-        }
-
-        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
-            abort(403, 'غير مصرح لك بتعديل وثيقة سرية.');
-        }
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بتعديل بيانات وثيقة تخص كادراً خارج نطاق صلاحيتك.');
 
         $validated = $request->validate([
             'document_type_id' => 'required|exists:document_types,document_type_id',
@@ -562,13 +559,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with('employee')->findOrFail($docId);
 
-        if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
-            abort(403, 'غير مصرح لك بترقية وثيقة تخص كادراً خارج نطاق صلاحيتك.');
-        }
-
-        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
-            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
-        }
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بترقية وثيقة تخص كادراً خارج نطاق صلاحيتك.');
 
         $uploadedFile = $request->file('document_file');
         if ($uploadedFile instanceof UploadedFile && ! $uploadedFile->isValid()) {
@@ -730,11 +721,13 @@ class ArchiveController extends Controller
 
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
+            $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document');
             $mime = $version->mime_type ?: (mime_content_type($path) ?: 'application/pdf');
             $originalName = $version->original_file_name ?: basename($path);
 
-            return response()->file($path, [
+            return response($plainBytes, 200, [
                 'Content-Type' => $mime,
+                'Content-Length' => (string) strlen($plainBytes),
                 'Content-Disposition' => 'inline; filename="'.rawurlencode($originalName).'"; filename*=UTF-8\'\''.rawurlencode($originalName),
                 'X-Frame-Options' => 'SAMEORIGIN',
                 'Cache-Control' => 'private, max-age=3600',
@@ -751,12 +744,20 @@ class ArchiveController extends Controller
 
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
+            $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document');
+            $mime = $version->mime_type ?: 'application/octet-stream';
+
             AuditLogService::log('DOCUMENT_DOWNLOAD', 'documents', $version->document_id, null, [
                 'version_number' => $version->version_number,
                 'file_name' => $version->original_file_name,
             ]);
 
-            return response()->download($path, $version->original_file_name);
+            return response()->streamDownload(function () use ($plainBytes) {
+                echo $plainBytes;
+            }, $version->original_file_name, [
+                'Content-Type' => $mime,
+                'Content-Length' => (string) strlen($plainBytes),
+            ]);
         }
 
         return back()->with('error', "الملف الفيزيائي ({$version->original_file_name}) غير موجود على القرص، البصمة الرقمية المسجلة: ".substr((string) $version->checksum_sha256, 0, 16).'...');
@@ -770,13 +771,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with('employee')->findOrFail($docId);
 
-        if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
-            abort(403, 'غير مصرح لك بتعديل إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
-        }
-
-        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
-            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
-        }
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بتعديل إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
 
         $version = DocumentVersion::where('document_id', $document->document_id)
             ->where('document_version_id', $versionId)
@@ -803,13 +798,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with(['employee', 'versions'])->findOrFail($docId);
 
-        if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
-            abort(403, 'غير مصرح لك بحذف إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
-        }
-
-        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
-            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
-        }
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
 
         if ($document->versions->count() <= 1) {
             return back()->withErrors([
@@ -853,13 +842,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with(['employee', 'versions'])->findOrFail($docId);
 
-        if ($user && (! $document->employee || ! $user->canAccessEmployee($document->employee))) {
-            abort(403, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.');
-        }
-
-        if ($document->is_confidential && $user && ! $user->canAccessConfidentialDocument($document)) {
-            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
-        }
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.');
 
         DocumentStorageService::deleteDocument($document);
         StaffConstants::clearStatsCache();
@@ -868,11 +851,30 @@ class ArchiveController extends Controller
             ->with('success', 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.');
     }
 
+    private function authorizeDocumentMutation(?AppUser $user, Document $document, string $scopeMessage): void
+    {
+        if (! $user) {
+            abort(401, 'يجب تسجيل الدخول أولاً.');
+        }
+
+        if ($document->employee) {
+            if (! $user->canAccessEmployee($document->employee)) {
+                abort(403, $scopeMessage);
+            }
+        } elseif (! $user->isSuperAdmin()) {
+            abort(403, 'إدارة الوثائق العامة غير المرتبطة بكادر محصور بمدير النظام فقط.');
+        }
+
+        if ($document->is_confidential && ! $user->canAccessConfidentialDocument($document)) {
+            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
+        }
+    }
+
     private function authorizeDocumentVersionAccess(Request $request, DocumentVersion $version): void
     {
         $doc = $version->document;
         if (! $doc) {
-            return;
+            abort(404, 'الوثيقة المرتبطة بهذا الإصدار غير موجودة.');
         }
 
         $this->authorizeDocumentAccess(AppUser::current($request), $doc);

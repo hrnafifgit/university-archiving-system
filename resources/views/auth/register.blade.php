@@ -38,6 +38,11 @@
         <form id="register-form" method="POST" action="{{ route('register.post') }}" class="p-6 space-y-4">
             @csrf
 
+            <div class="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+                <i class="fa-solid fa-shield-halved text-amber-600 mt-0.5 shrink-0"></i>
+                <span>يُنشأ الحساب المسجل ذاتياً في حالة «قيد المراجعة» ولا يتفعل الدخول إلا بعد التحقق والاعتماد من إدارة النظام؛ وفي حال وجود سجل وظيفي مسبق يُرجى مراجعة إدارة النظام لتفعيل حسابك.</span>
+            </div>
+
             @php
                 $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition';
                 $labelCls = 'block text-xs font-bold text-slate-700 mb-1';

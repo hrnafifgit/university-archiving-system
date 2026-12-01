@@ -2,7 +2,7 @@
     $m = $matrixData['matrices'] ?? [];
     $star1CardCls = ($noCardBorders ?? false)
         ? 'bg-white p-2.5 lg:p-2 flex-1 lg:min-h-0 flex flex-col'
-        : 'border border-slate-300 rounded-md lg:rounded bg-white p-2.5 lg:p-2 shadow-2xs flex-1 lg:min-h-0 flex flex-col';
+        : 'border border-slate-200 rounded-xl bg-white p-2.5 flex-1 lg:min-h-0 flex flex-col print:border-slate-300 print:rounded';
 @endphp
 
 <div id="star1-container" class="star1-print-sheet bg-white select-none flex-1 flex flex-col justify-between lg:min-h-full lg:min-h-0">
@@ -173,7 +173,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#c8deb3]/60 p-2 sm:p-1.5 rounded border border-[#b2cf97] h-full">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#c8deb3]/60 print:border-[#b2cf97] h-full">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['payroll']['chart_title'] ?? 'احصائية بحسب الحالة ك راتب' }}</span>
                         <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
                             <canvas id="chart-payroll"></canvas>
@@ -208,7 +208,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#ded0ae]/60 p-2 sm:p-1.5 rounded border border-[#cfbe95] h-full">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#ded0ae]/60 print:border-[#cfbe95] h-full">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['qualifications']['chart_title'] ?? 'احصائية بحسب المؤهل العلمي' }}</span>
                         <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
                             <canvas id="chart-qualification"></canvas>
@@ -247,7 +247,7 @@
                         </table>
                     </div>
 
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-[#f0d8d8]/50 p-2 sm:p-1 rounded border border-[#dfc2c2] h-full justify-between">
+                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#f0d8d8]/50 print:border-[#dfc2c2] h-full justify-between">
                         <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['academicStatus']['chart_title'] ?? 'احصائية بحسب الحالة ش اكاديمية' }}</span>
                         <div class="w-full flex-1 relative min-h-[240px] sm:min-h-[300px] print:min-h-[260px]">
                             <canvas id="chart-academic"></canvas>

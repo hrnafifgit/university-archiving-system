@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\OrganizationalUnit;
+use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -10,10 +11,10 @@ class ReportMatrixService
 {
     private function rememberMatrix(string $matrixCode, ?array $scopeUnitIds, callable $resolver, array $allowedStaffTypes = ['all'], string $dataDomain = 'all'): array
     {
-        $normalizedTypes = \App\Support\StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
+        $normalizedTypes = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
         $version = (int) Cache::get('uas_stats_version', 1);
         $isDefaultFilter = $normalizedTypes === ['all'] && $dataDomain === 'all';
-        $cacheKey = 'uas_v' . $version . '_matrix_' . $matrixCode . '_' . md5($isDefaultFilter ? json_encode($scopeUnitIds) : json_encode([$scopeUnitIds, $normalizedTypes, $dataDomain]));
+        $cacheKey = 'uas_v'.$version.'_matrix_'.$matrixCode.'_'.md5($isDefaultFilter ? json_encode($scopeUnitIds) : json_encode([$scopeUnitIds, $normalizedTypes, $dataDomain]));
 
         try {
             return Cache::remember($cacheKey, 600, $resolver);
@@ -21,9 +22,10 @@ class ReportMatrixService
             return $resolver();
         }
     }
+
     public function getFaculties(?array $scopeUnitIds = null): array
     {
-        $facultiesQuery = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center'])
+        $facultiesQuery = OrganizationalUnit::ofType(['faculty', 'college', 'center'])
             ->orderBy('unit_name_ar');
 
         if ($scopeUnitIds !== null) {
@@ -60,14 +62,14 @@ class ReportMatrixService
         $ordered = [];
         foreach ($preferredOrder as $po) {
             foreach ($dbFaculties as $dbf) {
-                if ($this->isSameFaculty($po, $dbf) && !in_array($dbf, $ordered)) {
+                if ($this->isSameFaculty($po, $dbf) && ! in_array($dbf, $ordered)) {
                     $ordered[] = $dbf;
                 }
             }
         }
 
         foreach ($dbFaculties as $dbf) {
-            if (!in_array($dbf, $ordered)) {
+            if (! in_array($dbf, $ordered)) {
                 $ordered[] = $dbf;
             }
         }
@@ -76,7 +78,7 @@ class ReportMatrixService
             $ordered = $preferredOrder;
         }
 
-        if (!in_array('غير محدد', $ordered)) {
+        if (! in_array('غير محدد', $ordered)) {
             $ordered[] = 'غير محدد';
         }
 
@@ -117,6 +119,7 @@ class ReportMatrixService
         $n = str_replace(['أ', 'إ', 'آ'], 'ا', $n);
         $n = str_replace('ة', 'ه', $n);
         $n = str_replace('ى', 'ي', $n);
+
         return $n;
     }
 
@@ -151,6 +154,7 @@ class ReportMatrixService
         $query = DB::table('employee_organizational_units as eou')
             ->join('employees as e', 'eou.employee_id', '=', 'e.employee_id')
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
+            ->leftJoin('unit_types as ou_ut', 'ou.unit_type_id', '=', 'ou_ut.unit_type_id')
             ->leftJoin('organizational_units as parent', 'ou.parent_unit_id', '=', 'parent.organizational_unit_id')
             ->where('e.approval_status', 'approved')
             ->where('eou.is_primary_unit', true)
@@ -173,7 +177,7 @@ class ReportMatrixService
             }
         }
 
-        app(\App\Services\StatisticsService::class)->applyCategoryFilterToBuilder($query, $allowedStaffTypes, $dataDomain);
+        app(StatisticsService::class)->applyCategoryFilterToBuilder($query, $allowedStaffTypes, $dataDomain);
 
         return $query;
     }
@@ -181,7 +185,7 @@ class ReportMatrixService
     private function facultyNameSql(): string
     {
         return "CASE
-            WHEN ou.unit_type IN ('faculty', 'college', 'center') THEN ou.unit_name_ar
+            WHEN ou_ut.type_code IN ('faculty', 'college', 'center') THEN ou.unit_name_ar
             WHEN parent.unit_name_ar != 'جامعة إب' AND parent.unit_name_ar IS NOT NULL THEN parent.unit_name_ar
             ELSE ou.unit_name_ar
         END as raw_faculty_name";
@@ -202,7 +206,7 @@ class ReportMatrixService
                 ->get();
 
             $deptQuery = OrganizationalUnit::where(function ($q) {
-                $q->where('unit_type', 'department')->orWhere('unit_name_ar', 'عام');
+                $q->ofType('department')->orWhere('unit_name_ar', 'عام');
             });
             if ($scopeUnitIds !== null) {
                 $deptQuery->whereIn('organizational_unit_id', $scopeUnitIds);
@@ -214,7 +218,7 @@ class ReportMatrixService
                 ->values()
                 ->toArray();
 
-            if (!in_array('عام', $allDepts)) {
+            if (! in_array('عام', $allDepts)) {
                 array_unshift($allDepts, 'عام');
             }
 
@@ -435,7 +439,7 @@ class ReportMatrixService
 
     public function getSummaryStar1(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all', ?string $employeeId = null)
     {
-        $statsService = app(\App\Services\StatisticsService::class);
+        $statsService = app(StatisticsService::class);
         $officialMatrices = $statsService->computeOfficialMatrices($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain, $employeeId);
         $totalStaff = (int) ($officialMatrices['gender']['total'] ?? 0);
 
@@ -513,7 +517,7 @@ class ReportMatrixService
      */
     public function getLegalAffairsStar1(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all'): array
     {
-        $statsService = app(\App\Services\StatisticsService::class);
+        $statsService = app(StatisticsService::class);
         $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
         $hasCategoryRestriction = $statsService->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
@@ -548,6 +552,7 @@ class ReportMatrixService
             if ($scopedDecisionIds !== null) {
                 $query->whereIn("{$alias}.decision_id", clone $scopedDecisionIds);
             }
+
             return $query;
         };
 
@@ -659,7 +664,7 @@ class ReportMatrixService
      */
     public function getArchiveOfficerStar1(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all'): array
     {
-        $statsService = app(\App\Services\StatisticsService::class);
+        $statsService = app(StatisticsService::class);
         $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
         $hasCategoryRestriction = $statsService->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
@@ -809,7 +814,7 @@ class ReportMatrixService
                 $activeFaculties[] = $fac;
             }
         }
-        if (!empty($activeFaculties)) {
+        if (! empty($activeFaculties)) {
             $faculties = $activeFaculties;
         }
 
@@ -820,7 +825,7 @@ class ReportMatrixService
                     $activeColumns[] = $col;
                 }
             }
-            if (!empty($activeColumns)) {
+            if (! empty($activeColumns)) {
                 $columns = $activeColumns;
                 $colTotals = array_intersect_key($colTotals, array_flip($columns));
             }
@@ -906,7 +911,7 @@ class ReportMatrixService
             }
         }
 
-        if (str_contains($vNorm, 'استاذ') && !str_contains($vNorm, 'مشارك') && !str_contains($vNorm, 'مساعد')) {
+        if (str_contains($vNorm, 'استاذ') && ! str_contains($vNorm, 'مشارك') && ! str_contains($vNorm, 'مساعد')) {
             foreach ($validCols as $c) {
                 if (in_array($c, ['أستاذ', 'استاذ'])) {
                     return $c;
@@ -949,14 +954,14 @@ class ReportMatrixService
             }
         }
 
-        if (str_contains($vNorm, 'دكتوراه') && !str_contains($vNorm, 'مهني')) {
+        if (str_contains($vNorm, 'دكتوراه') && ! str_contains($vNorm, 'مهني')) {
             foreach ($validCols as $c) {
                 if ($c === 'دكتوراه') {
                     return $c;
                 }
             }
         }
-        if (str_contains($vNorm, 'ماجستير') && !str_contains($vNorm, 'مهني')) {
+        if (str_contains($vNorm, 'ماجستير') && ! str_contains($vNorm, 'مهني')) {
             foreach ($validCols as $c) {
                 if ($c === 'ماجستير') {
                     return $c;
@@ -974,7 +979,7 @@ class ReportMatrixService
         foreach ($validCols as $c) {
             $cNorm = str_replace(['أ', 'إ', 'آ'], 'ا', $c);
             $cNorm = str_replace('ة', 'ه', $cNorm);
-            if (!empty($cNorm) && $cNorm !== 'غير محدد') {
+            if (! empty($cNorm) && $cNorm !== 'غير محدد') {
                 if (str_contains($vNorm, $cNorm) || str_contains($cNorm, $vNorm)) {
                     return $c;
                 }
