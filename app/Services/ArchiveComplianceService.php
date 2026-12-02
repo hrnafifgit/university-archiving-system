@@ -33,12 +33,13 @@ class ArchiveComplianceService
     public function analyze(?AppUser $user, array $filters = [], int $perPage = 25, bool $paginate = true): array
     {
         // تحميل كافة الوحدات التنظيمية (بغض النظر عن is_active للوحدات الوسيطة) لضمان تتبع الجذر التنظيمي
-        $units = OrganizationalUnit::get([
-            'organizational_unit_id',
-            'parent_unit_id',
-            'unit_name_ar',
-            'unit_type',
-        ])->keyBy('organizational_unit_id');
+        $units = OrganizationalUnit::with('unitType:unit_type_id,type_code,type_name_ar')
+            ->get([
+                'organizational_unit_id',
+                'parent_unit_id',
+                'unit_name_ar',
+                'unit_type_id',
+            ])->keyBy('organizational_unit_id');
         $childrenMap = ReferenceCacheService::orgChildrenMap();
 
         $baseQuery = Employee::visibleTo($user)
