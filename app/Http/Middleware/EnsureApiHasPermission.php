@@ -16,17 +16,17 @@ class EnsureApiHasPermission
     {
         $user = AppUser::current($request);
 
-        if (!$user) {
+        if (! $user) {
             return response()->json([
                 'success' => false,
                 'message' => 'غير مصادق. يرجى تقديم رمز Bearer صالح.',
             ], 401);
         }
 
-        if (!$user->hasPermission($permission)) {
+        if (! $user->hasPermission($permission)) {
             return response()->json([
                 'success' => false,
-                'message' => 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: ' . $permission . ').',
+                'message' => 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: '.$permission.').',
             ], 403);
         }
 

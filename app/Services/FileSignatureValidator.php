@@ -50,48 +50,48 @@ final class FileSignatureValidator
 
         if ($originalName !== '' && self::hasDangerousDoubleExtension($originalName)) {
             return [
-                'valid'         => false,
-                'reason'        => 'اسم الملف يحتوي على امتداد مزدوج محظور لأسباب أمنية.',
+                'valid' => false,
+                'reason' => 'اسم الملف يحتوي على امتداد مزدوج محظور لأسباب أمنية.',
                 'detected_mime' => null,
-                'extension'     => $ext,
+                'extension' => $ext,
             ];
         }
 
-        if (!in_array($ext, $allowedExtensions, true)) {
+        if (! in_array($ext, $allowedExtensions, true)) {
             return [
-                'valid'         => false,
-                'reason'        => 'امتداد الملف غير مسموح به: ' . ($ext ?: 'غير محدد') . '.',
+                'valid' => false,
+                'reason' => 'امتداد الملف غير مسموح به: '.($ext ?: 'غير محدد').'.',
                 'detected_mime' => null,
-                'extension'     => $ext,
+                'extension' => $ext,
             ];
         }
 
-        if (!$path || !is_file($path) || !is_readable($path)) {
+        if (! $path || ! is_file($path) || ! is_readable($path)) {
             return [
-                'valid'         => false,
-                'reason'        => 'تعذر قراءة محتوى الملف للتحقق من بصمته الثنائية.',
+                'valid' => false,
+                'reason' => 'تعذر قراءة محتوى الملف للتحقق من بصمته الثنائية.',
                 'detected_mime' => null,
-                'extension'     => $ext,
+                'extension' => $ext,
             ];
         }
 
         $size = filesize($path);
         if ($size === false || $size <= 0) {
             return [
-                'valid'         => false,
-                'reason'        => 'الملف المرفوع فارغ أو تالف ولا يحمل بصمة صالحة.',
+                'valid' => false,
+                'reason' => 'الملف المرفوع فارغ أو تالف ولا يحمل بصمة صالحة.',
                 'detected_mime' => null,
-                'extension'     => $ext,
+                'extension' => $ext,
             ];
         }
 
         $fh = @fopen($path, 'rb');
-        if (!$fh) {
+        if (! $fh) {
             return [
-                'valid'         => false,
-                'reason'        => 'تعذر فتح الملف لفحص التوقيع الثنائي.',
+                'valid' => false,
+                'reason' => 'تعذر فتح الملف لفحص التوقيع الثنائي.',
                 'detected_mime' => null,
-                'extension'     => $ext,
+                'extension' => $ext,
             ];
         }
         $sample = fread($fh, 4096) ?: '';
@@ -106,20 +106,20 @@ final class FileSignatureValidator
             default => false,
         };
 
-        if (!$matches) {
+        if (! $matches) {
             return [
-                'valid'         => false,
-                'reason'        => "محتوى الملف لا يطابق البصمة الثنائية المعتمدة لصيغة (.{$ext})؛ تم رفض الملف لاحتمال التمويه أو التلف.",
+                'valid' => false,
+                'reason' => "محتوى الملف لا يطابق البصمة الثنائية المعتمدة لصيغة (.{$ext})؛ تم رفض الملف لاحتمال التمويه أو التلف.",
                 'detected_mime' => null,
-                'extension'     => $ext,
+                'extension' => $ext,
             ];
         }
 
         return [
-            'valid'         => true,
-            'reason'        => null,
+            'valid' => true,
+            'reason' => null,
             'detected_mime' => self::CANONICAL_MIMES[$ext] ?? 'application/octet-stream',
-            'extension'     => $ext,
+            'extension' => $ext,
         ];
     }
 
@@ -132,7 +132,7 @@ final class FileSignatureValidator
         string $attribute = 'document_file'
     ): string {
         $result = self::validate($file, null, $allowedExtensions);
-        if (!$result['valid']) {
+        if (! $result['valid']) {
             throw ValidationException::withMessages([
                 $attribute => [$result['reason'] ?? 'صيغة الملف غير موثوقة.'],
             ]);
@@ -193,7 +193,7 @@ final class FileSignatureValidator
             return false;
         }
 
-        $zip = new \ZipArchive();
+        $zip = new \ZipArchive;
         if ($zip->open($path) !== true) {
             return false;
         }
@@ -243,7 +243,7 @@ final class FileSignatureValidator
     private static function isSafeTextSpreadsheet(string $path, string $initialSample): bool
     {
         // رفض الترويسات التنفيذية أو الثنائية المموهة كـ CSV
-        foreach (["MZ", "\x7FELF", "\xCA\xFE\xBA\xBE", "%PDF-", "\xFF\xD8\xFF", "\x89PNG", "PK\x03\x04"] as $sig) {
+        foreach (['MZ', "\x7FELF", "\xCA\xFE\xBA\xBE", '%PDF-', "\xFF\xD8\xFF", "\x89PNG", "PK\x03\x04"] as $sig) {
             if (str_starts_with($initialSample, $sig)) {
                 return false;
             }

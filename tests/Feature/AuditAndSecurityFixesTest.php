@@ -207,9 +207,10 @@ class AuditAndSecurityFixesTest extends TestCase
         $approverToken = Str::random(64);
         ApiToken::create([
             'user_id' => $selfApprover->user_id,
-            'token_hash' => hash('sha256', $approverToken),
+            'token_hash' => hash_hmac('sha256', $approverToken, (string) config('app.key')),
             'token_name' => 'Self Approver Escalation Test',
             'abilities' => 'read,write',
+            'expires_at' => now()->addDay(),
         ]);
         $this->withHeaders(['Authorization' => 'Bearer '.$approverToken])
             ->postJson("/api/v1/change-requests/{$cr->request_id}/process", [
@@ -222,9 +223,10 @@ class AuditAndSecurityFixesTest extends TestCase
         $rawToken = Str::random(64);
         ApiToken::create([
             'user_id' => $facultySubmitter->user_id,
-            'token_hash' => hash('sha256', $rawToken),
+            'token_hash' => hash_hmac('sha256', $rawToken, (string) config('app.key')),
             'token_name' => 'Header Only Test',
             'abilities' => 'read',
+            'expires_at' => now()->addDay(),
         ]);
 
         $this->getJson('/api/v1/me?token='.$rawToken)->assertStatus(401);

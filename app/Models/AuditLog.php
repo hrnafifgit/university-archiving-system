@@ -183,20 +183,20 @@ class AuditLog extends Model
             str_contains($code, 'CREATE'),
             str_contains($code, 'INSERT'),
             str_contains($code, 'STORE'),
-            str_contains($code, 'UPLOAD') => 'إضافة سجل (' . $actionCode . ')',
+            str_contains($code, 'UPLOAD') => 'إضافة سجل ('.$actionCode.')',
 
             str_contains($code, 'UPDATE'),
-            str_contains($code, 'EDIT') => 'تحديث بيانات (' . $actionCode . ')',
+            str_contains($code, 'EDIT') => 'تحديث بيانات ('.$actionCode.')',
 
             str_contains($code, 'DELETE'),
             str_contains($code, 'DESTROY'),
             str_contains($code, 'REMOVE'),
-            str_contains($code, 'REVOKE') => 'حذف / إلغاء (' . $actionCode . ')',
+            str_contains($code, 'REVOKE') => 'حذف / إلغاء ('.$actionCode.')',
 
-            str_contains($code, 'APPROVE') => 'اعتماد (' . $actionCode . ')',
-            str_contains($code, 'REJECT') => 'رفض (' . $actionCode . ')',
-            str_contains($code, 'LOGIN') => 'تسجيل دخول (' . $actionCode . ')',
-            str_contains($code, 'LOGOUT') => 'تسجيل خروج (' . $actionCode . ')',
+            str_contains($code, 'APPROVE') => 'اعتماد ('.$actionCode.')',
+            str_contains($code, 'REJECT') => 'رفض ('.$actionCode.')',
+            str_contains($code, 'LOGIN') => 'تسجيل دخول ('.$actionCode.')',
+            str_contains($code, 'LOGOUT') => 'تسجيل خروج ('.$actionCode.')',
 
             default => $actionCode,
         };
@@ -251,8 +251,6 @@ class AuditLog extends Model
     {
         return self::formatEntityLabel($this->entity_name);
     }
-
-
 
     /**
      * تنسيق نص نوع العملية في سجل التدقيق (بدون خلفية).

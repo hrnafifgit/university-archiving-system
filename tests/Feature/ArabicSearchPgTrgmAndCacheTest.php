@@ -133,9 +133,10 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         $rawToken = Str::random(64);
         ApiToken::create([
             'user_id' => $user->user_id,
-            'token_hash' => hash('sha256', $rawToken),
+            'token_hash' => hash_hmac('sha256', $rawToken, (string) config('app.key')),
             'token_name' => 'Search Test Token',
             'abilities' => 'read,write',
+            'expires_at' => now()->addDay(),
         ]);
         $headers = ['Authorization' => 'Bearer '.$rawToken];
 

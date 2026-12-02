@@ -62,9 +62,10 @@ class ApiV1ResourcesAndArchiveTest extends TestCase
             : tap(Str::random(64), function ($raw) use ($superAdmin) {
                 ApiToken::create([
                     'user_id' => $superAdmin->user_id,
-                    'token_hash' => hash('sha256', $raw),
+                    'token_hash' => hash_hmac('sha256', $raw, (string) config('app.key')),
                     'token_name' => 'Super Test Token',
                     'abilities' => 'read,write',
+                    'expires_at' => now()->addDay(),
                 ]);
             });
 

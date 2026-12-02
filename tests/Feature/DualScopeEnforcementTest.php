@@ -2,8 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AcademicRank;
-use App\Models\AcademicRankHistory;
 use App\Models\ApiToken;
 use App\Models\AppPermission;
 use App\Models\AppRole;
@@ -167,7 +165,7 @@ class DualScopeEnforcementTest extends TestCase
         ApiToken::create([
             'user_id' => $user->user_id,
             'token_name' => 'DualScopeTest',
-            'token_hash' => hash('sha256', $plainToken),
+            'token_hash' => hash_hmac('sha256', $plainToken, (string) config('app.key')),
             'abilities' => 'read,write,admin',
             'expires_at' => now()->addDay(),
         ]);

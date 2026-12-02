@@ -11,9 +11,9 @@ use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Employee;
 use App\Services\EmployeeImportService;
+use App\Services\EncryptionAtRestService;
 use App\Services\XlsxSpreadsheetService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -306,7 +306,9 @@ class RbacSecurityOverhaulTest extends TestCase
         ])->assertRedirect()->assertSessionHas('success');
 
         $freshCr = $cr->fresh();
-        $this->assertSame('773333333', $freshCr->requested_values['phone_number'] ?? null);
+        $encryptedPhone = (string) ($freshCr->requested_values['phone_number'] ?? '');
+        $this->assertStringStartsWith(EncryptionAtRestService::STRING_PREFIX, $encryptedPhone);
+        $this->assertSame('773333333', EncryptionAtRestService::decryptString($encryptedPhone, 'pii'));
         $this->assertTrue(AuditLog::where('action_code', 'RESUBMIT_CHANGE_REQUEST')->where('entity_id', $cr->request_id)->exists());
     }
 

@@ -33,7 +33,7 @@ class StoreChangeRequestRequest extends FormRequest
             }
         }
 
-        if (!$this->filled('change_category') && $this->filled('target_table')) {
+        if (! $this->filled('change_category') && $this->filled('target_table')) {
             $categoryMap = [
                 'employees' => 'personal_data',
                 'academic_staff' => 'academic_data',
@@ -49,11 +49,11 @@ class StoreChangeRequestRequest extends FormRequest
             $merge['change_category'] = $categoryMap[$this->input('target_table')] ?? 'personal_data';
         }
 
-        if (!$this->filled('notes') && $this->filled('reason')) {
+        if (! $this->filled('notes') && $this->filled('reason')) {
             $merge['notes'] = $this->input('reason');
         }
 
-        if (!empty($merge)) {
+        if (! empty($merge)) {
             $this->merge($merge);
         }
     }
@@ -76,11 +76,11 @@ class StoreChangeRequestRequest extends FormRequest
 
         return [
             'employee_id' => 'required|uuid|exists:employees,employee_id',
-            'request_type' => 'nullable|string|in:' . $types,
-            'change_category' => 'required|string|in:' . $categories,
+            'request_type' => 'nullable|string|in:'.$types,
+            'change_category' => 'required|string|in:'.$categories,
             'competent_authority' => ['nullable', 'string', Rule::in($authorityKeys)],
-            'request_channel' => 'nullable|string|in:' . $channels,
-            'target_table' => 'nullable|string|in:' . $tables,
+            'request_channel' => 'nullable|string|in:'.$channels,
+            'target_table' => 'nullable|string|in:'.$tables,
             'target_record_id' => 'nullable|uuid',
             'requested_values' => 'required|array|min:1',
             'old_values' => 'nullable|array',

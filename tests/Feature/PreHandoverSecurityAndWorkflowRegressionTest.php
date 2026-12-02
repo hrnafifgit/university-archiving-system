@@ -18,6 +18,7 @@ use Database\Seeders\UasDemoDatasetSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -35,7 +36,7 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
             'phone_number' => '770123456',
         ], 'academic');
 
-        // 1. محاولة ربط رقم وظيفي لموظف قائم تُرفض دون تعديل الهاتف أو إنشاء حساب
+        // 1. محاولة ربط رقم وظيفي لموظف قائم تُرفض دون تعديل الهاتف أو إنشاء حساب (مع منع تعداد الموظفين عبر رسالة عامة)
         $this->post(route('register.post'), [
             'full_name_ar' => 'منتحل رقم وظيفي',
             'username' => 'hijack_emp_'.$suffix,
@@ -47,12 +48,12 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
             'phone_number' => '779999999',
             'gender' => 'male',
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
-        ])->assertSessionHasErrors('employee_number');
+        ])->assertRedirect()->assertSessionHas('error');
 
         $this->assertNull(AppUser::where('employee_id', $existingEmp->employee_id)->first());
         $this->assertSame('770123456', $existingEmp->fresh()->phone_number);
 
-        // 2. محاولة ربط رقم وطني لموظف قائم تُرفض أيضاً
+        // 2. محاولة ربط رقم وطني لموظف قائم تُرفض أيضاً دون كشف الحقل المطابق
         $this->post(route('register.post'), [
             'full_name_ar' => 'منتحل رقم وطني',
             'username' => 'hijack_nid_'.$suffix,
@@ -64,9 +65,13 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
             'phone_number' => '779999998',
             'gender' => 'male',
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
-        ])->assertSessionHasErrors('national_id');
+        ])->assertRedirect()->assertSessionHas('error');
 
         $this->assertNull(AppUser::where('username', 'hijack_nid_'.$suffix)->first());
+        $this->assertDatabaseHas('audit_logs', [
+            'action_code' => 'REGISTER_EXISTING_MATCH_BLOCKED',
+            'entity_id' => $existingEmp->employee_id,
+        ]);
 
         // 3. التسجيل النظيف يُنشئ سجلاً معلقاً غير نشط بانتظار المراجعة
         $this->post(route('register.post'), [
@@ -260,6 +265,8 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
 
     public function test_api_read_token_cannot_revoke_other_tokens_and_invalid_abilities_rejected(): void
     {
+        Storage::fake('local');
+
         $org = $this->createOrgHierarchy();
         $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
 
@@ -304,10 +311,11 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
             ['document_title' => 'وثيقة API مشفرة']
         );
 
+        $version = $doc->currentVersion()->firstOrFail();
         $dlResp = $this->withHeader('Authorization', 'Bearer '.$readToken)
-            ->get('/api/v1/documents/'.$doc->document_id.'/download');
+            ->get('/api/v1/documents/versions/'.$version->document_version_id.'/download');
         $dlResp->assertStatus(200);
-        $this->assertStringStartsWith('%PDF-1.4', $dlResp->getContent());
+        $this->assertStringStartsWith('%PDF-1.4', $dlResp->streamedContent());
     }
 
     public function test_scoped_user_operations_queue_workflow_requests_instead_of_direct_db_writes(): void
@@ -319,7 +327,7 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
 
         $this->actingAsAppUser($hrManager);
 
-        $beforePayrolls = $adminEmp->payrolls()->count();
+        $beforePayrolls = $adminEmp->payrollRecords()->count();
         $this->post(route('employees.payrolls.store', $adminEmp->employee_id), [
             'payroll_month' => '2026-09',
             'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
@@ -328,7 +336,7 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
             'notes' => 'كشف راتب عبر سير العمل',
         ])->assertRedirect()->assertSessionHas('success');
 
-        $this->assertSame($beforePayrolls, $adminEmp->fresh()->payrolls()->count());
+        $this->assertSame($beforePayrolls, $adminEmp->fresh()->payrollRecords()->count());
         $this->assertTrue(
             ChangeRequest::where('employee_id', $adminEmp->employee_id)
                 ->where('target_table', 'payroll_records')
@@ -371,7 +379,17 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
         $adminUser = AppUser::where('username', 'admin')->first();
         if ($adminUser) {
             DB::table('user_roles')->where('user_id', $adminUser->user_id)->delete();
+            DB::table('user_permissions')->where('user_id', $adminUser->user_id)->delete();
+            DB::table('api_tokens')->where('user_id', $adminUser->user_id)->delete();
             DB::table('audit_logs')->where('user_id', $adminUser->user_id)->update(['user_id' => null]);
+            DB::table('change_request_approvals')->where('approver_user_id', $adminUser->user_id)->delete();
+            $requestedCrIds = DB::table('change_requests')
+                ->where('requested_by_user_id', $adminUser->user_id)
+                ->pluck('request_id')
+                ->all();
+            if (! empty($requestedCrIds)) {
+                DB::table('change_request_approvals')->whereIn('request_id', $requestedCrIds)->delete();
+            }
             DB::table('change_requests')->where('requested_by_user_id', $adminUser->user_id)->delete();
             DB::table('app_users')->where('user_id', $adminUser->user_id)->delete();
         }
