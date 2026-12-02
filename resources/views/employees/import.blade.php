@@ -30,7 +30,7 @@
 
             <div class="md:col-span-2">
                 <label class="block font-bold text-slate-700 mb-1">الملف <span class="text-rose-600">*</span></label>
-                <input type="file" name="excel_file" required accept=".xlsx,.xlsm,.csv,.txt"
+                <input type="file" name="excel_file" required accept=".xlsx,.csv,.txt"
                        @class(['w-full bg-slate-50 border border-slate-300 rounded-md p-1 text-xs file:py-1 file:px-3 file:bg-primary file:text-white file:border-0 file:rounded file:font-bold', 'border-rose-500' => $errors->has('excel_file')])>
                 @error('excel_file')<p class="text-[10px] text-rose-600 mt-0.5">{{ $message }}</p>@enderror
             </div>
