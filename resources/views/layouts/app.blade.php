@@ -517,7 +517,7 @@
                     if (localStorage.getItem('uas_sidebar_collapsed') === 'true') {
                         slot.classList.add('sidebar-is-collapsed');
                     }
-                } else if (localStorage.getItem('uas_mobile_sidebar_hidden') === 'true') {
+                } else if (localStorage.getItem('uas_mobile_sidebar_hidden') !== 'false') {
                     slot.classList.add('mobile-sidebar-hidden');
                 }
             } catch (e) {}
@@ -693,7 +693,7 @@
                     slot.classList.toggle('sidebar-is-collapsed', isCollapsed);
                 } else {
                     slot.classList.remove('sidebar-is-collapsed');
-                    const isMobileHidden = localStorage.getItem('uas_mobile_sidebar_hidden') === 'true';
+                    const isMobileHidden = localStorage.getItem('uas_mobile_sidebar_hidden') !== 'false';
                     slot.classList.toggle('mobile-sidebar-hidden', isMobileHidden);
                 }
             } catch (e) {}
