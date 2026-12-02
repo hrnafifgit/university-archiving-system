@@ -432,7 +432,7 @@ class EmployeeImportService
             $payrollStatusMemo = [];
             $defaultPosition = JobPosition::where('position_code', 'PERMANENT')->first();
 
-            $resolveSpecId = static function (string $name) use (&$specMemo): ?int {
+            $resolveSpecId = static function (string $name) use (&$specMemo): ?string {
                 if ($name === '') {
                     return null;
                 }
