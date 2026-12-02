@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\AppUser;
 use App\Support\StaffConstants;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreChangeRequestRequest extends FormRequest
 {
@@ -61,20 +63,38 @@ class StoreChangeRequestRequest extends FormRequest
         $categories = implode(',', array_keys(StaffConstants::CHANGE_REQUEST_CATEGORIES));
         $tables = implode(',', array_keys(StaffConstants::WORKFLOW_ALLOWED_FIELDS));
         $types = implode(',', array_keys(StaffConstants::CHANGE_REQUEST_TYPES));
-        $authorities = implode(',', array_keys(StaffConstants::COMPETENT_AUTHORITIES));
         $channels = implode(',', array_keys(StaffConstants::REQUEST_CHANNELS));
+
+        $user = AppUser::current($this);
+        $authorityKeys = array_keys(StaffConstants::COMPETENT_AUTHORITIES);
+        if (! $user || ! $user->isSuperAdmin()) {
+            $authorityKeys = array_values(array_filter(
+                $authorityKeys,
+                static fn (string $key): bool => $key !== 'system_admin'
+            ));
+        }
 
         return [
             'employee_id' => 'required|uuid|exists:employees,employee_id',
             'request_type' => 'nullable|string|in:' . $types,
             'change_category' => 'required|string|in:' . $categories,
-            'competent_authority' => 'nullable|string|in:' . $authorities,
+            'competent_authority' => ['nullable', 'string', Rule::in($authorityKeys)],
             'request_channel' => 'nullable|string|in:' . $channels,
             'target_table' => 'nullable|string|in:' . $tables,
             'target_record_id' => 'nullable|uuid',
             'requested_values' => 'required|array|min:1',
             'old_values' => 'nullable|array',
             'notes' => 'nullable|string|max:1000',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'competent_authority.in' => 'الجهة المختصة المحددة غير مصرح بها لغير مدير النظام.',
         ];
     }
 }

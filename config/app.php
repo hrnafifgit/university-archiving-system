@@ -43,6 +43,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Temporary Quick-Login Switch (Local / Testing Only)
+    |--------------------------------------------------------------------------
+    |
+    | Must remain false outside local/testing and requires explicit opt-in via
+    | APP_ALLOW_QUICK_LOGIN=true even in local/testing environments.
+    |
+    */
+
+    'allow_quick_login' => filter_var(env('APP_ALLOW_QUICK_LOGIN', false), FILTER_VALIDATE_BOOLEAN),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |

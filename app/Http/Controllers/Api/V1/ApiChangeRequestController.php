@@ -12,6 +12,7 @@ use App\Support\StaffConstants;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * API v1 — طلبات التعديل وسير العمل
@@ -89,14 +90,21 @@ class ApiChangeRequestController extends Controller
         $categories = implode(',', array_keys(StaffConstants::CHANGE_REQUEST_CATEGORIES));
         $tables = implode(',', array_keys(StaffConstants::WORKFLOW_ALLOWED_FIELDS));
         $types = implode(',', array_keys(StaffConstants::CHANGE_REQUEST_TYPES));
-        $authorities = implode(',', array_keys(StaffConstants::COMPETENT_AUTHORITIES));
         $channels = implode(',', array_keys(StaffConstants::REQUEST_CHANNELS));
+
+        $authorityKeys = array_keys(StaffConstants::COMPETENT_AUTHORITIES);
+        if (! $user->isSuperAdmin()) {
+            $authorityKeys = array_values(array_filter(
+                $authorityKeys,
+                static fn (string $key): bool => $key !== 'system_admin'
+            ));
+        }
 
         $validated = $request->validate([
             'employee_id' => 'required|uuid|exists:employees,employee_id',
             'request_type' => 'nullable|string|in:'.$types,
             'change_category' => 'required|string|in:'.$categories,
-            'competent_authority' => 'nullable|string|in:'.$authorities,
+            'competent_authority' => ['nullable', 'string', Rule::in($authorityKeys)],
             'request_channel' => 'nullable|string|in:'.$channels,
             'target_table' => 'nullable|string|in:'.$tables,
             'target_record_id' => 'nullable|uuid',
@@ -139,7 +147,7 @@ class ApiChangeRequestController extends Controller
             $validated['old_values'] ?? null,
             $validated['notes'] ?? null,
             $validated['request_type'] ?? 'modification',
-            $validated['competent_authority'] ?? null,
+            $user->isSuperAdmin() ? ($validated['competent_authority'] ?? null) : null,
             $validated['request_channel'] ?? 'api'
         );
 

@@ -27,8 +27,7 @@ class EnsureApiBearerToken
         }
 
         $hmacHash = hash_hmac('sha256', $raw, (string) config('app.key'));
-        $legacyHash = hash('sha256', $raw);
-        $apiToken = ApiToken::whereIn('token_hash', [$hmacHash, $legacyHash])
+        $apiToken = ApiToken::where('token_hash', $hmacHash)
             ->where(function ($q) {
                 $q->whereNull('expires_at')
                     ->orWhere('expires_at', '>', now());

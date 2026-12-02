@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Route;
 // مسارات المصادقة وتسجيل الدخول وإنشاء الحساب مع حماية Throttling
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login.post');
-Route::post('/login/quick-role', [AuthController::class, 'quickLogin'])->name('login.quick_role');
+Route::post('/login/quick-role', [AuthController::class, 'quickLogin'])->middleware('throttle:login')->name('login.quick_role');
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register')->name('register.post');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
@@ -42,8 +42,8 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::get('/my-profile', [EmployeeController::class, 'myProfile'])->name('profile.self');
     Route::get('/account', [AccountSecurityController::class, 'show'])->name('account.show');
     Route::get('/developer/api-docs', DeveloperDocsController::class)->name('developer.api_docs');
-    Route::post('/account/password', [AccountSecurityController::class, 'updatePassword'])->name('account.password.update');
-    Route::post('/account/tokens', [AccountSecurityController::class, 'storeToken'])->name('account.tokens.store');
+    Route::post('/account/password', [AccountSecurityController::class, 'updatePassword'])->middleware('throttle:account-security')->name('account.password.update');
+    Route::post('/account/tokens', [AccountSecurityController::class, 'storeToken'])->middleware('throttle:account-security')->name('account.tokens.store');
     Route::delete('/account/tokens/{tokenId}', [AccountSecurityController::class, 'revokeToken'])->name('account.tokens.destroy');
 
     // دليل وسجلات الكادر (CRUD) واستيراد وتصدير Excel
@@ -232,7 +232,9 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/maintenance/system/failed-jobs/flush', [SystemHealthController::class, 'flushFailed'])->middleware(EnsureHasPermission::class.':audit_logs.delete')->name('maintenance.system.flush_failed');
 
     // التنبيهات التشغيلية المنسدلة في الشريط العلوي
-    Route::post('/alerts/scan', [AlertController::class, 'scan'])->name('alerts.scan');
+    Route::post('/alerts/scan', [AlertController::class, 'scan'])
+        ->middleware([EnsureHasPermission::class.':dashboard.view', 'throttle:alerts-scan'])
+        ->name('alerts.scan');
     Route::post('/alerts/dismiss', [AlertController::class, 'dismiss'])->name('alerts.dismiss');
     Route::post('/alerts/reset', [AlertController::class, 'reset'])->name('alerts.reset');
 

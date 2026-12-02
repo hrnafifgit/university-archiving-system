@@ -8,7 +8,9 @@ use App\Models\AppUser;
 use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * API v1 — المصادقة وإدارة رموز الوصول
@@ -26,8 +28,6 @@ class ApiAuthController extends Controller
         $username = trim((string) $request->input('username', ''));
         $password = (string) $request->input('password', '');
         $name = mb_substr(trim((string) $request->input('token_name', 'API Token')), 0, 100) ?: 'API Token';
-        $ttlDays = $request->has('expires_days') ? (int) $request->input('expires_days') : 90;
-        $ttlDays = max(0, min($ttlDays, 3650));
 
         if ($username === '' || $password === '') {
             return response()->json([
@@ -36,27 +36,52 @@ class ApiAuthController extends Controller
             ], 422);
         }
 
+        $requestedAbility = strtolower(trim((string) $request->input('abilities', 'read')));
+        if ($requestedAbility === '') {
+            $requestedAbility = 'read';
+        }
+
+        $validator = Validator::make([
+            'abilities' => $requestedAbility,
+            'expires_days' => $request->input('expires_days'),
+        ], [
+            'abilities' => ['required', Rule::in(['read', 'read,write'])],
+            'expires_days' => $request->exists('expires_days')
+                ? 'required|integer|min:1|max:365'
+                : 'nullable',
+        ], [
+            'abilities.in' => 'قيمة الصلاحية abilities غير صالحة؛ القيم المسموحة هي read أو read,write فقط.',
+            'expires_days.required' => 'مدة صلاحية الرمز expires_days مطلوبة ويجب أن تكون بين 1 و 365 يوماً.',
+            'expires_days.integer' => 'مدة صلاحية الرمز expires_days يجب أن تكون عدداً صحيحاً بين 1 و 365.',
+            'expires_days.min' => 'مدة صلاحية الرمز expires_days يجب أن تكون يوماً واحداً على الأقل (1..365).',
+            'expires_days.max' => 'الحد الأقصى لصلاحية الرمز expires_days هو 365 يوماً.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $ttlDays = $request->exists('expires_days') ? (int) $request->input('expires_days') : 90;
+
         $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
             ->whereRaw('LOWER(username) = LOWER(?)', [$username])
             ->where('is_active', true)
             ->first();
 
         if (! $user || ! AppUser::verifyPasswordHash($password, $user->password_hash)) {
+            AuditLogService::log('LOGIN_FAILED', 'app_users', null, null, [
+                'attempted_username' => $username,
+                'channel' => 'api_v1',
+            ]);
+
             return response()->json([
                 'success' => false,
                 'message' => 'بيانات الاعتماد غير صحيحة.',
             ], 401);
-        }
-
-        $requestedAbility = strtolower(trim((string) $request->input('abilities', 'read')));
-        if ($requestedAbility === '') {
-            $requestedAbility = 'read';
-        }
-        if (! in_array($requestedAbility, ['read', 'read,write'], true)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'قيمة الصلاحية abilities غير صالحة؛ القيم المسموحة هي read أو read,write فقط.',
-            ], 422);
         }
 
         $canWrite = $user->canIssueWriteToken();
@@ -70,7 +95,7 @@ class ApiAuthController extends Controller
             'token_hash' => $hash,
             'token_name' => $name,
             'abilities' => $abilities,
-            'expires_at' => $ttlDays > 0 ? now()->addDays($ttlDays) : null,
+            'expires_at' => now()->addDays($ttlDays),
         ]);
 
         $request->attributes->set('auth_user', $user);

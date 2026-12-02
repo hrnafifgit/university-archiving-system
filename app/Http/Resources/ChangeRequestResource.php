@@ -19,8 +19,29 @@ class ChangeRequestResource extends JsonResource
 
         $out = [];
         foreach ($values as $k => $v) {
-            if (in_array(strtolower((string) $k), ['national_id', 'phone_number'], true)) {
-                $out[$k] = EncryptionAtRestService::maskIdentifier(is_scalar($v) ? (string) $v : null);
+            $key = strtolower((string) $k);
+            if (in_array($key, ['national_id', 'phone_number'], true)) {
+                if (! is_scalar($v)) {
+                    $out[$k] = null;
+
+                    continue;
+                }
+
+                $raw = trim((string) $v);
+                if ($raw === '') {
+                    $out[$k] = null;
+
+                    continue;
+                }
+
+                try {
+                    $decrypted = EncryptionAtRestService::decryptString($raw, 'pii');
+                    $out[$k] = EncryptionAtRestService::maskIdentifier($decrypted);
+                } catch (\Throwable) {
+                    $out[$k] = '****';
+                }
+            } elseif (in_array($key, ['password', 'password_hash', 'national_id_hash', 'phone_number_hash'], true)) {
+                $out[$k] = '[REDACTED]';
             } else {
                 $out[$k] = $v;
             }
