@@ -122,19 +122,33 @@
         window.location.href = targetUrl;
     };
 
+    function checkAutoPrintReport() {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('print') === '1' && params.get('autoprint') === '1') {
+            params.delete('autoprint');
+            const cleanUrl = new URL(window.location.href);
+            cleanUrl.search = params.toString();
+            window.history.replaceState({}, '', cleanUrl.toString());
+            setTimeout(() => window.print(), 150);
+        }
+    }
+
     if (!window.__reportsWorkspaceBound) {
         window.__reportsWorkspaceBound = true;
         document.addEventListener('uas:page-load', function () {
             window.initReportPreviewZoom(false);
+            checkAutoPrintReport();
         });
     }
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () {
             window.initReportPreviewZoom(false);
+            checkAutoPrintReport();
         }, { once: true });
     } else {
         window.initReportPreviewZoom(false);
+        checkAutoPrintReport();
     }
 })();
 </script>

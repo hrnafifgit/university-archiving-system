@@ -11,6 +11,10 @@
     } elseif ($activeTab === 'contractors') {
         $xlsxUrl = route('reports.contractors', array_merge(request()->query(), ['format' => 'xlsx']));
     }
+
+    $printFullUrl = (in_array($activeTab, ['roster_19', 'custom_builder'], true) && !request()->boolean('print'))
+        ? route('reports.index', array_merge(request()->query(), ['print' => 1, 'autoprint' => 1]))
+        : null;
 @endphp
 
 @section('subnav_actions')
@@ -39,7 +43,8 @@
         @endif
 
         <button type="button"
-                onclick="window.print()"
+                data-print-url="{{ $printFullUrl ?? '' }}"
+                onclick="if (this.dataset.printUrl) { window.location.href = this.dataset.printUrl; } else { window.print(); }"
                 title="طباعة التقرير"
                 aria-label="طباعة التقرير"
                 class="w-8 h-8 rounded-lg bg-primary hover:bg-primary-dark text-white flex items-center justify-center shadow-2xs transition border border-primary-dark cursor-pointer">
