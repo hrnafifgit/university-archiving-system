@@ -331,18 +331,29 @@ class ArchiveController extends Controller
 
         if ($format === 'csv') {
             $filename = 'archive_documents_'.date('Ymd_His').'.csv';
+            $safeHeaders = array_map(
+                static fn (string $value): string => (string) XlsxSpreadsheetService::sanitizeSpreadsheetCell($value),
+                $headers
+            );
 
-            return response()->streamDownload(function () use ($query, $headers, $mapRow): void {
+            return response()->streamDownload(function () use ($query, $safeHeaders, $mapRow): void {
                 $out = fopen('php://output', 'w');
                 fwrite($out, "\xEF\xBB\xBF");
-                fputcsv($out, $headers);
+                fputcsv($out, $safeHeaders);
                 $query->chunk(1000, function ($chunk) use ($out, $mapRow): void {
                     foreach ($chunk as $doc) {
-                        fputcsv($out, $mapRow($doc));
+                        $safeRow = array_map(
+                            static fn (mixed $value): string => $value === null ? '' : (string) XlsxSpreadsheetService::sanitizeSpreadsheetCell($value),
+                            $mapRow($doc)
+                        );
+                        fputcsv($out, $safeRow);
                     }
                 });
                 fclose($out);
-            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+            }, $filename, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
         }
 
         $rows = $query->limit(5000)->get()->map($mapRow)->all();
@@ -722,16 +733,32 @@ class ArchiveController extends Controller
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
             $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document');
-            $mime = $version->mime_type ?: (mime_content_type($path) ?: 'application/pdf');
-            $originalName = $version->original_file_name ?: basename($path);
+            $actualMime = $this->detectMimeFromBytes($plainBytes);
+            $isSafeInline = in_array($actualMime, ['application/pdf', 'image/jpeg', 'image/png'], true);
 
-            return response($plainBytes, 200, [
-                'Content-Type' => $mime,
+            $responseMime = $isSafeInline ? $actualMime : 'application/octet-stream';
+            $dispositionType = $isSafeInline ? 'inline' : 'attachment';
+
+            $rawName = (string) ($version->original_file_name ?: basename($path));
+            $safeName = preg_replace('/[\r\n\x00"]/', '_', basename($rawName)) ?: 'document.bin';
+            $encodedName = rawurlencode($safeName);
+
+            $headers = [
+                'Content-Type' => $responseMime,
                 'Content-Length' => (string) strlen($plainBytes),
-                'Content-Disposition' => 'inline; filename="'.rawurlencode($originalName).'"; filename*=UTF-8\'\''.rawurlencode($originalName),
+                'Content-Disposition' => "{$dispositionType}; filename=\"{$encodedName}\"; filename*=UTF-8''{$encodedName}",
                 'X-Frame-Options' => 'SAMEORIGIN',
-                'Cache-Control' => 'private, max-age=3600',
-            ]);
+                'X-Content-Type-Options' => 'nosniff',
+            ];
+
+            if ((bool) ($version->document?->is_confidential ?? false)) {
+                $headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private';
+                $headers['Pragma'] = 'no-cache';
+            } else {
+                $headers['Cache-Control'] = 'private, max-age=3600';
+            }
+
+            return response($plainBytes, 200, $headers);
         }
 
         return view('archive.preview_placeholder', compact('version'));
@@ -745,19 +772,30 @@ class ArchiveController extends Controller
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
             $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document');
-            $mime = $version->mime_type ?: 'application/octet-stream';
+            $actualMime = $this->detectMimeFromBytes($plainBytes);
+            $mime = in_array($actualMime, ['application/pdf', 'image/jpeg', 'image/png'], true)
+                ? $actualMime
+                : 'application/octet-stream';
 
             AuditLogService::log('DOCUMENT_DOWNLOAD', 'documents', $version->document_id, null, [
                 'version_number' => $version->version_number,
                 'file_name' => $version->original_file_name,
             ]);
 
-            return response()->streamDownload(function () use ($plainBytes) {
-                echo $plainBytes;
-            }, $version->original_file_name, [
+            $headers = [
                 'Content-Type' => $mime,
                 'Content-Length' => (string) strlen($plainBytes),
-            ]);
+                'X-Content-Type-Options' => 'nosniff',
+            ];
+
+            if ((bool) ($version->document?->is_confidential ?? false)) {
+                $headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private';
+                $headers['Pragma'] = 'no-cache';
+            }
+
+            return response()->streamDownload(function () use ($plainBytes) {
+                echo $plainBytes;
+            }, $version->original_file_name, $headers);
         }
 
         return back()->with('error', "الملف الفيزيائي ({$version->original_file_name}) غير موجود على القرص، البصمة الرقمية المسجلة: ".substr((string) $version->checksum_sha256, 0, 16).'...');
@@ -901,6 +939,14 @@ class ArchiveController extends Controller
         if ($doc->is_confidential && ! $user->canAccessConfidentialDocument($doc)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا لمدير النظام أو صاحب الملف.');
         }
+    }
+
+    private function detectMimeFromBytes(string $bytes): string
+    {
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $detected = $finfo->buffer($bytes);
+
+        return is_string($detected) && $detected !== '' ? strtolower($detected) : 'application/octet-stream';
     }
 
     private function translateUploadError(int $errorCode): string

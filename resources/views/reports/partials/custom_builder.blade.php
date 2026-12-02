@@ -143,7 +143,7 @@
 
             </form>
 
-            <script>
+            <script nonce="{{ $cspNonce ?? '' }}">
                 function updateColumnsCount() {
                     const checked = document.querySelectorAll('.cb-col-check:checked').length;
                     const badge = document.getElementById('custom-selected-count-badge');

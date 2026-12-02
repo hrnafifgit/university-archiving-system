@@ -19,7 +19,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 function switchMasterTab(tabKey) {
     document.querySelectorAll('[data-tab-panel]').forEach(panel => {
         panel.classList.toggle('hidden', panel.getAttribute('data-tab-panel') !== tabKey);

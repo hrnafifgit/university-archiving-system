@@ -956,7 +956,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     window.addRepeaterRow = function (containerId, templateId) {
         const container = document.getElementById(containerId);
@@ -1279,11 +1279,15 @@
         const listEl = document.getElementById('global-validation-errors-list');
 
         if (alertBox && listEl) {
+            listEl.textContent = '';
             if (errors.length > 0) {
-                listEl.innerHTML = errors.map(function (e) { return '<li>' + e + '</li>'; }).join('');
+                errors.forEach(function (errMsg) {
+                    const li = document.createElement('li');
+                    li.textContent = errMsg;
+                    listEl.appendChild(li);
+                });
                 alertBox.classList.remove('hidden');
             } else {
-                listEl.innerHTML = '';
                 alertBox.classList.add('hidden');
             }
         }

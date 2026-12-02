@@ -265,6 +265,40 @@ class WorkflowService
         };
     }
 
+    public static function deriveCompetentAuthority(
+        Employee $employee,
+        string $category,
+        ?string $targetTable = null
+    ): string {
+        if (
+            in_array($targetTable, ['hourly_contractors', 'contractor_contracts'], true)
+            || $category === 'hourly_data'
+            || ($employee->isHourly() && ! $employee->isAcademic())
+        ) {
+            return 'hr';
+        }
+
+        if (
+            in_array($targetTable, ['academic_staff', 'academic_rank_histories'], true)
+            || in_array($category, ['academic_data', 'rank_data'], true)
+        ) {
+            return 'academic_affairs';
+        }
+
+        if (
+            in_array($targetTable, ['administrative_staff', 'administrative_grade_histories'], true)
+            || $category === 'admin_data'
+        ) {
+            return 'hr';
+        }
+
+        if ($employee->isAcademic()) {
+            return 'academic_affairs';
+        }
+
+        return 'hr';
+    }
+
     public static function submitChangeRequest(
         AppUser $user,
         Employee $employee,
@@ -278,16 +312,16 @@ class WorkflowService
         ?string $competentAuthority = null,
         string $requestChannel = 'web_portal'
     ): ChangeRequest {
-        $resolvedAuthority = $competentAuthority ?: match (true) {
-            in_array($targetTable, ['hourly_contractors', 'contractor_contracts'], true)
-                || $category === 'hourly_data'
-                || ($employee->isHourly() && ! $employee->isAcademic()) => 'hr',
-            $employee->isAcademic() => 'academic_affairs',
-            default => 'hr',
-        };
+        if (! $user->isSuperAdmin() && $competentAuthority === 'system_admin') {
+            throw new \InvalidArgumentException('لا يمكن لغير مدير النظام توجيه الطلب مباشرة إلى إدارة النظام.');
+        }
 
         $targetTable = $targetTable !== null && trim($targetTable) !== '' ? trim($targetTable) : null;
         $targetRecordId = $targetRecordId !== null && trim($targetRecordId) !== '' ? trim($targetRecordId) : null;
+
+        $resolvedAuthority = ($user->isSuperAdmin() && $competentAuthority !== null && $competentAuthority !== '')
+            ? $competentAuthority
+            : self::deriveCompetentAuthority($employee, $category, $targetTable);
 
         return DB::transaction(function () use ($user, $employee, $category, $requestedValues, $targetTable, $targetRecordId, $oldValues, $notes, $requestType, $resolvedAuthority, $requestChannel) {
             // قفل صف الكادر لمنع سباق الطلبات المتزامنة (Double Submit) وإصدار طلبين متطابقين
@@ -1163,15 +1197,27 @@ class WorkflowService
             throw new \RuntimeException('يمكن تعديل الطلب وإعادة إرساله فقط عند إعادته للمراجعة (revision_requested).');
         }
 
+        $table = (string) ($changeRequest->target_table ?? '');
+        $filteredValues = $table !== ''
+            ? StaffConstants::filterWorkflowValues($table, $requestedValues)
+            : $requestedValues;
+
+        if ($table !== '' && empty($filteredValues) && ! in_array($changeRequest->change_category, ['document_upload', 'other'], true)) {
+            throw new \RuntimeException('لا توجد حقول صالحة أو مسموحة للتعديل في الجدول المستهدف.');
+        }
+
+        $encryptedValues = self::encryptPiiFields($filteredValues) ?? [];
+
         $changeRequest->update([
-            'requested_values' => $requestedValues,
+            'requested_values' => $encryptedValues,
             'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : $changeRequest->notes,
             'submitted_at' => now(),
         ]);
 
         AuditLogService::log('RESUBMIT_CHANGE_REQUEST', 'change_requests', $changeRequest->request_id, null, [
             'requested_by' => $user->username,
-            'requested_values' => $requestedValues,
+            'target_table' => $table !== '' ? $table : null,
+            'updated_fields' => array_keys($filteredValues),
         ]);
 
         DB::afterCommit(function () {

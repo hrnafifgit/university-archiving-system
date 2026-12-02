@@ -320,7 +320,7 @@
 @endsection
 
 @section('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     function editDecision(btnOrDec) {
         const isEl = btnOrDec instanceof HTMLElement;
         const dec = isEl ? JSON.parse(btnOrDec.getAttribute('data-dec') || '{}') : btnOrDec;

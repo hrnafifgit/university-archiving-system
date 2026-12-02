@@ -18,6 +18,15 @@ class AlertController extends Controller
      */
     public function scan(Request $request)
     {
+        $user = AppUser::current($request);
+        if (! $user || $user->isSelfOnly() || ! $user->hasPermission('dashboard.view')) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'غير مصرح لك بتشغيل فحص التنبيهات العام.'], 403);
+            }
+
+            abort(403, 'غير مصرح لك بتشغيل فحص التنبيهات العام.');
+        }
+
         if ($request->boolean('async')) {
             ScanOperationalAlertsJob::dispatch();
         } else {
@@ -25,8 +34,6 @@ class AlertController extends Controller
         }
 
         if ($request->expectsJson()) {
-            $user = AppUser::current($request);
-
             return response()->json($this->alertService->alertsForUser($user));
         }
 

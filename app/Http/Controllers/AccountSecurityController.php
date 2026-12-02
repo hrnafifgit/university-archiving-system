@@ -102,7 +102,10 @@ class AccountSecurityController extends Controller
         $validated = $request->validate([
             'token_name' => 'required|string|min:2|max:100',
             'abilities' => ['nullable', Rule::in(['read', 'read,write'])],
-            'expires_days' => 'nullable|integer|min:0|max:3650',
+            'expires_days' => 'sometimes|required|integer|min:1|max:365',
+        ], [
+            'expires_days.min' => 'مدة صلاحية الرمز يجب أن تكون يوماً واحداً على الأقل (1 إلى 365 يوماً).',
+            'expires_days.max' => 'الحد الأقصى لصلاحية الرمز هو 365 يوماً.',
         ]);
 
         $canWrite = $this->canIssueWriteToken($user);
@@ -111,9 +114,6 @@ class AccountSecurityController extends Controller
         $abilities = ($requestedAbilities === 'read,write' && $canWrite) ? 'read,write' : 'read';
 
         $ttlDays = (int) ($validated['expires_days'] ?? 90);
-        if ($ttlDays <= 0 && ! $user->isSelfOnly()) {
-            $ttlDays = 90;
-        }
         $rawToken = bin2hex(random_bytes(32));
         $hash = hash_hmac('sha256', $rawToken, (string) config('app.key'));
 
@@ -122,7 +122,7 @@ class AccountSecurityController extends Controller
             'token_hash' => $hash,
             'token_name' => trim($validated['token_name']),
             'abilities' => $abilities,
-            'expires_at' => $ttlDays > 0 ? now()->addDays($ttlDays) : null,
+            'expires_at' => now()->addDays($ttlDays),
         ]);
 
         AuditLogService::log('API_TOKEN_CREATED', 'api_tokens', $apiToken->token_id, null, [

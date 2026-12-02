@@ -656,7 +656,7 @@
 @endsection
 
 @section('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     function filterDocsTable(query) {
         query = (query || '').toLowerCase().trim();
         document.querySelectorAll('#table-all-documents .doc-row').forEach(el => {

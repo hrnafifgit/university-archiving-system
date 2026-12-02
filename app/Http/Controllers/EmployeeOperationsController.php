@@ -70,6 +70,16 @@ class EmployeeOperationsController extends Controller
     }
 
     /**
+     * منع الحذف المباشر للسجلات الفرعية والوثائق على غير مدير النظام.
+     */
+    private function forbidDirectDeleteForWorkflowUsers(): void
+    {
+        if ($this->shouldQueueWorkflow()) {
+            abort(403, 'لا تملك صلاحية الحذف المباشر؛ عمليات الحذف محصورة بمدير النظام.');
+        }
+    }
+
+    /**
      * تقديم طلب اعتماد عبر مسار سير العمل بدلاً من التعديل المباشر عند عدم امتلاك صلاحية مدير النظام.
      *
      * @param  array<string, mixed>  $requestedValues
@@ -694,6 +704,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteContract(string $id, string $contractId)
     {
+        $this->forbidDirectDeleteForWorkflowUsers();
         $this->authorizeStaffTypeAccess('hourly');
         $employee = $this->findVisibleEmployeeOrFail($id);
         $contract = ContractorContract::where('employee_id', $employee->employee_id)
@@ -1266,6 +1277,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deletePayrollRecord(string $id, string $payrollId)
     {
+        $this->forbidDirectDeleteForWorkflowUsers();
         $employee = $this->findVisibleEmployeeOrFail($id);
 
         $payroll = PayrollRecord::where('employee_id', $employee->employee_id)
@@ -1414,6 +1426,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteQualification(string $employeeId, string $qualId)
     {
+        $this->forbidDirectDeleteForWorkflowUsers();
         $employee = $this->findVisibleEmployeeOrFail($employeeId);
 
         $qualification = EmployeeQualification::where('employee_id', $employee->employee_id)
@@ -1463,6 +1476,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteDocument(string $employeeId, string $docId)
     {
+        $this->forbidDirectDeleteForWorkflowUsers();
         $employee = $this->findVisibleEmployeeOrFail($employeeId);
         $user = $this->currentUser();
 
@@ -1486,6 +1500,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteUnitAssignment(string $id, string $assignmentId)
     {
+        $this->forbidDirectDeleteForWorkflowUsers();
         $employee = $this->findVisibleEmployeeOrFail($id);
 
         $assignment = EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
@@ -1526,6 +1541,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteRankHistory(string $id, string $rankHistoryId)
     {
+        $this->forbidDirectDeleteForWorkflowUsers();
         $this->authorizeStaffTypeAccess('academic');
         $employee = $this->findVisibleEmployeeOrFail($id);
 
@@ -1561,6 +1577,7 @@ class EmployeeOperationsController extends Controller
      */
     public function deleteAssignment(string $id, string $assignmentId)
     {
+        $this->forbidDirectDeleteForWorkflowUsers();
         $employee = $this->findVisibleEmployeeOrFail($id);
 
         $record = EmploymentRecord::where('employee_id', $employee->employee_id)

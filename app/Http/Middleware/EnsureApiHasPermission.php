@@ -31,12 +31,20 @@ class EnsureApiHasPermission
         }
 
         // For write operations via API, ensure the token itself includes 'write' or 'admin' ability
-        if (!in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true)) {
+        // and re-verify the user still satisfies write-token eligibility.
+        if (! in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true)) {
             $abilities = $request->attributes->get('api_abilities', []);
-            if (is_array($abilities) && !in_array('write', $abilities, true) && !in_array('admin', $abilities, true)) {
+            if (! is_array($abilities) || (! in_array('write', $abilities, true) && ! in_array('admin', $abilities, true))) {
                 return response()->json([
                     'success' => false,
                     'message' => 'رمز الوصول المستخدم مقتصر على القراءة فقط (read) ولا يملك صلاحية التعديل.',
+                ], 403);
+            }
+
+            if (! $user->canIssueWriteToken()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'الحساب لم يعد مخولاً لتنفيذ عمليات الكتابة عبر API.',
                 ], 403);
             }
         }

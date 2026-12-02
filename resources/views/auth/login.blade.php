@@ -112,7 +112,7 @@
         @endif
     </div>
 
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         function togglePasswordVisibility() {
             const input = document.getElementById('password');
             const icon = document.getElementById('toggle-icon');

@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * خدمة التحقق والمعاينة المسبقة والاستيراد الذري لملفات كوادر الجامعة (.xlsx / .xlsm / .csv).
+ * خدمة التحقق والمعاينة المسبقة والاستيراد الذري لملفات كوادر الجامعة (.xlsx / .csv).
  */
 class EmployeeImportService
 {
@@ -128,19 +128,32 @@ class EmployeeImportService
             }
         }
 
+        $employeeRelations = [
+            'unitAssignments',
+            'latestUnitAssignment',
+            'academicStaff',
+            'administrativeStaff',
+            'hourlyContractor',
+            'employmentRecords.status',
+            'qualifications',
+        ];
+
         $existingByEmpNum = empty($rawEmpNums)
             ? collect()
-            : Employee::whereIn(DB::raw('LOWER(TRIM(employee_number))'), array_keys($rawEmpNums))
+            : Employee::with($employeeRelations)
+                ->whereIn(DB::raw('LOWER(TRIM(employee_number))'), array_keys($rawEmpNums))
                 ->get(['employee_id', 'employee_number'])
                 ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->employee_number)));
 
         $existingByNatHash = empty($rawNatHashes)
             ? collect()
-            : Employee::whereIn('national_id_hash', array_keys($rawNatHashes))
+            : Employee::with($employeeRelations)
+                ->whereIn('national_id_hash', array_keys($rawNatHashes))
                 ->get(['employee_id', 'national_id_hash'])
                 ->keyBy('national_id_hash');
 
-        $legacyByNatId = Employee::whereNotNull('national_id')
+        $legacyByNatId = Employee::with($employeeRelations)
+            ->whereNotNull('national_id')
             ->whereNull('national_id_hash')
             ->get(['employee_id', 'national_id'])
             ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->national_id)));
@@ -211,6 +224,9 @@ class EmployeeImportService
             }
 
             if ($empNumber !== '') {
+                if (! preg_match('/^[A-Za-z0-9_-]{1,50}$/', $empNumber)) {
+                    $errors[] = 'الرقم الوظيفي يجب أن يحتوي على أحرف إنجليزية وأرقام والرموز (- أو _) فقط وبحد أقصى 50 محرفاً.';
+                }
                 $lowerNum = mb_strtolower($empNumber);
                 if (isset($seenEmpNums[$lowerNum])) {
                     $errors[] = "تكرار الرقم الوظيفي ({$empNumber}) داخل الملف.";
@@ -234,13 +250,15 @@ class EmployeeImportService
                 $matchedEmployee = ($natHash ? $existingByNatHash->get($natHash) : null)
                     ?? $legacyByNatId->get(mb_strtolower($nationalId));
             }
-            $matchedEmployeeId = $matchedEmployee?->employee_id;
 
-            if ($matchedEmployee && $mode === 'update_existing' && $user) {
+            $isCrossScopeMatch = $matchedEmployee !== null && $user !== null && ! $user->canAccessEmployee($matchedEmployee);
+            $matchedEmployeeId = $isCrossScopeMatch ? null : $matchedEmployee?->employee_id;
+
+            if ($isCrossScopeMatch) {
+                $errors[] = 'البيانات المدخلة لهذا السجل غير متاحة للاستيراد ضمن النطاق المصرح به.';
+            } elseif ($matchedEmployee && $mode === 'update_existing' && $user) {
                 if (! $user->hasPermission('employees.update')) {
                     $errors[] = 'لا تملك صلاحية التعديل المباشر (employees.update) لتحديث كادر قائم عبر الاستيراد.';
-                } elseif (! $user->canAccessEmployee($matchedEmployee)) {
-                    $errors[] = 'الكادر المطابق للتحديث يقع خارج نطاق صلاحيتك الإدارية أو النوعية.';
                 }
             }
 
@@ -373,6 +391,10 @@ class EmployeeImportService
             throw new \RuntimeException('انتهت صلاحية جلسة معاينة الاستيراد أو تم تنفيذها مسبقاً.');
         }
 
+        if (! EncryptionAtRestService::isEncryptedFile($path)) {
+            throw new \RuntimeException('ملف جلسة معاينة الاستيراد غير موثوق أو تالف.');
+        }
+
         $decryptedJson = EncryptionAtRestService::decryptFileContents($path, 'import');
         $data = json_decode($decryptedJson ?: '{}', true);
         if (! is_array($data) || ($data['user_id'] ?? null) !== $user->user_id) {
@@ -399,20 +421,9 @@ class EmployeeImportService
                     continue;
                 }
 
-                $p = $row['payload'];
-                $unitId = $this->resolveOrCreateUnit($rootUnit, $p['faculty'], $p['department'], $user);
-
-                $specId = null;
-                if ($p['specialization'] !== '') {
-                    $spec = Specialization::firstOrCreate(
-                        ['specialization_name_ar' => $p['specialization'], 'specialization_type' => 'sub'],
-                        ['is_active' => true]
-                    );
-                    $specId = $spec->specialization_id;
-                }
-
-                $statusObj = $this->resolveStatus($p['employment_status']);
-                $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
+                $p = $row['payload'] ?? [];
+                $subtypes = is_array($p['subtypes'] ?? null) ? $p['subtypes'] : [];
+                $classForCheck = ! empty($p['job_classification']) ? (string) $p['job_classification'] : null;
 
                 if ($action === 'update' && ! empty($row['matched_employee_id'])) {
                     if (! $user->hasPermission('employees.update')) {
@@ -426,6 +437,25 @@ class EmployeeImportService
 
                         continue;
                     }
+                    foreach ($subtypes as $st) {
+                        if (! $user->canAccessStaffType((string) $st, $classForCheck)) {
+                            $skipped++;
+
+                            continue 2;
+                        }
+                    }
+
+                    $specId = null;
+                    if (($p['specialization'] ?? '') !== '') {
+                        $spec = Specialization::firstOrCreate(
+                            ['specialization_name_ar' => $p['specialization'], 'specialization_type' => 'sub'],
+                            ['is_active' => true]
+                        );
+                        $specId = $spec->specialization_id;
+                    }
+
+                    $statusObj = $this->resolveStatus((string) ($p['employment_status'] ?? ''));
+                    $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
 
                     $candidateValues = [
                         'full_name_ar' => $p['full_name_ar'],
@@ -482,8 +512,63 @@ class EmployeeImportService
 
                     $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
                     $updated++;
-                } else {
-                    $empNumber = $p['employee_number'] ?: ('EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)));
+                } elseif ($action === 'create') {
+                    if (! $user->hasPermission('employees.create') || empty($subtypes)) {
+                        $skipped++;
+
+                        continue;
+                    }
+
+                    foreach ($subtypes as $st) {
+                        if (! $user->canAccessStaffType((string) $st, $classForCheck)) {
+                            $skipped++;
+
+                            continue 2;
+                        }
+                    }
+
+                    $unitId = $this->resolveOrCreateUnit($rootUnit, (string) ($p['faculty'] ?? ''), (string) ($p['department'] ?? ''), $user);
+                    if (! $user->canAccessUnit($unitId)) {
+                        $skipped++;
+
+                        continue;
+                    }
+
+                    $rawEmpNum = trim((string) ($p['employee_number'] ?? ''));
+                    if ($rawEmpNum !== '' && ! preg_match('/^[A-Za-z0-9_-]{1,50}$/', $rawEmpNum)) {
+                        $skipped++;
+
+                        continue;
+                    }
+                    if ($rawEmpNum !== '' && Employee::whereRaw('LOWER(TRIM(employee_number)) = ?', [mb_strtolower($rawEmpNum)])->exists()) {
+                        $skipped++;
+
+                        continue;
+                    }
+
+                    $rawNatId = trim((string) ($p['national_id'] ?? ''));
+                    if ($rawNatId !== '') {
+                        $natHash = EncryptionAtRestService::blindIndex($rawNatId, 'pii');
+                        if ($natHash && Employee::where('national_id_hash', $natHash)->exists()) {
+                            $skipped++;
+
+                            continue;
+                        }
+                    }
+
+                    $specId = null;
+                    if (($p['specialization'] ?? '') !== '') {
+                        $spec = Specialization::firstOrCreate(
+                            ['specialization_name_ar' => $p['specialization'], 'specialization_type' => 'sub'],
+                            ['is_active' => true]
+                        );
+                        $specId = $spec->specialization_id;
+                    }
+
+                    $statusObj = $this->resolveStatus((string) ($p['employment_status'] ?? ''));
+                    $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
+
+                    $empNumber = $rawEmpNum !== '' ? $rawEmpNum : ('EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)));
                     $requiresAccreditation = ! $user->isSuperAdmin();
 
                     $employee = Employee::create([
@@ -597,6 +682,8 @@ class EmployeeImportService
                     }
 
                     $created++;
+                } else {
+                    $skipped++;
                 }
             }
         });

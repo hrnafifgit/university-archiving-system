@@ -18,14 +18,13 @@ final class FileSignatureValidator
     ];
 
     public const CANONICAL_MIMES = [
-        'pdf'  => 'application/pdf',
-        'jpg'  => 'image/jpeg',
+        'pdf' => 'application/pdf',
+        'jpg' => 'image/jpeg',
         'jpeg' => 'image/jpeg',
-        'png'  => 'image/png',
+        'png' => 'image/png',
         'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'xlsm' => 'application/vnd.ms-excel.sheet.macroEnabled.12',
-        'csv'  => 'text/csv',
-        'txt'  => 'text/plain',
+        'csv' => 'text/csv',
+        'txt' => 'text/plain',
     ];
 
     /**
@@ -99,12 +98,12 @@ final class FileSignatureValidator
         fclose($fh);
 
         $matches = match ($ext) {
-            'pdf'         => self::isPdfSignature($sample),
+            'pdf' => self::isPdfSignature($sample),
             'jpg', 'jpeg' => self::isJpegSignature($sample),
-            'png'         => self::isPngSignature($sample),
-            'xlsx', 'xlsm'=> self::isZipOfficeSignature($sample),
-            'csv', 'txt'  => self::isSafeTextSpreadsheet($sample),
-            default       => false,
+            'png' => self::isPngSignature($sample),
+            'xlsx' => self::isZipOfficeSignature($path, $sample),
+            'csv', 'txt' => self::isSafeTextSpreadsheet($path, $sample),
+            default => false,
         };
 
         if (!$matches) {
@@ -184,27 +183,101 @@ final class FileSignatureValidator
         return strlen($bytes) >= 8 && substr($bytes, 0, 8) === "\x89PNG\r\n\x1A\n";
     }
 
-    private static function isZipOfficeSignature(string $bytes): bool
+    private static function isZipOfficeSignature(string $path, string $headerBytes): bool
     {
-        return strlen($bytes) >= 4 && substr($bytes, 0, 4) === "PK\x03\x04";
-    }
-
-    private static function isSafeTextSpreadsheet(string $bytes): bool
-    {
-        if (str_contains($bytes, "\x00")) {
+        if (strlen($headerBytes) < 4 || substr($headerBytes, 0, 4) !== "PK\x03\x04") {
             return false;
         }
 
+        if (! class_exists(\ZipArchive::class)) {
+            return false;
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($path) !== true) {
+            return false;
+        }
+
+        try {
+            if ($zip->locateName('[Content_Types].xml') === false || $zip->locateName('xl/workbook.xml') === false) {
+                return false;
+            }
+
+            $ctStream = $zip->getStream('[Content_Types].xml');
+            if ($ctStream === false) {
+                return false;
+            }
+
+            try {
+                $ctSample = stream_get_contents($ctStream, 262144);
+            } finally {
+                fclose($ctStream);
+            }
+
+            if ($ctSample === false || stripos($ctSample, 'macroEnabled') !== false || stripos($ctSample, 'vbaProject') !== false) {
+                return false;
+            }
+
+            $hasWorksheet = false;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryName = (string) ($zip->getNameIndex($i) ?: '');
+                $normalized = str_replace('\\', '/', $entryName);
+                if (str_contains($normalized, '..')) {
+                    return false;
+                }
+                $lowerEntry = strtolower($normalized);
+                if (str_contains($lowerEntry, 'vbaproject.bin')) {
+                    return false;
+                }
+                if (preg_match('#^xl/worksheets/[^/]+\.xml$#', $lowerEntry)) {
+                    $hasWorksheet = true;
+                }
+            }
+
+            return $hasWorksheet;
+        } finally {
+            $zip->close();
+        }
+    }
+
+    private static function isSafeTextSpreadsheet(string $path, string $initialSample): bool
+    {
         // رفض الترويسات التنفيذية أو الثنائية المموهة كـ CSV
         foreach (["MZ", "\x7FELF", "\xCA\xFE\xBA\xBE", "%PDF-", "\xFF\xD8\xFF", "\x89PNG", "PK\x03\x04"] as $sig) {
-            if (str_starts_with($bytes, $sig)) {
+            if (str_starts_with($initialSample, $sig)) {
                 return false;
             }
         }
 
-        $lower = strtolower($bytes);
-        if (str_contains($lower, '<?php') || str_contains($lower, '<script')) {
+        $fh = @fopen($path, 'rb');
+        if (! $fh) {
             return false;
+        }
+
+        try {
+            $overlap = '';
+            while (! feof($fh)) {
+                $chunk = fread($fh, 65536);
+                if ($chunk === false) {
+                    return false;
+                }
+                if ($chunk === '') {
+                    break;
+                }
+                if (str_contains($chunk, "\x00")) {
+                    return false;
+                }
+
+                $window = $overlap.$chunk;
+                $lower = strtolower($window);
+                if (str_contains($lower, '<?php') || str_contains($lower, '<?=') || str_contains($lower, '<script')) {
+                    return false;
+                }
+
+                $overlap = strlen($window) > 32 ? substr($window, -32) : $window;
+            }
+        } finally {
+            fclose($fh);
         }
 
         return true;

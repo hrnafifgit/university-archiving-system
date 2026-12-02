@@ -48,7 +48,7 @@
 </div>
 
 @once
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     window.dismissToast = function (el) {
         if (!el || el.dataset.dismissing) return;
         el.dataset.dismissing = '1';

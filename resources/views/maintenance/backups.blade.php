@@ -261,7 +261,7 @@
 
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 function copyBackupSha(btn, sha) {
     if (!navigator.clipboard || !sha) return;
     navigator.clipboard.writeText(sha);

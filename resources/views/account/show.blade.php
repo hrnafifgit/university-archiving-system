@@ -294,7 +294,7 @@
 
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 function copyNewApiToken(btn) {
     const tokenEl = document.getElementById('plain-token-box');
     const txt = tokenEl ? tokenEl.textContent.trim() : '';

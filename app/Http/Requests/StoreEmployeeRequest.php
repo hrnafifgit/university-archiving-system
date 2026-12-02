@@ -22,7 +22,7 @@ class StoreEmployeeRequest extends FormRequest
         return [
             // بيانات الكادر الأساسية (جدول employees المشترك)
             'full_name_ar' => 'required|string|max:250',
-            'employee_number' => 'nullable|string|max:50|unique:employees,employee_number',
+            'employee_number' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', 'unique:employees,employee_number'],
             'national_id' => [
                 'nullable',
                 'string',
@@ -242,6 +242,7 @@ class StoreEmployeeRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'employee_number.regex' => 'الرقم الوظيفي يجب أن يحتوي على أحرف إنجليزية وأرقام والرموز (- أو _) فقط دون مسافات أو مسارات.',
             'date_of_birth.before' => 'تاريخ الميلاد يجب أن يكون تاريخاً سابقاً لتاريخ اليوم.',
             'rank_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الرتبة العلمية يجب أن يكون بعد أو مساوياً لتاريخ الحصول عليها.',
             'grade_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الدرجة الوظيفية يجب أن يكون بعد أو مساوياً لتاريخ استحقاقها.',

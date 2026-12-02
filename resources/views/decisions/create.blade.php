@@ -128,7 +128,7 @@
     </form>
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     var decisionEmpTimer = null;
     var decisionEmpAbort = null;
     var selectedDecisionEmployees = new Map();

@@ -8,6 +8,36 @@
         ->filter(fn ($k) => request()->filled($k))
         ->count();
     $hasAnyUserFilter = $activeUserFilterCount > 0 || request()->filled('search');
+    $projectUserPayload = static function (\App\Models\AppUser $userItem): array {
+        $userAttrs = $userItem->getAttributes();
+
+        return [
+            'user_id' => $userItem->user_id,
+            'username' => $userItem->username,
+            'full_name' => array_key_exists('full_name', $userAttrs) ? $userAttrs['full_name'] : $userItem->employee?->full_name_ar,
+            'email' => array_key_exists('email', $userAttrs) ? $userAttrs['email'] : null,
+            'is_active' => (bool) $userItem->is_active,
+            'scope_level' => $userItem->scope_level,
+            'scope_unit_id' => $userItem->scope_unit_id,
+            'allowed_staff_types' => $userItem->allowed_staff_types,
+            'data_domain' => $userItem->data_domain,
+            'employee_id' => $userItem->employee_id,
+            'employee' => $userItem->employee ? [
+                'employee_id' => $userItem->employee->employee_id,
+                'full_name_ar' => $userItem->employee->full_name_ar,
+                'employee_number' => $userItem->employee->employee_number,
+            ] : null,
+            'roles' => $userItem->roles->map(static fn ($r) => [
+                'role_id' => $r->role_id,
+                'role_code' => $r->role_code,
+                'role_name' => $r->role_name,
+            ])->values()->all(),
+            'direct_permissions' => $userItem->directPermissions->map(static fn ($p) => [
+                'permission_id' => $p->permission_id,
+                'permission_code' => $p->permission_code,
+            ])->values()->all(),
+        ];
+    };
 @endphp
 
 @section('subnav_actions')
@@ -139,7 +169,7 @@
 
                 @if(!array_key_exists($activeRole->role_code, \App\Support\StaffConstants::ROLE_PROFILES))
                     <form method="POST" action="{{ route('users.roles.destroy', $activeRole->role_id) }}"
-                          onsubmit="return confirm('تأكيد حذف الدور [{{ $activeRole->role_name }}] نهائياً؟')"
+                          data-confirm="تأكيد حذف الدور [{{ $activeRole->role_name }}] نهائياً؟"
                           class="inline m-0">
                         @csrf
                         @method('DELETE')
@@ -241,7 +271,7 @@
                     <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
                         <span>{{ match($u->scope_level) { 'system' => 'نظام شامل', 'university' => 'الجامعة', 'faculty' => 'الكلية', 'department' => 'القسم', default => 'ذاتي' } }} · {{ $u->scopeUnit?->unit_name_ar ?? '—' }} · {{ $u->staff_types_label }}</span>
                         <div class="flex items-center gap-1">
-                            <button type="button" data-update-url="{{ route('users.update', $u->user_id) }}" data-user='@json($u->load('roles', 'directPermissions'))' onclick="openEditUserModal(this)" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل">
+                            <button type="button" data-update-url="{{ route('users.update', $u->user_id) }}" data-user='@json($projectUserPayload($u))' onclick="openEditUserModal(this)" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل">
                                 <i class="fa-solid fa-pen-to-square"></i>
                             </button>
                             <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id]) }}" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer inline-flex items-center" title="إدارة الصلاحيات الاستثنائية في مصفوفة الصلاحيات">
@@ -254,7 +284,7 @@
                                         <i class="fa-solid {{ $u->is_active ? 'fa-ban' : 'fa-check' }}"></i>
                                     </button>
                                 </form>
-                                <form method="POST" action="{{ route('users.destroy', $u->user_id) }}" class="inline" onsubmit="return confirm('تأكيد حذف حساب المستخدم [{{ $u->username }}] نهائياً؟')">
+                                <form method="POST" action="{{ route('users.destroy', $u->user_id) }}" class="inline" data-confirm="تأكيد حذف حساب المستخدم [{{ $u->username }}] نهائياً؟">
                                     @csrf @method('DELETE')
                                     <button type="submit" class="p-1 px-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded border border-slate-200 transition text-xs cursor-pointer" title="حذف">
                                         <i class="fa-solid fa-trash-can"></i>
@@ -343,7 +373,7 @@
                             </td>
                             <td class="py-2.5 px-3 text-center whitespace-nowrap">
                                 <div class="flex items-center justify-center gap-1">
-                                    <button type="button" data-update-url="{{ route('users.update', $u->user_id) }}" data-user='@json($u->load('roles', 'directPermissions'))' onclick="openEditUserModal(this)" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل المستخدم والأدوار">
+                                    <button type="button" data-update-url="{{ route('users.update', $u->user_id) }}" data-user='@json($projectUserPayload($u))' onclick="openEditUserModal(this)" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer" title="تعديل المستخدم والأدوار">
                                         <i class="fa-solid fa-pen-to-square"></i>
                                     </button>
                                     <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id]) }}" class="p-1 px-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs cursor-pointer inline-flex items-center" title="إدارة الصلاحيات الاستثنائية في مصفوفة الصلاحيات">
@@ -358,7 +388,7 @@
                                             </button>
                                         </form>
 
-                                        <form method="POST" action="{{ route('users.destroy', $u->user_id) }}" class="inline" onsubmit="return confirm('تأكيد حذف حساب المستخدم [{{ $u->username }}] نهائياً؟')">
+                                        <form method="POST" action="{{ route('users.destroy', $u->user_id) }}" class="inline" data-confirm="تأكيد حذف حساب المستخدم [{{ $u->username }}] نهائياً؟">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="p-1 px-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded border border-slate-200 transition text-xs cursor-pointer" title="حذف">
@@ -619,7 +649,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     const __empSearchTimers = {};
     const __empSearchUrl = @json(route('users.employees_search'));
 

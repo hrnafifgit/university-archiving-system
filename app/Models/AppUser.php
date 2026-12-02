@@ -45,8 +45,17 @@ class AppUser extends Model
         'last_user_agent',
     ];
 
+    public const UNIVERSITY_ADMIN_ROLES = [
+        'UNIVERSITY_ADMIN',
+        'ADMIN_FINANCE_VP',
+        'HR_DIRECTOR',
+    ];
+
     protected $hidden = [
         'password_hash',
+        'active_session_id',
+        'last_login_ip',
+        'last_user_agent',
     ];
 
     protected $casts = [
@@ -258,22 +267,17 @@ class AppUser extends Model
 
     public function isUniversityAdmin(): bool
     {
-        // الأدوار التخصصية أو الرقابية على مستوى الجامعة لا تُعامل كأدمن جامعة مطلق الصلاحية
-        $restrictedUniversityRoles = [
-            'UNIVERSITY_LEADERSHIP',
-            'ARCHIVE_OFFICER',
-            'HR_MANAGER',
-            'ACADEMIC_AFFAIRS_MANAGER',
-            'LEGAL_AFFAIRS',
-            'EMPLOYEE_SELF',
-        ];
-        foreach ($restrictedUniversityRoles as $code) {
+        if ($this->scope_level !== 'university') {
+            return false;
+        }
+
+        foreach (self::UNIVERSITY_ADMIN_ROLES as $code) {
             if ($this->hasRole($code)) {
-                return false;
+                return true;
             }
         }
 
-        return $this->scope_level === 'university';
+        return false;
     }
 
     public function isFacultyAdmin(): bool

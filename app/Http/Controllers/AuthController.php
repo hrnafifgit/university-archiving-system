@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
@@ -32,7 +33,7 @@ class AuthController extends Controller
         }
 
         $quickLoginOptions = [];
-        if (! app()->isProduction()) {
+        if ($this->isQuickLoginEnabled()) {
             $quickLoginOptions = $this->buildQuickLoginOptions();
         }
 
@@ -250,12 +251,18 @@ class AuthController extends Controller
         return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
     }
 
+    private function isQuickLoginEnabled(): bool
+    {
+        return app()->environment(['local', 'testing'])
+            && config('app.allow_quick_login') === true;
+    }
+
     /**
-     * دخول سريع مؤقت ببيئة التطوير/التجربة فقط لاختبار كافة الأدوار بدون كتابة يدوية.
+     * دخول سريع مؤقت ببيئة التطوير/التجربة فقط (عند التفعيل الصريح) لاختبار الأدوار غير السيادية.
      */
     public function quickLogin(Request $request)
     {
-        if (app()->isProduction()) {
+        if (! $this->isQuickLoginEnabled()) {
             abort(404);
         }
 
@@ -268,15 +275,28 @@ class AuthController extends Controller
 
         if (str_starts_with($target, 'user:')) {
             $userId = substr($target, 5);
+            if (! Str::isUuid($userId)) {
+                return back()->with('error', 'معرف الحساب المحدد غير صالح.');
+            }
+
             $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
                 ->where('user_id', $userId)
                 ->where('is_active', true)
                 ->first();
+
+            if ($user && $user->isSuperAdmin()) {
+                abort(403, 'غير مسموح بالدخول السريع بحساب مدير النظام (SUPER_ADMIN).');
+            }
         } elseif (str_starts_with($target, 'role:')) {
-            $roleCode = substr($target, 5);
+            $roleCode = strtoupper(trim(substr($target, 5)));
+            if ($roleCode === 'SUPER_ADMIN') {
+                abort(403, 'غير مسموح بالدخول السريع بدور مدير النظام (SUPER_ADMIN).');
+            }
+
             $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
                 ->where('is_active', true)
                 ->whereHas('roles', fn ($q) => $q->where('role_code', $roleCode))
+                ->whereDoesntHave('roles', fn ($q) => $q->where('role_code', 'SUPER_ADMIN'))
                 ->first();
 
             if (! $user) {
@@ -284,7 +304,7 @@ class AuthController extends Controller
             }
         }
 
-        if (! $user) {
+        if (! $user || $user->isSuperAdmin()) {
             return back()->with('error', 'تعذر العثور على حساب نشط للدور المحدد.');
         }
 
@@ -370,9 +390,15 @@ class AuthController extends Controller
         $seenUserIds = [];
 
         foreach (StaffConstants::ROLE_PROFILES as $roleCode => $profile) {
+            if ($roleCode === 'SUPER_ADMIN') {
+                continue;
+            }
+
             $role = $roles->get($roleCode);
             $roleTitle = $role?->role_name ?? $roleCode;
-            $matchingUsers = $activeUsers->filter(fn ($u) => $u->roles->contains('role_code', $roleCode));
+            $matchingUsers = $activeUsers->filter(
+                fn (AppUser $u): bool => ! $u->isSuperAdmin() && $u->roles->contains('role_code', $roleCode)
+            );
 
             if ($matchingUsers->isEmpty()) {
                 $options[] = [
@@ -385,7 +411,7 @@ class AuthController extends Controller
             }
 
             foreach ($matchingUsers as $u) {
-                if (isset($seenUserIds[$u->user_id])) {
+                if (isset($seenUserIds[$u->user_id]) || $u->isSuperAdmin()) {
                     continue;
                 }
                 $seenUserIds[$u->user_id] = true;
@@ -404,6 +430,10 @@ class AuthController extends Controller
 
     private function provisionDemoUserForRole(string $roleCode): ?AppUser
     {
+        if ($roleCode === 'SUPER_ADMIN') {
+            return null;
+        }
+
         $profile = StaffConstants::ROLE_PROFILES[$roleCode] ?? null;
         $role = AppRole::where('role_code', $roleCode)->first();
         if (! $profile || ! $role) {
@@ -436,7 +466,7 @@ class AuthController extends Controller
 
         $user = AppUser::create([
             'username' => $username,
-            'password_hash' => Hash::make('Uas@2026'),
+            'password_hash' => Hash::make(bin2hex(random_bytes(16))),
             'is_active' => true,
             'scope_level' => $profile['scope_level'],
             'scope_unit_id' => $unitId,

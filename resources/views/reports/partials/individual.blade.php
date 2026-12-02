@@ -43,7 +43,7 @@
         </div>
 
         <!-- دالة تحكم درج قائمة الكادر المتجاوبة للشاشات الصغيرة + التبديل السلس لبيان الحالة دون تحديث الصفحة -->
-        <script>
+        <script nonce="{{ $cspNonce ?? '' }}">
             (function () {
                 let activeIndividualEmpId = @json($employee?->employee_id);
                 let activeIndividualFetchController = null;

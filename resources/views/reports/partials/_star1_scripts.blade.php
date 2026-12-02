@@ -41,9 +41,9 @@ const commonBarOptions = {
 safeCreateChart('chart-gender', {
     type: 'doughnut',
     data: {
-        labels: {!! json_encode($m['gender']['labels'] ?? []) !!},
+        labels: @json($m['gender']['labels'] ?? []),
         datasets: [{
-            data: {!! json_encode($m['gender']['data'] ?? []) !!},
+            data: @json($m['gender']['data'] ?? []),
             backgroundColor: ['#0a6168', '#c69a47', '#94a3b8'],
             borderWidth: 2,
             borderColor: '#ffffff',
@@ -73,9 +73,9 @@ safeCreateChart('chart-gender', {
 safeCreateChart('chart-rank', {
     type: 'bar',
     data: {
-        labels: {!! json_encode($m['ranks']['labels'] ?? []) !!},
+        labels: @json($m['ranks']['labels'] ?? []),
         datasets: [{
-            data: {!! json_encode($m['ranks']['data'] ?? []) !!},
+            data: @json($m['ranks']['data'] ?? []),
             backgroundColor: '#0d7982',
             borderRadius: 5,
             maxBarThickness: 28
@@ -88,9 +88,9 @@ safeCreateChart('chart-rank', {
 safeCreateChart('chart-appointment', {
     type: 'bar',
     data: {
-        labels: {!! json_encode($m['position']['labels'] ?? []) !!},
+        labels: @json($m['position']['labels'] ?? []),
         datasets: [{
-            data: {!! json_encode($m['position']['data'] ?? []) !!},
+            data: @json($m['position']['data'] ?? []),
             backgroundColor: '#6366f1',
             borderRadius: 5,
             maxBarThickness: 28
@@ -106,9 +106,9 @@ payOptions.scales.x.ticks.font.size = 8;
 safeCreateChart('chart-payroll', {
     type: 'bar',
     data: {
-        labels: {!! json_encode($m['payroll']['labels'] ?? []) !!},
+        labels: @json($m['payroll']['labels'] ?? []),
         datasets: [{
-            data: {!! json_encode($m['payroll']['data'] ?? []) !!},
+            data: @json($m['payroll']['data'] ?? []),
             backgroundColor: '#10b981',
             borderRadius: 5,
             maxBarThickness: 28
@@ -124,9 +124,9 @@ qualOptions.scales.x.ticks.font.size = 7.5;
 safeCreateChart('chart-qualification', {
     type: 'bar',
     data: {
-        labels: {!! json_encode($m['qualifications']['labels'] ?? []) !!},
+        labels: @json($m['qualifications']['labels'] ?? []),
         datasets: [{
-            data: {!! json_encode($m['qualifications']['data'] ?? []) !!},
+            data: @json($m['qualifications']['data'] ?? []),
             backgroundColor: '#c69a47',
             borderRadius: 5,
             maxBarThickness: 24
@@ -139,9 +139,9 @@ safeCreateChart('chart-qualification', {
 safeCreateChart('chart-academic', {
     type: 'bar',
     data: {
-        labels: {!! json_encode($m['academicStatus']['labels'] ?? []) !!},
+        labels: @json($m['academicStatus']['labels'] ?? []),
         datasets: [{
-            data: {!! json_encode($m['academicStatus']['data'] ?? []) !!},
+            data: @json($m['academicStatus']['data'] ?? []),
             backgroundColor: '#b91c1c',
             borderRadius: 4,
             maxBarThickness: 16
