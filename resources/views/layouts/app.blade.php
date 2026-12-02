@@ -59,14 +59,6 @@
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
-        /* توحيد مقاييس الخطوط والأرقام والـ Box Sizing بدقة بين Chrome و Firefox */
-        *, *::before, *::after {
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-            color-adjust: exact !important;
-        }
-
         html {
             font-size: 15px;
             height: 100%;
@@ -123,14 +115,13 @@
         #system-main-container .border-slate-100 {
             border-color: #cbd5e1 !important;
         }
+        #system-main-container {
+            contain: layout style;
+        }
         #system-main-container .bg-slate-50,
         #system-main-container .bg-slate-50\/50,
         #system-main-container .bg-slate-50\/60,
         #system-main-container .bg-slate-50\/30 {
-            background-color: #ffffff !important;
-        }
-        #system-main-container table:not(.matrix-table) thead:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) tr:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) th:not([class*="bg-"]):not([class*="text-white"]) {
-            border-bottom: 1px solid #94a3b8 !important;
             background-color: #ffffff !important;
         }
 
@@ -153,11 +144,11 @@
         }
 
         /* إخفاء شريط التمرير تماماً وبشكل قاطع في القائمة الجانبية مع إبقاء التمرير التفاعلي فعالاً 100% */
-        #system-sidebar-nav, .no-scrollbar, * {
+        #system-sidebar-nav, .no-scrollbar {
             scrollbar-width: none !important;
             -ms-overflow-style: none !important;
         }
-        #system-sidebar-nav::-webkit-scrollbar, .no-scrollbar::-webkit-scrollbar, *::-webkit-scrollbar {
+        #system-sidebar-nav::-webkit-scrollbar, .no-scrollbar::-webkit-scrollbar {
             display: none !important;
             width: 0 !important;
             height: 0 !important;
@@ -168,23 +159,35 @@
             transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
         }
 
-        /* حالة طي القائمة الجانبية (شريط جانبي نحيف ثابت على الهاتف + زر لإخفائه لأيقونة علوية، ووضع طي للديسكتوب) */
+        /* حالة طي القائمة الجانبية (درج منزلق ثابت على الهاتف + وضع طي للديسكتوب) */
         .sidebar-short-label {
             display: none;
         }
         @media (max-width: 1023.98px) {
             #system-sidebar-slot {
+                position: fixed;
+                top: 0;
+                bottom: 0;
+                right: 0;
+                z-index: 9940;
                 width: 64px;
-                min-width: 64px;
-                max-width: 64px;
-                transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1), min-width 0.2s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+                transform: translateX(0);
+                will-change: transform;
+                transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            #system-sidebar-slot.mobile-sidebar-hidden {
+                transform: translateX(100%);
+                pointer-events: none;
+            }
+            #system-sidebar-slot.mobile-sidebar-hidden + #sidebar-backdrop {
+                display: none;
+            }
+            #system-sidebar-slot.mobile-sidebar-hidden ~ #system-main-shell #mobile-sidebar-reopen-btn {
+                display: flex !important;
             }
             #system-sidebar {
                 width: 64px !important;
-                min-width: 64px !important;
-                max-width: 64px !important;
                 border-left: 1.5px solid rgba(198, 154, 71, 0.55) !important;
-                transition: opacity 0.18s ease;
             }
             #system-sidebar > div:first-child {
                 flex-direction: column !important;
@@ -256,30 +259,13 @@
                 align-items: center !important;
                 gap: 0.35rem !important;
             }
-            body.mobile-sidebar-hidden #system-sidebar-slot {
-                width: 0 !important;
-                min-width: 0 !important;
-                max-width: 0 !important;
-                overflow: hidden !important;
-            }
-            body.mobile-sidebar-hidden #system-sidebar {
-                opacity: 0 !important;
-                pointer-events: none !important;
-            }
-            body.mobile-sidebar-hidden #mobile-sidebar-reopen-btn {
-                display: flex !important;
-            }
         }
         @media (min-width: 640px) and (max-width: 1023.98px) {
             #system-sidebar-slot {
                 width: 72px;
-                min-width: 72px;
-                max-width: 72px;
             }
             #system-sidebar {
                 width: 72px !important;
-                min-width: 72px !important;
-                max-width: 72px !important;
             }
             #system-sidebar .sidebar-icon {
                 font-size: 16px !important;
@@ -289,38 +275,24 @@
             }
         }
         @media (min-width: 1024px) {
-            body.sidebar-is-collapsed #system-sidebar {
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar {
                 width: 5.25rem !important; /* 84px */
-                min-width: 5.25rem !important;
-                max-width: 5.25rem !important;
                 border-left: 1.5px solid rgba(198, 154, 71, 0.6) !important;
             }
-            body.sidebar-is-collapsed #system-sidebar > div:first-child {
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar > div:first-child {
                 padding-left: 0.45rem !important;
                 padding-right: 0.45rem !important;
                 gap: 0.25rem !important;
             }
-            body.sidebar-is-collapsed #system-sidebar > div:first-child .sidebar-text,
-            body.sidebar-is-collapsed #sidebar-search-box,
-            body.sidebar-is-collapsed #system-sidebar-nav .sidebar-full-label {
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar > div:first-child .sidebar-text,
+            #system-sidebar-slot.sidebar-is-collapsed #sidebar-search-box,
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar-nav .sidebar-full-label {
                 display: none !important;
             }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-btn-wrapper,
-            body.sidebar-is-collapsed #system-sidebar [data-menu="reports-matrices"] > button {
-                position: relative !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-chevron {
-                display: inline-block !important;
-                position: absolute !important;
-                top: 0.38rem !important;
-                left: 0.38rem !important;
-                font-size: 8px !important;
-                opacity: 0.7 !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar-nav .sidebar-short-label {
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar-nav .sidebar-short-label {
                 display: block !important;
             }
-            body.sidebar-is-collapsed #system-sidebar-nav .sidebar-text:not(.sidebar-full-label) {
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar-nav .sidebar-text:not(.sidebar-full-label) {
                 display: block !important;
                 font-size: 10px !important;
                 line-height: 1.15 !important;
@@ -331,7 +303,7 @@
                 white-space: nowrap !important;
                 text-overflow: clip !important;
             }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-btn-wrapper {
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar .sidebar-btn-wrapper {
                 flex-direction: column !important;
                 align-items: center !important;
                 justify-content: center !important;
@@ -339,141 +311,19 @@
                 gap: 0.2rem !important;
                 text-align: center !important;
             }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-btn-wrapper > div {
-                flex-direction: column !important;
-                align-items: center !important;
-                justify-content: center !important;
-                gap: 0.2rem !important;
-                width: 100% !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-icon {
+            #system-sidebar-slot.sidebar-is-collapsed #system-sidebar .sidebar-icon {
                 margin: 0 !important;
                 font-size: 1.3rem !important;
                 width: auto !important;
             }
-            body.sidebar-is-collapsed #system-sidebar .tree-submenu {
-                margin-right: 0 !important;
-                padding-right: 0 !important;
-                margin-top: 0.2rem !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .tree-submenu::before,
-            body.sidebar-is-collapsed #system-sidebar .tree-item::before {
-                display: none !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .tree-submenu a.tree-item,
-            body.sidebar-is-collapsed #system-sidebar .tree-submenu .tree-item > button {
-                flex-direction: column !important;
-                align-items: center !important;
-                justify-content: center !important;
-                text-align: center !important;
-                padding: 0.35rem 0.15rem !important;
-                gap: 0.15rem !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .tree-submenu [data-menu="reports-matrices"] > button > span {
-                flex-direction: column !important;
-                align-items: center !important;
-                justify-content: center !important;
-                gap: 0.15rem !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .tree-submenu .tree-item i {
-                font-size: 0.95rem !important;
-                margin: 0 !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .tree-submenu .tree-item span:not(.sidebar-full-label) {
-                font-size: 9.5px !important;
-                line-height: 1.15 !important;
-                font-weight: 700 !important;
-                text-align: center !important;
-                max-width: 100% !important;
-                overflow: hidden !important;
-                white-space: nowrap !important;
-                text-overflow: clip !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group:has(> .sidebar-submenu.open) > .sidebar-btn-wrapper,
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group.is-submenu-open > .sidebar-btn-wrapper {
-                background-color: rgba(10, 97, 104, 0.08) !important;
-                border-right: 3px solid #0a6168 !important;
-                color: #0a6168 !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group:has(> .sidebar-submenu.open) > .sidebar-btn-wrapper .sidebar-icon,
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group.is-submenu-open > .sidebar-btn-wrapper .sidebar-icon,
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group:has(> .sidebar-submenu.open) > .sidebar-btn-wrapper .sidebar-text,
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group.is-submenu-open > .sidebar-btn-wrapper .sidebar-text {
-                color: #0a6168 !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-submenu.open {
-                background-color: rgba(198, 154, 71, 0.07) !important;
-                border-right: 2px solid rgba(198, 154, 71, 0.6) !important;
-                border-radius: 0.5rem !important;
-                padding: 0.2rem 0.1rem !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-submenu.open .tree-item i {
-                color: #c69a47 !important;
-            }
-            body.sidebar-is-collapsed #system-sidebar .sidebar-menu-group > .sidebar-submenu.open .tree-item.is-active {
-                background-color: rgba(198, 154, 71, 0.18) !important;
-                color: #8c651c !important;
-            }
-            body.sidebar-is-collapsed #sidebar-toggle-icon {
+            #system-sidebar-slot.sidebar-is-collapsed #sidebar-toggle-icon {
                 transform: rotate(180deg);
             }
-            body.sidebar-is-collapsed #sidebar-bottom-actions {
+            #system-sidebar-slot.sidebar-is-collapsed #sidebar-bottom-actions {
                 flex-direction: column !important;
                 align-items: center !important;
                 gap: 0.45rem !important;
             }
-        }
-
-        /* تنسيق القوائم الفرعية المنسدلة */
-        .submenu-wrapper {
-            max-height: 0;
-            overflow: hidden;
-            transition: max-height 0.25s ease-in-out, opacity 0.2s ease-in-out;
-            opacity: 0;
-        }
-        .submenu-wrapper.open {
-            max-height: 900px;
-            opacity: 1;
-        }
-
-        /* هيكلية خطوط الملفات (File Tree Structure) للقوائم الفرعية المنسدلة */
-        .tree-submenu {
-            position: relative;
-            margin-right: 1.6rem !important; /* إزاحة شجرية كافية */
-            padding-right: 0.85rem !important; /* مسافة بين الخط العمودي والعناصر */
-        }
-
-        /* الخط العمودي الرئيسي للشجرة */
-        .tree-submenu::before {
-            content: '';
-            position: absolute;
-            top: 2px;
-            bottom: 14px; /* يتوقف عند منتصف آخر عنصر تماماً */
-            right: 0;
-            width: 1.5px;
-            background-color: #cbd5e1; /* slate-300 */
-        }
-
-        /* الخط الأفقي الفرعي المتفرع لكل بند في الشجرة */
-        .tree-item {
-            position: relative;
-        }
-
-        .tree-item::before {
-            content: '';
-            position: absolute;
-            top: 50%;
-            right: -0.85rem; /* يصل تماماً إلى الخط الرأسي */
-            width: 0.85rem;
-            height: 1.5px;
-            background-color: #cbd5e1; /* slate-300 */
-            transition: background-color 0.15s ease-in-out;
-        }
-
-        /* تمييز خط الشجرة الفرعي عند تحويم الماوس أو عندما يكون العنصر نشطاً */
-        .tree-item:hover::before,
-        .tree-item.is-active::before {
-            background-color: #0a6168; /* primary */
         }
 
         /* السماح بالزوم التفاعلي للأجزاء المخصصة فقط (مثل بيان الحالة وعارض الوثائق) */
@@ -526,7 +376,7 @@
 <body class="bg-white text-dark h-full min-h-screen lg:h-screen flex overflow-hidden w-full max-w-full text-sm leading-normal">
 
     <!-- شريط تقدم التحميل المتدرج العلوي (Progressive Navigation Top Bar) -->
-    <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-all duration-200 opacity-0" style="background: linear-gradient(90deg, #c69a47, #0a6168, #10b981, #c69a47); width: 0%;"></div>
+    <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-[opacity,transform] duration-200 opacity-0 origin-right" style="background: linear-gradient(90deg, #c69a47, #0a6168, #10b981, #c69a47); width: 100%; transform: scaleX(0);"></div>
 
     @php
         $homeRoute = ($isSelf || $canViewDashboard)
@@ -550,22 +400,9 @@
     <!-- ========================================================================= -->
     <!-- 1. شريط التنقل الرأسي الجانبي (Vertical Sidebar) على يمين الشاشة (RTL)      -->
     <!-- ========================================================================= -->
-    <script nonce="{{ $cspNonce ?? '' }}">
-        (function () {
-            try {
-                if (window.innerWidth >= 1024) {
-                    if (localStorage.getItem('uas_sidebar_collapsed') === 'true') {
-                        document.body.classList.add('sidebar-is-collapsed');
-                    }
-                } else if (localStorage.getItem('uas_mobile_sidebar_hidden') === 'true') {
-                    document.body.classList.add('mobile-sidebar-hidden');
-                }
-            } catch (e) {}
-        })();
-    </script>
     <div id="system-sidebar-slot" class="shrink-0 h-full flex">
     <aside id="system-sidebar" 
-           class="sidebar-transition bg-white border-l border-gray-200 select-none shrink-0 flex flex-col h-full lg:static lg:w-60 lg:min-w-60 lg:max-w-60">
+           class="sidebar-transition bg-white border-l border-gray-200 select-none shrink-0 flex flex-col h-full lg:static lg:w-60">
         
         <!-- ترويسة القائمة الجانبية: الشعار + اسم الجامعة + التنبيهات + زر الطي / الإغلاق -->
         <div class="h-[52px] lg:h-[58px] px-3 flex items-center justify-between border-b border-gray-200 shrink-0">
@@ -609,7 +446,7 @@
                            autocomplete="off"
                            placeholder="بحث... (Ctrl+K)"
                            aria-label="بحث شامل"
-                           class="w-full bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-lg pr-7 pl-6 py-1.5 text-xs font-medium focus:outline-none transition-all shadow-2xs">
+                           class="w-full bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-lg pr-7 pl-6 py-1.5 text-xs font-medium focus:outline-none transition-colors shadow-2xs">
                     <button type="button"
                             id="header-global-search-clear"
                             data-global-search-clear
@@ -670,6 +507,22 @@
 
     </aside>
     </div>
+    <div id="sidebar-backdrop" onclick="toggleMobileSidebarVisibility(true)" class="fixed inset-0 z-[9935] bg-slate-900/50 lg:hidden"></div>
+    <script nonce="{{ $cspNonce ?? '' }}">
+        (function () {
+            try {
+                const slot = document.getElementById('system-sidebar-slot');
+                if (!slot) return;
+                if (window.matchMedia('(min-width: 1024px)').matches) {
+                    if (localStorage.getItem('uas_sidebar_collapsed') === 'true') {
+                        slot.classList.add('sidebar-is-collapsed');
+                    }
+                } else if (localStorage.getItem('uas_mobile_sidebar_hidden') === 'true') {
+                    slot.classList.add('mobile-sidebar-hidden');
+                }
+            } catch (e) {}
+        })();
+    </script>
 
     <!-- ========================================================================= -->
     <!-- 2. منطقة العمل الرئيسية والمحتوى (Main Content Area)                          -->
@@ -764,45 +617,26 @@
 
     </div>
 
-    <!-- سكريبتات إدارة القائمة الجانبية (الطي / التوسيع / الذاكرة / الأكورديون) -->
+    <!-- سكريبتات إدارة القائمة الجانبية (الطي / التوسيع / الذاكرة) -->
     <script nonce="{{ $cspNonce ?? '' }}">
-        function toggleSidebarSubmenu(menuKey) {
-            const submenu = document.getElementById('submenu-' + menuKey);
-            const parentGroup = document.querySelector('[data-menu="' + menuKey + '"]');
-            const chevron = parentGroup ? parentGroup.querySelector('.sidebar-chevron') : null;
-            if (!submenu) return;
-            const isOpen = submenu.classList.contains('open');
-            submenu.classList.toggle('open', !isOpen);
-            if (parentGroup) {
-                parentGroup.classList.toggle('is-submenu-open', !isOpen);
-            }
-            if (chevron) {
-                chevron.classList.toggle('-rotate-90', !isOpen);
-            }
-        }
+        const desktopSidebarMedia = window.matchMedia('(min-width: 1024px)');
 
         function toggleSystemSidebar() {
-            const isCollapsed = document.body.classList.toggle('sidebar-is-collapsed');
-            const expandBtn = document.getElementById('desktop-expand-sidebar-btn');
-            if (expandBtn) {
-                if (isCollapsed) {
-                    expandBtn.classList.remove('lg:hidden');
-                    expandBtn.classList.add('lg:flex');
-                } else {
-                    expandBtn.classList.add('lg:hidden');
-                    expandBtn.classList.remove('lg:flex');
-                }
-            }
+            const slot = document.getElementById('system-sidebar-slot');
+            if (!slot) return;
+            const isCollapsed = slot.classList.toggle('sidebar-is-collapsed');
             try {
                 localStorage.setItem('uas_sidebar_collapsed', isCollapsed ? 'true' : 'false');
             } catch (e) {}
         }
 
         function toggleMobileSidebarVisibility(forceHidden) {
+            const slot = document.getElementById('system-sidebar-slot');
+            if (!slot) return;
             const isHidden = typeof forceHidden === 'boolean'
                 ? forceHidden
-                : !document.body.classList.contains('mobile-sidebar-hidden');
-            document.body.classList.toggle('mobile-sidebar-hidden', isHidden);
+                : !slot.classList.contains('mobile-sidebar-hidden');
+            slot.classList.toggle('mobile-sidebar-hidden', isHidden);
             if (isHidden) {
                 document.getElementById('header-alerts-popover')?.classList.add('hidden');
             }
@@ -835,7 +669,7 @@
         }
 
         function handleSidebarToggleClick() {
-            if (window.innerWidth < 1024) {
+            if (!desktopSidebarMedia.matches) {
                 toggleMobileSidebarVisibility(true);
             } else {
                 toggleSystemSidebar();
@@ -843,34 +677,35 @@
         }
 
         document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && window.innerWidth < 1024) {
+            if (e.key === 'Escape' && !desktopSidebarMedia.matches) {
                 closeMobileGlobalSearch();
             }
         });
 
         function syncSidebarStateForViewport() {
             try {
-                const expandBtn = document.getElementById('desktop-expand-sidebar-btn');
-                if (window.innerWidth >= 1024) {
-                    document.body.classList.remove('mobile-sidebar-hidden');
+                const slot = document.getElementById('system-sidebar-slot');
+                if (!slot) return;
+                if (desktopSidebarMedia.matches) {
+                    slot.classList.remove('mobile-sidebar-hidden');
                     closeMobileGlobalSearch();
                     const isCollapsed = localStorage.getItem('uas_sidebar_collapsed') === 'true';
-                    document.body.classList.toggle('sidebar-is-collapsed', isCollapsed);
-                    if (expandBtn) {
-                        expandBtn.classList.toggle('lg:hidden', !isCollapsed);
-                        expandBtn.classList.toggle('lg:flex', isCollapsed);
-                    }
+                    slot.classList.toggle('sidebar-is-collapsed', isCollapsed);
                 } else {
-                    document.body.classList.remove('sidebar-is-collapsed');
+                    slot.classList.remove('sidebar-is-collapsed');
                     const isMobileHidden = localStorage.getItem('uas_mobile_sidebar_hidden') === 'true';
-                    document.body.classList.toggle('mobile-sidebar-hidden', isMobileHidden);
+                    slot.classList.toggle('mobile-sidebar-hidden', isMobileHidden);
                 }
             } catch (e) {}
         }
 
-        // استعادة حالة طي القائمة عند التحميل وتغيير حجم الشاشة
+        // استعادة حالة طي القائمة عند التحميل وتبديل نقطة الكسر فقط
         syncSidebarStateForViewport();
-        window.addEventListener('resize', syncSidebarStateForViewport);
+        if (desktopSidebarMedia.addEventListener) {
+            desktopSidebarMedia.addEventListener('change', syncSidebarStateForViewport);
+        } else if (desktopSidebarMedia.addListener) {
+            desktopSidebarMedia.addListener(syncSidebarStateForViewport);
+        }
     </script>
 
     <!-- نافذة الإضافة السريعة للتصنيفات والقوائم المنسدلة (Quick Add Modal) -->
@@ -1034,7 +869,7 @@
 
     @if($isAdmin || in_array('master_data.create', $perms, true))
     <!-- نافذة الإضافة السريعة للتصنيفات والقوائم المنسدلة (Quick Add Modal) - متاحة حصرياً لمدراء النظام والتهيئة -->
-    <div id="globalQuickAddModal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 select-none" style="display: none; z-index: 99999;">
+    <div id="globalQuickAddModal" class="hidden fixed inset-0 bg-slate-900/60 flex items-center justify-center p-3 select-none" style="display: none; z-index: 99999;">
         <div class="bg-white border border-primary w-full max-w-sm rounded-lg shadow-2xl overflow-hidden">
             <div class="bg-primary text-white px-3.5 py-2 flex items-center justify-between">
                 <span id="quickAddTitle" class="font-bold text-xs flex items-center gap-1.5">
@@ -1103,7 +938,7 @@
                 const bar = document.getElementById('system-top-progress');
                 if (bar) {
                     bar.style.opacity = '0';
-                    bar.style.width = '0%';
+                    bar.style.transform = 'scaleX(0)';
                 }
             });
 
@@ -1209,6 +1044,10 @@
                         }
                     }
                 }
+
+                document.dispatchEvent(new CustomEvent('uas:page-load', {
+                    detail: { url: window.location.href, pjax: true }
+                }));
             }
 
             async function pjaxNavigate(url, pushHistory = true) {
@@ -1222,7 +1061,7 @@
                 }
                 if (bar) {
                     bar.style.opacity = '1';
-                    bar.style.width = '65%';
+                    bar.style.transform = 'scaleX(0.65)';
                 }
 
                 try {
@@ -1241,12 +1080,6 @@
                     }
 
                     currMain.replaceWith(nextMain);
-
-                    const nextHeaderTitle = doc.getElementById('header-page-title');
-                    const currHeaderTitle = document.getElementById('header-page-title');
-                    if (nextHeaderTitle && currHeaderTitle) {
-                        currHeaderTitle.replaceWith(nextHeaderTitle);
-                    }
 
                     const nextSidebarNav = doc.getElementById('system-sidebar-nav');
                     const currSidebarNav = document.getElementById('system-sidebar-nav');
@@ -1296,10 +1129,10 @@
                         currentMain.classList.remove('opacity-60', 'pointer-events-none');
                     }
                     if (bar) {
-                        bar.style.width = '100%';
+                        bar.style.transform = 'scaleX(1)';
                         setTimeout(() => {
                             bar.style.opacity = '0';
-                            bar.style.width = '0%';
+                            bar.style.transform = 'scaleX(0)';
                         }, 150);
                     }
                 }
@@ -1307,19 +1140,21 @@
 
             window.pjaxNavigate = pjaxNavigate;
 
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', function() {
+                    document.dispatchEvent(new CustomEvent('uas:page-load', {
+                        detail: { url: window.location.href, pjax: false }
+                    }));
+                }, { once: true });
+            } else {
+                document.dispatchEvent(new CustomEvent('uas:page-load', {
+                    detail: { url: window.location.href, pjax: false }
+                }));
+            }
+
             window.addEventListener('popstate', function() {
                 pjaxPrefetchCache.clear();
                 pjaxNavigate(window.location.href, false);
-            });
-
-            let hoverPrefetchTimer = null;
-            document.addEventListener('pointerover', function(e) {
-                if (e.pointerType !== 'mouse') return;
-                const targetEl = e.target instanceof Element ? e.target : null;
-                const link = targetEl ? targetEl.closest('#system-sidebar a[href], #system-main-container a[data-report-tab]') : null;
-                if (!isPjaxEligibleLink(link)) return;
-                clearTimeout(hoverPrefetchTimer);
-                hoverPrefetchTimer = setTimeout(() => prefetchPjaxUrl(link.href), 55);
             });
 
             document.addEventListener('pointerdown', function(e) {

@@ -232,6 +232,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/maintenance/system/failed-jobs/flush', [SystemHealthController::class, 'flushFailed'])->middleware(EnsureHasPermission::class.':audit_logs.delete')->name('maintenance.system.flush_failed');
 
     // التنبيهات التشغيلية المنسدلة في الشريط العلوي
+    Route::get('/alerts/summary', [AlertController::class, 'summary'])->name('alerts.summary');
     Route::post('/alerts/scan', [AlertController::class, 'scan'])
         ->middleware([EnsureHasPermission::class.':dashboard.view', 'throttle:alerts-scan'])
         ->name('alerts.scan');
