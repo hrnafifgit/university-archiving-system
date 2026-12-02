@@ -134,7 +134,8 @@ class EmployeeImportService
             'academicStaff',
             'administrativeStaff',
             'hourlyContractor',
-            'employmentRecords.status',
+            'employmentRecords.employmentStatus',
+            'payrollRecords.payrollStatus',
             'qualifications',
         ];
 

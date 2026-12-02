@@ -21,7 +21,7 @@ class UpdateEmployeeBasicRequest extends FormRequest
 
         return [
             'full_name_ar' => 'required|string|max:250',
-            'employee_number' => 'nullable|string|max:50|unique:employees,employee_number,'.$employeeId.',employee_id',
+            'employee_number' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', 'unique:employees,employee_number,'.$employeeId.',employee_id'],
             'national_id' => [
                 'nullable',
                 'string',
@@ -73,6 +73,7 @@ class UpdateEmployeeBasicRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'employee_number.regex' => 'الرقم الوظيفي يجب أن يحتوي على أحرف إنجليزية وأرقام والرموز (- أو _) فقط دون مسافات أو مسارات.',
             'date_of_birth.before' => 'تاريخ الميلاد يجب أن يكون تاريخاً سابقاً لتاريخ اليوم.',
         ];
     }
