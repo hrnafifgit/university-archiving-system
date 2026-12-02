@@ -34,13 +34,13 @@ class DecisionResource extends JsonResource
             'issue_date'           => $this->issue_date?->toDateString(),
             'effective_start_date' => $this->effective_start_date?->toDateString(),
             'effective_end_date'   => $this->effective_end_date?->toDateString(),
-            'is_valid'             => $this->is_valid,
+            'is_valid'             => (bool) $this->is_valid,
             'statement'            => $this->statement,
             'notes'                => $this->notes,
             'created_at'           => $createdAt,
             '_links'               => [
                 'self'     => url("/api/v1/decisions/{$this->decision_id}"),
-                'employee' => url("/api/v1/employees/{$this->employee_id}"),
+                'employee' => $this->employee_id ? url("/api/v1/employees/{$this->employee_id}") : null,
             ],
         ];
     }

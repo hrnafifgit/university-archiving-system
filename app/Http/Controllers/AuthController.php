@@ -15,6 +15,7 @@ use App\Models\JobPosition;
 use App\Models\OrganizationalUnit;
 use App\Services\AuditLogService;
 use App\Services\EncryptionAtRestService;
+use App\Services\WorkflowService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -190,6 +191,24 @@ class AuthController extends Controller
             if ($selfRole) {
                 $user->roles()->attach($selfRole->role_id);
             }
+
+            $authority = $staffType === 'hourly'
+                ? 'hr'
+                : (in_array($staffType, ['academic', 'dual'], true) ? 'academic_affairs' : 'hr');
+
+            WorkflowService::submitChangeRequest(
+                $user,
+                $employee,
+                'personal_data',
+                ['approval_status' => 'approved'],
+                'employees',
+                $employee->employee_id,
+                ['approval_status' => 'pending'],
+                'طلب اعتماد تسجيل ذاتي لكادر جديد بانتظار المراجعة والاعتماد',
+                'accreditation',
+                $authority,
+                'web_portal'
+            );
 
             AuditLogService::log('USER_REGISTER', 'app_users', $user->user_id, null, [
                 'username' => $username,
