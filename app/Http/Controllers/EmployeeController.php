@@ -419,42 +419,32 @@ class EmployeeController extends Controller
             ? $user->accessibleUnitIds()
             : null;
 
-        $colleges = OrganizationalUnit::with(['children' => function ($q) use ($allowedIds) {
-            $q->where('is_active', true)->orderBy('unit_name_ar');
-            if ($allowedIds !== null) {
-                if (empty($allowedIds)) {
-                    $q->whereRaw('1 = 0');
-                } else {
-                    $q->whereIn('organizational_unit_id', $allowedIds);
-                }
-            }
-        }])
-            ->where('is_active', true)
-            ->whereNull('parent_unit_id')
-            ->when($allowedIds !== null, function ($q) use ($allowedIds) {
-                if (empty($allowedIds)) {
-                    $q->whereRaw('1 = 0');
-                } else {
-                    $q->where(function ($sub) use ($allowedIds) {
-                        $sub->whereIn('organizational_unit_id', $allowedIds)
-                            ->orWhereHas('children', fn ($c) => $c->whereIn('organizational_unit_id', $allowedIds));
-                    });
-                }
-            })
-            ->orderBy('unit_name_ar')
-            ->get();
+        $cachedActiveUnits = ReferenceCacheService::activeUnits();
+        $allowedSet = $allowedIds !== null ? array_flip($allowedIds) : null;
 
-        $allUnits = OrganizationalUnit::with('parent')
-            ->where('is_active', true)
-            ->when($allowedIds !== null, function ($q) use ($allowedIds) {
-                if (empty($allowedIds)) {
-                    $q->whereRaw('1 = 0');
-                } else {
-                    $q->whereIn('organizational_unit_id', $allowedIds);
+        $allUnits = ($allowedSet === null
+            ? $cachedActiveUnits
+            : $cachedActiveUnits->filter(fn (OrganizationalUnit $u) => isset($allowedSet[$u->organizational_unit_id])))->values();
+
+        $childrenByParent = $allUnits->groupBy('parent_unit_id');
+        $colleges = $cachedActiveUnits
+            ->filter(function (OrganizationalUnit $u) use ($allowedSet, $childrenByParent) {
+                if ($u->parent_unit_id !== null) {
+                    return false;
                 }
+                if ($allowedSet === null) {
+                    return true;
+                }
+
+                return isset($allowedSet[$u->organizational_unit_id])
+                    || $childrenByParent->has($u->organizational_unit_id);
             })
-            ->orderBy('unit_name_ar')
-            ->get();
+            ->map(function (OrganizationalUnit $college) use ($childrenByParent) {
+                $college->setRelation('children', $childrenByParent->get($college->organizational_unit_id, collect())->values());
+
+                return $college;
+            })
+            ->values();
 
         $ranks = ReferenceCacheService::academicRanks();
         $titles = ReferenceCacheService::jobTitles();
@@ -823,7 +813,7 @@ class EmployeeController extends Controller
             $query->whereHas('administrativeStaff')->where(function (Builder $c) {
                 $c->whereHas('academicStaff')
                     ->orWhereHas('qualifications.level', fn (Builder $l) => $l
-                        ->whereIn('level_code', ['DOCTORATE', 'PROF_DOCTORATE', 'PHD'])
+                        ->whereIn('level_code', ['DOCTORATE', 'PROF_DOCTORATE', 'BOARD', 'PHD'])
                         ->orWhere('level_name_ar', 'like', '%دكتوراه%'));
             });
         }

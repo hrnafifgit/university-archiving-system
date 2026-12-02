@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class ContractorContract extends Model
 {
@@ -141,16 +142,23 @@ class ContractorContract extends Model
         $year = $date ? date('Y', strtotime($date)) : date('Y');
         $prefix = "CNT-{$year}-";
 
-        $existing = self::where('contract_number', 'like', "{$prefix}%")
-            ->pluck('contract_number');
-
-        $max = 0;
-        foreach ($existing as $num) {
-            if (preg_match('/^CNT-\d{4}-(\d+)$/i', trim((string) $num), $m)) {
-                $max = max($max, (int) $m[1]);
+        return DB::transaction(function () use ($year, $prefix): string {
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ["contractor_contract_number_{$year}"]);
             }
-        }
 
-        return $prefix.str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+            $existing = self::where('contract_number', 'like', "{$prefix}%")
+                ->lockForUpdate()
+                ->pluck('contract_number');
+
+            $max = 0;
+            foreach ($existing as $num) {
+                if (preg_match('/^CNT-\d{4}-(\d+)$/i', trim((string) $num), $m)) {
+                    $max = max($max, (int) $m[1]);
+                }
+            }
+
+            return $prefix.str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        });
     }
 }

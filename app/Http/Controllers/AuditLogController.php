@@ -7,6 +7,7 @@ use App\Services\ArabicSearchService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class AuditLogController extends Controller
@@ -91,19 +92,25 @@ class AuditLogController extends Controller
             ]);
         }
 
-        $actionCodes = AuditLog::select('action_code')
-            ->distinct()
-            ->whereNotNull('action_code')
-            ->pluck('action_code')
-            ->sortBy(fn ($code) => AuditLog::actionLabelFor($code), SORT_NATURAL | SORT_FLAG_CASE)
-            ->values();
+        $actionCodes = collect(Cache::remember('audit_logs_distinct_action_codes', 60, static function (): array {
+            return AuditLog::select('action_code')
+                ->distinct()
+                ->whereNotNull('action_code')
+                ->pluck('action_code')
+                ->sortBy(fn ($code) => AuditLog::actionLabelFor($code), SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all();
+        }));
 
-        $entityNames = AuditLog::select('entity_name')
-            ->distinct()
-            ->whereNotNull('entity_name')
-            ->pluck('entity_name')
-            ->sortBy(fn ($entity) => AuditLog::entityLabelFor($entity), SORT_NATURAL | SORT_FLAG_CASE)
-            ->values();
+        $entityNames = collect(Cache::remember('audit_logs_distinct_entity_names', 60, static function (): array {
+            return AuditLog::select('entity_name')
+                ->distinct()
+                ->whereNotNull('entity_name')
+                ->pluck('entity_name')
+                ->sortBy(fn ($entity) => AuditLog::entityLabelFor($entity), SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all();
+        }));
 
         return view('audit_logs.index', compact('logs', 'actionCodes', 'entityNames'));
     }

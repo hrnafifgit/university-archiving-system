@@ -14,6 +14,7 @@ class UpdateHourlyContractorRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'remove_subtype' => 'nullable|boolean',
             'first_contract_date' => 'nullable|date',
             'job_classification' => 'nullable|in:أكاديمي,إداري,فني,academic,administrative,technical',
             'contract_number' => 'nullable|string|max:60',

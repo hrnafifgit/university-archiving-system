@@ -414,6 +414,46 @@ class EmployeeImportService
                     ['unit_name_ar' => 'جامعة إب', 'unit_type' => 'university', 'is_active' => true]
                 );
 
+            /** @var array<string, Specialization> $specMemo */
+            $specMemo = [];
+            /** @var array<string, ?EmploymentStatus> $statusMemo */
+            $statusMemo = [];
+            /** @var array<string, string> $unitMemo */
+            $unitMemo = [];
+            /** @var array<string, ?AcademicRank> $rankMemo */
+            $rankMemo = [];
+            /** @var array<string, ?JobPosition> $positionMemo */
+            $positionMemo = [];
+            /** @var array<string, ?JobTitle> $titleMemo */
+            $titleMemo = [];
+            /** @var array<string, ?JobGrade> $gradeMemo */
+            $gradeMemo = [];
+            /** @var array<string, PayrollStatus> $payrollStatusMemo */
+            $payrollStatusMemo = [];
+            $defaultPosition = JobPosition::where('position_code', 'PERMANENT')->first();
+
+            $resolveSpecId = static function (string $name) use (&$specMemo): ?int {
+                if ($name === '') {
+                    return null;
+                }
+                if (! isset($specMemo[$name])) {
+                    $specMemo[$name] = Specialization::firstOrCreate(
+                        ['specialization_name_ar' => $name, 'specialization_type' => 'sub'],
+                        ['is_active' => true]
+                    );
+                }
+
+                return $specMemo[$name]->specialization_id;
+            };
+
+            $resolveStatusMemo = function (string $statusName) use (&$statusMemo): ?EmploymentStatus {
+                if (! array_key_exists($statusName, $statusMemo)) {
+                    $statusMemo[$statusName] = $this->resolveStatus($statusName);
+                }
+
+                return $statusMemo[$statusName];
+            };
+
             foreach ($rows as $row) {
                 $action = $row['action'] ?? 'error';
                 if ($action === 'error' || $action === 'skip') {
@@ -446,16 +486,9 @@ class EmployeeImportService
                         }
                     }
 
-                    $specId = null;
-                    if (($p['specialization'] ?? '') !== '') {
-                        $spec = Specialization::firstOrCreate(
-                            ['specialization_name_ar' => $p['specialization'], 'specialization_type' => 'sub'],
-                            ['is_active' => true]
-                        );
-                        $specId = $spec->specialization_id;
-                    }
+                    $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
 
-                    $statusObj = $this->resolveStatus((string) ($p['employment_status'] ?? ''));
+                    $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
                     $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
 
                     $candidateValues = [
@@ -528,7 +561,11 @@ class EmployeeImportService
                         }
                     }
 
-                    $unitId = $this->resolveOrCreateUnit($rootUnit, (string) ($p['faculty'] ?? ''), (string) ($p['department'] ?? ''), $user);
+                    $unitKey = trim((string) ($p['faculty'] ?? '')).'|'.trim((string) ($p['department'] ?? ''));
+                    if (! isset($unitMemo[$unitKey])) {
+                        $unitMemo[$unitKey] = $this->resolveOrCreateUnit($rootUnit, (string) ($p['faculty'] ?? ''), (string) ($p['department'] ?? ''), $user);
+                    }
+                    $unitId = $unitMemo[$unitKey];
                     if (! $user->canAccessUnit($unitId)) {
                         $skipped++;
 
@@ -557,16 +594,9 @@ class EmployeeImportService
                         }
                     }
 
-                    $specId = null;
-                    if (($p['specialization'] ?? '') !== '') {
-                        $spec = Specialization::firstOrCreate(
-                            ['specialization_name_ar' => $p['specialization'], 'specialization_type' => 'sub'],
-                            ['is_active' => true]
-                        );
-                        $specId = $spec->specialization_id;
-                    }
+                    $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
 
-                    $statusObj = $this->resolveStatus((string) ($p['employment_status'] ?? ''));
+                    $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
                     $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
 
                     $empNumber = $rawEmpNum !== '' ? $rawEmpNum : ('EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)));
@@ -598,7 +628,11 @@ class EmployeeImportService
                     ]);
 
                     if (in_array('academic', $p['subtypes'], true) && $p['academic_rank'] !== '') {
-                        $rank = $this->resolveAcademicRank($p['academic_rank']);
+                        $rankKey = (string) $p['academic_rank'];
+                        if (! array_key_exists($rankKey, $rankMemo)) {
+                            $rankMemo[$rankKey] = $this->resolveAcademicRank($rankKey);
+                        }
+                        $rank = $rankMemo[$rankKey];
                         if ($rank) {
                             AcademicRankHistory::create([
                                 'employee_id' => $employee->employee_id,
@@ -610,23 +644,41 @@ class EmployeeImportService
                         }
                     }
 
-                    $positionObj = $p['job_position'] !== ''
-                        ? JobPosition::firstOrCreate(
-                            ['position_name_ar' => $p['job_position']],
-                            ['position_code' => 'POS_'.Str::upper(Str::substr(md5($p['job_position']), 0, 8)), 'is_active' => true]
-                        )
-                        : JobPosition::where('position_code', 'PERMANENT')->first();
+                    if ($p['job_position'] !== '') {
+                        $posKey = (string) $p['job_position'];
+                        if (! isset($positionMemo[$posKey])) {
+                            $positionMemo[$posKey] = JobPosition::firstOrCreate(
+                                ['position_name_ar' => $posKey],
+                                ['position_code' => 'POS_'.Str::upper(Str::substr(md5($posKey), 0, 8)), 'is_active' => true]
+                            );
+                        }
+                        $positionObj = $positionMemo[$posKey];
+                    } else {
+                        $positionObj = $defaultPosition;
+                    }
 
-                    $titleObj = $p['job_title'] !== ''
-                        ? JobTitle::firstOrCreate(['title_name_ar' => $p['job_title']], ['is_active' => true])
-                        : null;
+                    if ($p['job_title'] !== '') {
+                        $titleKey = (string) $p['job_title'];
+                        if (! isset($titleMemo[$titleKey])) {
+                            $titleMemo[$titleKey] = JobTitle::firstOrCreate(['title_name_ar' => $titleKey], ['is_active' => true]);
+                        }
+                        $titleObj = $titleMemo[$titleKey];
+                    } else {
+                        $titleObj = null;
+                    }
 
-                    $gradeObj = $p['job_grade'] !== ''
-                        ? JobGrade::firstOrCreate(
-                            ['grade_name_ar' => $p['job_grade']],
-                            ['grade_code' => 'GRD_'.Str::upper(Str::substr(md5($p['job_grade']), 0, 8))]
-                        )
-                        : null;
+                    if ($p['job_grade'] !== '') {
+                        $gradeKey = (string) $p['job_grade'];
+                        if (! isset($gradeMemo[$gradeKey])) {
+                            $gradeMemo[$gradeKey] = JobGrade::firstOrCreate(
+                                ['grade_name_ar' => $gradeKey],
+                                ['grade_code' => 'GRD_'.Str::upper(Str::substr(md5($gradeKey), 0, 8))]
+                            );
+                        }
+                        $gradeObj = $gradeMemo[$gradeKey];
+                    } else {
+                        $gradeObj = null;
+                    }
 
                     EmploymentRecord::create([
                         'employee_id' => $employee->employee_id,
@@ -648,10 +700,14 @@ class EmployeeImportService
                     }
 
                     if ($p['payroll_status'] !== '') {
-                        $psObj = PayrollStatus::firstOrCreate(
-                            ['status_name_ar' => $p['payroll_status']],
-                            ['status_code' => 'PS_'.Str::upper(Str::substr(md5($p['payroll_status']), 0, 8)), 'scope' => 'all', 'is_active' => true]
-                        );
+                        $psKey = (string) $p['payroll_status'];
+                        if (! isset($payrollStatusMemo[$psKey])) {
+                            $payrollStatusMemo[$psKey] = PayrollStatus::firstOrCreate(
+                                ['status_name_ar' => $psKey],
+                                ['status_code' => 'PS_'.Str::upper(Str::substr(md5($psKey), 0, 8)), 'scope' => 'all', 'is_active' => true]
+                            );
+                        }
+                        $psObj = $payrollStatusMemo[$psKey];
 
                         PayrollRecord::create([
                             'employee_id' => $employee->employee_id,

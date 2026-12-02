@@ -485,32 +485,61 @@ class DecisionController extends Controller
 
         $contracts = $query->orderBy('contract_end_date')->get();
 
-        // ملخص إحصائي ومالي
-        $allContracts = (clone $baseQuery)->get();
-        $activeContracts = $allContracts->filter(fn ($c) => $c->contract_status === 'active');
+        // ملخص إحصائي ومالي عبر تجميع SQL مباشر بدون تحميل كل العقود في الذاكرة
+        $thresholdDate = now()->addDays(30)->toDateString();
+        $aggRow = ContractorContract::query()
+            ->join('employees as e', 'e.employee_id', '=', 'contractor_contracts.employee_id')
+            ->whereHas('employee', fn ($q) => $q->visibleTo($user)->where('is_active_record', true))
+            ->selectRaw("
+                COUNT(*) as total_count,
+                SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND (contract_end_date IS NULL OR contract_end_date >= ?) THEN 1 ELSE 0 END) as active_count,
+                SUM(CASE WHEN contract_end_date IS NOT NULL AND contract_end_date < ? THEN 1 ELSE 0 END) as expired_count,
+                SUM(CASE WHEN contract_start_date IS NOT NULL AND contract_start_date > ? AND (contract_end_date IS NULL OR contract_end_date >= ?) THEN 1 ELSE 0 END) as upcoming_count,
+                SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND contract_end_date IS NOT NULL AND contract_end_date >= ? AND contract_end_date <= ? THEN 1 ELSE 0 END) as expiring_soon_count,
+                SUM(CASE WHEN COALESCE(e.approval_status, 'approved') <> 'approved' THEN 1 ELSE 0 END) as pending_approval_count,
+                SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND (contract_end_date IS NULL OR contract_end_date >= ?) AND LOWER(TRIM(COALESCE(wage_system, ''))) IN ('monthly', 'شهري', 'أجر شهري') AND approved_wage IS NOT NULL THEN approved_wage ELSE 0 END) as active_monthly_due,
+                SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND (contract_end_date IS NULL OR contract_end_date >= ?) AND LOWER(TRIM(COALESCE(wage_system, ''))) IN ('hourly', 'ساعة', 'بالساعة') AND approved_wage IS NOT NULL AND weekly_hours IS NOT NULL AND weekly_hours > 0 THEN approved_wage * weekly_hours * 4 ELSE 0 END) as active_hourly_due
+            ", [
+                $today, $today,
+                $today,
+                $today, $today,
+                $today, $today, $thresholdDate,
+                $today, $today,
+                $today, $today,
+            ])
+            ->first();
 
         $summary = [
-            'total' => $allContracts->count(),
-            'active' => $activeContracts->count(),
-            'expired' => $allContracts->filter(fn ($c) => $c->contract_status === 'expired')->count(),
-            'upcoming' => $allContracts->filter(fn ($c) => $c->contract_status === 'upcoming')->count(),
-            'expiring_soon' => $activeContracts->filter(fn ($c) => $c->contract_end_date &&
-                $c->contract_end_date->lte(now()->addDays(30))
-            )->count(),
-            'pending_approval' => $allContracts->filter(fn ($c) => ($c->employee?->approval_status ?? 'approved') !== 'approved')->count(),
+            'total' => (int) ($aggRow->total_count ?? 0),
+            'active' => (int) ($aggRow->active_count ?? 0),
+            'expired' => (int) ($aggRow->expired_count ?? 0),
+            'upcoming' => (int) ($aggRow->upcoming_count ?? 0),
+            'expiring_soon' => (int) ($aggRow->expiring_soon_count ?? 0),
+            'pending_approval' => (int) ($aggRow->pending_approval_count ?? 0),
         ];
 
+        $activeMonthlyDue = round((float) ($aggRow->active_monthly_due ?? 0), 2);
+        $activeHourlyDue = round((float) ($aggRow->active_hourly_due ?? 0), 2);
         $financialSummary = [
             'displayed_estimated_due' => round((float) $contracts->sum(fn ($c) => $c->estimated_monthly_due ?? 0), 2),
-            'active_monthly_due' => round((float) $activeContracts->filter(fn ($c) => $c->normalized_wage_system === 'monthly')->sum(fn ($c) => $c->estimated_monthly_due ?? 0), 2),
-            'active_hourly_due' => round((float) $activeContracts->filter(fn ($c) => $c->normalized_wage_system === 'hourly')->sum(fn ($c) => $c->estimated_monthly_due ?? 0), 2),
-            'active_total_due' => round((float) $activeContracts->sum(fn ($c) => $c->estimated_monthly_due ?? 0), 2),
+            'active_monthly_due' => $activeMonthlyDue,
+            'active_hourly_due' => $activeHourlyDue,
+            'active_total_due' => round($activeMonthlyDue + $activeHourlyDue, 2),
         ];
 
-        $availableYears = $allContracts->map(fn ($c) => $c->contract_start_date?->year)
+        $yearExpr = match (DB::getDriverName()) {
+            'pgsql' => 'EXTRACT(YEAR FROM contract_start_date)::int',
+            'sqlite' => "CAST(strftime('%Y', contract_start_date) AS INTEGER)",
+            default => 'YEAR(contract_start_date)',
+        };
+        $availableYears = ContractorContract::query()
+            ->whereNotNull('contract_start_date')
+            ->whereHas('employee', fn ($q) => $q->visibleTo($user)->where('is_active_record', true))
+            ->selectRaw("{$yearExpr} as contract_year")
+            ->groupByRaw($yearExpr)
+            ->orderByDesc('contract_year')
+            ->pluck('contract_year')
             ->filter()
-            ->unique()
-            ->sortDesc()
             ->values();
 
         // تصدير Excel/CSV

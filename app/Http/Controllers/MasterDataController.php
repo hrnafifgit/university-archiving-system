@@ -101,26 +101,26 @@ class MasterDataController extends Controller
             ->orderBy('sort_order')
             ->orderBy('type_name_ar')
             ->get();
-        $activeUnitTypes = $unitTypes->where('is_active', true)->values();
+        $activeUnitTypes = ReferenceCacheService::activeUnitTypes();
 
-        $ranks = AcademicRank::orderBy('rank_order')->get();
-        $grades = JobGrade::orderByRaw('LENGTH(grade_code), grade_code')->get();
-        $statuses = EmploymentStatus::orderBy('status_name_ar')->get();
+        $ranks = ReferenceCacheService::academicRanks();
+        $grades = ReferenceCacheService::jobGrades();
+        $statuses = ReferenceCacheService::employmentStatuses();
         $jobPositions = JobPosition::orderBy('position_name_ar')->get();
         $payrollStatuses = PayrollStatus::orderBy('status_name_ar')->get();
         $documentTypes = DocumentType::orderBy('type_name_ar')->get();
         $jobTitles = JobTitle::orderBy('title_name_ar')->get();
-        $decisionTypes = DecisionType::orderBy('type_name_ar')->get();
-        $universities = University::with('country')->orderBy('university_name_ar')->get();
-        $countries = Country::orderBy('country_name_ar')->get();
+        $decisionTypes = ReferenceCacheService::decisionTypes();
+        $universities = ReferenceCacheService::universities();
+        $countries = ReferenceCacheService::countries();
         $specializations = Specialization::with('parent')
             ->orderBy('specialization_type')
             ->orderBy('specialization_name_ar')
             ->get();
-        $generalSpecializations = Specialization::where('specialization_type', 'general')
-            ->orderBy('specialization_name_ar')
-            ->get();
-        $qualificationLevels = QualificationLevel::orderBy('level_order')->get();
+        $generalSpecializations = $specializations
+            ->where('specialization_type', 'general')
+            ->values();
+        $qualificationLevels = ReferenceCacheService::qualificationLevels();
 
         return view('master_data.index', compact(
             'tab',
@@ -329,6 +329,7 @@ class MasterDataController extends Controller
         $unitType->delete();
         AuditLogService::log('UNIT_TYPE_DELETE', 'unit_types', null, ['name' => $name], null);
         ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'unit_types'])->with('success', "تم حذف نوع الوحدة ({$name}).");
     }
@@ -701,6 +702,8 @@ class MasterDataController extends Controller
         ]);
 
         AuditLogService::log('DOCTYPE_UPDATE', 'document_types', $dt->document_type_id, $old, $validated);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'doc_types'])->with('success', 'تم تعديل نوع الوثيقة بنجاح.');
     }
@@ -715,6 +718,8 @@ class MasterDataController extends Controller
         $name = $dt->type_name_ar;
         $dt->delete();
         AuditLogService::log('DOCTYPE_DELETE', 'document_types', $id, ['name' => $name], null);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'doc_types'])->with('success', 'تم حذف نوع الوثيقة بنجاح.');
     }
@@ -818,6 +823,8 @@ class MasterDataController extends Controller
         ]);
 
         AuditLogService::log('DECISIONTYPE_UPDATE', 'decision_types', null, $old, $validated);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'decision_types'])->with('success', 'تم تعديل نوع القرار الإداري بنجاح.');
     }
@@ -832,6 +839,8 @@ class MasterDataController extends Controller
         $name = $dt->type_name_ar;
         $dt->delete();
         AuditLogService::log('DECISIONTYPE_DELETE', 'decision_types', null, ['name' => $name, 'id' => $id], null);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'decision_types'])->with('success', 'تم حذف نوع القرار بنجاح.');
     }
@@ -881,6 +890,8 @@ class MasterDataController extends Controller
         ]);
 
         AuditLogService::log('UNIVERSITY_UPDATE', 'universities', $u->university_id, $old, $validated);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'universities'])->with('success', 'تم تعديل بيانات الجامعة بنجاح.');
     }
@@ -895,6 +906,8 @@ class MasterDataController extends Controller
         $name = $u->university_name_ar;
         $u->delete();
         AuditLogService::log('UNIVERSITY_DELETE', 'universities', $id, ['name' => $name], null);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'universities'])->with('success', 'تم حذف الجامعة بنجاح.');
     }
@@ -959,6 +972,8 @@ class MasterDataController extends Controller
         ]);
 
         AuditLogService::log('SPEC_UPDATE', 'specializations', $spec->specialization_id, $old, $validated);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'specializations'])->with('success', 'تم تحديث التخصص العلمي بنجاح.');
     }
@@ -977,6 +992,8 @@ class MasterDataController extends Controller
         $name = $spec->specialization_name_ar;
         $spec->delete();
         AuditLogService::log('SPEC_DELETE', 'specializations', $id, ['name' => $name], null);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'specializations'])->with('success', 'تم حذف التخصص العلمي بنجاح.');
     }
@@ -1019,6 +1036,8 @@ class MasterDataController extends Controller
         ]);
 
         AuditLogService::log('QUALLEVEL_UPDATE', 'qualification_levels', null, $old, $validated);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'qualification_levels'])->with('success', 'تم تحديث المستوى العلمي بنجاح.');
     }
@@ -1036,6 +1055,8 @@ class MasterDataController extends Controller
         $name = $ql->level_name_ar;
         $ql->delete();
         AuditLogService::log('QUALLEVEL_DELETE', 'qualification_levels', null, ['name' => $name, 'id' => $id], null);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'qualification_levels'])->with('success', 'تم حذف المستوى العلمي بنجاح.');
     }
@@ -1073,6 +1094,8 @@ class MasterDataController extends Controller
         ]);
 
         AuditLogService::log('COUNTRY_UPDATE', 'countries', null, $old, $validated);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'countries'])->with('success', 'تم تحديث بيانات الدولة بنجاح.');
     }
@@ -1090,6 +1113,8 @@ class MasterDataController extends Controller
         $name = $country->country_name_ar;
         $country->delete();
         AuditLogService::log('COUNTRY_DELETE', 'countries', null, ['name' => $name, 'id' => $id], null);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('master_data.index', ['tab' => 'countries'])->with('success', 'تم حذف الدولة بنجاح.');
     }

@@ -32,6 +32,50 @@ class OpenApiController extends Controller
                         'bearerFormat' => 'UAS-SHA256-Token',
                     ],
                 ],
+                'schemas' => [
+                    'ChangeRequest' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'request_id' => ['type' => 'string', 'format' => 'uuid'],
+                            'employee_id' => ['type' => 'string', 'format' => 'uuid'],
+                            'requested_by_user_id' => ['type' => 'string', 'format' => 'uuid'],
+                            'request_type' => ['type' => 'string', 'enum' => ['modification', 'accreditation']],
+                            'change_category' => ['type' => 'string'],
+                            'competent_authority' => ['type' => 'string', 'nullable' => true],
+                            'request_channel' => ['type' => 'string', 'nullable' => true],
+                            'target_table' => ['type' => 'string', 'nullable' => true],
+                            'target_record_id' => ['type' => 'string', 'format' => 'uuid', 'nullable' => true],
+                            'old_values' => ['type' => 'object', 'nullable' => true],
+                            'requested_values' => ['type' => 'object'],
+                            'status' => ['type' => 'string', 'enum' => ['pending', 'in_review', 'approved', 'applied', 'rejected']],
+                            'notes' => ['type' => 'string', 'nullable' => true],
+                            'rejection_reason' => ['type' => 'string', 'nullable' => true],
+                            'submitted_at' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
+                            'resolved_at' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
+                        ],
+                    ],
+                    'Decision' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'decision_id' => ['type' => 'string', 'format' => 'uuid'],
+                            'decision_number' => ['type' => 'string'],
+                            'annual_number' => ['type' => 'string', 'nullable' => true],
+                            'decision_year' => ['type' => 'integer', 'nullable' => true],
+                            'decision_type_id' => ['type' => 'string', 'format' => 'uuid'],
+                            'decision_type' => ['type' => 'string', 'nullable' => true],
+                            'employee_id' => ['type' => 'string', 'format' => 'uuid', 'nullable' => true],
+                            'employee_name' => ['type' => 'string', 'nullable' => true],
+                            'employee_number' => ['type' => 'string', 'nullable' => true],
+                            'issue_date' => ['type' => 'string', 'format' => 'date', 'nullable' => true],
+                            'effective_start_date' => ['type' => 'string', 'format' => 'date', 'nullable' => true],
+                            'effective_end_date' => ['type' => 'string', 'format' => 'date', 'nullable' => true],
+                            'is_valid' => ['type' => 'boolean'],
+                            'statement' => ['type' => 'string', 'nullable' => true],
+                            'notes' => ['type' => 'string', 'nullable' => true],
+                            'created_at' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
+                        ],
+                    ],
+                ],
             ],
             'paths' => [
                 '/ping' => [
@@ -70,7 +114,13 @@ class OpenApiController extends Controller
                                 ],
                             ],
                         ],
-                        'responses' => ['200' => ['description' => 'تم إصدار الرمز'], '401' => ['description' => 'بيانات غير صحيحة']],
+                        'responses' => ['201' => ['description' => 'تم إصدار الرمز'], '401' => ['description' => 'بيانات غير صحيحة']],
+                    ],
+                    'delete' => [
+                        'tags' => ['Auth'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'إلغاء رمز Bearer Token الحالي',
+                        'responses' => ['200' => ['description' => 'تم إلغاء الرمز بنجاح']],
                     ],
                 ],
                 '/me' => [
@@ -87,6 +137,17 @@ class OpenApiController extends Controller
                         'security' => [['BearerAuth' => []]],
                         'summary' => 'استعراض رموز API النشطة الخاصة بالمستخدم',
                         'responses' => ['200' => ['description' => 'قائمة الرموز']],
+                    ],
+                ],
+                '/auth/tokens/{tokenId}' => [
+                    'delete' => [
+                        'tags' => ['Auth'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'إلغاء رمز API محدد بالمعرف',
+                        'parameters' => [
+                            ['name' => 'tokenId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'responses' => ['200' => ['description' => 'تم إلغاء الرمز'], '403' => ['description' => 'مرفوض'], '404' => ['description' => 'الرمز غير موجود']],
                     ],
                 ],
                 '/employees' => [
@@ -122,6 +183,57 @@ class OpenApiController extends Controller
                             ['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
                         ],
                         'responses' => ['200' => ['description' => 'تفاصيل الكادر'], '404' => ['description' => 'غير موجود أو خارج النطاق']],
+                    ],
+                ],
+                '/employees/{id}/documents' => [
+                    'get' => [
+                        'tags' => ['Employees'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'وثائق الكادر المصرح بالاطلاع عليها',
+                        'parameters' => [
+                            ['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'responses' => ['200' => ['description' => 'قائمة وثائق الموظف'], '404' => ['description' => 'غير موجود أو خارج النطاق']],
+                    ],
+                ],
+                '/employees/{id}/contracts' => [
+                    'get' => [
+                        'tags' => ['Employees'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'عقود المتعاقد بالساعات المرتبطة بالكادر',
+                        'parameters' => [
+                            ['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'responses' => ['200' => ['description' => 'قائمة العقود'], '404' => ['description' => 'غير موجود أو خارج النطاق']],
+                    ],
+                    'post' => [
+                        'tags' => ['Employees'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'إضافة أو مزامنة عقد متعاقد بالساعات (يتطلب ability: write + employees.create)',
+                        'parameters' => [
+                            ['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'requestBody' => [
+                            'required' => true,
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => [
+                                        'type' => 'object',
+                                        'required' => ['wage_system', 'contract_start_date'],
+                                        'properties' => [
+                                            'contract_number' => ['type' => 'string'],
+                                            'wage_system' => ['type' => 'string', 'enum' => ['hourly', 'monthly']],
+                                            'approved_wage' => ['type' => 'number'],
+                                            'weekly_hours' => ['type' => 'integer'],
+                                            'contract_start_date' => ['type' => 'string', 'format' => 'date'],
+                                            'contract_end_date' => ['type' => 'string', 'format' => 'date'],
+                                            'notes' => ['type' => 'string'],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                        'responses' => ['201' => ['description' => 'تم حفظ العقد'], '403' => ['description' => 'مرفوض'], '404' => ['description' => 'غير موجود']],
                     ],
                 ],
                 '/decisions' => [
@@ -160,12 +272,69 @@ class OpenApiController extends Controller
                         'responses' => ['201' => ['description' => 'تم إصدار القرار'], '403' => ['description' => 'صلاحية أو نطاق غير كافٍ']],
                     ],
                 ],
+                '/decisions/{id}' => [
+                    'get' => [
+                        'tags' => ['Decisions'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'تفاصيل قرار إداري محدد',
+                        'parameters' => [
+                            ['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'responses' => ['200' => ['description' => 'تفاصيل القرار'], '404' => ['description' => 'القرار غير موجود']],
+                    ],
+                ],
                 '/documents' => [
                     'get' => [
                         'tags' => ['Archive'],
                         'security' => [['BearerAuth' => []]],
                         'summary' => 'قائمة الوثائق المصرح بها (مع حجب السرية)',
                         'responses' => ['200' => ['description' => 'سجل الوثائق']],
+                    ],
+                    'post' => [
+                        'tags' => ['Archive'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'أرشفة وثيقة جديدة ورفع نسختها الأولى (يتطلب ability: write + archive.create)',
+                        'requestBody' => [
+                            'required' => true,
+                            'content' => [
+                                'multipart/form-data' => [
+                                    'schema' => [
+                                        'type' => 'object',
+                                        'required' => ['employee_id', 'document_type_id', 'document_title', 'document_file'],
+                                        'properties' => [
+                                            'employee_id' => ['type' => 'string', 'format' => 'uuid'],
+                                            'document_type_id' => ['type' => 'string', 'format' => 'uuid'],
+                                            'document_title' => ['type' => 'string'],
+                                            'is_confidential' => ['type' => 'boolean'],
+                                            'document_file' => ['type' => 'string', 'format' => 'binary'],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                        'responses' => ['201' => ['description' => 'تم أرشفة الوثيقة'], '403' => ['description' => 'صلاحية أو نطاق غير كافٍ']],
+                    ],
+                ],
+                '/documents/versions/{versionId}' => [
+                    'get' => [
+                        'tags' => ['Archive'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'بيانات نسخة وثيقة محددة وبصمة SHA-256',
+                        'parameters' => [
+                            ['name' => 'versionId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'responses' => ['200' => ['description' => 'بيانات النسخة'], '403' => ['description' => 'محجوب للسرية'], '404' => ['description' => 'غير موجود']],
+                    ],
+                ],
+                '/documents/versions/{versionId}/download' => [
+                    'get' => [
+                        'tags' => ['Archive'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'تنزيل ملف نسخة الوثيقة بعد فك التشفير',
+                        'parameters' => [
+                            ['name' => 'versionId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'responses' => ['200' => ['description' => 'تدفق الملف'], '403' => ['description' => 'محجوب للسرية'], '404' => ['description' => 'غير موجود']],
                     ],
                 ],
                 '/documents/{documentId}/versions' => [
@@ -250,6 +419,42 @@ class OpenApiController extends Controller
                         'security' => [['BearerAuth' => []]],
                         'summary' => 'ملخص إحصائيات لوحة المؤشرات (reports.view)',
                         'responses' => ['200' => ['description' => 'بيانات المؤشرات']],
+                    ],
+                ],
+                '/stats/staff-by-unit' => [
+                    'get' => [
+                        'tags' => ['Analytics'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'توزيع الكادر على الوحدات التنظيمية',
+                        'responses' => ['200' => ['description' => 'إحصائية الوحدات']],
+                    ],
+                ],
+                '/stats/staff-by-type' => [
+                    'get' => [
+                        'tags' => ['Analytics'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'توزيع الكادر حسب التصنيف الوظيفي',
+                        'responses' => ['200' => ['description' => 'إحصائية التصنيفات']],
+                    ],
+                ],
+                '/stats/staff-by-rank' => [
+                    'get' => [
+                        'tags' => ['Analytics'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'توزيع الكادر الأكاديمي حسب الرتبة العلمية',
+                        'responses' => ['200' => ['description' => 'إحصائية الرتب']],
+                    ],
+                ],
+                '/stats/matrices/{matrix}' => [
+                    'get' => [
+                        'tags' => ['Analytics'],
+                        'security' => [['BearerAuth' => []]],
+                        'summary' => 'المصفوفات الإحصائية الرسمية (eh1..eh9, star1, official)',
+                        'parameters' => [
+                            ['name' => 'matrix', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'enum' => ['eh1', 'eh2', 'eh3', 'eh4', 'eh5', 'eh6', 'eh7', 'eh8', 'eh9', 'star1', 'official']]],
+                            ['name' => 'college_id', 'in' => 'query', 'schema' => ['type' => 'string', 'format' => 'uuid']],
+                        ],
+                        'responses' => ['200' => ['description' => 'بيانات المصفوفة'], '404' => ['description' => 'رمز المصفوفة غير مدعوم']],
                     ],
                 ],
             ],

@@ -41,9 +41,20 @@ class EmployeeDetailResource extends JsonResource
 
         if ($this->administrativeStaff) {
             $staffTypes[] = 'administrative';
+            $gradeHistories = $this->administrativeStaff->relationLoaded('gradeHistories')
+                ? $this->administrativeStaff->gradeHistories
+                : collect();
             $subtypesData['administrative'] = [
                 'admin_appointment_date' => $this->administrativeStaff->admin_appointment_date?->toDateString(),
                 'contract_type' => $this->administrativeStaff->contract_type,
+                'grade_histories' => $gradeHistories->map(fn ($gh) => [
+                    'admin_grade_history_id' => $gh->admin_grade_history_id,
+                    'job_grade_id' => $gh->job_grade_id,
+                    'grade_name' => $gh->jobGrade?->grade_name_ar,
+                    'start_date' => $gh->start_date?->toDateString(),
+                    'end_date' => $gh->end_date?->toDateString(),
+                    'is_current' => (bool) $gh->is_current,
+                ])->values(),
             ];
         }
 
@@ -118,7 +129,7 @@ class EmployeeDetailResource extends JsonResource
                 'employment_status' => $er->employmentStatus?->status_name_ar,
                 'job_position' => $er->jobPosition?->position_name_ar,
                 'job_title' => $er->jobTitle?->title_name_ar,
-                'job_grade' => $this->current_job_grade?->grade_name_ar,
+                'job_grade' => $er->is_primary ? $this->current_job_grade?->grade_name_ar : null,
                 'start_date' => $er->start_date?->toDateString(),
                 'end_date' => $er->end_date?->toDateString(),
                 'is_primary' => (bool) $er->is_primary,

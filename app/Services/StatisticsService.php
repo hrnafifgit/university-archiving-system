@@ -8,6 +8,7 @@ use App\Models\OrganizationalUnit;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class StatisticsService
 {
@@ -212,6 +213,15 @@ class StatisticsService
             });
 
         $expiredDocumentsCount = 0;
+        if (Schema::hasColumn('documents', 'expiry_date')) {
+            $expiredDocumentsQuery = DB::table('documents as d')
+                ->whereNotNull('d.expiry_date')
+                ->whereDate('d.expiry_date', '<', now()->toDateString());
+            if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
+                $expiredDocumentsQuery->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+            }
+            $expiredDocumentsCount = $expiredDocumentsQuery->count();
+        }
 
         $documentsWithoutFilesQuery = DB::table('documents as d')
             ->leftJoin('document_versions as dv', 'd.document_id', '=', 'dv.document_id')

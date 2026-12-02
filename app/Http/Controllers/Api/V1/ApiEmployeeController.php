@@ -8,7 +8,6 @@ use App\Http\Resources\DocumentResource;
 use App\Http\Resources\EmployeeDetailResource;
 use App\Http\Resources\EmployeeResource;
 use App\Models\AppUser;
-use App\Models\ContractorContract;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Models\HourlyContractor;
@@ -294,8 +293,7 @@ class ApiEmployeeController extends Controller
             ]
         );
 
-        $contract = ContractorContract::create([
-            'employee_id' => $employee->employee_id,
+        $contract = $hourly->syncPrimaryContract([
             'contract_number' => $validated['contract_number'] ?? null,
             'wage_system' => $validated['wage_system'],
             'approved_wage' => $validated['approved_wage'] ?? null,
@@ -304,10 +302,6 @@ class ApiEmployeeController extends Controller
             'contract_end_date' => $validated['contract_end_date'] ?? null,
             'notes' => $validated['notes'] ?? null,
         ]);
-
-        if (! $hourly->first_contract_date) {
-            $hourly->update(['first_contract_date' => $validated['contract_start_date']]);
-        }
 
         AuditLogService::log('API_CONTRACT_CREATE', 'contractor_contracts', $contract->contract_id, null, $contract->toArray());
         StaffConstants::clearStatsCache();

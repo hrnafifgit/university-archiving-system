@@ -93,7 +93,11 @@ class EmployeeDecision extends Model
     {
         $targetYear = $year ?? (int) now()->year;
 
-        return DB::transaction(function () use ($targetYear) {
+        return DB::transaction(function () use ($targetYear): array {
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ["employee_decision_number_{$targetYear}"]);
+            }
+
             $numbers = self::where('decision_year', $targetYear)
                 ->whereNotNull('annual_number')
                 ->lockForUpdate()

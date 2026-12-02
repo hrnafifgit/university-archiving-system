@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  * GET /api/v1/stats/staff-by-unit     — توزيع الكادر على الوحدات
  * GET /api/v1/stats/staff-by-type     — توزيع الكادر حسب التصنيف
  * GET /api/v1/stats/staff-by-rank     — توزيع الكادر حسب الرتبة الأكاديمية
- * GET /api/v1/stats/matrices/{matrix} — مصفوفات وزارة التعليم العالي (eh1..eh8, official)
+ * GET /api/v1/stats/matrices/{matrix} — مصفوفات وزارة التعليم العالي (eh1..eh9, star1, official)
  */
 class ApiStatsController extends Controller
 {
@@ -80,16 +80,14 @@ class ApiStatsController extends Controller
     public function staffByUnit(Request $request): JsonResponse
     {
         $user = AppUser::current($request);
-        $employeeIds = Employee::visibleTo($user)->pluck('employee_id')->all();
-
-        if (empty($employeeIds)) {
-            return response()->json(['success' => true, 'data' => []]);
-        }
+        $visibleEmployeesSubquery = Employee::visibleTo($user)
+            ->select('employees.employee_id')
+            ->toBase();
 
         $data = DB::table('employee_organizational_units as eou')
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->leftJoin('unit_types as ut', 'ou.unit_type_id', '=', 'ut.unit_type_id')
-            ->whereIn('eou.employee_id', $employeeIds)
+            ->whereIn('eou.employee_id', $visibleEmployeesSubquery)
             ->whereNull('eou.end_date')
             ->where('eou.is_primary_unit', true)
             ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar', 'ou.unit_type_id', 'ut.type_code', 'ut.type_name_ar')
@@ -106,8 +104,7 @@ class ApiStatsController extends Controller
     public function staffByType(Request $request): JsonResponse
     {
         $user = AppUser::current($request);
-        $employeeIds = Employee::visibleTo($user)->pluck('employee_id')->all();
-        $distinctTotal = count($employeeIds);
+        $distinctTotal = Employee::visibleTo($user)->count();
 
         if ($distinctTotal === 0) {
             return response()->json([
@@ -121,9 +118,13 @@ class ApiStatsController extends Controller
             ]);
         }
 
-        $academic = DB::table('academic_staff')->whereIn('employee_id', $employeeIds)->count();
-        $administrative = DB::table('administrative_staff')->whereIn('employee_id', $employeeIds)->count();
-        $hourly = DB::table('hourly_contractors')->whereIn('employee_id', $employeeIds)->count();
+        $visibleSubquery = fn () => Employee::visibleTo($user)
+            ->select('employees.employee_id')
+            ->toBase();
+
+        $academic = DB::table('academic_staff')->whereIn('employee_id', $visibleSubquery())->count();
+        $administrative = DB::table('administrative_staff')->whereIn('employee_id', $visibleSubquery())->count();
+        $hourly = DB::table('hourly_contractors')->whereIn('employee_id', $visibleSubquery())->count();
 
         return response()->json([
             'success' => true,
@@ -139,15 +140,13 @@ class ApiStatsController extends Controller
     public function staffByRank(Request $request): JsonResponse
     {
         $user = AppUser::current($request);
-        $employeeIds = Employee::visibleTo($user)->pluck('employee_id')->all();
-
-        if (empty($employeeIds)) {
-            return response()->json(['success' => true, 'data' => []]);
-        }
+        $visibleEmployeesSubquery = Employee::visibleTo($user)
+            ->select('employees.employee_id')
+            ->toBase();
 
         $data = DB::table('academic_rank_histories as arh')
             ->join('academic_ranks as ar', 'arh.academic_rank_id', '=', 'ar.academic_rank_id')
-            ->whereIn('arh.employee_id', $employeeIds)
+            ->whereIn('arh.employee_id', $visibleEmployeesSubquery)
             ->whereNull('arh.end_date')
             ->where('arh.is_current', true)
             ->groupBy('ar.academic_rank_id', 'ar.rank_name_ar', 'ar.rank_order')
@@ -178,6 +177,8 @@ class ApiStatsController extends Controller
             'eh6' => $this->matrices->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
             'eh7' => $this->matrices->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
             'eh8' => $this->matrices->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh9' => $this->matrices->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'star1' => $this->matrices->getSummaryStar1($request->input('college_id'), $scopeUnitIds, $allowedStaffTypes, $dataDomain),
             'official' => $this->stats->computeOfficialMatrices($request->input('college_id'), $scopeUnitIds, $allowedStaffTypes, $dataDomain),
             default => null,
         };
@@ -185,7 +186,7 @@ class ApiStatsController extends Controller
         if ($data === null) {
             return response()->json([
                 'success' => false,
-                'message' => 'رمز المصفوفة غير مدعوم. الرموز المتاحة: eh1..eh8, official.',
+                'message' => 'رمز المصفوفة غير مدعوم. الرموز المتاحة: eh1..eh9, star1, official.',
             ], 404);
         }
 
