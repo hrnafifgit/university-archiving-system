@@ -12,6 +12,7 @@ use App\Services\XlsxSpreadsheetService;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 class ReportController extends Controller
 {
@@ -227,7 +228,7 @@ class ReportController extends Controller
                 ? $customQuery->get()
                 : $customQuery->paginate(50)->withQueryString();
 
-            $customPaginator = $emps instanceof \Illuminate\Pagination\LengthAwarePaginator ? $emps : null;
+            $customPaginator = $emps instanceof LengthAwarePaginator ? $emps : null;
             $customTotalCount = $customPaginator ? $customPaginator->total() : $emps->count();
             $startOffset = ($customPaginator && $customPaginator->firstItem()) ? ($customPaginator->firstItem() - 1) : 0;
 

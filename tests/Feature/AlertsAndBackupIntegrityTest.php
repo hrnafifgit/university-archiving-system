@@ -69,8 +69,15 @@ class AlertsAndBackupIntegrityTest extends TestCase
             $resp = $this->get(route('dashboard'));
             $resp->assertStatus(200)
                 ->assertSee('header-alerts-popover')
-                ->assertSee($empA->full_name_ar)
+                ->assertSee(route('alerts.summary'), false)
                 ->assertDontSee($empB->full_name_ar);
+
+            $summaryResp = $this->getJson(route('alerts.summary'))
+                ->assertStatus(200)
+                ->assertJsonStructure(['alerts', 'unread_count', 'dismissed_count', 'scanned_at']);
+            $summaryJson = (string) json_encode($summaryResp->json('alerts'), JSON_UNESCAPED_UNICODE);
+            $this->assertStringContainsString($empA->full_name_ar, $summaryJson);
+            $this->assertStringNotContainsString($empB->full_name_ar, $summaryJson);
 
             $alertService = app(OperationalAlertService::class);
             $userAlerts = $alertService->alertsForUser($facultyAdminA);

@@ -90,7 +90,9 @@ class EndToEndScreensAndRtlTest extends TestCase
         $this->assertStringContainsString('pjaxNavigate', $dashboardHtml);
         $this->assertStringContainsString('pjax-page-scripts', $dashboardHtml);
         $this->assertStringContainsString('مدير النظام', $dashboardHtml);
-        $this->assertStringContainsString('thead:not([class*="text-white"])', $dashboardHtml);
+        $this->assertStringContainsString('contain: layout style', $dashboardHtml);
+        $this->assertStringContainsString('data-summary-url', $dashboardHtml);
+        $this->assertStringNotContainsString('thead:not([class*="text-white"])', $dashboardHtml);
         foreach (['bg-[#244c6b] text-white', 'bg-[#1c6b82] text-white', 'bg-[#5c467d] text-white', 'bg-[#4d6637] text-white', 'bg-[#6b582b] text-white', 'bg-[#783636] text-white'] as $starHeaderCls) {
             $this->assertStringContainsString($starHeaderCls, $dashboardHtml);
         }
