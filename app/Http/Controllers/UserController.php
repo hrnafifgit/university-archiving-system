@@ -216,10 +216,15 @@ class UserController extends Controller
             : array_values($validated['role_ids'] ?? []);
 
         $hasSuperRole = $this->hasSuperAdminRoleId($roleIds);
+        $hasReservedAdminRole = $this->hasReservedAdminRoleId($roleIds);
         $hasSelfRole = $this->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
 
         if ($hasSuperRole && ! $actingUser->isSuperAdmin()) {
             abort(403, 'تعيين دور مدير النظام (SUPER_ADMIN) محصور بمدير النظام فقط.');
+        }
+
+        if ($hasReservedAdminRole && ! $actingUser->isSuperAdmin()) {
+            abort(403, 'تعيين الأدوار الإدارية العليا محصور بمدير النظام فقط.');
         }
 
         if ($hasSuperRole && $hasSelfRole) {
@@ -275,7 +280,14 @@ class UserController extends Controller
             : $this->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], $selfRoleModel);
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageTargetScope($actingUser, $scopeLevel, $scopeUnitId, $allowedStaffTypes, $dataDomain);
+            $this->assertActorCanManageTargetScope(
+                $actingUser,
+                $scopeLevel,
+                $scopeUnitId,
+                $allowedStaffTypes,
+                $dataDomain,
+                $validated['employee_id'] ?? null
+            );
             $this->assertActorCanAssignRoles($actingUser, $roleIds);
             $this->assertActorCanGrantPermissions($actingUser, $directPermissionIds);
         }
@@ -352,11 +364,16 @@ class UserController extends Controller
             : array_values($validated['role_ids'] ?? []);
 
         $hasSuperRole = $this->hasSuperAdminRoleId($roleIds);
+        $hasReservedAdminRole = $this->hasReservedAdminRoleId($roleIds);
         $hasSelfRole = $this->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
         $isActive = $request->boolean('is_active', true);
 
         if ($hasSuperRole && ! $actingUser->isSuperAdmin()) {
             abort(403, 'منح دور مدير النظام (SUPER_ADMIN) محصور بمدير النظام فقط.');
+        }
+
+        if ($hasReservedAdminRole && ! $actingUser->isSuperAdmin()) {
+            abort(403, 'منح الأدوار الإدارية العليا محصور بمدير النظام فقط.');
         }
 
         $newUsername = trim($validated['username']);
@@ -429,7 +446,14 @@ class UserController extends Controller
         }
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageTargetScope($actingUser, $scopeLevel, $scopeUnitId, $allowedStaffTypes, $dataDomain);
+            $this->assertActorCanManageTargetScope(
+                $actingUser,
+                $scopeLevel,
+                $scopeUnitId,
+                $allowedStaffTypes,
+                $dataDomain,
+                $validated['employee_id'] ?? null
+            );
             $this->assertActorCanAssignRoles($actingUser, $roleIds);
             if ($request->has('direct_permission_ids') || $request->boolean('sync_direct_permissions')) {
                 $candidateDirectIds = $this->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], null);
@@ -563,7 +587,7 @@ class UserController extends Controller
             }
             $newUnit = in_array($newScope, ['faculty', 'department'], true)
                 ? ($validated['scope_unit_id'] ?? $user->scope_unit_id)
-                : null;
+                : ($newScope === 'self' ? ($validated['scope_unit_id'] ?? $user->scope_unit_id) : null);
 
             if (in_array($newScope, ['faculty', 'department'], true) && empty($newUnit)) {
                 return back()->withInput()->with('error', 'يجب تحديد الوحدة التنظيمية (الكلية/القسم) لهذا النطاق المكاني.');
@@ -583,7 +607,14 @@ class UserController extends Controller
             $newDomain = $this->deriveLegacyDomain($newScope, $staffTypes);
 
             if (! $actingUser->isSuperAdmin()) {
-                $this->assertActorCanManageTargetScope($actingUser, $newScope, $newUnit, $staffTypes, $newDomain);
+                $this->assertActorCanManageTargetScope(
+                    $actingUser,
+                    $newScope,
+                    $newUnit,
+                    $staffTypes,
+                    $newDomain,
+                    $user->employee_id
+                );
             }
 
             $user->update([
@@ -714,8 +745,8 @@ class UserController extends Controller
 
         $role = AppRole::with('permissions')->findOrFail($validated['role_id']);
         $actingUser = AppUser::current();
-        if (! $actingUser || ($role->role_code === 'SUPER_ADMIN' && ! $actingUser->isSuperAdmin())) {
-            abort(403, 'تعديل صلاحيات دور مدير النظام (SUPER_ADMIN) محصور بمدير النظام فقط.');
+        if (! $actingUser || ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code) && ! $actingUser->isSuperAdmin())) {
+            abort(403, 'تعديل صلاحيات الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
         }
 
         if (! $actingUser->isSuperAdmin()) {
@@ -827,6 +858,10 @@ class UserController extends Controller
         ]);
 
         $roleCode = strtoupper(trim($validated['role_code']));
+        if (! $actingUser->isSuperAdmin() && $this->isPrivilegedSystemOrUniversityAdminRoleCode($roleCode)) {
+            abort(403, 'إنشاء الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
+        }
+
         if (AppRole::where('role_code', $roleCode)->exists()) {
             return redirect()
                 ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
@@ -913,8 +948,8 @@ class UserController extends Controller
     {
         $role = AppRole::with('permissions')->findOrFail($roleId);
         $actingUser = AppUser::current();
-        if (! $actingUser || ($role->role_code === 'SUPER_ADMIN' && ! $actingUser->isSuperAdmin())) {
-            abort(403, 'تعديل دور مدير النظام محصور بمدير النظام فقط.');
+        if (! $actingUser || ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code) && ! $actingUser->isSuperAdmin())) {
+            abort(403, 'تعديل الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
         }
 
         if (! $actingUser->isSuperAdmin()) {
@@ -934,6 +969,9 @@ class UserController extends Controller
         ]);
 
         $newCode = strtoupper(trim($validated['role_code']));
+        if (! $actingUser->isSuperAdmin() && $this->isPrivilegedSystemOrUniversityAdminRoleCode($newCode)) {
+            abort(403, 'تسمية أو ترقية دور إلى رمز إداري سيادي أو جامعي أعلى محصور بمدير النظام فقط.');
+        }
         if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES) && $newCode !== $role->role_code) {
             return redirect()
                 ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
@@ -1000,8 +1038,8 @@ class UserController extends Controller
         $role = AppRole::with('permissions')->withCount('users')->findOrFail($roleId);
         $actingUser = AppUser::current();
 
-        if (! $actingUser || ($role->role_code === 'SUPER_ADMIN' && ! $actingUser->isSuperAdmin())) {
-            abort(403, 'حذف دور مدير النظام محصور بمدير النظام فقط.');
+        if (! $actingUser || ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code) && ! $actingUser->isSuperAdmin())) {
+            abort(403, 'حذف الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
         }
 
         if (! $actingUser->isSuperAdmin()) {
@@ -1169,7 +1207,7 @@ class UserController extends Controller
         $scopeLevel = ! empty($requestedScope) ? $requestedScope : $defaultScope;
 
         if ($scopeLevel === 'self') {
-            return ['self', 'self', null, []];
+            return ['self', 'self', $requestedUnitId ?: null, []];
         }
 
         if ($requestedStaffTypes !== null && ! empty($requestedStaffTypes)) {
@@ -1192,6 +1230,31 @@ class UserController extends Controller
     private function hasSuperAdminRoleId(array $roleIds): bool
     {
         return $this->hasRoleCodeInIds($roleIds, 'SUPER_ADMIN');
+    }
+
+    private function hasReservedAdminRoleId(array $roleIds): bool
+    {
+        if (empty($roleIds)) {
+            return false;
+        }
+
+        $reservedCodes = array_merge(['SUPER_ADMIN'], AppUser::UNIVERSITY_ADMIN_ROLES);
+
+        return AppRole::whereIn('role_id', $roleIds)
+            ->whereIn('role_code', $reservedCodes)
+            ->exists();
+    }
+
+    private function isPrivilegedSystemOrUniversityAdminRoleCode(?string $roleCode): bool
+    {
+        if ($roleCode === null || $roleCode === '') {
+            return false;
+        }
+
+        $normalized = strtoupper(trim($roleCode));
+
+        return $normalized === 'SUPER_ADMIN'
+            || in_array($normalized, AppUser::UNIVERSITY_ADMIN_ROLES, true);
     }
 
     private function hasRoleCodeInIds(array $roleIds, string $roleCode): bool
@@ -1240,7 +1303,8 @@ class UserController extends Controller
         string $targetScope,
         ?string $targetUnitId,
         array $targetStaffTypes,
-        ?string $targetDomain = null
+        ?string $targetDomain = null,
+        ?string $targetEmployeeId = null
     ): void {
         if ($actor->isSuperAdmin()) {
             return;
@@ -1250,9 +1314,22 @@ class UserController extends Controller
             abort(403, 'لا يمكنك منح مستوى نطاق إداري أوسع من نطاقك المصرح به.');
         }
 
+        if (! empty($targetEmployeeId)) {
+            $this->assertActorCanLinkEmployee($actor, $targetEmployeeId);
+        }
+
         if ($actor->accessibleUnitIds() !== null) {
-            if (in_array($targetScope, ['faculty', 'department'], true) && (empty($targetUnitId) || ! $actor->canAccessUnit($targetUnitId))) {
-                abort(403, 'لا يمكنك تعيين وحدة تنظيمية خارج نطاق وحدتك الإدارية.');
+            if (in_array($targetScope, ['faculty', 'department'], true)) {
+                if (empty($targetUnitId) || ! $actor->canAccessUnit($targetUnitId)) {
+                    abort(403, 'لا يمكنك تعيين وحدة تنظيمية خارج نطاق وحدتك الإدارية.');
+                }
+            } elseif ($targetScope === 'self') {
+                if (! empty($targetUnitId) && ! $actor->canAccessUnit($targetUnitId)) {
+                    abort(403, 'لا يمكنك إدارة أو ربط حساب خدمة ذاتية خارج نطاق وحدتك الإدارية.');
+                }
+                if (empty($targetUnitId) && empty($targetEmployeeId)) {
+                    abort(403, 'يجب ربط حساب الخدمة الذاتية بكادر أو وحدة تنظيمية ضمن نطاقك الإداري.');
+                }
             }
         }
 
@@ -1289,14 +1366,35 @@ class UserController extends Controller
         }
     }
 
+    private function assertActorCanLinkEmployee(AppUser $actor, string $employeeId): void
+    {
+        if ($actor->isSuperAdmin()) {
+            return;
+        }
+
+        $employee = Employee::find($employeeId);
+        if (! $employee || ! $actor->canAccessEmployee($employee)) {
+            abort(403, 'لا تملك صلاحية ربط الحساب بملف كادر خارج نطاق وحدتك الإدارية أو النوعي.');
+        }
+    }
+
     private function assertActorCanManageExistingUser(AppUser $actor, AppUser $target): void
     {
         if ($actor->isSuperAdmin()) {
             return;
         }
 
-        if ($target->isSuperAdmin() || $target->scope_level === 'system') {
-            abort(403, 'إدارة حسابات مدير النظام محصورة بمدير النظام فقط.');
+        $target->loadMissing(['roles', 'employee']);
+        $hasReservedRole = $target->roles->contains(
+            fn (AppRole $r): bool => $this->isPrivilegedSystemOrUniversityAdminRoleCode($r->role_code)
+        );
+
+        if ($target->isSuperAdmin() || $target->isUniversityAdmin() || $hasReservedRole || $target->scope_level === 'system') {
+            abort(403, 'إدارة حسابات الأدوار السيادية أو الجامعية العليا محصورة بمدير النظام فقط.');
+        }
+
+        if ($target->employee && ! $actor->canAccessEmployee($target->employee)) {
+            abort(403, 'لا تملك صلاحية إدارة حساب موظف خارج نطاق وحدتك الإدارية أو النوعي.');
         }
 
         $targetStaffTypes = $target->effectiveStaffTypes();
@@ -1305,7 +1403,8 @@ class UserController extends Controller
             (string) ($target->scope_level ?? 'self'),
             $target->scope_unit_id,
             $targetStaffTypes,
-            $target->data_domain
+            $target->data_domain,
+            $target->employee_id
         );
     }
 
@@ -1315,8 +1414,8 @@ class UserController extends Controller
             return;
         }
 
-        if ($role->role_code === 'SUPER_ADMIN') {
-            abort(403, 'إدارة دور مدير النظام محصورة بمدير النظام فقط.');
+        if ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code)) {
+            abort(403, 'إدارة الأدوار الإدارية السيادية أو الجامعية العليا محصورة بمدير النظام فقط.');
         }
 
         $roleScope = $role->effectiveScopeLevel();
