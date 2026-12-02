@@ -20,7 +20,8 @@
 
 @push('scripts')
 <script nonce="{{ $cspNonce ?? '' }}">
-function switchMasterTab(tabKey) {
+(function () {
+window.switchMasterTab = function (tabKey) {
     document.querySelectorAll('[data-tab-panel]').forEach(panel => {
         panel.classList.toggle('hidden', panel.getAttribute('data-tab-panel') !== tabKey);
     });
@@ -59,9 +60,9 @@ function switchMasterTab(tabKey) {
     if (typeof updateLookupStatsPanel === 'function') {
         updateLookupStatsPanel(tabKey);
     }
-}
+};
 
-function openEditModalFromBtn(btn, formId, modalId, fieldMap) {
+window.openEditModalFromBtn = function (btn, formId, modalId, fieldMap) {
     const form = document.getElementById(formId);
     const data = JSON.parse(btn.getAttribute('data-payload') || '{}');
     if (form) {
@@ -80,10 +81,10 @@ function openEditModalFromBtn(btn, formId, modalId, fieldMap) {
     });
 
     openModal(modalId);
-}
+};
 
-function openEditUnit(btn) {
-    openEditModalFromBtn(btn, 'form-edit-unit', 'modal-edit-unit', {
+window.openEditUnit = function (btn) {
+    window.openEditModalFromBtn(btn, 'form-edit-unit', 'modal-edit-unit', {
         unit_name_ar: 'edit_unit_name_ar',
         unit_name_en: 'edit_unit_name_en',
         unit_code: 'edit_unit_code',
@@ -91,10 +92,10 @@ function openEditUnit(btn) {
         parent_unit_id: 'edit_unit_parent_id',
         is_active: 'edit_unit_is_active',
     });
-}
+};
 
-function openEditUnitType(btn) {
-    openEditModalFromBtn(btn, 'form-edit-unittype', 'modal-edit-unittype', {
+window.openEditUnitType = function (btn) {
+    window.openEditModalFromBtn(btn, 'form-edit-unittype', 'modal-edit-unittype', {
         type_code: 'edit_unittype_code',
         type_name_ar: 'edit_unittype_name_ar',
         type_name_en: 'edit_unittype_name_en',
@@ -102,9 +103,9 @@ function openEditUnitType(btn) {
         is_top_branch: 'edit_unittype_is_top_branch',
         is_active: 'edit_unittype_is_active',
     });
-}
+};
 
-function openEditStatus(btn) {
+window.openEditStatus = function (btn) {
     const data = JSON.parse(btn.getAttribute('data-payload') || '{}');
     document.getElementById('form-edit-status').action = btn.getAttribute('data-update-url');
     document.getElementById('edit_status_code').value = data.status_code ?? '';
@@ -112,19 +113,19 @@ function openEditStatus(btn) {
     document.getElementById('edit_status_name_en').value = data.status_name_en ?? '';
     document.getElementById('edit_status_is_active').value = data.is_active_status ? '1' : '0';
     openModal('modal-edit-status');
-}
+};
 
-function openEditDecisionType(btn) {
-    openEditModalFromBtn(btn, 'form-edit-decisiontype', 'modal-edit-decisiontype', {
+window.openEditDecisionType = function (btn) {
+    window.openEditModalFromBtn(btn, 'form-edit-decisiontype', 'modal-edit-decisiontype', {
         type_code: 'edit_decisiontype_code',
         type_name_ar: 'edit_decisiontype_name_ar',
         type_name_en: 'edit_decisiontype_name_en',
         requires_end_date: 'edit_decisiontype_requires_end_date',
         is_active: 'edit_decisiontype_is_active',
     });
-}
+};
 
-function openEditSpecialization(btn) {
+window.openEditSpecialization = function (btn) {
     const data = JSON.parse(btn.getAttribute('data-payload') || '{}');
     document.getElementById('form-edit-specialization').action = btn.getAttribute('data-update-url');
     document.getElementById('edit_spec_name_ar').value = data.specialization_name_ar ?? '';
@@ -133,6 +134,7 @@ function openEditSpecialization(btn) {
     document.getElementById('edit_spec_parent_id').value = data.parent_specialization_id ?? '';
     document.getElementById('edit_spec_is_active').checked = data.is_active !== false;
     openModal('modal-edit-specialization');
-}
+};
+})();
 </script>
 @endpush

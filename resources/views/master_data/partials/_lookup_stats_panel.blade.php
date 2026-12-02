@@ -71,40 +71,76 @@
 
 <div id="md-lookup-stats-panel"
      class="{{ $tab === 'org_units' ? 'hidden' : '' }} w-full lg:w-72 shrink-0 bg-white rounded-lg border border-slate-200 shadow-xs p-3.5 overflow-y-auto no-scrollbar flex flex-col gap-3 min-h-0 text-xs">
-    <div class="pb-2 border-b border-slate-100">
-        <div class="font-extrabold text-slate-900 text-sm leading-snug w-full truncate" id="mls-title">—</div>
+    <div class="pb-2 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="font-extrabold text-slate-900 text-sm leading-snug min-w-0 truncate" id="mls-title">—</div>
+        <button type="button" onclick="toggleLookupStatsPanel()" id="mls-collapse-btn"
+                title="طي / توسيع لوحة الإحصائيات"
+                class="w-6 h-6 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 cursor-pointer transition-colors">
+            <i id="mls-collapse-icon" class="fa-solid fa-angles-left text-[10px]"></i>
+        </button>
     </div>
 
-    <div class="bg-slate-50/70 border border-slate-200/80 rounded-lg p-2.5 flex items-center gap-3">
-        <div class="relative w-14 h-14 shrink-0 flex items-center justify-center">
-            <svg class="w-14 h-14 -rotate-90" viewBox="0 0 36 36">
-                <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e2e8f0" stroke-width="3"></circle>
-                <circle id="mls-ring" cx="18" cy="18" r="15.5" fill="none" stroke="currentColor"
-                        class="text-primary transition-all duration-300" stroke-width="3"
-                        stroke-dasharray="97.4" stroke-dashoffset="97.4" stroke-linecap="round"></circle>
-            </svg>
-            <span id="mls-total" class="absolute font-mono text-xs font-extrabold text-slate-800">0</span>
+    <div id="md-lookup-stats-body" class="flex flex-col gap-3">
+        <div class="bg-slate-50/70 border border-slate-200/80 rounded-lg p-2.5 flex items-center gap-3">
+            <div class="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                <svg class="w-14 h-14 -rotate-90" viewBox="0 0 36 36">
+                    <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e2e8f0" stroke-width="3"></circle>
+                    <circle id="mls-ring" cx="18" cy="18" r="15.5" fill="none" stroke="currentColor"
+                            class="text-primary transition-[stroke-dashoffset] duration-300" stroke-width="3"
+                            stroke-dasharray="97.4" stroke-dashoffset="97.4" stroke-linecap="round"></circle>
+                </svg>
+                <span id="mls-total" class="absolute font-mono text-xs font-extrabold text-slate-800">0</span>
+            </div>
+            <div class="flex-1 min-w-0">
+                <div class="text-[11px] text-slate-500">إجمالي السجلات المسجلة</div>
+                <div class="text-xs font-bold text-slate-800 mt-0.5" id="mls-share-label">0% من المراجع</div>
+            </div>
         </div>
-        <div class="flex-1 min-w-0">
-            <div class="text-[11px] text-slate-500">إجمالي السجلات المسجلة</div>
-            <div class="text-xs font-bold text-slate-800 mt-0.5" id="mls-share-label">0% من المراجع</div>
-        </div>
-    </div>
 
-    <div class="bg-white border border-slate-200/80 rounded-lg p-2.5 space-y-1.5">
-        <div class="text-[11px] font-bold text-slate-700 flex items-center justify-between">
-            <span>التوزيع</span>
-            <i class="fa-solid fa-chart-bar text-primary text-[10px]"></i>
+        <div class="bg-white border border-slate-200/80 rounded-lg p-2.5 space-y-1.5">
+            <div class="text-[11px] font-bold text-slate-700 flex items-center justify-between">
+                <span>التوزيع</span>
+                <i class="fa-solid fa-chart-bar text-primary text-[10px]"></i>
+            </div>
+            <div id="mls-bars" class="space-y-1.5"></div>
         </div>
-        <div id="mls-bars" class="space-y-1.5"></div>
     </div>
 </div>
 
 <script nonce="{{ $cspNonce ?? '' }}">
+(function () {
 window._mdLookupStatsMap = @json($lookupStatsMap);
 window._mdLookupTotalAll = {{ $totalAllLookup }};
 
-function updateLookupStatsPanel(tabKey) {
+function applyLookupStatsCollapsedState(collapsed) {
+    const panel = document.getElementById('md-lookup-stats-panel');
+    const body = document.getElementById('md-lookup-stats-body');
+    const titleEl = document.getElementById('mls-title');
+    const iconEl = document.getElementById('mls-collapse-icon');
+    if (!panel || !body) return;
+    body.classList.toggle('hidden', collapsed);
+    panel.classList.toggle('lg:w-72', !collapsed);
+    panel.classList.toggle('lg:w-auto', collapsed);
+    if (titleEl) titleEl.classList.toggle('lg:hidden', collapsed);
+    if (iconEl) {
+        iconEl.classList.toggle('fa-angles-left', !collapsed);
+        iconEl.classList.toggle('fa-angles-right', collapsed);
+    }
+}
+
+window.toggleLookupStatsPanel = function () {
+    let collapsed = false;
+    try {
+        collapsed = localStorage.getItem('uas_md_stats_collapsed') !== '1';
+        localStorage.setItem('uas_md_stats_collapsed', collapsed ? '1' : '0');
+    } catch (e) {
+        const body = document.getElementById('md-lookup-stats-body');
+        collapsed = body ? !body.classList.contains('hidden') : false;
+    }
+    applyLookupStatsCollapsedState(collapsed);
+};
+
+window.updateLookupStatsPanel = function (tabKey) {
     const panel = document.getElementById('md-lookup-stats-panel');
     if (!panel) return;
     if (tabKey === 'org_units') {
@@ -169,6 +205,28 @@ function updateLookupStatsPanel(tabKey) {
             barsEl.appendChild(row);
         });
     }
+};
+
+function initLookupStatsPanel() {
+    let collapsed = false;
+    try {
+        collapsed = localStorage.getItem('uas_md_stats_collapsed') === '1';
+    } catch (e) {}
+    applyLookupStatsCollapsedState(collapsed);
+    const params = new URLSearchParams(window.location.search);
+    const currentTab = params.get('tab') || @json($tab);
+    window.updateLookupStatsPanel(currentTab);
 }
-document.addEventListener('DOMContentLoaded', () => updateLookupStatsPanel(@json($tab)));
+
+if (!window.__uasLookupStatsBound) {
+    window.__uasLookupStatsBound = true;
+    document.addEventListener('uas:page-load', initLookupStatsPanel);
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initLookupStatsPanel, { once: true });
+} else {
+    initLookupStatsPanel();
+}
+})();
 </script>

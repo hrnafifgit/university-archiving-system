@@ -402,7 +402,7 @@
 </div>
 
 {{-- نافذة تعديل وإعادة إرسال الطلب المعاد للمراجعة --}}
-<div id="resubmitModal" class="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 hidden flex items-center justify-center p-2.5 sm:p-4 select-none">
+<div id="resubmitModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 select-none">
     <div class="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
         <div class="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs text-amber-900 flex items-center gap-2">
@@ -432,7 +432,7 @@
 </div>
 
 {{-- نافذة مراجعة واعتماد الطلب --}}
-<div id="approvalModal" class="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 hidden flex items-center justify-center p-2.5 sm:p-4 select-none">
+<div id="approvalModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 select-none">
     <div class="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
         <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
@@ -502,6 +502,9 @@
 </div>
 
 <script nonce="{{ $cspNonce ?? '' }}">
+(function () {
+    const selectedCrIds = new Set();
+
     function escapeHtml(str) {
         return String(str ?? '')
             .replace(/&/g, '&amp;')
@@ -511,7 +514,7 @@
             .replace(/'/g, '&#039;');
     }
 
-    function openApprovalModal(btn) {
+    window.openApprovalModal = function (btn) {
         const processUrl = btn.getAttribute('data-process-url') || '';
         let details = {};
         try {
@@ -576,13 +579,13 @@
         }
 
         document.getElementById('approvalModal').classList.remove('hidden');
-    }
+    };
 
-    function closeApprovalModal() {
+    window.closeApprovalModal = function () {
         document.getElementById('approvalModal').classList.add('hidden');
-    }
+    };
 
-    function openResubmitModal(btn, empName) {
+    window.openResubmitModal = function (btn, empName) {
         const resolvedEmpName = (typeof empName === 'string' && empName !== '')
             ? empName
             : (btn?.getAttribute('data-emp-name') || '');
@@ -596,13 +599,11 @@
         }
         document.getElementById('resubmitNotes').value = btn.getAttribute('data-notes') || '';
         document.getElementById('resubmitModal').classList.remove('hidden');
-    }
+    };
 
-    function closeResubmitModal() {
+    window.closeResubmitModal = function () {
         document.getElementById('resubmitModal').classList.add('hidden');
-    }
-
-    const selectedCrIds = new Set();
+    };
 
     function syncCrBulkUi() {
         const bar = document.getElementById('cr-bulk-bar');
@@ -618,7 +619,7 @@
         }
     }
 
-    window.submitCrBulk = function(action) {
+    window.submitCrBulk = function (action) {
         if (selectedCrIds.size === 0) return;
         const label = action === 'approved' ? 'اعتماد' : 'رفض';
         if (!confirm(`تأكيد ${label} (${selectedCrIds.size}) طلب تعديل دفعة واحدة؟`)) return;
@@ -636,27 +637,44 @@
         document.getElementById('cr-bulk-form').submit();
     };
 
-    window.clearCrBulk = function() {
+    window.clearCrBulk = function () {
         selectedCrIds.clear();
         syncCrBulkUi();
     };
 
-    document.addEventListener('change', function(e) {
-        if (e.target && e.target.id === 'cr-select-all') {
-            const checked = e.target.checked;
-            document.querySelectorAll('.cr-bulk-checkbox').forEach(cb => {
-                if (checked) selectedCrIds.add(cb.value);
-                else selectedCrIds.delete(cb.value);
-            });
-            syncCrBulkUi();
-            return;
-        }
-        if (e.target && e.target.classList && e.target.classList.contains('cr-bulk-checkbox')) {
-            if (e.target.checked) selectedCrIds.add(e.target.value);
-            else selectedCrIds.delete(e.target.value);
-            syncCrBulkUi();
-        }
-    });
+    function initChangeRequestsPage() {
+        selectedCrIds.clear();
+        syncCrBulkUi();
+    }
+
+    if (!window.__uasChangeRequestsBound) {
+        window.__uasChangeRequestsBound = true;
+        document.addEventListener('change', function (e) {
+            if (!document.getElementById('cr-bulk-bar') && !document.querySelector('.cr-bulk-checkbox')) return;
+            if (e.target && e.target.id === 'cr-select-all') {
+                const checked = e.target.checked;
+                document.querySelectorAll('.cr-bulk-checkbox').forEach(cb => {
+                    if (checked) selectedCrIds.add(cb.value);
+                    else selectedCrIds.delete(cb.value);
+                });
+                syncCrBulkUi();
+                return;
+            }
+            if (e.target && e.target.classList && e.target.classList.contains('cr-bulk-checkbox')) {
+                if (e.target.checked) selectedCrIds.add(e.target.value);
+                else selectedCrIds.delete(e.target.value);
+                syncCrBulkUi();
+            }
+        });
+        document.addEventListener('uas:page-load', initChangeRequestsPage);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initChangeRequestsPage, { once: true });
+    } else {
+        initChangeRequestsPage();
+    }
+})();
 </script>
 
 @if($canApproveCr)

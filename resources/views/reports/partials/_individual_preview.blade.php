@@ -1,5 +1,5 @@
 <!-- شريط الأدوات: زر قائمة الكادر + مبدل عرض الهاتف (بطاقات قراءة / ورقة A4) + أدوات الزوم -->
-<div class="bg-white/95 backdrop-blur-xs border-b border-slate-300 p-1.5 px-2 sm:px-3 flex flex-wrap items-center justify-between gap-1.5 shrink-0 shadow-xs z-30 select-none print:hidden w-full max-w-full">
+<div class="bg-white border-b border-slate-300 p-1.5 px-2 sm:px-3 flex flex-wrap items-center justify-between gap-1.5 shrink-0 shadow-xs z-30 select-none print:hidden w-full max-w-full">
 
     <div class="flex items-center gap-1.5 min-w-0">
         <!-- زر السهم الجانبي لفتح قائمة الكادر واختيار موظف على شاشات الهاتف -->

@@ -1,5 +1,5 @@
-<script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
 <script nonce="{{ $cspNonce ?? '' }}">
+(function () {
     window.__reportCurrentZoom = window.__reportCurrentZoom || 1.0;
     window.__reportZoomBoundEl = window.__reportZoomBoundEl || null;
 
@@ -115,191 +115,26 @@
         }
     };
 
+    window.navigateReportsWorkspace = function (targetUrl, pushHistory = true) {
+        if (typeof window.pjaxNavigate === 'function') {
+            return window.pjaxNavigate(targetUrl, pushHistory);
+        }
+        window.location.href = targetUrl;
+    };
+
     if (!window.__reportsWorkspaceBound) {
         window.__reportsWorkspaceBound = true;
-        let activeWorkspaceAbort = null;
-
-        function setTopProgress(percent, visible) {
-            const bar = document.getElementById('system-top-progress');
-            if (!bar) return;
-            bar.style.opacity = visible ? '1' : '0';
-            bar.style.width = percent + '%';
-        }
-
-        async function executeWorkspaceScripts(container) {
-            const cspNonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') || '';
-            const scripts = Array.from(container.querySelectorAll('script'));
-            for (const oldScript of scripts) {
-                const scriptType = (oldScript.type || '').trim().toLowerCase();
-                if (scriptType === 'application/json' || scriptType === 'application/ld+json') {
-                    continue;
-                }
-                if (oldScript.src) {
-                    const alreadyLoaded = Array.from(document.scripts).some(
-                        s => s !== oldScript && s.src === oldScript.src
-                    );
-                    if (!alreadyLoaded) {
-                        await new Promise(function (resolve) {
-                            const s = document.createElement('script');
-                            s.src = oldScript.src;
-                            if (cspNonce) s.nonce = cspNonce;
-                            s.onload = resolve;
-                            s.onerror = resolve;
-                            document.head.appendChild(s);
-                        });
-                    }
-                    oldScript.remove();
-                    continue;
-                }
-
-                const code = oldScript.textContent || '';
-                if (code.trim() !== '') {
-                    const s = document.createElement('script');
-                    if (cspNonce) s.nonce = cspNonce;
-                    s.textContent = code;
-                    document.body.appendChild(s);
-                    s.remove();
-                }
-                oldScript.remove();
-            }
-        }
-
-        window.navigateReportsWorkspace = async function (targetUrl, pushHistory = true) {
-            const workspace = document.getElementById('reports-workspace');
-            if (!workspace) {
-                window.location.href = targetUrl;
-                return;
-            }
-
-            if (activeWorkspaceAbort) {
-                activeWorkspaceAbort.abort();
-            }
-            activeWorkspaceAbort = new AbortController();
-
-            workspace.classList.add('opacity-60');
-            setTopProgress(65, true);
-
-            try {
-                const res = await fetch(targetUrl, {
-                    method: 'GET',
-                    headers: {
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'Accept': 'text/html',
-                    },
-                    signal: activeWorkspaceAbort.signal,
-                });
-
-                if (!res.ok) {
-                    window.location.href = targetUrl;
-                    return;
-                }
-
-                const html = await res.text();
-                const doc = new DOMParser().parseFromString(html, 'text/html');
-                const nextWorkspace = doc.getElementById('reports-workspace');
-
-                if (!nextWorkspace) {
-                    window.location.href = targetUrl;
-                    return;
-                }
-
-                if (doc.title) {
-                    document.title = doc.title;
-                }
-
-                workspace.innerHTML = nextWorkspace.innerHTML;
-                workspace.classList.remove('opacity-60');
-
-                const nextSubnav = doc.getElementById('system-subnav-header');
-                const currSubnav = document.getElementById('system-subnav-header');
-                if (nextSubnav && currSubnav) {
-                    currSubnav.innerHTML = nextSubnav.innerHTML;
-                }
-
-                await executeWorkspaceScripts(workspace);
-                window.initReportPreviewZoom(false);
-
-                if (pushHistory && window.history && typeof window.history.pushState === 'function') {
-                    window.history.pushState({ reportsWorkspaceUrl: targetUrl }, '', targetUrl);
-                }
-
-                setTopProgress(100, true);
-                setTimeout(() => setTopProgress(0, false), 180);
-            } catch (err) {
-                if (err && err.name === 'AbortError') return;
-                workspace.classList.remove('opacity-60');
-                setTopProgress(0, false);
-                window.location.href = targetUrl;
-            }
-        };
-
-        document.addEventListener('click', function (e) {
-            if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
-            const link = e.target instanceof Element ? e.target.closest('#reports-workspace a[href]') : null;
-            if (!link) return;
-            if (link.hasAttribute('data-emp-link') || link.target === '_blank' || link.hasAttribute('download')) return;
-
-            let url;
-            try {
-                url = new URL(link.href, window.location.origin);
-            } catch {
-                return;
-            }
-
-            if (url.origin !== window.location.origin) return;
-            if (url.searchParams.has('format')) return;
-            if (!link.hasAttribute('data-report-tab') && !url.pathname.startsWith('/reports')) return;
-
-            e.preventDefault();
-            window.navigateReportsWorkspace(url.toString(), true);
-        });
-
-        document.addEventListener('submit', function (e) {
-            const form = e.target;
-            if (!(form instanceof HTMLFormElement)) return;
-            if (!form.closest('#reports-workspace')) return;
-            if (form.id === 'emp-sidebar-search-form') return;
-            if ((form.getAttribute('method') || 'GET').toUpperCase() !== 'GET') return;
-
-            let actionUrl;
-            try {
-                actionUrl = new URL(form.getAttribute('action') || window.location.href, window.location.origin);
-            } catch {
-                return;
-            }
-            if (actionUrl.origin !== window.location.origin || !actionUrl.pathname.startsWith('/reports')) return;
-
-            e.preventDefault();
-            const params = new URLSearchParams(new FormData(form));
-            actionUrl.search = params.toString();
-            window.navigateReportsWorkspace(actionUrl.toString(), true);
-        });
-
-        window.addEventListener('popstate', function () {
-            const workspace = document.getElementById('reports-workspace');
-            if (!workspace) return;
-
-            const params = new URLSearchParams(window.location.search);
-            const isIndividualUrl = window.location.pathname === '/reports' && (params.get('type') || 'individual') === 'individual';
-            const sidebarPresent = Boolean(document.getElementById('emp-sidebar-list'));
-
-            if (isIndividualUrl && sidebarPresent && typeof window.loadIndividualEmployee === 'function') {
-                const empId = params.get('employee_id');
-                if (empId) {
-                    window.loadIndividualEmployee(empId, window.location.href, false);
-                    return;
-                }
-            }
-
-            window.navigateReportsWorkspace(window.location.href, false);
+        document.addEventListener('uas:page-load', function () {
+            window.initReportPreviewZoom(false);
         });
     }
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () {
             window.initReportPreviewZoom(false);
-        });
+        }, { once: true });
     } else {
         window.initReportPreviewZoom(false);
     }
+})();
 </script>

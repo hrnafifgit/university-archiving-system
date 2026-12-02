@@ -2,7 +2,7 @@
             
             <!-- خلفية التعتيم للهاتف المحمول عند فتح قائمة الكادر الجانبية -->
             <div id="emp-drawer-backdrop" onclick="closeEmpDrawer()" 
-                 class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 transition-opacity duration-200 hidden md:hidden"></div>
+                 class="fixed inset-0 bg-slate-900/60 z-40 transition-opacity duration-200 hidden md:hidden"></div>
 
             <!-- قائمة الكادر الجانبية للاختيار السريع عالي الكثافة (Print Hidden) -->
             <!-- على الشاشات الصغيرة تنطوي خارج الشاشة وتنزلق بالسهم الجانبي، وعلى الحواسيب تظل ثابتة بأناقة -->
@@ -261,8 +261,13 @@
                     }
                 }
 
+                if (!window.__uasIndSidebarBound) {
+                    window.__uasIndSidebarBound = true;
+                    document.addEventListener('uas:page-load', initIndividualSidebar);
+                }
+
                 if (document.readyState === 'loading') {
-                    document.addEventListener('DOMContentLoaded', initIndividualSidebar);
+                    document.addEventListener('DOMContentLoaded', initIndividualSidebar, { once: true });
                 } else {
                     initIndividualSidebar();
                 }

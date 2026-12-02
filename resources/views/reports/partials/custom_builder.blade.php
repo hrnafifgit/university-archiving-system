@@ -105,7 +105,7 @@
                 </div>
 
                 <!-- شبكة اختيار الأعمدة الحديثة عالية الكثافة (مطوية افتراضياً لتوفير المساحة) -->
-                <div id="columns-selection-panel" class="hidden transition-all duration-200 w-full max-w-full border-b border-slate-200">
+                <div id="columns-selection-panel" class="hidden transition-opacity duration-200 w-full max-w-full border-b border-slate-200">
                     <div class="px-2 pt-1.5 pb-2 bg-white w-full max-w-full">
                         <div class="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-2 text-[11px]">
                             <span class="text-slate-500 font-semibold">اختر الأعمدة المطلوب تضمينها في التقرير:</span>
@@ -144,13 +144,14 @@
             </form>
 
             <script nonce="{{ $cspNonce ?? '' }}">
-                function updateColumnsCount() {
+            (function () {
+                window.updateColumnsCount = function () {
                     const checked = document.querySelectorAll('.cb-col-check:checked').length;
                     const badge = document.getElementById('custom-selected-count-badge');
                     if (badge) badge.textContent = checked;
-                }
+                };
 
-                function toggleColumnsPanel() {
+                window.toggleColumnsPanel = function () {
                     const panel = document.getElementById('columns-selection-panel');
                     const btn = document.getElementById('btn-toggle-columns');
                     if (!panel) return;
@@ -163,9 +164,9 @@
                         btn.classList.toggle('text-primary', isHidden);
                     }
                     localStorage.setItem('uas_custom_columns_collapsed', isHidden ? 'false' : 'true');
-                }
+                };
 
-                function restoreCustomColumnsState() {
+                window.restoreCustomColumnsState = function () {
                     if (localStorage.getItem('uas_custom_columns_collapsed') === 'false') {
                         const panel = document.getElementById('columns-selection-panel');
                         const btn = document.getElementById('btn-toggle-columns');
@@ -174,13 +175,19 @@
                             btn.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
                         }
                     }
+                };
+
+                if (!window.__uasCustomBuilderBound) {
+                    window.__uasCustomBuilderBound = true;
+                    document.addEventListener('uas:page-load', window.restoreCustomColumnsState);
                 }
 
                 if (document.readyState === 'loading') {
-                    document.addEventListener('DOMContentLoaded', restoreCustomColumnsState);
+                    document.addEventListener('DOMContentLoaded', window.restoreCustomColumnsState, { once: true });
                 } else {
-                    restoreCustomColumnsState();
+                    window.restoreCustomColumnsState();
                 }
+            })();
             </script>
 
             <!-- منطقة عرض التقرير المخصص المتكاملة الممتدة لأسفل الشاشة (Data Grid) -->
@@ -200,7 +207,7 @@
                             <div class="text-left text-[11px] font-mono text-slate-700 leading-snug">
                                 <div>التاريخ: <span class="font-bold text-dark">{{ date('Y/m/d') }}</span></div>
                                 <div>الجهة: <span class="font-bold text-primary">{{ $selectedFacultyName }}</span></div>
-                                <div>العدد: <span class="font-bold text-gold">{{ count($customReportData) }}</span></div>
+                                <div>العدد: <span class="font-bold text-gold">{{ $customTotalCount ?? count($customReportData) }}</span></div>
                             </div>
                         </div>
 
@@ -224,7 +231,7 @@
                             <div class="border border-slate-200 rounded-lg bg-white p-2.5 shadow-2xs text-xs space-y-1.5">
                                 <div class="flex items-center justify-between border-b border-slate-100 pb-1">
                                     <span class="font-extrabold text-primary">{{ $row['full_name_ar'] ?? ('سجل #' . ($idx + 1)) }}</span>
-                                    <span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] text-slate-600">#{{ $idx + 1 }}</span>
+                                    <span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] text-slate-600">#{{ $row['serial'] ?? ($idx + 1) }}</span>
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5 text-[11px]">
                                     @foreach($selectedColumns as $cKey)
@@ -289,12 +296,23 @@
                             <tfoot class="bg-slate-100 font-bold text-dark border-t-2 border-slate-300">
                                 <tr>
                                     <td colspan="{{ count($selectedColumns) }}" class="py-1 px-2 text-center text-xs text-muted font-mono">
-                                        إجمالي عدد السجلات المطابقة: <strong class="text-primary font-bold">{{ count($customReportData) }}</strong> عضواً
+                                        إجمالي عدد السجلات المطابقة: <strong class="text-primary font-bold">{{ $customTotalCount ?? count($customReportData) }}</strong> عضواً
                                     </td>
                                 </tr>
                             </tfoot>
                         </table>
                     </div>
+
+                    @if(!empty($customPaginator) && $customPaginator->hasPages())
+                        <div class="mt-3 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
+                            <div class="text-slate-500 font-mono">
+                                عرض {{ $customPaginator->firstItem() }}–{{ $customPaginator->lastItem() }} من أصل {{ $customPaginator->total() }}
+                            </div>
+                            <div>
+                                {{ $customPaginator->links() }}
+                            </div>
+                        </div>
+                    @endif
 
                     <!-- تذييل التوقيعات عند الطباعة الرسمية -->
                     <div class="mt-6 pt-3 border-t border-slate-300 grid grid-cols-3 gap-4 text-center text-[10.5px] font-bold select-none">

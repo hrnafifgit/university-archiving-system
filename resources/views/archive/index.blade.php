@@ -280,7 +280,7 @@
 
 @if($canManageArchive)
 <!-- Modal أرشفة وثيقة مباشرة من المستودع -->
-<div id="directUploadModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 select-none">
+<div id="directUploadModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 select-none">
     <div class="bg-white border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl rounded-lg overflow-hidden">
         <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
@@ -352,7 +352,7 @@
 </div>
 
 <!-- Modal رفع إصدار أحدث v+ لوثيقة موجودة -->
-<div id="upgradeVersionModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 select-none">
+<div id="upgradeVersionModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 select-none">
     <div class="bg-white border border-slate-200 w-full max-w-md flex flex-col shadow-2xl rounded-lg overflow-hidden">
         <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
@@ -385,7 +385,7 @@
 @endif
 
 <!-- Modal استعراض وإدارة كافة إصدارات الوثيقة -->
-<div id="manageVersionsModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 select-none">
+<div id="manageVersionsModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 select-none">
     <div class="bg-white border border-slate-200 w-full max-w-2xl flex flex-col shadow-2xl rounded-lg overflow-hidden max-h-[85vh]">
         <div class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs flex items-center gap-2">
@@ -417,7 +417,7 @@
 
 @if($canManageArchive)
 <!-- Modal تعديل البيانات الوصفية والربط للوثيقة -->
-<div id="archiveEditMetaModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 select-none">
+<div id="archiveEditMetaModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 select-none">
     <div class="bg-white border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl rounded-lg overflow-hidden">
         <div class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs flex items-center gap-2">
@@ -652,15 +652,19 @@
                 window.initArchiveScrollIndicator();
             }
         });
+        document.addEventListener('uas:page-load', function () {
+            if (typeof window.initArchiveScrollIndicator === 'function') {
+                window.initArchiveScrollIndicator();
+            }
+        });
     }
 
     window.initArchiveScrollIndicator();
-})();
 
-    var archiveEmpSearchTimer = null;
-    var archiveEmpSearchAbort = null;
+    let archiveEmpSearchTimer = null;
+    let archiveEmpSearchAbort = null;
 
-    function debouncedArchiveEmpSearch(input) {
+    window.debouncedArchiveEmpSearch = function (input) {
         const hiddenId = document.getElementById('archive_upload_employee_id');
         if (hiddenId) hiddenId.value = '';
         clearTimeout(archiveEmpSearchTimer);
@@ -717,9 +721,9 @@
                 if (e.name !== 'AbortError') resultsEl.classList.add('hidden');
             }
         }, 200);
-    }
+    };
 
-    function validateArchiveUploadEmp() {
+    window.validateArchiveUploadEmp = function () {
         const hiddenId = document.getElementById('archive_upload_employee_id');
         const errEl = document.getElementById('archive-upload-emp-error');
         if (!hiddenId || !hiddenId.value) {
@@ -728,15 +732,19 @@
             return false;
         }
         return true;
-    }
+    };
 
-    document.addEventListener('click', (e) => {
-        const picker = document.getElementById('archive-upload-emp-picker');
-        const resultsEl = document.getElementById('archive-emp-search-results');
-        if (picker && resultsEl && !picker.contains(e.target)) {
-            resultsEl.classList.add('hidden');
-        }
-    });
+    if (!window.__archiveClickBound) {
+        window.__archiveClickBound = true;
+        document.addEventListener('click', (e) => {
+            const picker = document.getElementById('archive-upload-emp-picker');
+            const resultsEl = document.getElementById('archive-emp-search-results');
+            if (picker && resultsEl && !picker.contains(e.target)) {
+                resultsEl.classList.add('hidden');
+            }
+        });
+    }
+})();
 </script>
 </div>
 @endsection

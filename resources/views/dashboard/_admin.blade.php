@@ -93,8 +93,11 @@
                 return;
             }
 
-            if (typeof ChartDataLabels !== 'undefined') {
-                try { Chart.register(ChartDataLabels); } catch (e) {}
+            if (typeof ChartDataLabels !== 'undefined' && !window.__uasChartDataLabelsRegistered) {
+                try {
+                    Chart.register(ChartDataLabels);
+                    window.__uasChartDataLabelsRegistered = true;
+                } catch (e) {}
             }
 
             function safeCreateChart(canvasId, config) {
@@ -114,12 +117,22 @@
             @include('reports.partials._star1_scripts')
         }
 
+        window.__uasInitDashboardCharts = initDashboardStar1Charts;
+
+        if (!window.__uasDashboardChartsBound) {
+            window.__uasDashboardChartsBound = true;
+            document.addEventListener('uas:page-load', function () {
+                if (typeof window.__uasInitDashboardCharts === 'function') {
+                    window.__uasInitDashboardCharts();
+                }
+            });
+        }
+
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initDashboardStar1Charts);
+            document.addEventListener('DOMContentLoaded', initDashboardStar1Charts, { once: true });
         } else {
             initDashboardStar1Charts();
         }
-        window.addEventListener('load', initDashboardStar1Charts);
     })();
 </script>
 @endpush
