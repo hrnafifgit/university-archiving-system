@@ -278,12 +278,15 @@
         return true;
     }
 
-    document.addEventListener('click', (e) => {
-        const picker = document.getElementById('decision-emp-picker');
-        const resultsEl = document.getElementById('decision-emp-search-results');
-        if (picker && resultsEl && !picker.contains(e.target)) {
-            resultsEl.classList.add('hidden');
-        }
-    });
+    if (!window.__uasDecisionCreateBound) {
+        window.__uasDecisionCreateBound = true;
+        document.addEventListener('click', (e) => {
+            const picker = document.getElementById('decision-emp-picker');
+            const resultsEl = document.getElementById('decision-emp-search-results');
+            if (picker && resultsEl && !picker.contains(e.target)) {
+                resultsEl.classList.add('hidden');
+            }
+        });
+    }
 </script>
 @endsection
