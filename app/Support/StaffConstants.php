@@ -244,11 +244,11 @@ final class StaffConstants
      * أعمدة الإجراءات القياسية في مصفوفة الصلاحيات (الشاشة × الإجراء).
      */
     public const PERMISSION_ACTIONS = [
-        'view'    => ['label' => 'عرض',    'icon' => 'fa-eye'],
-        'create'  => ['label' => 'إضافة',  'icon' => 'fa-plus'],
-        'update'  => ['label' => 'تعديل',  'icon' => 'fa-pen'],
-        'delete'  => ['label' => 'حذف',    'icon' => 'fa-trash'],
-        'export'  => ['label' => 'تصدير',  'icon' => 'fa-file-export'],
+        'view' => ['label' => 'عرض',    'icon' => 'fa-eye'],
+        'create' => ['label' => 'إضافة',  'icon' => 'fa-plus'],
+        'update' => ['label' => 'تعديل',  'icon' => 'fa-pen'],
+        'delete' => ['label' => 'حذف',    'icon' => 'fa-trash'],
+        'export' => ['label' => 'تصدير',  'icon' => 'fa-file-export'],
         'approve' => ['label' => 'اعتماد', 'icon' => 'fa-circle-check'],
     ];
 
@@ -355,17 +355,17 @@ final class StaffConstants
      * خريطة توافق انتقالية للرموز القديمة (Legacy aliases -> Granular codes).
      */
     public const LEGACY_PERMISSION_ALIASES = [
-        'manage_employees'        => ['employees.create', 'employees.update'],
-        'delete_employees'        => ['employees.delete'],
-        'manage_decisions'        => ['decisions.create', 'decisions.update'],
-        'delete_decisions'        => ['decisions.delete'],
-        'manage_archive'          => ['archive.create', 'archive.update'],
-        'delete_archive'          => ['archive.delete'],
-        'manage_master_data'      => ['master_data.view', 'master_data.create', 'master_data.update', 'master_data.delete'],
-        'view_reports'            => ['reports.view'],
-        'manage_change_requests'  => ['change_requests.create'],
+        'manage_employees' => ['employees.create', 'employees.update'],
+        'delete_employees' => ['employees.delete'],
+        'manage_decisions' => ['decisions.create', 'decisions.update'],
+        'delete_decisions' => ['decisions.delete'],
+        'manage_archive' => ['archive.create', 'archive.update'],
+        'delete_archive' => ['archive.delete'],
+        'manage_master_data' => ['master_data.view', 'master_data.create', 'master_data.update', 'master_data.delete'],
+        'view_reports' => ['reports.view'],
+        'manage_change_requests' => ['change_requests.create'],
         'approve_change_requests' => ['change_requests.approve'],
-        'manage_users'            => ['users.view', 'users.create', 'users.update', 'users.delete', 'roles.view', 'audit_logs.view'],
+        'manage_users' => ['users.view', 'users.create', 'users.update', 'users.delete', 'roles.view', 'audit_logs.view'],
     ];
 
     /**

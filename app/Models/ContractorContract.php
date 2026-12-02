@@ -14,8 +14,11 @@ class ContractorContract extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'contractor_contracts';
+
     protected $primaryKey = 'contract_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [

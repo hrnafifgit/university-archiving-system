@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,9 +16,13 @@ class EmployeeDecision extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'employee_decisions';
+
     protected $primaryKey = 'decision_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -68,9 +73,9 @@ class EmployeeDecision extends Model
         return $this->hasMany(Document::class, 'decision_id', 'decision_id');
     }
 
-    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, ?AppUser $user): \Illuminate\Database\Eloquent\Builder
+    public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
-        if (!$user) {
+        if (! $user) {
             return $query->whereRaw('1 = 0');
         }
 
@@ -155,7 +160,7 @@ class EmployeeDecision extends Model
      */
     public static function createForAssignment(Employee $employee, string $decisionNumber = '', array $attributes = []): self
     {
-        $decType = !empty($attributes['decision_type_id'])
+        $decType = ! empty($attributes['decision_type_id'])
             ? DecisionType::find($attributes['decision_type_id'])
             : null;
         $decType ??= DecisionType::where('type_code', 'APPOINTMENT')->first()
