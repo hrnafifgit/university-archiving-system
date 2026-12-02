@@ -13,7 +13,56 @@ use Illuminate\Support\Str;
 class AuditLogService
 {
     /**
+     * مفاتيح الأسرار وبيانات التحقق الحساسة التي تُحجب بالكامل في سجلات التدقيق.
+     *
+     * @var list<string>
+     */
+    private const REDACTED_KEYS = [
+        'password',
+        'password_hash',
+        'current_password',
+        'password_confirmation',
+        'new_password',
+        'active_session_id',
+        'remember_token',
+        'token',
+        'token_hash',
+        'raw_token',
+        'plain_api_token',
+        'api_token',
+        'access_token',
+        'refresh_token',
+        'secret',
+        'app_key',
+        'app_secret',
+        'client_secret',
+    ];
+
+    /**
+     * مفاتيح البصمات العمياء للمعرّفات الحساسة.
+     *
+     * @var list<string>
+     */
+    private const HASHED_KEYS = [
+        'national_id_hash',
+        'phone_number_hash',
+    ];
+
+    /**
+     * مفاتيح المعرّفات الشخصية القابلة للإخفاء الجزئي أو الحجب.
+     *
+     * @var list<string>
+     */
+    private const MASKED_IDENTIFIER_KEYS = [
+        'national_id',
+        'phone_number',
+    ];
+
+    /**
      * تسجيل حركة تدقيق في سجل الرقابة الرقمي audit_logs
+     *
+     * @param  array<string, mixed>|null  $oldValues
+     * @param  array<string, mixed>|null  $newValues
      */
     public static function log(string $actionCode, string $entityName, ?string $entityId = null, ?array $oldValues = null, ?array $newValues = null): ?AuditLog
     {
@@ -39,8 +88,8 @@ class AuditLogService
                 'entity_id' => $entityId,
                 'occurred_at' => now(),
                 'ip_address' => Request::ip() ?? '127.0.0.1',
-                'old_values' => self::sanitizePayload($oldValues),
-                'new_values' => self::sanitizePayload($newValues),
+                'old_values' => self::redactSensitiveData($oldValues),
+                'new_values' => self::redactSensitiveData($newValues),
             ]);
         } catch (\Exception $e) {
             // سجل التدقيق لا ينبغي أن يعطل العملية الرئيسية في حال حدوث استثناء عابر
@@ -51,12 +100,12 @@ class AuditLogService
     }
 
     /**
-     * تنقيح وحجب الحقول السرية والشخصية الحساسة قبل حفظها في سجل التدقيق.
+     * تنقيح وحجب الحقول السرية والشخصية الحساسة بشكل متكرر على كافة المستويات قبل التخزين أو العرض.
      *
-     * @param  array<string, mixed>|null  $payload
-     * @return array<string, mixed>|null
+     * @param  array<int|string, mixed>|null  $payload
+     * @return array<int|string, mixed>|null
      */
-    private static function sanitizePayload(?array $payload): ?array
+    public static function redactSensitiveData(?array $payload): ?array
     {
         if ($payload === null) {
             return null;
@@ -64,40 +113,34 @@ class AuditLogService
 
         $sanitized = [];
         foreach ($payload as $key => $value) {
-            $lowerKey = strtolower((string) $key);
+            $normalizedKey = self::normalizeKey((string) $key);
 
-            if (is_array($value)) {
-                $sanitized[$key] = self::sanitizePayload($value);
-
-                continue;
-            }
-
-            if (in_array($lowerKey, [
-                'password',
-                'password_hash',
-                'current_password',
-                'password_confirmation',
-                'active_session_id',
-                'token_hash',
-                'raw_token',
-                'plain_api_token',
-                'token',
-            ], true)) {
+            if (in_array($normalizedKey, self::REDACTED_KEYS, true)) {
                 $sanitized[$key] = '[REDACTED]';
 
                 continue;
             }
 
-            if (in_array($lowerKey, ['national_id_hash', 'phone_number_hash'], true)) {
+            if (in_array($normalizedKey, self::HASHED_KEYS, true)) {
                 $sanitized[$key] = '[HASHED]';
 
                 continue;
             }
 
-            if (in_array($lowerKey, ['national_id', 'phone_number'], true)) {
-                $sanitized[$key] = EncryptionAtRestService::maskIdentifier(
-                    is_scalar($value) ? (string) $value : null
-                );
+            if (in_array($normalizedKey, self::MASKED_IDENTIFIER_KEYS, true)) {
+                $sanitized[$key] = self::redactIdentifierValue($value);
+
+                continue;
+            }
+
+            if (is_array($value)) {
+                $sanitized[$key] = self::redactSensitiveData($value);
+
+                continue;
+            }
+
+            if (is_object($value)) {
+                $sanitized[$key] = self::redactSensitiveData((array) $value);
 
                 continue;
             }
@@ -106,5 +149,50 @@ class AuditLogService
         }
 
         return $sanitized;
+    }
+
+    /**
+     * توحيد صيغة اسم الحقل (snake_case / camelCase / kebab-case) للمطابقة الأمنية.
+     */
+    private static function normalizeKey(string $key): string
+    {
+        $trimmed = trim($key);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $snake = (string) preg_replace('/([a-z0-9])([A-Z])/', '$1_$2', $trimmed);
+        $snake = str_replace(['-', ' '], '_', $snake);
+
+        return strtolower($snake);
+    }
+
+    /**
+     * حجب أو إخفاء قيمة المعرّف الشخصي مع الحفاظ على القيم المحجوبة مسبقاً.
+     */
+    private static function redactIdentifierValue(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (is_array($value) || is_object($value)) {
+            return empty((array) $value) ? null : '[REDACTED]';
+        }
+
+        if (! is_scalar($value)) {
+            return '[REDACTED]';
+        }
+
+        $stringValue = trim((string) $value);
+        if ($stringValue === '') {
+            return null;
+        }
+
+        if ($stringValue === '[REDACTED]' || $stringValue === '[HASHED]') {
+            return $stringValue;
+        }
+
+        return EncryptionAtRestService::maskIdentifier($stringValue);
     }
 }

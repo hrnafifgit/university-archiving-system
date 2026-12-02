@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Services\ArabicSearchService;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -12,7 +14,7 @@ class AuditLogController extends Controller
     /**
      * سجل التدقيق والرقابة الأمنية والعمليات (Audit Trail)
      */
-    public function index(Request $request)
+    public function index(Request $request): View|JsonResponse
     {
         $query = AuditLog::with('user.employee');
 
@@ -71,6 +73,9 @@ class AuditLogController extends Controller
         }
 
         $logs = $query->latest('occurred_at')->paginate(25)->withQueryString();
+        $logs->getCollection()->transform(function (AuditLog $log): AuditLog {
+            return $log->redactPayloads();
+        });
 
         if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
             $html = view('audit_logs._rows', compact('logs'))->render();

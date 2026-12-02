@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AuditLogService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -278,7 +279,18 @@ class AuditLog extends Model
     }
 
     /**
-     * حمولة البيانات المعدلة لاستعراضها في نافذة المقارنة.
+     * تنقيح وحجب الحقول الحساسة في الحمولات المحملة داخل النموذج في الذاكرة قبل العرض.
+     */
+    public function redactPayloads(): self
+    {
+        $this->old_values = $this->redactedPayloadAttribute($this->old_values);
+        $this->new_values = $this->redactedPayloadAttribute($this->new_values);
+
+        return $this;
+    }
+
+    /**
+     * حمولة البيانات المعدلة لاستعراضها في نافذة المقارنة بعد تنقيح البيانات الحساسة.
      *
      * @return array<string, mixed>
      */
@@ -293,8 +305,32 @@ class AuditLog extends Model
             'entityId' => $this->entity_id,
             'ip' => $this->ip_address ?: '127.0.0.1',
             'occurredAt' => $this->occurred_at ? $this->occurred_at->format('Y-m-d H:i:s') : '—',
-            'old' => $this->old_values,
-            'new' => $this->new_values,
+            'old' => $this->redactedPayloadAttribute($this->old_values),
+            'new' => $this->redactedPayloadAttribute($this->new_values),
         ];
+    }
+
+    /**
+     * تحويل سجل التدقيق إلى مصفوفة مع فرض تنقيح الحمولات الحساسة.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        $data = parent::toArray();
+        $data['old_values'] = $this->redactedPayloadAttribute($this->old_values);
+        $data['new_values'] = $this->redactedPayloadAttribute($this->new_values);
+
+        return $data;
+    }
+
+    /**
+     * استخراج حمولة قيم التدقيق بعد تمريرها عبر خدمة التنقيح الأمني.
+     *
+     * @return array<int|string, mixed>|null
+     */
+    private function redactedPayloadAttribute(mixed $value): ?array
+    {
+        return AuditLogService::redactSensitiveData(is_array($value) ? $value : null);
     }
 }
