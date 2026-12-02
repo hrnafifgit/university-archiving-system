@@ -9,6 +9,12 @@ use Illuminate\Support\Facades\DB;
 
 class ReportMatrixService
 {
+    /** @var array<string, list<string>> */
+    private array $facultiesMemo = [];
+
+    /** @var array<string, string> */
+    private array $normalizedFacultyMemo = [];
+
     private function rememberMatrix(string $matrixCode, ?array $scopeUnitIds, callable $resolver, array $allowedStaffTypes = ['all'], string $dataDomain = 'all'): array
     {
         $normalizedTypes = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
@@ -25,12 +31,17 @@ class ReportMatrixService
 
     public function getFaculties(?array $scopeUnitIds = null): array
     {
+        $memoKey = $scopeUnitIds === null ? '__all__' : md5(json_encode($scopeUnitIds));
+        if (isset($this->facultiesMemo[$memoKey])) {
+            return $this->facultiesMemo[$memoKey];
+        }
+
         $facultiesQuery = OrganizationalUnit::ofType(['faculty', 'college', 'center'])
             ->orderBy('unit_name_ar');
 
         if ($scopeUnitIds !== null) {
             if (empty($scopeUnitIds)) {
-                return ['غير محدد'];
+                return $this->facultiesMemo[$memoKey] = ['غير محدد'];
             }
             $facultiesQuery->where(function ($q) use ($scopeUnitIds) {
                 $q->whereIn('organizational_unit_id', $scopeUnitIds)
@@ -82,7 +93,7 @@ class ReportMatrixService
             $ordered[] = 'غير محدد';
         }
 
-        return $ordered;
+        return $this->facultiesMemo[$memoKey] = $ordered;
     }
 
     public function normalizeFacultyName(?string $name): string
@@ -92,25 +103,29 @@ class ReportMatrixService
         }
 
         $name = trim($name);
+        if (isset($this->normalizedFacultyMemo[$name])) {
+            return $this->normalizedFacultyMemo[$name];
+        }
+
         $faculties = $this->getFaculties();
 
         foreach ($faculties as $fac) {
             if ($this->isSameFaculty($name, $fac)) {
-                return $fac;
+                return $this->normalizedFacultyMemo[$name] = $fac;
             }
         }
 
         $dbUnit = OrganizationalUnit::where('unit_name_ar', $name)->first();
         if ($dbUnit) {
             if ($dbUnit->parent && $dbUnit->parent->unit_name_ar !== 'جامعة إب') {
-                return $this->normalizeFacultyName($dbUnit->parent->unit_name_ar);
+                return $this->normalizedFacultyMemo[$name] = $this->normalizeFacultyName($dbUnit->parent->unit_name_ar);
             }
             if (in_array($dbUnit->unit_type, ['faculty', 'college', 'center'])) {
-                return $dbUnit->unit_name_ar;
+                return $this->normalizedFacultyMemo[$name] = $dbUnit->unit_name_ar;
             }
         }
 
-        return 'غير محدد';
+        return $this->normalizedFacultyMemo[$name] = 'غير محدد';
     }
 
     private function cleanArabic(string $str): string

@@ -32,18 +32,17 @@ class ArchiveComplianceService
      */
     public function analyze(?AppUser $user, array $filters = [], int $perPage = 25, bool $paginate = true): array
     {
-        $units = ReferenceCacheService::activeUnits()->keyBy('organizational_unit_id');
+        // تحميل كافة الوحدات التنظيمية (بغض النظر عن is_active للوحدات الوسيطة) لضمان تتبع الجذر التنظيمي
+        $units = OrganizationalUnit::get([
+            'organizational_unit_id',
+            'parent_unit_id',
+            'unit_name_ar',
+            'unit_type',
+        ])->keyBy('organizational_unit_id');
         $childrenMap = ReferenceCacheService::orgChildrenMap();
 
         $baseQuery = Employee::visibleTo($user)
-            ->where('is_active_record', true)
-            ->with([
-                'currentUnitAssignment.organizationalUnit',
-                'latestUnitAssignment.organizationalUnit',
-                'academicStaff:employee_id',
-                'administrativeStaff:employee_id',
-                'hourlyContractor:employee_id',
-            ]);
+            ->where('is_active_record', true);
 
         if (!empty($filters['search'])) {
             $baseQuery->search((string) $filters['search'], false);
@@ -77,6 +76,7 @@ class ArchiveComplianceService
 
         $employeeIds = $employees->pluck('employee_id')->all();
         $docsByEmployee = $this->loadBatchedDocuments($employeeIds);
+        $unitIdByEmployee = $this->loadBatchedPrimaryUnitIds($employeeIds);
 
         $allRows = [];
         $unitBuckets = [];
@@ -91,7 +91,8 @@ class ArchiveComplianceService
             $empDocs = $docsByEmployee[$emp->employee_id] ?? [];
             $evaluated = $this->evaluateEmployeeDocs($empDocs);
 
-            $unit = $emp->current_unit;
+            $unitId = $unitIdByEmployee[$emp->employee_id] ?? null;
+            $unit = $unitId ? $units->get($unitId) : null;
             $topUnit = $this->resolveTopLevelUnit($unit, $units);
             $unitKey = $topUnit?->organizational_unit_id ?? ($unit?->organizational_unit_id ?? '_unassigned');
             $unitName = $topUnit?->unit_name_ar ?? ($unit?->unit_name_ar ?? 'غير منسب لوحدة');
@@ -133,7 +134,7 @@ class ArchiveComplianceService
                 'employee_id' => $emp->employee_id,
                 'employee_number' => $emp->employee_number,
                 'full_name_ar' => $emp->full_name_ar,
-                'staff_type_label' => $emp->staff_type_label,
+                'staff_type_label' => 'غير محدد',
                 'unit_name' => $unitName,
                 'sub_unit_name' => $subUnitName,
                 'pillars' => $evaluated['pillars'],
@@ -191,6 +192,18 @@ class ArchiveComplianceService
         $offset = ($page - 1) * $perPage;
         $items = $paginate ? array_slice($allRows, $offset, $perPage) : $allRows;
 
+        $targetIds = array_column($items, 'employee_id');
+        if (! empty($targetIds)) {
+            $staffLabels = $this->loadBatchedStaffTypeLabels($targetIds);
+            foreach ($items as &$item) {
+                $item['staff_type_label'] = $staffLabels[$item['employee_id']] ?? 'غير محدد';
+            }
+            unset($item);
+            if (! $paginate) {
+                $allRows = $items;
+            }
+        }
+
         $paginator = new LengthAwarePaginator(
             $items,
             count($allRows),
@@ -244,6 +257,84 @@ class ArchiveComplianceService
         }
 
         return $grouped;
+    }
+
+    /**
+     * @param  array<int, string>  $employeeIds
+     * @return array<string, string>
+     */
+    private function loadBatchedPrimaryUnitIds(array $employeeIds): array
+    {
+        if (empty($employeeIds)) {
+            return [];
+        }
+
+        $unitByEmployee = [];
+        foreach (array_chunk($employeeIds, 500) as $chunk) {
+            $assignments = DB::table('employee_organizational_units')
+                ->whereIn('employee_id', $chunk)
+                ->where('is_primary_unit', true)
+                ->orderByRaw('CASE WHEN end_date IS NULL THEN 0 ELSE 1 END ASC')
+                ->orderByDesc('start_date')
+                ->get(['employee_id', 'organizational_unit_id']);
+
+            foreach ($assignments as $row) {
+                $empId = (string) $row->employee_id;
+                if (! isset($unitByEmployee[$empId])) {
+                    $unitByEmployee[$empId] = (string) $row->organizational_unit_id;
+                }
+            }
+        }
+
+        return $unitByEmployee;
+    }
+
+    /**
+     * @param  array<int, string>  $employeeIds
+     * @return array<string, string>
+     */
+    private function loadBatchedStaffTypeLabels(array $employeeIds): array
+    {
+        if (empty($employeeIds)) {
+            return [];
+        }
+
+        $academic = [];
+        $admin = [];
+        $hourly = [];
+
+        foreach (array_chunk($employeeIds, 500) as $chunk) {
+            foreach (DB::table('academic_staff')->whereIn('employee_id', $chunk)->pluck('employee_id') as $id) {
+                $academic[(string) $id] = true;
+            }
+            foreach (DB::table('administrative_staff')->whereIn('employee_id', $chunk)->pluck('employee_id') as $id) {
+                $admin[(string) $id] = true;
+            }
+            foreach (DB::table('hourly_contractors')->whereIn('employee_id', $chunk)->pluck('employee_id') as $id) {
+                $hourly[(string) $id] = true;
+            }
+        }
+
+        $labels = [];
+        foreach ($employeeIds as $empId) {
+            $hasAcademic = isset($academic[$empId]);
+            $hasAdmin = isset($admin[$empId]);
+            $hasHourly = isset($hourly[$empId]);
+
+            if ($hasAcademic && $hasAdmin) {
+                $labels[$empId] = 'أكاديمي وإداري';
+            } elseif ($hasAcademic) {
+                $labels[$empId] = 'أكاديمي';
+            } elseif ($hasAdmin) {
+                $labels[$empId] = 'إداري';
+            } elseif ($hasHourly) {
+                $labels[$empId] = 'متعاقد بالساعة';
+            } else {
+                $labels[$empId] = 'غير محدد';
+            }
+        }
+
+        return $labels;
     }
 
     /**

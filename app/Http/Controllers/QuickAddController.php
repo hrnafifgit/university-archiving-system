@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ReferenceCacheService;
 use App\Services\ReferenceLookupService;
+use App\Support\StaffConstants;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -26,6 +28,7 @@ class QuickAddController extends Controller
         ]);
 
         $unit = $this->lookups->createUnit($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $unit, 'id' => $unit->organizational_unit_id, 'name' => $unit->unit_name_ar]);
     }
@@ -44,6 +47,7 @@ class QuickAddController extends Controller
         }
 
         $rank = $this->lookups->createRank($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $rank, 'id' => $rank->academic_rank_id, 'name' => $rank->rank_name_ar]);
     }
@@ -57,6 +61,7 @@ class QuickAddController extends Controller
         ]);
 
         $grade = $this->lookups->createGrade($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $grade, 'id' => $grade->job_grade_id, 'name' => $grade->grade_name_ar]);
     }
@@ -72,6 +77,7 @@ class QuickAddController extends Controller
 
         $isActive = $request->has('is_active_status') ? $request->boolean('is_active_status') : true;
         $status = $this->lookups->createStatus($validated, isQuickAdd: true, isActiveStatus: $isActive);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $status, 'id' => $status->employment_status_id, 'name' => $status->status_name_ar]);
     }
@@ -85,6 +91,7 @@ class QuickAddController extends Controller
         ]);
 
         $pos = $this->lookups->createJobPosition($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $pos, 'id' => $pos->job_position_id, 'name' => $pos->position_name_ar]);
     }
@@ -99,6 +106,7 @@ class QuickAddController extends Controller
         ]);
 
         $ps = $this->lookups->createPayrollStatus($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $ps, 'id' => $ps->payroll_status_id, 'name' => $ps->status_name_ar]);
     }
@@ -113,6 +121,7 @@ class QuickAddController extends Controller
         ]);
 
         $dt = $this->lookups->createDocType($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $dt, 'id' => $dt->document_type_id, 'name' => $dt->type_name_ar]);
     }
@@ -127,6 +136,7 @@ class QuickAddController extends Controller
         ]);
 
         $ql = $this->lookups->createQualificationLevel($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $ql, 'id' => $ql->qualification_level_id, 'name' => $ql->level_name_ar]);
     }
@@ -140,6 +150,7 @@ class QuickAddController extends Controller
         ]);
 
         $spec = $this->lookups->createSpecialization($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $spec, 'id' => $spec->specialization_id, 'name' => $spec->specialization_name_ar]);
     }
@@ -152,6 +163,7 @@ class QuickAddController extends Controller
         ]);
 
         $jt = $this->lookups->createJobTitle($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $jt, 'id' => $jt->job_title_id, 'name' => $jt->title_name_ar]);
     }
@@ -164,6 +176,7 @@ class QuickAddController extends Controller
         ]);
 
         $u = $this->lookups->createUniversity($validated, isQuickAdd: true);
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $u, 'id' => $u->university_id, 'name' => $u->university_name_ar]);
     }
@@ -178,7 +191,40 @@ class QuickAddController extends Controller
         ]);
 
         $dt = $this->lookups->createDecisionType($validated, isQuickAdd: true, requiresEndDate: $request->boolean('requires_end_date'));
+        StaffConstants::clearStatsCache();
 
         return response()->json(['success' => true, 'item' => $dt, 'id' => $dt->decision_type_id, 'name' => $dt->type_name_ar]);
+    }
+
+    public function storeUnitType(Request $request): JsonResponse
+    {
+        $this->lookups->normalizeCode($request, 'type_code');
+        $validated = $request->validate([
+            'type_name_ar' => 'required|string|max:120|unique:unit_types,type_name_ar',
+            'type_code' => 'nullable|string|max:40|unique:unit_types,type_code',
+            'type_name_en' => 'nullable|string|max:120',
+            'is_top_branch' => 'nullable|boolean',
+            'sort_order' => 'nullable|integer|min:1|max:500',
+        ]);
+
+        $unitType = $this->lookups->createUnitType($validated, isActive: true);
+        StaffConstants::clearStatsCache();
+
+        return response()->json(['success' => true, 'item' => $unitType, 'id' => $unitType->unit_type_id, 'name' => $unitType->type_name_ar]);
+    }
+
+    public function storeCountry(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'country_name_ar' => 'required|string|max:120|unique:countries,country_name_ar',
+            'country_name_en' => 'nullable|string|max:120',
+            'iso_code' => 'nullable|string|size:2|unique:countries,iso_code',
+        ]);
+
+        $country = $this->lookups->createCountry($validated);
+        ReferenceCacheService::clearCache();
+        StaffConstants::clearStatsCache();
+
+        return response()->json(['success' => true, 'item' => $country, 'id' => $country->country_id, 'name' => $country->country_name_ar]);
     }
 }

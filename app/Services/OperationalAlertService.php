@@ -40,6 +40,26 @@ class OperationalAlertService
                 ->whereNotNull('contract_end_date')
                 ->whereDate('contract_end_date', '<=', $threshold->toDateString())
                 ->whereHas('employee', fn ($q) => $q->where('is_active_record', true))
+                ->whereNotExists(function ($sub) use ($today) {
+                    $sub->selectRaw('1')
+                        ->from('contractor_contracts as newer')
+                        ->whereColumn('newer.employee_id', 'contractor_contracts.employee_id')
+                        ->whereColumn('newer.contract_id', '!=', 'contractor_contracts.contract_id')
+                        ->where(function ($dateCond) use ($today) {
+                            $dateCond->whereNull('newer.contract_end_date')
+                                ->orWhereDate('newer.contract_end_date', '>=', $today->toDateString());
+                        })
+                        ->where(function ($orderCond) {
+                            $orderCond->whereColumn('newer.contract_start_date', '>', 'contractor_contracts.contract_start_date')
+                                ->orWhere(function ($tie) {
+                                    $tie->whereColumn('newer.contract_start_date', '=', 'contractor_contracts.contract_start_date')
+                                        ->where(function ($endTie) {
+                                            $endTie->whereNull('newer.contract_end_date')
+                                                ->orWhereColumn('newer.contract_end_date', '>', 'contractor_contracts.contract_end_date');
+                                        });
+                                });
+                        });
+                })
                 ->orderBy('contract_end_date')
                 ->limit(40)
                 ->get();

@@ -853,8 +853,6 @@ final class StaffConstants
         'place_of_birth' => 'محل الميلاد',
         'address' => 'عنوان السكن',
         'email' => 'البريد الإلكتروني',
-        'notes' => 'ملاحظات',
-        'document_title' => 'عنوان الوثيقة',
         'phone_number' => 'رقم الهاتف',
         'first_appointment_date' => 'تاريخ التعيين أول مرة',
         'initial_appointing_entity' => 'الجهة المعين بها أول مرة',

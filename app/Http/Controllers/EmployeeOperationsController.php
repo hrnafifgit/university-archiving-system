@@ -636,12 +636,16 @@ class EmployeeOperationsController extends Controller
             ]
         );
 
-        $contract = ContractorContract::create(array_merge([
-            'employee_id' => $employee->employee_id,
-        ], $contractPayload));
+        if ($hourly->wasRecentlyCreated) {
+            $contract = $hourly->syncPrimaryContract($contractPayload);
+        } else {
+            $contract = ContractorContract::create(array_merge([
+                'employee_id' => $employee->employee_id,
+            ], $contractPayload));
 
-        if (! $hourly->first_contract_date) {
-            $hourly->update(['first_contract_date' => $validated['contract_start_date']]);
+            if (! $hourly->first_contract_date) {
+                $hourly->update(['first_contract_date' => $validated['contract_start_date']]);
+            }
         }
 
         AuditLogService::log('CONTRACT_CREATE', 'contractor_contracts', $contract->contract_id, null, $contract->toArray());
@@ -866,6 +870,15 @@ class EmployeeOperationsController extends Controller
                 EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
                     ->where('unit_assignment_id', '!=', $assignment->unit_assignment_id)
                     ->where('is_primary_unit', true)
+                    ->whereNull('end_date')
+                    ->update([
+                        'is_primary_unit' => false,
+                        'end_date' => $validated['start_date'],
+                    ]);
+
+                EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
+                    ->where('unit_assignment_id', '!=', $assignment->unit_assignment_id)
+                    ->where('is_primary_unit', true)
                     ->update(['is_primary_unit' => false]);
             }
 
@@ -991,8 +1004,17 @@ class EmployeeOperationsController extends Controller
                 ->with('success', 'تم إرسال طلب تعديل الرتبة العلمية للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.');
         }
 
-        DB::transaction(function () use ($employee, $history, $rankPayload, $isCurrent) {
+        DB::transaction(function () use ($employee, $history, $validated, $rankPayload, $isCurrent) {
             if ($isCurrent) {
+                AcademicRankHistory::where('employee_id', $employee->employee_id)
+                    ->where('rank_history_id', '!=', $history->rank_history_id)
+                    ->where('is_current', true)
+                    ->whereNull('end_date')
+                    ->update([
+                        'is_current' => false,
+                        'end_date' => $validated['start_date'],
+                    ]);
+
                 AcademicRankHistory::where('employee_id', $employee->employee_id)
                     ->where('rank_history_id', '!=', $history->rank_history_id)
                     ->where('is_current', true)
@@ -1223,6 +1245,7 @@ class EmployeeOperationsController extends Controller
         ], $payrollPayload));
 
         AuditLogService::log('PAYROLL_CREATE', 'payroll_records', $payroll->payroll_id, null, $payroll->toArray());
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('employees.show', $employee->employee_id)
             ->with('success', 'تم تسجيل كشف الراتب بنجاح.');
@@ -1267,6 +1290,7 @@ class EmployeeOperationsController extends Controller
         $payroll->update($payrollPayload);
 
         AuditLogService::log('PAYROLL_UPDATE', 'payroll_records', $payroll->payroll_id, $old, $payroll->fresh()->toArray());
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('employees.show', $employee->employee_id)
             ->with('success', 'تم تحديث كشف الراتب بنجاح.');
@@ -1288,6 +1312,7 @@ class EmployeeOperationsController extends Controller
         $payroll->delete();
 
         AuditLogService::log('PAYROLL_DELETE', 'payroll_records', $payrollId, $old, null);
+        StaffConstants::clearStatsCache();
 
         return redirect()->route('employees.show', $employee->employee_id)
             ->with('success', 'تم حذف كشف الراتب بنجاح.');
