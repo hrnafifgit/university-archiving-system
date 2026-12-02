@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Session;
 
@@ -104,6 +105,101 @@ class AppUser extends Model
 
     protected ?array $cachedAccessibleUnitIds = null;
 
+    protected ?array $cachedAuthPayload = null;
+
+    protected static function booted(): void
+    {
+        static::saved(function (self $user): void {
+            self::forgetAuthCache((string) $user->user_id);
+        });
+
+        static::deleted(function (self $user): void {
+            self::forgetAuthCache((string) $user->user_id);
+        });
+    }
+
+    public static function authCacheKey(string $userId): string
+    {
+        return "app_user_rbac:{$userId}";
+    }
+
+    public static function forgetAuthCache(string $userId): void
+    {
+        if ($userId !== '') {
+            Cache::forget(self::authCacheKey($userId));
+        }
+    }
+
+    /**
+     * تخزين وتمرير بيانات الصلاحيات والأدوار والنطاق المجمّعة مؤقتاً لمدة 60 ثانية.
+     *
+     * @return array{
+     *     role_codes: list<string>,
+     *     primary_role_name: string,
+     *     primary_role_code: string,
+     *     role_permission_codes: list<string>,
+     *     direct_permission_codes: list<string>,
+     *     role_staff_types: list<string>,
+     *     scope_level: string,
+     *     scope_unit_id: ?string,
+     *     data_domain: string,
+     *     allowed_staff_types: mixed
+     * }
+     */
+    public function hydratedAuthPayload(): array
+    {
+        if ($this->cachedAuthPayload !== null) {
+            return $this->cachedAuthPayload;
+        }
+
+        $cacheKey = self::authCacheKey((string) $this->user_id);
+
+        return $this->cachedAuthPayload = Cache::remember($cacheKey, 60, function (): array {
+            $this->loadMissing(['roles.permissions', 'directPermissions']);
+
+            $primaryRole = $this->roles->first();
+            $roleCodes = $this->roles->pluck('role_code')->filter()->values()->all();
+
+            $rolePerms = [];
+            $roleStaffTypes = [];
+            foreach ($this->roles as $role) {
+                foreach ($role->permissions as $perm) {
+                    $rolePerms[] = $perm->permission_code;
+                }
+                foreach ($role->effectiveStaffTypes() as $rType) {
+                    $roleStaffTypes[] = $rType;
+                }
+            }
+
+            $directPerms = $this->directPermissions
+                ->pluck('permission_code')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            $normalizedRoleStaffTypes = [];
+            if (in_array('all', $roleStaffTypes, true)) {
+                $normalizedRoleStaffTypes = ['all'];
+            } elseif (! empty($roleStaffTypes)) {
+                $normalizedRoleStaffTypes = StaffConstants::normalizeStaffTypes($roleStaffTypes);
+            }
+
+            return [
+                'role_codes' => $roleCodes,
+                'primary_role_name' => $primaryRole?->role_name ?? 'مستخدم نظام',
+                'primary_role_code' => $primaryRole?->role_code ?? 'EMPLOYEE_SELF',
+                'role_permission_codes' => array_values(array_unique($rolePerms)),
+                'direct_permission_codes' => $directPerms,
+                'role_staff_types' => $normalizedRoleStaffTypes,
+                'scope_level' => $this->scope_level ?? 'self',
+                'scope_unit_id' => $this->scope_unit_id,
+                'data_domain' => $this->data_domain ?? 'all',
+                'allowed_staff_types' => $this->allowed_staff_types,
+            ];
+        });
+    }
+
     public static function current(?Request $request = null): ?self
     {
         $request ??= request();
@@ -119,13 +215,16 @@ class AppUser extends Model
             return null;
         }
 
-        $user = self::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
+        $user = self::with(['employee', 'scopeUnit'])
             ->where('user_id', $userId)
             ->where('is_active', true)
             ->first();
 
-        if ($user && $request) {
-            $request->attributes->set('auth_user', $user);
+        if ($user) {
+            $user->hydratedAuthPayload();
+            if ($request) {
+                $request->attributes->set('auth_user', $user);
+            }
         }
 
         return $user;
@@ -177,27 +276,35 @@ class AppUser extends Model
 
     public function hasRole(string $roleCode): bool
     {
-        return $this->roles->contains('role_code', $roleCode);
+        if ($this->relationLoaded('roles')) {
+            return $this->roles->contains('role_code', $roleCode);
+        }
+
+        return in_array($roleCode, $this->hydratedAuthPayload()['role_codes'], true);
     }
 
     public function rolePermissionCodes(): array
     {
-        $perms = [];
-        foreach ($this->roles as $role) {
-            $rolePerms = $role->permissions->pluck('permission_code')->all();
-            $perms = array_merge($perms, $rolePerms);
+        if ($this->relationLoaded('roles') && $this->roles->every(fn ($role): bool => $role->relationLoaded('permissions'))) {
+            $perms = [];
+            foreach ($this->roles as $role) {
+                $rolePerms = $role->permissions->pluck('permission_code')->all();
+                $perms = array_merge($perms, $rolePerms);
+            }
+
+            return array_values(array_unique($perms));
         }
 
-        return array_values(array_unique($perms));
+        return $this->hydratedAuthPayload()['role_permission_codes'];
     }
 
     public function directPermissionCodes(): array
     {
-        $direct = $this->relationLoaded('directPermissions')
-            ? $this->directPermissions
-            : $this->directPermissions()->get();
+        if ($this->relationLoaded('directPermissions')) {
+            return $this->directPermissions->pluck('permission_code')->unique()->values()->all();
+        }
 
-        return $direct->pluck('permission_code')->unique()->values()->all();
+        return $this->hydratedAuthPayload()['direct_permission_codes'];
     }
 
     public function effectivePermissions(): array
@@ -301,7 +408,9 @@ class AppUser extends Model
         }
 
         // الأدوار القيادية والرقابية الجامعية أو أي دور قياسي غير EMPLOYEE_SELF لا يُعد حساب خدمة ذاتية
-        $roleCodes = $this->roles->pluck('role_code')->all();
+        $roleCodes = $this->relationLoaded('roles')
+            ? $this->roles->pluck('role_code')->all()
+            : $this->hydratedAuthPayload()['role_codes'];
         if (! empty($roleCodes) && ! $this->hasRole('EMPLOYEE_SELF')) {
             return false;
         }
@@ -508,19 +617,32 @@ class AppUser extends Model
             return false;
         }
 
-        $hasActiveUnits = $employee->unitAssignments()->whereNull('end_date')->exists();
-        if ($hasActiveUnits) {
-            if ($employee->unitAssignments()->whereNull('end_date')->whereIn('organizational_unit_id', $allowedUnits)->exists()) {
-                return true;
+        if ($employee->relationLoaded('unitAssignments')) {
+            $assignments = $employee->unitAssignments;
+            $activeAssignments = $assignments->whereNull('end_date');
+            if ($activeAssignments->isNotEmpty()) {
+                return $activeAssignments->contains(
+                    fn ($assignment): bool => in_array($assignment->organizational_unit_id, $allowedUnits, true)
+                );
             }
-        } else {
-            $latest = $employee->latestUnitAssignment()->first();
-            if ($latest && in_array($latest->organizational_unit_id, $allowedUnits, true)) {
-                return true;
-            }
+
+            $latest = $employee->relationLoaded('latestUnitAssignment')
+                ? $employee->latestUnitAssignment
+                : $assignments->sortByDesc('start_date')->first();
+
+            return $latest !== null && in_array($latest->organizational_unit_id, $allowedUnits, true);
         }
 
-        return false;
+        $activeUnitIds = $employee->unitAssignments()->whereNull('end_date')->pluck('organizational_unit_id')->all();
+        if (! empty($activeUnitIds)) {
+            return ! empty(array_intersect($activeUnitIds, $allowedUnits));
+        }
+
+        $latest = $employee->relationLoaded('latestUnitAssignment')
+            ? $employee->latestUnitAssignment
+            : $employee->latestUnitAssignment()->first();
+
+        return $latest !== null && in_array($latest->organizational_unit_id, $allowedUnits, true);
     }
 
     public function hasUnrestrictedDomain(): bool
@@ -593,19 +715,27 @@ class AppUser extends Model
             return StaffConstants::normalizeStaffTypes(null, $this->data_domain);
         }
 
-        $roles = $this->relationLoaded('roles') ? $this->roles : $this->roles()->get();
-        if ($roles->isNotEmpty()) {
-            $combined = [];
-            foreach ($roles as $role) {
-                $rTypes = $role->effectiveStaffTypes();
-                if (in_array('all', $rTypes, true)) {
-                    return ['all'];
+        if ($this->relationLoaded('roles')) {
+            if ($this->roles->isNotEmpty()) {
+                $combined = [];
+                foreach ($this->roles as $role) {
+                    $rTypes = $role->effectiveStaffTypes();
+                    if (in_array('all', $rTypes, true)) {
+                        return ['all'];
+                    }
+                    $combined = array_merge($combined, $rTypes);
                 }
-                $combined = array_merge($combined, $rTypes);
+                if (! empty($combined)) {
+                    return StaffConstants::normalizeStaffTypes($combined);
+                }
             }
-            if (! empty($combined)) {
-                return StaffConstants::normalizeStaffTypes($combined);
-            }
+
+            return ['all'];
+        }
+
+        $cachedRoleStaffTypes = $this->hydratedAuthPayload()['role_staff_types'];
+        if (! empty($cachedRoleStaffTypes)) {
+            return $cachedRoleStaffTypes;
         }
 
         return ['all'];
@@ -660,6 +790,12 @@ class AppUser extends Model
             return ! empty($this->employee_id) && $this->employee_id === $employee->employee_id;
         }
         if ($domain === 'dispatched') {
+            if ($employee->relationLoaded('qualifications')) {
+                return $employee->qualifications->contains(
+                    fn ($qualification): bool => $qualification->dispatch_decision_id !== null
+                );
+            }
+
             return $employee->qualifications()->whereNotNull('dispatch_decision_id')->exists();
         }
         if ($domain === 'contractor' && empty($this->allowed_staff_types)) {

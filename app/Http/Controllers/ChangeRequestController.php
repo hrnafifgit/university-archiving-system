@@ -26,15 +26,39 @@ class ChangeRequestController extends Controller
         $approverCandidates = WorkflowService::activeApproverCandidates();
 
         $openItems = (clone $baseQuery)->whereIn('status', ['pending', 'in_review'])->get();
-        $myTurnIds = $openItems
-            ->filter(fn (ChangeRequest $cr) => WorkflowService::isWaitingForUser($cr, $user, $approverCandidates))
-            ->pluck('request_id')
-            ->all();
+        $stageByRequestId = [];
+        $resolveStage = static function (ChangeRequest $cr) use (&$stageByRequestId, $approverCandidates): ?string {
+            if (! array_key_exists($cr->request_id, $stageByRequestId)) {
+                $stageByRequestId[$cr->request_id] = WorkflowService::currentStage($cr, $approverCandidates);
+            }
+
+            return $stageByRequestId[$cr->request_id];
+        };
+
+        $actingLevel = WorkflowService::actingApprovalLevel($user);
+        $myTurnIds = [];
+        if ($actingLevel !== null) {
+            foreach ($openItems as $cr) {
+                if ($cr->requested_by_user_id === $user->user_id && ! $user->isSuperAdmin()) {
+                    continue;
+                }
+                if (! $cr->employee || ! $user->canAccessEmployee($cr->employee)) {
+                    continue;
+                }
+                if (WorkflowService::competentAuthorityError($user, $cr) !== null) {
+                    continue;
+                }
+                if ($resolveStage($cr) === $actingLevel) {
+                    $myTurnIds[] = $cr->request_id;
+                }
+            }
+        }
+        $myTurnSet = array_flip($myTurnIds);
 
         // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المسؤول بعد (باستثناء الطلبات التي قدمها بنفسه)
         if (! $user->isSelfOnly()) {
             $hiddenPipelineIds = $openItems
-                ->filter(fn (ChangeRequest $cr) => ! in_array($cr->request_id, $myTurnIds, true)
+                ->filter(fn (ChangeRequest $cr): bool => ! isset($myTurnSet[$cr->request_id])
                     && $cr->requested_by_user_id !== $user->user_id)
                 ->pluck('request_id')
                 ->all();
@@ -54,7 +78,7 @@ class ChangeRequestController extends Controller
 
         $overdueThreshold = now()->subHours(48);
         $overdueCount = $openItems
-            ->filter(fn (ChangeRequest $cr) => in_array($cr->request_id, $myTurnIds, true)
+            ->filter(fn (ChangeRequest $cr): bool => isset($myTurnSet[$cr->request_id])
                 && $cr->submitted_at
                 && $cr->submitted_at->lt($overdueThreshold))
             ->count();
@@ -74,10 +98,12 @@ class ChangeRequestController extends Controller
             ->distinct()
             ->pluck('requested_by_user_id')
             ->all();
-        $senders = AppUser::with(['employee', 'roles', 'scopeUnit'])
-            ->whereIn('user_id', $senderIds)
-            ->orderBy('username')
-            ->get();
+        $senders = empty($senderIds)
+            ? collect()
+            : AppUser::with(['employee', 'roles', 'scopeUnit'])
+                ->whereIn('user_id', $senderIds)
+                ->orderBy('username')
+                ->get();
 
         $query = clone $baseQuery;
 
@@ -93,7 +119,7 @@ class ChangeRequestController extends Controller
         if ($request->filled('stage') && $request->input('stage') !== 'all') {
             $targetStage = (string) $request->input('stage');
             $stageIds = $openItems
-                ->filter(fn (ChangeRequest $cr) => WorkflowService::currentStage($cr, $approverCandidates) === $targetStage)
+                ->filter(fn (ChangeRequest $cr): bool => $resolveStage($cr) === $targetStage)
                 ->pluck('request_id')
                 ->all();
             $query->whereIn('request_id', $stageIds ?: ['00000000-0000-0000-0000-000000000000']);

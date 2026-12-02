@@ -28,21 +28,6 @@ class ApiChangeRequestController extends Controller
         $perPage = max(1, min((int) $request->input('per_page', 25), 100));
 
         $query = WorkflowService::getScopedQuery($user);
-        $candidates = WorkflowService::activeApproverCandidates();
-
-        // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المسؤول بعد (باستثناء ما قدمه بنفسه)
-        if (! $user->isSelfOnly()) {
-            $openItems = (clone $query)->whereIn('status', ['pending', 'in_review'])->get();
-            $hiddenIds = $openItems
-                ->filter(fn (ChangeRequest $cr) => ! WorkflowService::isWaitingForUser($cr, $user, $candidates)
-                    && $cr->requested_by_user_id !== $user->user_id)
-                ->pluck('request_id')
-                ->all();
-
-            if (! empty($hiddenIds)) {
-                $query->whereNotIn('request_id', $hiddenIds);
-            }
-        }
 
         if ($request->filled('status') && $request->input('status') !== 'all') {
             $query->where('status', $request->input('status'));
@@ -60,14 +45,52 @@ class ApiChangeRequestController extends Controller
             $query->where('competent_authority', $request->input('competent_authority'));
         }
 
-        if ($request->input('queue') === 'my_turn') {
-            $myTurnIds = (clone $query)
-                ->whereIn('status', ['pending', 'in_review'])
-                ->get()
-                ->filter(fn (ChangeRequest $cr) => WorkflowService::isWaitingForUser($cr, $user, $candidates))
-                ->pluck('request_id')
-                ->all();
-            $query->whereIn('request_id', $myTurnIds ?: ['00000000-0000-0000-0000-000000000000']);
+        $requestedStatus = $request->filled('status') ? (string) $request->input('status') : 'all';
+        $mayContainOpen = $requestedStatus === 'all' || in_array($requestedStatus, ['pending', 'in_review'], true);
+        $wantsMyTurn = $request->input('queue') === 'my_turn';
+
+        if ((! $user->isSelfOnly() && $mayContainOpen) || $wantsMyTurn) {
+            $candidates = WorkflowService::activeApproverCandidates();
+            $openItems = $mayContainOpen
+                ? (clone $query)->whereIn('status', ['pending', 'in_review'])->get()
+                : collect();
+
+            $actingLevel = WorkflowService::actingApprovalLevel($user);
+            $myTurnIds = [];
+            if ($actingLevel !== null) {
+                foreach ($openItems as $cr) {
+                    if ($cr->requested_by_user_id === $user->user_id && ! $user->isSuperAdmin()) {
+                        continue;
+                    }
+                    if (! $cr->employee || ! $user->canAccessEmployee($cr->employee)) {
+                        continue;
+                    }
+                    if (WorkflowService::competentAuthorityError($user, $cr) !== null) {
+                        continue;
+                    }
+                    if (WorkflowService::currentStage($cr, $candidates) === $actingLevel) {
+                        $myTurnIds[] = $cr->request_id;
+                    }
+                }
+            }
+            $myTurnSet = array_flip($myTurnIds);
+
+            // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المسؤول بعد (باستثناء ما قدمه بنفسه)
+            if (! $user->isSelfOnly() && $openItems->isNotEmpty()) {
+                $hiddenIds = $openItems
+                    ->filter(fn (ChangeRequest $cr): bool => ! isset($myTurnSet[$cr->request_id])
+                        && $cr->requested_by_user_id !== $user->user_id)
+                    ->pluck('request_id')
+                    ->all();
+
+                if (! empty($hiddenIds)) {
+                    $query->whereNotIn('request_id', $hiddenIds);
+                }
+            }
+
+            if ($wantsMyTurn) {
+                $query->whereIn('request_id', $myTurnIds ?: ['00000000-0000-0000-0000-000000000000']);
+            }
         }
 
         $paginator = $query->orderByDesc('submitted_at')->paginate($perPage);

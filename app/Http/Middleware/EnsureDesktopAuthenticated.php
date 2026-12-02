@@ -25,7 +25,7 @@ class EnsureDesktopAuthenticated
             return $this->unauthenticated($request, 'يجب تسجيل الدخول أولاً للوصول إلى نظام إدارة وأرشفة الكادر.');
         }
 
-        $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
+        $user = AppUser::with(['employee', 'scopeUnit'])
             ->where('user_id', $userId)
             ->where('is_active', true)
             ->first();
@@ -83,20 +83,20 @@ class EnsureDesktopAuthenticated
 
         $this->setPostgresAuditUser($user->user_id);
 
-        $primaryRole = $user->roles->first();
+        $authPayload = $user->hydratedAuthPayload();
 
         $request->attributes->set('auth_user', $user);
         View::share('currentUser', $user);
 
         $sessionState = [
             'logged_username' => $user->username,
-            'logged_role_name' => $primaryRole?->role_name ?? 'مستخدم نظام',
-            'logged_role_code' => $primaryRole?->role_code ?? 'EMPLOYEE_SELF',
-            'logged_role_codes' => $user->roles->pluck('role_code')->values()->all(),
+            'logged_role_name' => $authPayload['primary_role_name'],
+            'logged_role_code' => $authPayload['primary_role_code'],
+            'logged_role_codes' => $authPayload['role_codes'],
             'logged_is_super_admin' => $user->isSuperAdmin(),
             'logged_is_self' => $user->isSelfOnly(),
-            'logged_scope_level' => $user->scope_level ?? 'self',
-            'logged_scope_unit_id' => $user->scope_unit_id,
+            'logged_scope_level' => $authPayload['scope_level'],
+            'logged_scope_unit_id' => $authPayload['scope_unit_id'],
             'logged_employee_id' => $user->employee_id,
             'logged_permissions' => $user->effectivePermissions(),
         ];

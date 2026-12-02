@@ -510,6 +510,23 @@ class WorkflowService
                 }
             } elseif ($action === 'approved') {
                 if ($resolvedLevel === 'system') {
+                    // إعادة التحقق من قواعد التدرج الوظيفي/العلمي قبل الاعتماد النهائي
+                    if (in_array((string) $changeRequest->target_table, ['academic_rank_histories', 'administrative_grade_histories', 'employee_qualifications'], true)) {
+                        $employee = $changeRequest->employee ?? Employee::find($changeRequest->employee_id);
+                        if ($employee) {
+                            $payloadErrors = self::validateChangeRequestPayload(
+                                $employee,
+                                $changeRequest->target_table,
+                                $changeRequest->target_record_id,
+                                is_array($changeRequest->requested_values) ? $changeRequest->requested_values : [],
+                                (string) $changeRequest->change_category
+                            );
+                            if (! empty($payloadErrors)) {
+                                throw new \RuntimeException(reset($payloadErrors));
+                            }
+                        }
+                    }
+
                     // الاعتماد النهائي من مدير النظام → يُطبَّق على قاعدة البيانات
                     $applied = self::applyApprovedChanges($changeRequest);
                     if (! $applied) {
@@ -590,11 +607,12 @@ class WorkflowService
                             break;
 
                         case 'contractor_contracts':
-                            HourlyContractor::firstOrCreate(
+                            $startDate = (string) ($data['contract_start_date'] ?? now()->toDateString());
+                            $hourly = HourlyContractor::firstOrCreate(
                                 ['employee_id' => $employeeId],
                                 [
-                                    'first_contract_date' => $data['contract_start_date'] ?? now()->toDateString(),
-                                    'contract_start_date' => $data['contract_start_date'] ?? now()->toDateString(),
+                                    'first_contract_date' => $startDate,
+                                    'contract_start_date' => $startDate,
                                     'contract_end_date' => $data['contract_end_date'] ?? null,
                                     'weekly_hours' => $data['weekly_hours'] ?? null,
                                 ]
@@ -604,12 +622,10 @@ class WorkflowService
                                     ->where('contract_id', $changeRequest->target_record_id)
                                     ->update($data);
                             } else {
-                                $startDate = (string) ($data['contract_start_date'] ?? now()->toDateString());
                                 if (empty($data['contract_number'])) {
                                     $data['contract_number'] = ContractorContract::nextContractNumberForDate($startDate);
                                 }
-                                ContractorContract::create(array_merge([
-                                    'employee_id' => $employeeId,
+                                $hourly->syncPrimaryContract(array_merge([
                                     'wage_system' => 'hourly',
                                     'contract_start_date' => $startDate,
                                 ], $data));

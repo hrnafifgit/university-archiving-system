@@ -542,6 +542,7 @@ class UserController extends Controller
             ]);
 
             DB::commit();
+            AppUser::forgetAuthCache((string) $user->user_id);
 
             return back()->with('success', "تم تحديث حساب المستخدم [{$user->username}] بنجاح.");
         } catch (\Exception $e) {
@@ -631,6 +632,7 @@ class UserController extends Controller
         }
 
         $user->directPermissions()->sync($permissionIds);
+        AppUser::forgetAuthCache((string) $user->user_id);
         $this->rotateSecurityTokensForUser($user);
         StaffConstants::clearStatsCache();
 
@@ -675,6 +677,7 @@ class UserController extends Controller
             ApiToken::where('user_id', $user->user_id)->delete();
         }
         $user->save();
+        AppUser::forgetAuthCache((string) $user->user_id);
 
         AuditLogService::log('TOGGLE_USER_STATUS', 'app_users', $user->user_id, null, ['is_active' => $user->is_active]);
 
@@ -1486,6 +1489,7 @@ class UserController extends Controller
             AppUser::where('user_id', $uid)->update([
                 'active_session_id' => hash('sha256', $rotatedToken),
             ]);
+            AppUser::forgetAuthCache((string) $uid);
             if ((string) $uid === $currentLoggedId) {
                 Session::put('logged_session_token', $rotatedToken);
             }

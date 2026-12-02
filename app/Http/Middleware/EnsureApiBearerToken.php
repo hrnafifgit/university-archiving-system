@@ -41,7 +41,7 @@ class EnsureApiBearerToken
             ], 401);
         }
 
-        $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
+        $user = AppUser::with(['employee', 'scopeUnit'])
             ->where('user_id', $apiToken->user_id)
             ->where('is_active', true)
             ->first();
@@ -53,10 +53,14 @@ class EnsureApiBearerToken
             ], 401);
         }
 
-        // Update last_used_at asynchronously (non-blocking)
-        $apiToken->timestamps = false;
-        $apiToken->last_used_at = now();
-        $apiToken->save();
+        $user->hydratedAuthPayload();
+
+        // Throttle last_used_at writes to at most once every 10 minutes
+        if ($apiToken->last_used_at === null || $apiToken->last_used_at->lt(now()->subMinutes(10))) {
+            $apiToken->timestamps = false;
+            $apiToken->last_used_at = now();
+            $apiToken->save();
+        }
 
         // Set Postgres audit context
         $this->setPostgresAuditUser($user->user_id);
