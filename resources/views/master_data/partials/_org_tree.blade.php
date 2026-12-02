@@ -88,7 +88,7 @@
                 <svg class="w-14 h-14 -rotate-90" viewBox="0 0 36 36">
                     <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e2e8f0" stroke-width="3"></circle>
                     <circle id="od-ring-circle" cx="18" cy="18" r="15.5" fill="none" stroke="currentColor"
-                            class="text-primary transition-all duration-300" stroke-width="3"
+                            class="text-primary transition-[stroke-dashoffset] duration-300" stroke-width="3"
                             stroke-dasharray="97.4" stroke-dashoffset="97.4" stroke-linecap="round"></circle>
                 </svg>
                 <span id="od-members-pct" class="absolute font-mono text-[10.5px] font-extrabold text-slate-800">0%</span>
@@ -100,7 +100,7 @@
                         <span class="font-mono font-bold text-slate-800" id="od-members-pct-label">0%</span>
                     </div>
                     <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                        <div id="od-bar-members" class="h-full bg-primary rounded-full transition-all duration-300" style="width: 0%"></div>
+                        <div id="od-bar-members" class="h-full bg-primary rounded-full transition-[width] duration-300" style="width: 0%"></div>
                     </div>
                 </div>
                 <div>
@@ -109,7 +109,7 @@
                         <span class="font-mono font-bold text-slate-800" id="od-docs-pct-label">0%</span>
                     </div>
                     <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                        <div id="od-bar-docs" class="h-full bg-amber-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        <div id="od-bar-docs" class="h-full bg-amber-500 rounded-full transition-[width] duration-300" style="width: 0%"></div>
                     </div>
                 </div>
             </div>
@@ -156,27 +156,28 @@
 </div>
 
 <script nonce="{{ $cspNonce ?? '' }}">
+(function () {
     /* ======================================================
        Org-Tree: toggle expand/collapse
     ====================================================== */
-    function setOrgNodeExpanded(card, expanded) {
+    window.setOrgNodeExpanded = function (card, expanded) {
         const list = card.querySelector('.dept-list');
         const btn  = card.querySelector('.org-toggle-btn');
         if (list) list.classList.toggle('hidden', !expanded);
         if (btn)  btn.textContent = expanded ? '−' : '+';
         if (!expanded) {
-            card.querySelectorAll('.org-dept-node').forEach(d => setDeptNodeExpanded(d, false));
+            card.querySelectorAll('.org-dept-node').forEach(d => window.setDeptNodeExpanded(d, false));
         }
-    }
+    };
 
-    function toggleOrgNode(btn) {
+    window.toggleOrgNode = function (btn) {
         const card = btn ? btn.closest('.org-unit-card') : null;
         const list = card ? card.querySelector('.dept-list') : null;
         if (!card || !list) return;
-        setOrgNodeExpanded(card, list.classList.contains('hidden'));
-    }
+        window.setOrgNodeExpanded(card, list.classList.contains('hidden'));
+    };
 
-    function setDeptNodeExpanded(deptNode, expanded) {
+    window.setDeptNodeExpanded = function (deptNode, expanded) {
         const list = deptNode.querySelector('.dept-actions-list');
         const btn  = deptNode.querySelector('.dept-toggle-btn');
         const icon = deptNode.querySelector('.dept-folder-icon');
@@ -186,40 +187,40 @@
             icon.classList.toggle('fa-folder-open', expanded);
             icon.classList.toggle('fa-folder',      !expanded);
         }
-    }
+    };
 
-    function toggleDeptNode(btn) {
+    window.toggleDeptNode = function (btn) {
         const deptNode = btn ? btn.closest('.org-dept-node') : null;
         const list     = deptNode ? deptNode.querySelector('.dept-actions-list') : null;
         if (!deptNode || !list) return;
-        setDeptNodeExpanded(deptNode, list.classList.contains('hidden'));
-    }
+        window.setDeptNodeExpanded(deptNode, list.classList.contains('hidden'));
+    };
 
-    function toggleAllOrgNodes(expanded) {
+    window.toggleAllOrgNodes = function (expanded) {
         document.querySelectorAll('.org-unit-card').forEach(function (card) {
-            setOrgNodeExpanded(card, expanded);
+            window.setOrgNodeExpanded(card, expanded);
         });
-    }
+    };
 
     /* ======================================================
        Org-Tree: search / filter
     ====================================================== */
-    function filterOrgTree(query) {
+    window.filterOrgTree = function (query) {
         const q = (query || '').trim().toLowerCase();
         document.querySelectorAll('.org-unit-card').forEach(function (card) {
             const text = (card.getAttribute('data-search-text') || '').toLowerCase();
             const matchCard = q === '' || text.includes(q);
             card.classList.toggle('hidden', !matchCard);
-            if (q !== '' && matchCard) setOrgNodeExpanded(card, true);
+            if (q !== '' && matchCard) window.setOrgNodeExpanded(card, true);
         });
-    }
+    };
 
     /* ======================================================
        Org-Tree: selection & detail panel
     ====================================================== */
     let _orgSelected = null;
 
-    function selectOrgUnit(rowEl, payloadArg) {
+    window.selectOrgUnit = function (rowEl, payloadArg) {
         let payload = payloadArg;
         if (!payload && rowEl) {
             try {
@@ -240,12 +241,12 @@
 
         const card = rowEl.closest('.org-unit-card');
         if (card && !rowEl.classList.contains('org-dept-row')) {
-            setOrgNodeExpanded(card, true);
+            window.setOrgNodeExpanded(card, true);
         }
 
         const deptNode = rowEl.closest('.org-dept-node');
         if (deptNode) {
-            setDeptNodeExpanded(deptNode, true);
+            window.setDeptNodeExpanded(deptNode, true);
         }
 
         _orgSelected = payload;
@@ -253,9 +254,9 @@
 
         const panel = document.getElementById('org-detail-panel');
         if (panel) panel.classList.remove('hidden');
-    }
+    };
 
-    function openAddDepartmentModal(parentUnitId) {
+    window.openAddDepartmentModal = function (parentUnitId) {
         const modal = document.getElementById('modal-add-unit');
         if (modal) {
             const parentSelect = modal.querySelector('select[name="parent_unit_id"]');
@@ -267,14 +268,28 @@
             }
         }
         openModal('modal-add-unit');
+    };
+
+    function initOrgTree() {
+        const treeList = document.getElementById('org-tree-list');
+        if (!treeList || treeList.dataset.uasInit === '1') return;
+        treeList.dataset.uasInit = '1';
+        const firstRow = treeList.querySelector('.org-unit-card > .org-row');
+        if (firstRow) {
+            window.selectOrgUnit(firstRow);
+        }
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
-        const firstRow = document.querySelector('#org-tree-list .org-unit-card > .org-row');
-        if (firstRow) {
-            selectOrgUnit(firstRow);
-        }
-    });
+    if (!window.__uasOrgTreeBound) {
+        window.__uasOrgTreeBound = true;
+        document.addEventListener('uas:page-load', initOrgTree);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initOrgTree, { once: true });
+    } else {
+        initOrgTree();
+    }
 
     function populateDetailPanel(d) {
         const typeLabel = d.unit_type_name || formatUnitType(d.unit_type);
@@ -404,22 +419,22 @@
         if (deleteForm) deleteForm.action = d.destroy_url || '#';
     }
 
-    function openEditUnitFromDetail() {
+    window.openEditUnitFromDetail = function () {
         const btn = document.getElementById('od-btn-edit');
         if (btn) openEditUnit(btn);
-    }
+    };
 
-    function deleteOrgUnitRow(rowEl) {
+    window.deleteOrgUnitRow = function (rowEl) {
         if (!rowEl) return;
-        selectOrgUnit(rowEl);
+        window.selectOrgUnit(rowEl);
         const form = document.getElementById('od-form-delete');
         const name = (_orgSelected && _orgSelected.unit_name_ar) ? _orgSelected.unit_name_ar : 'هذه الوحدة';
         if (form && confirm('تأكيد حذف [' + name + ']؟')) {
             form.submit();
         }
-    }
+    };
 
-    function clearOrgSelection() {
+    window.clearOrgSelection = function () {
         _orgSelected = null;
         document.querySelectorAll('.org-row').forEach(r => {
             r.classList.remove('bg-primary/5', 'border-primary/30');
@@ -427,7 +442,7 @@
         });
         const panel = document.getElementById('org-detail-panel');
         if (panel) panel.classList.add('hidden');
-    }
+    };
 
     /* ======================================================
        Helpers
@@ -454,4 +469,5 @@
         };
         return map[type] || type || '—';
     }
+})();
 </script>

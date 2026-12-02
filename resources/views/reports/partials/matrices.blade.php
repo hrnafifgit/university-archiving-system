@@ -223,6 +223,7 @@
         </div>
 {{-- تكامل مكتبة Chart.js (محملة مركزياً في layouts.app) وإضافة DataLabels لكافة تقارير المصفوفات (star1 و eh1 إلى eh8) --}}
 @if($reportType === 'matrices')
+    <script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
     <script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
     <script nonce="{{ $cspNonce ?? '' }}">
         (function() {
@@ -238,8 +239,11 @@
                 }
 
                 // تسجيل إضافة كتابة الأرقام أعلى الأعمدة كما في إكسل (DataLabels)
-                if (typeof ChartDataLabels !== 'undefined') {
-                    try { Chart.register(ChartDataLabels); } catch(e) {}
+                if (typeof ChartDataLabels !== 'undefined' && !window.__uasChartDataLabelsRegistered) {
+                    try {
+                        Chart.register(ChartDataLabels);
+                        window.__uasChartDataLabelsRegistered = true;
+                    } catch(e) {}
                 }
 
                 function safeCreateChart(canvasId, config) {
@@ -317,13 +321,22 @@
                 @endif
             }
 
+            window.__uasInitMatricesCharts = initMatricesCharts;
+
+            if (!window.__uasMatricesBound) {
+                window.__uasMatricesBound = true;
+                document.addEventListener('uas:page-load', function () {
+                    if (typeof window.__uasInitMatricesCharts === 'function') {
+                        window.__uasInitMatricesCharts();
+                    }
+                });
+            }
+
             if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', initMatricesCharts);
+                document.addEventListener('DOMContentLoaded', initMatricesCharts, { once: true });
             } else {
                 initMatricesCharts();
             }
-            window.addEventListener('load', initMatricesCharts);
-            window.addEventListener('pageshow', initMatricesCharts);
         })();
     </script>
 @endif

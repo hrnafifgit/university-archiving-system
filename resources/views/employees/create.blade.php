@@ -88,7 +88,7 @@
 
         <div id="create-form-scroll-body" class="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4">
             {{-- صندوق تنبيه أخطاء التحقق الموحد في أعلى الواجهة --}}
-            <div id="global-validation-alert" class="@if(!$errors->any()) hidden @endif bg-rose-50 border border-rose-300 text-rose-900 rounded-xl px-4 py-3 text-xs space-y-1.5 shadow-xs transition-all">
+            <div id="global-validation-alert" class="@if(!$errors->any()) hidden @endif bg-rose-50 border border-rose-300 text-rose-900 rounded-xl px-4 py-3 text-xs space-y-1.5 shadow-xs transition-colors">
                 <div class="font-extrabold flex items-center justify-between text-sm text-rose-800 border-b border-rose-200/80 pb-2">
                     <span class="flex items-center gap-2">
                         <i class="fa-solid fa-triangle-exclamation text-rose-600"></i>
@@ -1388,6 +1388,10 @@
     }
 
     function initCreateEmployeePage() {
+        const mainForm = document.getElementById('main-staff-form');
+        if (!mainForm || mainForm.dataset.uasInit === '1') return;
+        mainForm.dataset.uasInit = '1';
+
         window.switchCreateTab('personal');
         const checked = document.querySelector('input[name="staff_type"]:checked');
         window.handleStaffTypeChange(checked ? checked.value : 'academic');
@@ -1421,7 +1425,6 @@
             }
         });
 
-        const mainForm = document.getElementById('main-staff-form');
         if (mainForm) {
             mainForm.addEventListener('invalid', function (e) {
                 const pane = e.target.closest('[data-step-pane]');
@@ -1447,8 +1450,13 @@
         @endif
     }
 
+    if (!window.__uasEmpCreateBound) {
+        window.__uasEmpCreateBound = true;
+        document.addEventListener('uas:page-load', initCreateEmployeePage);
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initCreateEmployeePage);
+        document.addEventListener('DOMContentLoaded', initCreateEmployeePage, { once: true });
     } else {
         initCreateEmployeePage();
     }

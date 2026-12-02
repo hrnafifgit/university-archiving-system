@@ -241,7 +241,7 @@
 
 @if($canManageDecisions)
 <!-- Modal تعديل قرار إداري رسمي -->
-<div id="editDecisionModal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 select-none">
+<div id="editDecisionModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 select-none">
     <div class="bg-white border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl rounded-lg overflow-hidden">
         <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
@@ -321,7 +321,8 @@
 
 @section('scripts')
 <script nonce="{{ $cspNonce ?? '' }}">
-    function editDecision(btnOrDec) {
+(function () {
+    window.editDecision = function (btnOrDec) {
         const isEl = btnOrDec instanceof HTMLElement;
         const dec = isEl ? JSON.parse(btnOrDec.getAttribute('data-dec') || '{}') : btnOrDec;
         const updateUrl = isEl ? btnOrDec.getAttribute('data-update-url') : '';
@@ -339,6 +340,7 @@
         document.getElementById('edit_dec_notes').value = dec.notes || '';
         if (document.getElementById('edit_dec_statement')) document.getElementById('edit_dec_statement').value = dec.statement || '';
         document.getElementById('editDecisionModal').classList.remove('hidden');
-    }
+    };
+})();
 </script>
 @endsection

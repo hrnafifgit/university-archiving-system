@@ -146,6 +146,8 @@ class ReportController extends Controller
         $availableColumns = $reportType === 'custom_builder' ? $this->availableCustomColumns() : [];
         $selectedColumns = $reportType === 'custom_builder' ? $this->resolveSelectedColumns($request, $availableColumns) : [];
         $customReportData = [];
+        $customPaginator = null;
+        $customTotalCount = 0;
         $selectedFacultyName = 'كافة الكليات والمراكز';
         $matrixData = [];
         $matrixChartLabels = [];
@@ -179,10 +181,12 @@ class ReportController extends Controller
                 $latestDecision = $employee->decisions->sortByDesc('issue_date')->first();
             }
         } elseif ($reportType === 'roster_19') {
-            $rosterEmployees = $this->buildFilteredRosterQuery($request, $user)
+            $rosterQuery = $this->buildFilteredRosterQuery($request, $user)
                 ->with($this->reportRelations())
-                ->orderBy('full_name_ar')
-                ->get();
+                ->orderBy('full_name_ar');
+            $rosterEmployees = $request->boolean('print')
+                ? $rosterQuery->get()
+                : $rosterQuery->paginate(50)->withQueryString();
 
             $appliedFilters = [
                 'الجهة / الكلية' => ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
@@ -216,17 +220,23 @@ class ReportController extends Controller
                 'الجنس' => $request->filled('gender') ? StaffConstants::genderLabel($request->input('gender')) : 'الكل',
             ];
         } elseif ($reportType === 'custom_builder') {
-            $emps = $this->buildFilteredRosterQuery($request, $user)
+            $customQuery = $this->buildFilteredRosterQuery($request, $user)
                 ->with($this->reportRelations())
-                ->orderBy('full_name_ar')
-                ->get();
+                ->orderBy('full_name_ar');
+            $emps = $request->boolean('print')
+                ? $customQuery->get()
+                : $customQuery->paginate(50)->withQueryString();
+
+            $customPaginator = $emps instanceof \Illuminate\Pagination\LengthAwarePaginator ? $emps : null;
+            $customTotalCount = $customPaginator ? $customPaginator->total() : $emps->count();
+            $startOffset = ($customPaginator && $customPaginator->firstItem()) ? ($customPaginator->firstItem() - 1) : 0;
 
             if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
                 $selectedFacultyName = $faculties->firstWhere('organizational_unit_id', $request->input('faculty_id'))?->unit_name_ar ?? 'كافة الكليات والمراكز';
             }
 
             foreach ($emps as $idx => $emp) {
-                $customReportData[] = $this->formatCustomReportRow($idx, $emp);
+                $customReportData[] = $this->formatCustomReportRow($startOffset + $idx, $emp);
             }
         } elseif ($reportType === 'matrices') {
             $collegeId = ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
@@ -276,6 +286,8 @@ class ReportController extends Controller
             'availableColumns',
             'selectedColumns',
             'customReportData',
+            'customPaginator',
+            'customTotalCount',
             'selectedFacultyName',
             'matrixData',
             'matrixChartLabels',

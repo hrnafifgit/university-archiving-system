@@ -161,7 +161,7 @@
 
         <!-- مؤشر التمرير الهادئ (رمز ^ معكوس / v) للدلالة على توفر بيانات إضافية للتمرير -->
         <button type="button" id="scroll-down-indicator" onclick="scrollTableDown()" 
-                class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 transition-all duration-300 bg-white/95 hover:bg-white text-slate-600 hover:text-primary border border-slate-200/90 rounded-full w-8 h-8 shadow-sm flex items-center justify-center cursor-pointer select-none"
+                class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 transition-opacity duration-200 bg-white/95 hover:bg-white text-slate-600 hover:text-primary border border-slate-200/90 rounded-full w-8 h-8 shadow-sm flex items-center justify-center cursor-pointer select-none"
                 title="توجد بيانات إضافية (انقر أو مرر للتمرير لأسفل)">
             <i class="fa-solid fa-chevron-down text-primary text-[11px] animate-subtle-bounce"></i>
         </button>
@@ -231,7 +231,7 @@
 </form>
 
 {{-- نافذة النقل الجماعي إلى وحدة تنظيمية --}}
-<div id="bulkTransferModal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 select-none">
+<div id="bulkTransferModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 select-none">
     <div class="bg-white border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col rounded-xl shadow-2xl overflow-hidden">
         <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
             <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
@@ -277,130 +277,124 @@
 
 <!-- نظام التمرير اللانهائي الذكي ومؤشر التمرير الهادئ -->
 <script nonce="{{ $cspNonce ?? '' }}">
-    let nextPage = 2;
-    let hasMorePages = {{ $employees->hasMorePages() ? 'true' : 'false' }};
-    let isLoading = false;
-    const totalRecords = {{ $totalMatched }};
-    const scrollContainer = document.getElementById('table-scroll-container');
-    const mobileList = document.getElementById('employees-mobile-list');
-    const tbody = document.getElementById('employees-tbody');
-    const spinner = document.getElementById('scroll-spinner-container');
-    const headerLoadedCount = document.getElementById('header-loaded-count');
-    const scrollIndicator = document.getElementById('scroll-down-indicator');
+(function () {
+    const selectedEmpIds = new Set();
 
-    // دالة فحص وتحديث مؤشر التمرير السفلي (رمز ^ معكوس)
-    function updateScrollIndicator() {
-        if (!scrollIndicator || !scrollContainer) return;
+    function initEmployeesPage() {
+        const scrollContainer = document.getElementById('table-scroll-container');
+        if (!scrollContainer || scrollContainer.dataset.uasInit === '1') return;
+        scrollContainer.dataset.uasInit = '1';
 
-        const canScroll = scrollContainer.scrollHeight > scrollContainer.clientHeight + 10;
-        const isNearBottom = (scrollContainer.scrollTop + scrollContainer.clientHeight) >= (scrollContainer.scrollHeight - 25);
+        let nextPage = 2;
+        let hasMorePages = {{ $employees->hasMorePages() ? 'true' : 'false' }};
+        let isLoading = false;
+        const mobileList = document.getElementById('employees-mobile-list');
+        const tbody = document.getElementById('employees-tbody');
+        const spinner = document.getElementById('scroll-spinner-container');
+        const headerLoadedCount = document.getElementById('header-loaded-count');
+        const scrollIndicator = document.getElementById('scroll-down-indicator');
 
-        if (canScroll && (!isNearBottom || hasMorePages)) {
-            scrollIndicator.classList.remove('hidden');
-        } else {
-            scrollIndicator.classList.add('hidden');
-        }
-    }
+        selectedEmpIds.clear();
 
-    // التمرير السلس للأسفل عند النقر على الرمز
-    function scrollTableDown() {
-        if (!scrollContainer) return;
-        scrollContainer.scrollBy({
-            top: 220,
-            behavior: 'smooth'
-        });
-    }
-
-    // كاش معايير الفلترة الحالية لبنائها مع طلب الـ AJAX من النموذج مباشرة لضمان دقة التمرير
-    function getFilterParams() {
-        const form = document.getElementById('filter-form') || document.querySelector('form');
-        const urlParams = form ? new URLSearchParams(new FormData(form)) : new URLSearchParams(window.location.search);
-        urlParams.set('page', nextPage);
-        urlParams.set('ajax', '1');
-        return urlParams.toString();
-    }
-
-    // دالة فحص وتعبئة شاشة العرض لضمان تفعيل شريط التمرير (Scroll) في كافة الشاشات
-    function checkAndFillViewport() {
-        if (!scrollContainer || !hasMorePages || isLoading) return;
-        if (scrollContainer.scrollHeight <= scrollContainer.clientHeight + 30) {
-            loadMoreEmployees();
-        }
-    }
-
-    // دالة جلب الدفعة التالية
-    async function loadMoreEmployees() {
-        if (!hasMorePages || isLoading) return;
-
-        isLoading = true;
-        if (spinner) spinner.classList.remove('hidden');
-
-        try {
-            const queryUrl = `{{ route('employees.index') }}?${getFilterParams()}`;
-            const response = await fetch(queryUrl, {
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'Accept': 'application/json'
-                }
-            });
-
-            if (!response.ok) throw new Error('فشل جلب البيانات');
-
-            const data = await response.json();
-
-            if (data.html && data.html.trim().length > 0) {
-                if (tbody) tbody.insertAdjacentHTML('beforeend', data.html);
-                if (mobileList && data.mobile_html) mobileList.insertAdjacentHTML('beforeend', data.mobile_html);
-                nextPage = data.nextPage;
-                hasMorePages = data.hasMore;
-
-                if (headerLoadedCount) headerLoadedCount.textContent = data.loadedCount;
-
-                setTimeout(() => {
-                    checkAndFillViewport();
-                    updateScrollIndicator();
-                }, 150);
+        function updateScrollIndicator() {
+            if (!scrollIndicator || !scrollContainer) return;
+            const canScroll = scrollContainer.scrollHeight > scrollContainer.clientHeight + 10;
+            const isNearBottom = (scrollContainer.scrollTop + scrollContainer.clientHeight) >= (scrollContainer.scrollHeight - 25);
+            if (canScroll && (!isNearBottom || hasMorePages)) {
+                scrollIndicator.classList.remove('hidden');
             } else {
-                hasMorePages = false;
-                updateScrollIndicator();
+                scrollIndicator.classList.add('hidden');
             }
-        } catch (error) {
-            console.error('Error loading employees:', error);
-        } finally {
-            isLoading = false;
-            if (spinner) spinner.classList.add('hidden');
         }
-    }
 
-    if (scrollContainer) {
-        scrollContainer.addEventListener('scroll', function() {
+        window.scrollTableDown = function () {
+            if (!scrollContainer) return;
+            scrollContainer.scrollBy({ top: 220, behavior: 'smooth' });
+        };
+
+        function getFilterParams() {
+            const form = document.getElementById('filter-form') || document.querySelector('form');
+            const urlParams = form ? new URLSearchParams(new FormData(form)) : new URLSearchParams(window.location.search);
+            urlParams.set('page', nextPage);
+            urlParams.set('ajax', '1');
+            return urlParams.toString();
+        }
+
+        function checkAndFillViewport() {
+            if (!scrollContainer || !hasMorePages || isLoading) return;
+            if (scrollContainer.scrollHeight <= scrollContainer.clientHeight + 30) {
+                loadMoreEmployees();
+            }
+        }
+
+        async function loadMoreEmployees() {
+            if (!hasMorePages || isLoading) return;
+
+            isLoading = true;
+            if (spinner) spinner.classList.remove('hidden');
+
+            try {
+                const queryUrl = `{{ route('employees.index') }}?${getFilterParams()}`;
+                const response = await fetch(queryUrl, {
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json'
+                    }
+                });
+
+                if (!response.ok) throw new Error('فشل جلب البيانات');
+
+                const data = await response.json();
+
+                if (data.html && data.html.trim().length > 0) {
+                    if (tbody) tbody.insertAdjacentHTML('beforeend', data.html);
+                    if (mobileList && data.mobile_html) mobileList.insertAdjacentHTML('beforeend', data.mobile_html);
+                    nextPage = data.nextPage;
+                    hasMorePages = data.hasMore;
+
+                    if (headerLoadedCount) headerLoadedCount.textContent = data.loadedCount;
+
+                    setTimeout(() => {
+                        checkAndFillViewport();
+                        updateScrollIndicator();
+                    }, 150);
+                } else {
+                    hasMorePages = false;
+                    updateScrollIndicator();
+                }
+            } catch (error) {
+                console.error('Error loading employees:', error);
+            } finally {
+                isLoading = false;
+                if (spinner) spinner.classList.add('hidden');
+            }
+        }
+
+        scrollContainer.addEventListener('scroll', function () {
             const nearBottom = scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 80;
             if (nearBottom && hasMorePages && !isLoading) {
                 loadMoreEmployees();
             }
             updateScrollIndicator();
         });
-    }
 
-    window.addEventListener('scroll', function() {
-        if (window.innerWidth >= 768) return;
-        const nearPageBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 160;
-        if (nearPageBottom && hasMorePages && !isLoading) {
-            loadMoreEmployees();
-        }
-    }, { passive: true });
+        window.__uasEmployeesPage = {
+            onWindowScroll: function () {
+                if (!document.getElementById('table-scroll-container')) return;
+                if (window.innerWidth >= 768) return;
+                const nearPageBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 160;
+                if (nearPageBottom && hasMorePages && !isLoading) {
+                    loadMoreEmployees();
+                }
+            },
+            onResize: updateScrollIndicator
+        };
 
-    document.addEventListener('DOMContentLoaded', function() {
         setTimeout(() => {
             checkAndFillViewport();
             updateScrollIndicator();
         }, 200);
-    });
-
-    window.addEventListener('resize', updateScrollIndicator);
-
-    // منطق التحديد المتعدد والعمليات الجماعية (متزامن بين الجدول والهاتف والتحميل التدريجي)
-    const selectedEmpIds = new Set();
+    }
 
     function syncBulkUi() {
         const bar = document.getElementById('employees-bulk-bar');
@@ -434,12 +428,12 @@
         });
     }
 
-    window.clearBulkSelection = function() {
+    window.clearBulkSelection = function () {
         selectedEmpIds.clear();
         syncBulkUi();
     };
 
-    window.openBulkTransferModal = function() {
+    window.openBulkTransferModal = function () {
         if (selectedEmpIds.size === 0) return;
         appendBulkInputs('bulk-transfer-inputs');
         const cnt = document.getElementById('bulk-transfer-count');
@@ -448,7 +442,7 @@
         if (modal) modal.classList.remove('hidden');
     };
 
-    window.submitBulkStatus = function(action) {
+    window.submitBulkStatus = function (action) {
         if (selectedEmpIds.size === 0) return;
         const msg = action === 'restore'
             ? `تأكيد إعادة تنشيط (${selectedEmpIds.size}) ملف كادر؟`
@@ -459,28 +453,46 @@
         document.getElementById('bulk-status-form').submit();
     };
 
-    window.submitBulkExport = function(fmt) {
+    window.submitBulkExport = function (fmt) {
         if (selectedEmpIds.size === 0) return;
         document.getElementById('bulk-export-format').value = fmt || 'xlsx';
         appendBulkInputs('bulk-export-inputs');
         document.getElementById('bulk-export-form').submit();
     };
 
-    document.addEventListener('change', function(e) {
-        if (e.target && e.target.id === 'bulk-select-all') {
-            const checked = e.target.checked;
-            document.querySelectorAll('.emp-bulk-checkbox').forEach(cb => {
-                if (checked) selectedEmpIds.add(cb.value);
-                else selectedEmpIds.delete(cb.value);
-            });
-            syncBulkUi();
-            return;
-        }
-        if (e.target && e.target.classList && e.target.classList.contains('emp-bulk-checkbox')) {
-            if (e.target.checked) selectedEmpIds.add(e.target.value);
-            else selectedEmpIds.delete(e.target.value);
-            syncBulkUi();
-        }
-    });
+    if (!window.__uasEmployeesBound) {
+        window.__uasEmployeesBound = true;
+        window.addEventListener('scroll', function () {
+            window.__uasEmployeesPage?.onWindowScroll();
+        }, { passive: true });
+        window.addEventListener('resize', function () {
+            window.__uasEmployeesPage?.onResize();
+        });
+        document.addEventListener('change', function (e) {
+            if (!document.getElementById('table-scroll-container')) return;
+            if (e.target && e.target.id === 'bulk-select-all') {
+                const checked = e.target.checked;
+                document.querySelectorAll('.emp-bulk-checkbox').forEach(cb => {
+                    if (checked) selectedEmpIds.add(cb.value);
+                    else selectedEmpIds.delete(cb.value);
+                });
+                syncBulkUi();
+                return;
+            }
+            if (e.target && e.target.classList && e.target.classList.contains('emp-bulk-checkbox')) {
+                if (e.target.checked) selectedEmpIds.add(e.target.value);
+                else selectedEmpIds.delete(e.target.value);
+                syncBulkUi();
+            }
+        });
+        document.addEventListener('uas:page-load', initEmployeesPage);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initEmployeesPage, { once: true });
+    } else {
+        initEmployeesPage();
+    }
+})();
 </script>
 @endsection

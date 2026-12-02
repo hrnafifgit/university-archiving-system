@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\ScanOperationalAlertsJob;
 use App\Models\AppUser;
 use App\Services\OperationalAlertService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class AlertController extends Controller
@@ -12,6 +13,19 @@ class AlertController extends Controller
     public function __construct(
         private readonly OperationalAlertService $alertService
     ) {}
+
+    /**
+     * إرجاع ملخص التنبيهات التشغيلية المخزنة مؤقتاً للمستخدم الحالي بشكل غير متزامن.
+     */
+    public function summary(Request $request): JsonResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['message' => 'غير مصرح لك بعرض التنبيهات.'], 403);
+        }
+
+        return response()->json($this->alertService->alertsForUser($user));
+    }
 
     /**
      * تحديث وفحص التنبيهات التشغيلية فوراً

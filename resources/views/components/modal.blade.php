@@ -7,7 +7,7 @@
     'icon' => null,
 ])
 
-<div id="{{ $id }}" {{ $attributes->merge(['class' => 'hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto']) }} data-modal-backdrop="{{ $id }}">
+<div id="{{ $id }}" {{ $attributes->merge(['class' => 'hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto']) }} data-modal-backdrop="{{ $id }}">
     <div class="bg-white rounded-xl w-full {{ $maxWidth }} shadow-2xl border border-slate-200 overflow-hidden my-auto">
         <div class="{{ $headerClass }} px-5 py-3.5 flex items-center justify-between">
             <div>

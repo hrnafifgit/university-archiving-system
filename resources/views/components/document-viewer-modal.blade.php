@@ -1,6 +1,6 @@
 {{-- عارض الوثائق الرقمي المدمج (Stage 3: PDF, Zoomable/Rotatable Image, Checksum, Version Switcher) --}}
 <div id="globalDocViewerModal"
-     class="hidden fixed inset-0 z-[9990] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 select-none"
+     class="hidden fixed inset-0 z-[9990] bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 select-none"
      role="dialog"
      aria-modal="true"
      aria-labelledby="doc-viewer-title">

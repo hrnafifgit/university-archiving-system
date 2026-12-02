@@ -141,9 +141,10 @@
 </div>
 
 <script nonce="{{ $cspNonce ?? '' }}">
+(function () {
 let activeApiTag = 'all';
 
-function selectApiTag(tag, btn) {
+window.selectApiTag = function (tag, btn) {
     activeApiTag = tag;
     document.querySelectorAll('#api-docs-tags .api-tag-btn').forEach((el) => {
         const isActive = el === btn;
@@ -168,17 +169,17 @@ function selectApiTag(tag, btn) {
     }
     if (badge) badge.classList.toggle('hidden', !hasTag);
 
-    filterApiEndpoints();
-}
+    window.filterApiEndpoints();
+};
 
-function resetApiFilters() {
+window.resetApiFilters = function () {
     const search = document.getElementById('api-docs-search');
     if (search) search.value = '';
     const allBtn = document.querySelector('#api-docs-tags .api-tag-btn[data-tag="all"]');
-    selectApiTag('all', allBtn);
-}
+    window.selectApiTag('all', allBtn);
+};
 
-function filterApiEndpoints() {
+window.filterApiEndpoints = function () {
     const q = (document.getElementById('api-docs-search')?.value || '').trim().toLowerCase();
     const cards = document.querySelectorAll('#api-docs-list .api-endpoint-card');
     let visibleCount = 0;
@@ -198,9 +199,9 @@ function filterApiEndpoints() {
 
     const emptyBox = document.getElementById('api-docs-empty');
     if (emptyBox) emptyBox.classList.toggle('hidden', visibleCount > 0);
-}
+};
 
-function copyCurlSnippet(btn) {
+window.copyCurlSnippet = function (btn) {
     const cmd = btn.getAttribute('data-cmd') || '';
     if (!navigator.clipboard || !cmd) return;
     navigator.clipboard.writeText(cmd);
@@ -209,6 +210,7 @@ function copyCurlSnippet(btn) {
     setTimeout(() => {
         if (label) label.textContent = 'نسخ cURL';
     }, 1500);
-}
+};
+})();
 </script>
 @endsection

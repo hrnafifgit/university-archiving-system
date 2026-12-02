@@ -30,7 +30,7 @@
             <div class="flex items-center gap-2 mt-1">
                 <span class="text-lg font-extrabold text-primary font-mono">{{ $summary['avg_completion_pct'] }}%</span>
                 <div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full bg-primary transition-all" style="width: {{ $summary['avg_completion_pct'] }}%"></div>
+                    <div class="h-full bg-primary transition-[width]" style="width: {{ $summary['avg_completion_pct'] }}%"></div>
                 </div>
             </div>
         </div>

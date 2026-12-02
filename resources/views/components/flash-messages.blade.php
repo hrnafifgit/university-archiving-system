@@ -8,7 +8,7 @@
 
     @if(session('success'))
         <div data-toast data-auto-dismiss="4500"
-             class="pointer-events-auto bg-white border border-emerald-200 border-r-4 border-r-emerald-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs flex items-start justify-between gap-2.5 transition-all duration-300">
+             class="pointer-events-auto bg-white border border-emerald-200 border-r-4 border-r-emerald-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs flex items-start justify-between gap-2.5 transition-[opacity,transform] duration-300">
             <div class="flex items-start gap-2 min-w-0">
                 <i class="fa-solid fa-circle-check text-emerald-600 text-sm mt-0.5 shrink-0"></i>
                 <span class="font-bold leading-snug break-words">{{ session('success') }}</span>
@@ -19,7 +19,7 @@
 
     @if(session('error'))
         <div data-toast data-auto-dismiss="6000"
-             class="pointer-events-auto bg-white border border-rose-200 border-r-4 border-r-rose-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs flex items-start justify-between gap-2.5 transition-all duration-300">
+             class="pointer-events-auto bg-white border border-rose-200 border-r-4 border-r-rose-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs flex items-start justify-between gap-2.5 transition-[opacity,transform] duration-300">
             <div class="flex items-start gap-2 min-w-0">
                 <i class="fa-solid fa-triangle-exclamation text-rose-600 text-sm mt-0.5 shrink-0"></i>
                 <span class="font-bold leading-snug break-words">{{ session('error') }}</span>
@@ -30,7 +30,7 @@
 
     @if(isset($errors) && $errors->any())
         <div data-toast data-auto-dismiss="8000"
-             class="pointer-events-auto bg-white border border-rose-200 border-r-4 border-r-rose-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs transition-all duration-300">
+             class="pointer-events-auto bg-white border border-rose-200 border-r-4 border-r-rose-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs transition-[opacity,transform] duration-300">
             <div class="flex items-start justify-between gap-2 mb-1">
                 <div class="flex items-center gap-2 font-bold text-rose-800">
                     <i class="fa-solid fa-circle-exclamation text-rose-600 text-sm shrink-0"></i>
@@ -61,12 +61,20 @@
         }, 280);
     };
 
-    document.addEventListener('DOMContentLoaded', function () {
-        document.querySelectorAll('#uas-toast-container [data-auto-dismiss]').forEach(function (toast) {
+    function initFlashToasts() {
+        document.querySelectorAll('#uas-toast-container [data-auto-dismiss]:not([data-toast-bound])').forEach(function (toast) {
+            toast.dataset.toastBound = '1';
             const delay = parseInt(toast.getAttribute('data-auto-dismiss'), 10) || 4500;
             setTimeout(() => window.dismissToast(toast), delay);
         });
-    });
+    }
+
+    if (!window.__uasToastListenerBound) {
+        window.__uasToastListenerBound = true;
+        document.addEventListener('DOMContentLoaded', initFlashToasts);
+        document.addEventListener('uas:page-load', initFlashToasts);
+    }
+    initFlashToasts();
 </script>
 @endonce
 @endif

@@ -107,7 +107,7 @@
 </div>
 
 {{-- نافذة استعراض تفاصيل البيانات المعدلة --}}
-<div id="payloadModal" data-modal-backdrop="payloadModal" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-50 p-2.5 sm:p-4 overflow-y-auto">
+<div id="payloadModal" data-modal-backdrop="payloadModal" class="hidden fixed inset-0 bg-slate-900/65 z-50 p-2.5 sm:p-4 overflow-y-auto">
     <div class="min-h-full flex items-center justify-center pointer-events-none">
         <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl overflow-hidden flex flex-col max-h-[88vh] pointer-events-auto animate-modal-pop">
             <div class="p-3.5 bg-slate-800 text-white flex items-center justify-between shrink-0">
@@ -172,6 +172,7 @@
 </div>
 
 <script nonce="{{ $cspNonce ?? '' }}">
+(function () {
 const AUDIT_FIELD_LABELS = @json(\App\Support\StaffConstants::FIELD_LABELS_AR);
 
 function formatAuditVal(v) {
@@ -181,7 +182,7 @@ function formatAuditVal(v) {
     return String(v);
 }
 
-function toggleAuditRawJson() {
+window.toggleAuditRawJson = function () {
     const rawWrap = document.getElementById('auditRawJsonWrap');
     const diffWrap = document.getElementById('auditDiffTableWrap');
     const label = document.getElementById('toggleRawJsonLabel');
@@ -197,14 +198,14 @@ function toggleAuditRawJson() {
         diffWrap.classList.add('hidden');
         label.textContent = 'عرض جدول المقارنة';
     }
-}
+};
 
-function openPayloadModalFromBtn(btn) {
+window.openPayloadModalFromBtn = function (btn) {
     const payload = JSON.parse(btn.getAttribute('data-audit-payload') || '{}');
-    openPayloadModal(payload.id, payload.actionLabel || payload.action, payload.entityLabel || payload.entity, payload.old, payload.new, payload);
-}
+    window.openPayloadModal(payload.id, payload.actionLabel || payload.action, payload.entityLabel || payload.entity, payload.old, payload.new, payload);
+};
 
-function openPayloadModal(id, action, entity, oldVals, newVals, meta = {}) {
+window.openPayloadModal = function (id, action, entity, oldVals, newVals, meta = {}) {
     const actionText = meta.actionLabel || action;
     const entityText = meta.entityLabel || entity;
     document.getElementById('modalTitle').textContent = `سجل #${id} — ${actionText} [${entityText}]`;
@@ -266,17 +267,20 @@ function openPayloadModal(id, action, entity, oldVals, newVals, meta = {}) {
     document.getElementById('auditDiffTableWrap').classList.remove('hidden');
     document.getElementById('toggleRawJsonLabel').textContent = 'عرض JSON الخام';
     document.getElementById('payloadModal').classList.remove('hidden');
-}
+};
 
-function closePayloadModal() {
+window.closePayloadModal = function () {
     document.getElementById('payloadModal').classList.add('hidden');
-}
+};
 
-(function () {
+function initAuditLogsPage() {
+    const scrollContainer = document.getElementById('audit-scroll-container');
+    if (!scrollContainer || scrollContainer.dataset.uasInit === '1') return;
+    scrollContainer.dataset.uasInit = '1';
+
     let nextPage = 2;
     let hasMorePages = {{ $logs->hasMorePages() ? 'true' : 'false' }};
     let isLoading = false;
-    const scrollContainer = document.getElementById('audit-scroll-container');
     const mobileList = document.getElementById('audit-logs-mobile-list');
     const tbody = document.getElementById('audit-logs-tbody');
     const spinner = document.getElementById('audit-scroll-spinner');
@@ -327,24 +331,38 @@ function closePayloadModal() {
         }
     }
 
-    if (scrollContainer) {
-        scrollContainer.addEventListener('scroll', function () {
-            if (scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 80) {
-                loadMoreLogs();
-            }
-        });
-    }
-
-    window.addEventListener('scroll', function () {
-        if (window.innerWidth >= 768) return;
-        if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 160) {
+    scrollContainer.addEventListener('scroll', function () {
+        if (scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 80) {
             loadMoreLogs();
         }
-    }, { passive: true });
-
-    document.addEventListener('DOMContentLoaded', function () {
-        setTimeout(checkViewportFill, 150);
     });
+
+    window.__uasAuditLogsPage = {
+        onWindowScroll: function () {
+            if (!document.getElementById('audit-scroll-container')) return;
+            if (window.innerWidth >= 768) return;
+            if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 160) {
+                loadMoreLogs();
+            }
+        }
+    };
+
+    setTimeout(checkViewportFill, 150);
+}
+
+if (!window.__uasAuditLogsBound) {
+    window.__uasAuditLogsBound = true;
+    window.addEventListener('scroll', function () {
+        window.__uasAuditLogsPage?.onWindowScroll();
+    }, { passive: true });
+    document.addEventListener('uas:page-load', initAuditLogsPage);
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAuditLogsPage, { once: true });
+} else {
+    initAuditLogsPage();
+}
 })();
 </script>
 @endsection

@@ -12,6 +12,17 @@
 <aside id="archive-stats-panel"
        class="w-full lg:w-56 xl:w-64 2xl:w-72 shrink-0 bg-white rounded-lg border border-slate-200 p-2.5 overflow-y-auto no-scrollbar flex flex-col gap-2.5 min-h-0 text-xs">
 
+    <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+        <span id="archive-stats-title" class="font-bold text-slate-700 text-[11px] truncate">ملخص الأرشيف</span>
+        <button type="button" onclick="toggleArchiveStatsPanel()" id="archive-stats-collapse-btn"
+                title="طي / توسيع ملخص الأرشيف"
+                class="w-6 h-6 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 cursor-pointer transition-colors">
+            <i id="archive-stats-collapse-icon" class="fa-solid fa-angles-left text-[10px]"></i>
+        </button>
+    </div>
+
+    <div id="archive-stats-body" class="flex flex-col gap-2.5 flex-1 min-h-0">
+
     <div class="grid grid-cols-2 gap-1.5">
         <div class="border border-slate-200 rounded-md p-2">
             <div class="text-[10.5px] text-slate-500">المطابق</div>
@@ -79,4 +90,58 @@
             <i class="fa-solid fa-file-csv text-[10px]"></i> CSV
         </a>
     </div>
+    </div>
 </aside>
+
+<script nonce="{{ $cspNonce ?? '' }}">
+(function () {
+    function applyArchiveStatsState(collapsed) {
+        const panel = document.getElementById('archive-stats-panel');
+        const body = document.getElementById('archive-stats-body');
+        const title = document.getElementById('archive-stats-title');
+        const icon = document.getElementById('archive-stats-collapse-icon');
+        if (!panel || !body) return;
+        body.classList.toggle('hidden', collapsed);
+        panel.classList.toggle('lg:w-56', !collapsed);
+        panel.classList.toggle('xl:w-64', !collapsed);
+        panel.classList.toggle('2xl:w-72', !collapsed);
+        panel.classList.toggle('lg:w-auto', collapsed);
+        if (title) title.classList.toggle('lg:hidden', collapsed);
+        if (icon) {
+            icon.classList.toggle('fa-angles-left', !collapsed);
+            icon.classList.toggle('fa-angles-right', collapsed);
+        }
+    }
+
+    window.toggleArchiveStatsPanel = function () {
+        let collapsed = false;
+        try {
+            collapsed = localStorage.getItem('uas_archive_stats_collapsed') !== '1';
+            localStorage.setItem('uas_archive_stats_collapsed', collapsed ? '1' : '0');
+        } catch (e) {
+            const body = document.getElementById('archive-stats-body');
+            collapsed = body ? !body.classList.contains('hidden') : false;
+        }
+        applyArchiveStatsState(collapsed);
+    };
+
+    function initArchiveStatsPanel() {
+        let collapsed = false;
+        try {
+            collapsed = localStorage.getItem('uas_archive_stats_collapsed') === '1';
+        } catch (e) {}
+        applyArchiveStatsState(collapsed);
+    }
+
+    if (!window.__uasArchiveStatsBound) {
+        window.__uasArchiveStatsBound = true;
+        document.addEventListener('uas:page-load', initArchiveStatsPanel);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initArchiveStatsPanel, { once: true });
+    } else {
+        initArchiveStatsPanel();
+    }
+})();
+</script>

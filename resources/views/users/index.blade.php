@@ -425,7 +425,7 @@
 <!-- ============================================================== -->
 
 <!-- نافذة إنشاء مستخدم جديد -->
-<div id="modal-create-user" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 backdrop-blur-xs">
+<div id="modal-create-user" class="fixed inset-0 bg-slate-900/65 z-50 hidden flex items-center justify-center p-2.5 sm:p-4">
     <div class="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
         <div class="bg-primary text-white px-4 py-2.5 flex justify-between items-center shrink-0">
             <span class="font-bold text-xs sm:text-sm flex items-center gap-2">
@@ -537,7 +537,7 @@
 </div>
 
 <!-- نافذة تعديل مستخدم -->
-<div id="modal-edit-user" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 backdrop-blur-xs">
+<div id="modal-edit-user" class="fixed inset-0 bg-slate-900/65 z-50 hidden flex items-center justify-center p-2.5 sm:p-4">
     <div class="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
         <div class="bg-slate-900 text-white px-4 py-2.5 flex justify-between items-center shrink-0">
             <span class="font-bold text-xs sm:text-sm flex items-center gap-2">
@@ -650,10 +650,11 @@
 </div>
 
 <script nonce="{{ $cspNonce ?? '' }}">
+(function () {
     const __empSearchTimers = {};
     const __empSearchUrl = @json(route('users.employees_search'));
 
-    function setEmployeeSelection(prefix, empId, label) {
+    window.setEmployeeSelection = function (prefix, empId, label) {
         const hidden = document.getElementById(prefix + '_employee_id');
         const box = document.getElementById(prefix + '_emp_selected');
         const lbl = document.getElementById(prefix + '_emp_selected_label');
@@ -674,13 +675,13 @@
             results.innerHTML = '';
             results.classList.add('hidden');
         }
-    }
+    };
 
-    function clearEmployeeSelection(prefix) {
-        setEmployeeSelection(prefix, '', '');
-    }
+    window.clearEmployeeSelection = function (prefix) {
+        window.setEmployeeSelection(prefix, '', '');
+    };
 
-    function handleEmployeeSearchInput(prefix, rawTerm) {
+    window.handleEmployeeSearchInput = function (prefix, rawTerm) {
         clearTimeout(__empSearchTimers[prefix]);
         const results = document.getElementById(prefix + '_emp_results');
         const term = (rawTerm || '').trim();
@@ -736,29 +737,16 @@
 
                     btn.appendChild(info);
                     btn.appendChild(numEl);
-                    btn.onclick = () => setEmployeeSelection(prefix, emp.employee_id, `${emp.full_name_ar} (${emp.employee_number || '—'})`);
+                    btn.onclick = () => window.setEmployeeSelection(prefix, emp.employee_id, `${emp.full_name_ar} (${emp.employee_number || '—'})`);
                     results.appendChild(btn);
                 });
             } catch (e) {
                 results.innerHTML = '<div class="p-2.5 text-center text-rose-600">تعذر جلب النتائج</div>';
             }
         }, 280);
-    }
+    };
 
-    function openModal(id) {
-        if (id === 'modal-create-user') {
-            setEmployeeSelection('create', '', '');
-        }
-        const m = document.getElementById(id);
-        if (m) m.classList.remove('hidden');
-    }
-
-    function closeModal(id) {
-        const m = document.getElementById(id);
-        if (m) m.classList.add('hidden');
-    }
-
-    function syncScopeUnitField(prefix) {
+    window.syncScopeUnitField = function (prefix) {
         const scopeSel = document.getElementById(prefix + '_scope_level');
         const unitWrap = document.getElementById(prefix + '_unit_wrapper');
         const unitSel = document.getElementById(prefix + '_scope_unit_id');
@@ -770,9 +758,9 @@
         if (!requiresUnit) {
             unitSel.value = '';
         }
-    }
+    };
 
-    function toggleMatrixScopeUnit(scopeVal) {
+    window.toggleMatrixScopeUnit = function (scopeVal) {
         const unitSel = document.getElementById('matrix-scope-unit-id');
         if (unitSel) {
             unitSel.classList.toggle('hidden', !(scopeVal === 'faculty' || scopeVal === 'department'));
@@ -796,17 +784,17 @@
                 chk.checked = true;
             }
         });
-    }
+    };
 
-    function applyStaffTypeCheckboxes(prefix, types) {
+    window.applyStaffTypeCheckboxes = function (prefix, types) {
         const list = Array.isArray(types) ? types : [];
         const isAll = list.includes('all');
         document.querySelectorAll('.' + prefix + '-staff-type-chk').forEach(chk => {
             chk.checked = isAll || list.includes(chk.value);
         });
-    }
+    };
 
-    function syncRoleFormFields(prefix, preserveExplicit) {
+    window.syncRoleFormFields = function (prefix, preserveExplicit) {
         const selectEl = document.getElementById(prefix + '_role_id');
         const scopeSel = document.getElementById(prefix + '_scope_level');
         const summaryEl = document.getElementById(prefix + '_role_summary');
@@ -845,9 +833,9 @@
         }
         if (!preserveExplicit && scopeSel && opt && opt.value) {
             scopeSel.value = defaultScope;
-            applyStaffTypeCheckboxes(prefix, defaultTypes);
+            window.applyStaffTypeCheckboxes(prefix, defaultTypes);
         }
-        syncScopeUnitField(prefix);
+        window.syncScopeUnitField(prefix);
 
         if (empHint && empSel) {
             empHint.textContent = requiresEmp
@@ -856,9 +844,9 @@
             empHint.classList.toggle('text-amber-700', !!requiresEmp);
             empHint.classList.toggle('font-bold', !!requiresEmp);
         }
-    }
+    };
 
-    function openEditUserModal(btnOrUser) {
+    window.openEditUserModal = function (btnOrUser) {
         const isEl = btnOrUser instanceof HTMLElement;
         const user = isEl ? JSON.parse(btnOrUser.getAttribute('data-user') || '{}') : btnOrUser;
         const updateUrl = isEl ? btnOrUser.getAttribute('data-update-url') : '';
@@ -875,7 +863,7 @@
         const editEmpLabel = user.employee
             ? `${user.employee.full_name_ar} (${user.employee.employee_number || '—'})`
             : '';
-        setEmployeeSelection('edit', user.employee_id || '', editEmpLabel);
+        window.setEmployeeSelection('edit', user.employee_id || '', editEmpLabel);
         document.getElementById('edit_is_active').checked = !!user.is_active;
 
         const primaryRoleId = (user.roles && user.roles.length > 0) ? user.roles[0].role_id : '';
@@ -889,7 +877,7 @@
             : (user.data_domain === 'academic' || user.data_domain === 'academic_and_contractor'
                 ? ['academic']
                 : (user.data_domain === 'administrative' ? ['administrative'] : ['all']));
-        applyStaffTypeCheckboxes('edit', userTypes);
+        window.applyStaffTypeCheckboxes('edit', userTypes);
 
         const isCoreAdmin = user.username === 'admin';
         const activeChk = document.getElementById('edit_is_active');
@@ -902,24 +890,12 @@
             });
         }
 
-        syncRoleFormFields('edit', true);
+        window.syncRoleFormFields('edit', true);
 
         openModal('modal-edit-user');
-    }
+    };
 
-    document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-            document.querySelectorAll('[id^="modal-"]').forEach(el => el.classList.add('hidden'));
-        }
-    });
-
-    document.querySelectorAll('[id^="modal-"]').forEach(modal => {
-        modal.addEventListener('click', function(e) {
-            if (e.target === this) closeModal(this.id);
-        });
-    });
-
-    function openEditRoleModal(btn) {
+    window.openEditRoleModal = function (btn) {
         const role = JSON.parse(btn.getAttribute('data-role') || '{}');
         const updateUrl = btn.getAttribute('data-update-url') || '';
         const form = document.getElementById('form-edit-role');
@@ -1014,14 +990,14 @@
         }
     }
 
-    function onMatrixPermChange(chk) {
+    window.onMatrixPermChange = function (chk) {
         syncMatrixToggles();
         if (chk && chk.checked) {
             maybeUpgradeSelfScopeFromSelection([chk]);
         }
-    }
+    };
 
-    function toggleMatrixRow(rowIdx, checked) {
+    window.toggleMatrixRow = function (rowIdx, checked) {
         const rowChks = document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-row="' + rowIdx + '"]');
         if (checked) {
             rowChks.forEach(c => {
@@ -1035,9 +1011,9 @@
         if (checked) {
             maybeUpgradeSelfScopeFromSelection(Array.from(rowChks));
         }
-    }
+    };
 
-    function toggleMatrixCol(colKey, checked) {
+    window.toggleMatrixCol = function (colKey, checked) {
         const colChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-col="' + colKey + '"]'));
         colChks.forEach(c => {
             if (colKey === 'view' || !c.disabled) {
@@ -1048,9 +1024,9 @@
         if (checked) {
             maybeUpgradeSelfScopeFromSelection(colChks);
         }
-    }
+    };
 
-    function toggleMatrixAll() {
+    window.toggleMatrixAll = function () {
         const allChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk'));
         if (allChks.length === 0) return;
         const shouldCheck = !allChks.every(c => c.checked);
@@ -1066,9 +1042,9 @@
         if (shouldCheck) {
             maybeUpgradeSelfScopeFromSelection(allChks);
         }
-    }
+    };
 
-    function switchUsersTab(tab) {
+    window.switchUsersTab = function (tab) {
         const isMatrix = tab === 'matrix';
         const btnUsers = document.getElementById('tab-btn-users');
         const btnMatrix = document.getElementById('tab-btn-matrix');
@@ -1101,17 +1077,22 @@
         if (isMatrix) {
             syncMatrixToggles();
             const scopeSel = document.getElementById('matrix-scope-level');
-            if (scopeSel) toggleMatrixScopeUnit(scopeSel.value);
+            if (scopeSel) window.toggleMatrixScopeUnit(scopeSel.value);
         }
-    }
+    };
 
-    async function loadMatrixSection(url) {
+    window.loadMatrixSection = async function (url) {
         const panelMatrix = document.getElementById('panel-matrix');
         if (panelMatrix) {
             panelMatrix.classList.add('transition-opacity', 'duration-150', 'opacity-60', 'pointer-events-none');
         }
         try {
-            const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const res = await fetch(url, {
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-Pjax-Partial': '1'
+                }
+            });
             if (!res.ok) {
                 window.location.href = url;
                 return;
@@ -1128,35 +1109,35 @@
             });
 
             window.history.replaceState({}, '', url);
-            switchUsersTab('matrix');
+            window.switchUsersTab('matrix');
         } catch (e) {
             window.location.href = url;
         }
-    }
+    };
 
-    var matrixUserSearchTimer = null;
-    var matrixUserSearchAbort = null;
-    var matrixUserSearchIndex = -1;
+    let matrixUserSearchTimer = null;
+    let matrixUserSearchAbort = null;
+    let matrixUserSearchIndex = -1;
 
-    function openMatrixUserSearch(input) {
+    window.openMatrixUserSearch = function (input) {
         if (!input) return;
         fetchMatrixUserResults(input, input.value.trim());
-    }
+    };
 
-    function debouncedMatrixUserSearch(input) {
+    window.debouncedMatrixUserSearch = function (input) {
         clearTimeout(matrixUserSearchTimer);
         matrixUserSearchTimer = setTimeout(() => {
             fetchMatrixUserResults(input, input.value.trim());
         }, 200);
-    }
+    };
 
-    function clearMatrixUserSearch() {
+    window.clearMatrixUserSearch = function () {
         const input = document.getElementById('matrix-user-search-input');
         if (!input) return;
         input.value = '';
         input.focus();
         fetchMatrixUserResults(input, '');
-    }
+    };
 
     async function fetchMatrixUserResults(input, query) {
         const resultsEl = document.getElementById('matrix-user-search-results');
@@ -1236,7 +1217,7 @@
         resultsEl.classList.remove('hidden');
     }
 
-    function handleMatrixUserSearchKey(e) {
+    window.handleMatrixUserSearchKey = function (e) {
         const resultsEl = document.getElementById('matrix-user-search-results');
         if (!resultsEl || resultsEl.classList.contains('hidden')) return;
         const buttons = resultsEl.querySelectorAll('button[data-url]');
@@ -1263,29 +1244,56 @@
             b.classList.toggle('bg-primary/10', idx === matrixUserSearchIndex);
         });
         buttons[matrixUserSearchIndex].scrollIntoView({ block: 'nearest' });
-    }
-
-    document.addEventListener('click', (e) => {
-        const box = document.getElementById('matrix-user-search-box');
-        const resultsEl = document.getElementById('matrix-user-search-results');
-        if (!box || !resultsEl) return;
-        if (!box.contains(e.target)) {
-            resultsEl.classList.add('hidden');
-        }
-    });
+    };
 
     function initUsersMatrixUi() {
+        document.querySelectorAll('[id^="modal-"]').forEach(modal => {
+            if (modal.dataset.uasBackdropBound === '1') return;
+            modal.dataset.uasBackdropBound = '1';
+            modal.addEventListener('click', function (e) {
+                if (e.target === this) window.closeModal(this.id);
+            });
+        });
+
         syncMatrixToggles();
         const scopeSel = document.getElementById('matrix-scope-level');
         if (scopeSel) {
-            toggleMatrixScopeUnit(scopeSel.value);
+            window.toggleMatrixScopeUnit(scopeSel.value);
         }
     }
 
+    if (!window.__uasUsersBound) {
+        window.__uasUsersBound = true;
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                document.querySelectorAll('[id^="modal-"]').forEach(el => el.classList.add('hidden'));
+            }
+        });
+
+        document.addEventListener('click', (e) => {
+            const box = document.getElementById('matrix-user-search-box');
+            const resultsEl = document.getElementById('matrix-user-search-results');
+            if (!box || !resultsEl) return;
+            if (!box.contains(e.target)) {
+                resultsEl.classList.add('hidden');
+            }
+        });
+
+        document.addEventListener('uas:modal-open', function (e) {
+            if (e.detail && e.detail.id === 'modal-create-user') {
+                window.setEmployeeSelection('create', '', '');
+            }
+        });
+
+        document.addEventListener('uas:page-load', initUsersMatrixUi);
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initUsersMatrixUi);
+        document.addEventListener('DOMContentLoaded', initUsersMatrixUi, { once: true });
     } else {
         initUsersMatrixUi();
     }
+})();
 </script>
 @endsection

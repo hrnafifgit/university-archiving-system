@@ -88,13 +88,13 @@
                             </div>
 
                             <span class="sm:hidden text-[11px] font-mono bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold shrink-0">
-                                النتائج: <strong class="text-primary">{{ $rosterEmployees->count() }}</strong>
+                                النتائج: <strong class="text-primary">{{ method_exists($rosterEmployees, 'total') ? $rosterEmployees->total() : $rosterEmployees->count() }}</strong>
                             </span>
                         </div>
                     </div>
 
                     <span class="hidden sm:inline-flex text-[11px] font-mono bg-white border border-slate-200 text-slate-700 px-2.5 py-1 rounded font-bold shrink-0">
-                        النتائج: <strong class="text-primary mr-1">{{ $rosterEmployees->count() }}</strong>
+                        النتائج: <strong class="text-primary mr-1">{{ method_exists($rosterEmployees, 'total') ? $rosterEmployees->total() : $rosterEmployees->count() }}</strong>
                     </span>
                 </div>
 
@@ -304,6 +304,9 @@
                             <tbody class="divide-y divide-slate-200">
                                 @forelse($rosterEmployees as $idx => $emp)
                                     @php
+                                        $rowSerial = (method_exists($rosterEmployees, 'firstItem') && $rosterEmployees->firstItem())
+                                            ? ($rosterEmployees->firstItem() + $idx)
+                                            : ($idx + 1);
                                         $empRec = $emp->active_employment;
                                         $ou = $emp->current_unit;
                                         $faculty = $ou?->parent ?? $ou;
@@ -316,7 +319,7 @@
                                             ?? $empRec?->start_date;
                                     @endphp
                                     <tr class="hover:bg-slate-50 {{ $idx % 2 == 1 ? 'bg-slate-50/60' : '' }}">
-                                        <td class="p-1 border border-slate-300 text-center font-mono font-bold">{{ $idx + 1 }}</td>
+                                        <td class="p-1 border border-slate-300 text-center font-mono font-bold">{{ $rowSerial }}</td>
                                         <td class="p-1 border border-slate-300 font-bold text-primary">
                                             <a href="{{ route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id]) }}" class="hover:underline">
                                                 {{ $emp->full_name_ar }}
@@ -350,6 +353,17 @@
                             </tbody>
                         </table>
                     </div>
+
+                    @if(method_exists($rosterEmployees, 'hasPages') && $rosterEmployees->hasPages())
+                        <div class="mt-3 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
+                            <div class="text-slate-500 font-mono">
+                                عرض {{ $rosterEmployees->firstItem() }}–{{ $rosterEmployees->lastItem() }} من أصل {{ $rosterEmployees->total() }}
+                            </div>
+                            <div>
+                                {{ $rosterEmployees->links() }}
+                            </div>
+                        </div>
+                    @endif
 
                 </div>
             </div>

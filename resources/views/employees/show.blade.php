@@ -657,25 +657,16 @@
 
 @section('scripts')
 <script nonce="{{ $cspNonce ?? '' }}">
-    function filterDocsTable(query) {
+(function () {
+    window.filterDocsTable = function (query) {
         query = (query || '').toLowerCase().trim();
         document.querySelectorAll('#table-all-documents .doc-row').forEach(el => {
             const text = el.getAttribute('data-search') || '';
             el.style.display = text.includes(query) ? '' : 'none';
         });
-    }
+    };
 
-    function openModal(id) {
-        const modal = document.getElementById(id);
-        if (modal) modal.classList.remove('hidden');
-    }
-
-    function closeModal(id) {
-        const modal = document.getElementById(id);
-        if (modal) modal.classList.add('hidden');
-    }
-
-    function openContractModal(btn = null) {
+    window.openContractModal = function (btn = null) {
         const form = document.getElementById('form-contract');
         const methodInput = document.getElementById('contract-form-method');
         const titleEl = document.getElementById('contract-modal-title');
@@ -706,9 +697,9 @@
             document.getElementById('contract_notes_field').value = '';
         }
         openModal('modal-contract');
-    }
+    };
 
-    function editQual(btnOrQual) {
+    window.editQual = function (btnOrQual) {
         const isEl = btnOrQual instanceof HTMLElement;
         const qual = isEl ? JSON.parse(btnOrQual.getAttribute('data-qual') || '{}') : btnOrQual;
         const actionUrl = isEl ? btnOrQual.getAttribute('data-update-url') : '';
@@ -726,9 +717,9 @@
         if (document.getElementById('edit_qual_verification_status')) document.getElementById('edit_qual_verification_status').value = qual.verification_status || 'unknown';
         document.getElementById('edit_is_highest').checked = !!qual.is_highest_qualification;
         openModal('modal-edit-qual');
-    }
+    };
 
-    function openEditDocMetaModal(btn) {
+    window.openEditDocMetaModal = function (btn) {
         const form = document.getElementById('form-edit-doc-meta');
         if (!form) return;
         const doc = JSON.parse(btn.getAttribute('data-doc') || '{}');
@@ -741,9 +732,9 @@
         if (document.getElementById('edit_doc_meta_dec_id')) document.getElementById('edit_doc_meta_dec_id').value = doc.decision_id || '';
         document.getElementById('edit_doc_meta_confidential').checked = Boolean(doc.is_confidential);
         openModal('modal-edit-doc-meta');
-    }
+    };
 
-    function openEmployeeDecisionModal(btn) {
+    window.openEmployeeDecisionModal = function (btn) {
         const form = document.getElementById('form-employee-decision');
         if (!form) return;
         const methodEl = document.getElementById('emp_dec_method');
@@ -781,9 +772,9 @@
             document.getElementById('emp_dec_existing_doc_id').value = '';
         }
         openModal('modal-employee-decision');
-    }
+    };
 
-    function editAssignment(btnOrHist) {
+    window.editAssignment = function (btnOrHist) {
         const isEl = btnOrHist instanceof HTMLElement;
         const hist = isEl ? JSON.parse(btnOrHist.getAttribute('data-hist') || '{}') : btnOrHist;
         const actionUrl = isEl ? btnOrHist.getAttribute('data-update-url') : '';
@@ -795,9 +786,9 @@
         document.getElementById('edit_assign_end_date').value = hist.end_date ? hist.end_date.substring(0, 10) : '';
         document.getElementById('edit_assign_notes').value = hist.notes || '';
         openModal('modal-edit-assignment');
-    }
+    };
 
-    function openUnitModal(btn) {
+    window.openUnitModal = function (btn) {
         const form = document.getElementById('form-unit-assignment');
         const methodInput = document.getElementById('unit_form_method');
         const title = document.getElementById('unit_modal_title');
@@ -820,9 +811,9 @@
             document.getElementById('unit_modal_is_primary').checked = true;
         }
         openModal('modal-unit-assignment');
-    }
+    };
 
-    function openRankModal(btn) {
+    window.openRankModal = function (btn) {
         const form = document.getElementById('form-rank-history');
         if (!form) return;
         const methodInput = document.getElementById('rank_form_method');
@@ -852,9 +843,9 @@
             document.getElementById('rank_modal_is_current').checked = true;
         }
         openModal('modal-rank-history');
-    }
+    };
 
-    function openPayrollModal(btn) {
+    window.openPayrollModal = function (btn) {
         const form = document.getElementById('form-payroll-record');
         const methodInput = document.getElementById('payroll_form_method');
         const title = document.getElementById('payroll_modal_title');
@@ -879,18 +870,33 @@
             document.getElementById('payroll_modal_notes').value = '';
         }
         openModal('modal-payroll-record');
+    };
+
+    function bindEmpShowModals() {
+        document.querySelectorAll('[id^="modal-"]').forEach(modal => {
+            if (modal.dataset.uasBackdropBound === '1') return;
+            modal.dataset.uasBackdropBound = '1';
+            modal.addEventListener('click', function (e) {
+                if (e.target === this) window.closeModal(this.id);
+            });
+        });
     }
 
-    document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-            document.querySelectorAll('[id^="modal-"]').forEach(el => el.classList.add('hidden'));
-        }
-    });
-
-    document.querySelectorAll('[id^="modal-"]').forEach(modal => {
-        modal.addEventListener('click', function(e) {
-            if (e.target === this) closeModal(this.id);
+    if (!window.__uasEmpShowBound) {
+        window.__uasEmpShowBound = true;
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                document.querySelectorAll('[id^="modal-"]').forEach(el => el.classList.add('hidden'));
+            }
         });
-    });
+        document.addEventListener('uas:page-load', bindEmpShowModals);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindEmpShowModals, { once: true });
+    } else {
+        bindEmpShowModals();
+    }
+})();
 </script>
 @endsection
