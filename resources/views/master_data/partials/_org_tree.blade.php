@@ -155,7 +155,7 @@
 
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     /* ======================================================
        Org-Tree: toggle expand/collapse
     ====================================================== */
@@ -316,22 +316,40 @@
         const chartEl = document.getElementById('od-dept-chart');
         const stats = Array.isArray(d.children_stats) ? d.children_stats : [];
         if (chartWrap && chartEl) {
-            chartEl.innerHTML = '';
+            chartEl.textContent = '';
             if (stats.length > 0) {
                 const maxM = Math.max(1, ...stats.map(s => Number(s.members || 0)));
                 stats.forEach(s => {
-                    const w = Math.round((Number(s.members || 0) / maxM) * 100);
+                    const countVal = Number(s.members || 0);
+                    const w = Math.max(0, Math.min(100, Math.round((countVal / maxM) * 100)));
+
                     const item = document.createElement('div');
                     item.className = 'text-[10.5px]';
-                    item.innerHTML = `
-                        <div class="flex items-center justify-between gap-2 text-slate-600 mb-0.5">
-                            <span class="truncate">${s.name}</span>
-                            <span class="font-mono font-bold text-slate-800 shrink-0">${s.members}</span>
-                        </div>
-                        <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                            <div class="h-full bg-primary/80 rounded-full" style="width: ${w}%"></div>
-                        </div>
-                    `;
+
+                    const labelRow = document.createElement('div');
+                    labelRow.className = 'flex items-center justify-between gap-2 text-slate-600 mb-0.5';
+
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'truncate';
+                    nameSpan.textContent = String(s.name ?? '');
+
+                    const valSpan = document.createElement('span');
+                    valSpan.className = 'font-mono font-bold text-slate-800 shrink-0';
+                    valSpan.textContent = String(countVal);
+
+                    labelRow.appendChild(nameSpan);
+                    labelRow.appendChild(valSpan);
+
+                    const track = document.createElement('div');
+                    track.className = 'w-full h-1.5 bg-slate-100 rounded-full overflow-hidden';
+
+                    const bar = document.createElement('div');
+                    bar.className = 'h-full bg-primary/80 rounded-full';
+                    bar.style.width = w + '%';
+
+                    track.appendChild(bar);
+                    item.appendChild(labelRow);
+                    item.appendChild(track);
                     chartEl.appendChild(item);
                 });
                 chartWrap.classList.remove('hidden');

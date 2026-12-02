@@ -138,7 +138,7 @@
         </form>
     </div>
 
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         document.getElementById('register-form')?.addEventListener('submit', function () {
             const btn = document.getElementById('register-submit-btn');
             if (btn) {

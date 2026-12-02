@@ -54,6 +54,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="csp-nonce" content="{{ $cspNonce ?? '' }}">
     <title>@yield('title', 'جامعة إب - نظام إدارة وأرشفة الكادر')</title>
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -549,7 +550,7 @@
     <!-- ========================================================================= -->
     <!-- 1. شريط التنقل الرأسي الجانبي (Vertical Sidebar) على يمين الشاشة (RTL)      -->
     <!-- ========================================================================= -->
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         (function () {
             try {
                 if (window.innerWidth >= 1024) {
@@ -764,7 +765,7 @@
     </div>
 
     <!-- سكريبتات إدارة القائمة الجانبية (الطي / التوسيع / الذاكرة / الأكورديون) -->
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         function toggleSidebarSubmenu(menuKey) {
             const submenu = document.getElementById('submenu-' + menuKey);
             const parentGroup = document.querySelector('[data-menu="' + menuKey + '"]');
@@ -873,7 +874,7 @@
     </script>
 
     <!-- نافذة الإضافة السريعة للتصنيفات والقوائم المنسدلة (Quick Add Modal) -->
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         window.openQuickAdd = function(entityType, targetSelectId, labelText, titleText, parentId = null) {
             const modal = document.getElementById('globalQuickAddModal');
             if (!modal) return;
@@ -881,7 +882,14 @@
             document.getElementById('quickAddTargetSelectId').value = targetSelectId || '';
             document.getElementById('quickAddParentId').value = parentId || '';
             document.getElementById('quickAddLabel').innerText = labelText || 'الاسم الجديد:';
-            document.getElementById('quickAddTitle').innerHTML = `<i class="fa-solid fa-plus-circle text-gold"></i> ${titleText || 'إضافة جديدة'}`;
+            const quickAddTitleEl = document.getElementById('quickAddTitle');
+            if (quickAddTitleEl) {
+                quickAddTitleEl.textContent = '';
+                const quickAddIcon = document.createElement('i');
+                quickAddIcon.className = 'fa-solid fa-plus-circle text-gold';
+                quickAddTitleEl.appendChild(quickAddIcon);
+                quickAddTitleEl.appendChild(document.createTextNode(' ' + (titleText || 'إضافة جديدة')));
+            }
             const input = document.getElementById('quickAddInput');
             input.value = '';
             const errBox = document.getElementById('quickAddError');
@@ -1058,7 +1066,7 @@
     @endif
 
     <!-- نظام حماية استقرار الواجهات ومنع التكبير/التصغير العام للصفحة ككل -->
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         (function() {
             window.addEventListener('wheel', function(e) {
                 if (e.ctrlKey) {
@@ -1168,6 +1176,7 @@
             }
 
             async function executePjaxScripts(containers) {
+                const cspNonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') || '';
                 const scripts = [];
                 containers.forEach(container => {
                     if (!container) return;
@@ -1175,11 +1184,16 @@
                 });
 
                 for (const oldScript of scripts) {
+                    const scriptType = (oldScript.type || '').trim().toLowerCase();
+                    if (scriptType === 'application/json' || scriptType === 'application/ld+json') {
+                        continue;
+                    }
                     if (oldScript.src) {
                         if (pjaxLoadedScripts.has(oldScript.src)) continue;
                         await new Promise((resolve) => {
                             const s = document.createElement('script');
                             s.src = oldScript.src;
+                            if (cspNonce) s.nonce = cspNonce;
                             s.onload = () => { pjaxLoadedScripts.add(oldScript.src); resolve(); };
                             s.onerror = () => resolve();
                             document.body.appendChild(s);
@@ -1187,6 +1201,7 @@
                     } else if (oldScript.textContent && oldScript.textContent.trim() !== '') {
                         try {
                             const s = document.createElement('script');
+                            if (cspNonce) s.nonce = cspNonce;
                             s.textContent = oldScript.textContent;
                             oldScript.parentNode.replaceChild(s, oldScript);
                         } catch (scriptErr) {
@@ -1332,6 +1347,17 @@
                 e.preventDefault();
                 pjaxNavigate(url, true);
             });
+
+            document.addEventListener('submit', function(e) {
+                const form = e.target;
+                if (!(form instanceof HTMLFormElement)) return;
+                const confirmMsg = form.getAttribute('data-confirm') || e.submitter?.getAttribute?.('data-confirm');
+                if (confirmMsg && !window.confirm(confirmMsg)) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    return;
+                }
+            }, true);
 
             document.addEventListener('submit', function(e) {
                 pjaxPrefetchCache.clear();

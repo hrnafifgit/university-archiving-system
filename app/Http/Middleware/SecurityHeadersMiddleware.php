@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
+use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -19,6 +20,7 @@ class SecurityHeadersMiddleware
         $cspNonce = base64_encode(random_bytes(16));
         $request->attributes->set('csp_nonce', $cspNonce);
         View::share('cspNonce', $cspNonce);
+        Vite::useCspNonce($cspNonce);
 
         if ($request->isSecure()) {
             URL::forceScheme('https');
@@ -40,7 +42,9 @@ class SecurityHeadersMiddleware
         if (! $response->headers->has('Content-Security-Policy')) {
             $directives = [
                 "default-src 'self'",
-                "script-src 'self' 'unsafe-inline'",
+                "script-src 'self' 'nonce-{$cspNonce}'",
+                "script-src-elem 'self' 'nonce-{$cspNonce}'",
+                "script-src-attr 'unsafe-inline'",
                 "style-src 'self' 'unsafe-inline'",
                 "img-src 'self' data: blob:",
                 "font-src 'self' data:",

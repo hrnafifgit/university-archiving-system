@@ -276,7 +276,7 @@
 </div>
 
 <!-- نظام التمرير اللانهائي الذكي ومؤشر التمرير الهادئ -->
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     let nextPage = 2;
     let hasMorePages = {{ $employees->hasMorePages() ? 'true' : 'false' }};
     let isLoading = false;

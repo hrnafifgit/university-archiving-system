@@ -463,7 +463,7 @@
 </div>
 @endif
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     const archiveCanManage = @json($canManageArchive);
     const archiveCanDelete = @json($canDeleteArchive);
@@ -526,43 +526,119 @@
         document.getElementById('versions_modal_meta').textContent = 'الكادر: ' + empName + ' | إجمالي الإصدارات: ' + versions.length;
 
         const tbody = document.getElementById('versions_modal_tbody');
-        tbody.innerHTML = '';
+        tbody.textContent = '';
 
         versions.forEach(function (v) {
             const tr = document.createElement('tr');
             tr.className = 'hover:bg-slate-50';
-            const vid = v.document_version_id;
+            const vid = String(v.document_version_id || '');
+            const docId = String(doc.document_id || '');
             const sizeKb = v.file_size_bytes ? Math.max(1, Math.round(v.file_size_bytes / 1024)) + ' KB' : '—';
             const uploadedAt = v.uploaded_at ? String(v.uploaded_at).substring(0, 10) : '—';
 
-            let actionsHtml = ''
-                + '<a href="/archive/preview/' + encodeURIComponent(vid) + '" target="_blank" class="px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 hover:text-primary font-bold" title="معاينة"><i class="fa-regular fa-eye"></i></a> '
-                + '<a href="/archive/download/' + encodeURIComponent(vid) + '" class="px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 hover:text-primary font-bold" title="تنزيل"><i class="fa-solid fa-download"></i></a> ';
+            const tdVer = document.createElement('td');
+            tdVer.className = 'p-2 text-center font-mono font-bold text-primary';
+            tdVer.textContent = 'v' + (Number(v.version_number) || 1);
+
+            const tdFile = document.createElement('td');
+            tdFile.className = 'p-2 font-mono text-slate-700 max-w-[180px] truncate';
+            tdFile.textContent = v.original_file_name || '—';
+
+            const tdSize = document.createElement('td');
+            tdSize.className = 'p-2 text-center font-mono text-slate-600';
+            tdSize.textContent = sizeKb;
+
+            const tdDate = document.createElement('td');
+            tdDate.className = 'p-2 text-center font-mono text-slate-600';
+            tdDate.textContent = uploadedAt;
+
+            const tdState = document.createElement('td');
+            tdState.className = 'p-2 text-center';
+            const stateBadge = document.createElement('span');
+            stateBadge.className = v.is_current
+                ? 'px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold'
+                : 'px-2 py-0.5 rounded bg-slate-100 text-slate-600';
+            stateBadge.textContent = v.is_current ? 'الحالي' : 'سابق';
+            tdState.appendChild(stateBadge);
+
+            const tdActions = document.createElement('td');
+            tdActions.className = 'p-2 text-center whitespace-nowrap';
+
+            const previewLink = document.createElement('a');
+            previewLink.href = '/archive/preview/' + encodeURIComponent(vid);
+            previewLink.target = '_blank';
+            previewLink.className = 'px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 hover:text-primary font-bold ml-1';
+            previewLink.title = 'معاينة';
+            const eyeIcon = document.createElement('i');
+            eyeIcon.className = 'fa-regular fa-eye';
+            previewLink.appendChild(eyeIcon);
+            tdActions.appendChild(previewLink);
+
+            const downloadLink = document.createElement('a');
+            downloadLink.href = '/archive/download/' + encodeURIComponent(vid);
+            downloadLink.className = 'px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 hover:text-primary font-bold ml-1';
+            downloadLink.title = 'تنزيل';
+            const dlIcon = document.createElement('i');
+            dlIcon.className = 'fa-solid fa-download';
+            downloadLink.appendChild(dlIcon);
+            tdActions.appendChild(downloadLink);
 
             if (archiveCanManage && !v.is_current) {
-                actionsHtml += '<form method="POST" action="/archive/' + encodeURIComponent(doc.document_id) + '/versions/' + encodeURIComponent(vid) + '/activate" class="inline">'
-                    + '<input type="hidden" name="_token" value="' + archiveCsrfToken + '">'
-                    + '<button type="submit" class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 font-bold cursor-pointer">اعتماد كحالي</button>'
-                    + '</form> ';
+                const actForm = document.createElement('form');
+                actForm.method = 'POST';
+                actForm.action = '/archive/' + encodeURIComponent(docId) + '/versions/' + encodeURIComponent(vid) + '/activate';
+                actForm.className = 'inline ml-1';
+
+                const csrfIn = document.createElement('input');
+                csrfIn.type = 'hidden';
+                csrfIn.name = '_token';
+                csrfIn.value = archiveCsrfToken;
+                actForm.appendChild(csrfIn);
+
+                const actBtn = document.createElement('button');
+                actBtn.type = 'submit';
+                actBtn.className = 'px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 font-bold cursor-pointer';
+                actBtn.textContent = 'اعتماد كحالي';
+                actForm.appendChild(actBtn);
+                tdActions.appendChild(actForm);
             }
 
             if (archiveCanDelete && versions.length > 1) {
-                actionsHtml += '<form method="POST" action="/archive/' + encodeURIComponent(doc.document_id) + '/versions/' + encodeURIComponent(vid) + '" onsubmit="return confirm(\'حذف هذا الإصدار نهائياً؟\')" class="inline">'
-                    + '<input type="hidden" name="_token" value="' + archiveCsrfToken + '">'
-                    + '<input type="hidden" name="_method" value="DELETE">'
-                    + '<button type="submit" class="px-1.5 py-0.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer" title="حذف الإصدار"><i class="fa-solid fa-trash-can"></i></button>'
-                    + '</form>';
+                const delForm = document.createElement('form');
+                delForm.method = 'POST';
+                delForm.action = '/archive/' + encodeURIComponent(docId) + '/versions/' + encodeURIComponent(vid);
+                delForm.className = 'inline';
+                delForm.setAttribute('data-confirm', 'حذف هذا الإصدار نهائياً؟');
+
+                const csrfDel = document.createElement('input');
+                csrfDel.type = 'hidden';
+                csrfDel.name = '_token';
+                csrfDel.value = archiveCsrfToken;
+                delForm.appendChild(csrfDel);
+
+                const methodDel = document.createElement('input');
+                methodDel.type = 'hidden';
+                methodDel.name = '_method';
+                methodDel.value = 'DELETE';
+                delForm.appendChild(methodDel);
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'submit';
+                delBtn.className = 'px-1.5 py-0.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer';
+                delBtn.title = 'حذف الإصدار';
+                const trashIcon = document.createElement('i');
+                trashIcon.className = 'fa-solid fa-trash-can';
+                delBtn.appendChild(trashIcon);
+                delForm.appendChild(delBtn);
+                tdActions.appendChild(delForm);
             }
 
-            tr.innerHTML = ''
-                + '<td class="p-2 text-center font-mono font-bold text-primary">v' + (v.version_number || 1) + '</td>'
-                + '<td class="p-2 font-mono text-slate-700 max-w-[180px] truncate"></td>'
-                + '<td class="p-2 text-center font-mono text-slate-600">' + sizeKb + '</td>'
-                + '<td class="p-2 text-center font-mono text-slate-600">' + uploadedAt + '</td>'
-                + '<td class="p-2 text-center">' + (v.is_current ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">الحالي</span>' : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600">سابق</span>') + '</td>'
-                + '<td class="p-2 text-center whitespace-nowrap">' + actionsHtml + '</td>';
-
-            tr.children[1].textContent = v.original_file_name || '—';
+            tr.appendChild(tdVer);
+            tr.appendChild(tdFile);
+            tr.appendChild(tdSize);
+            tr.appendChild(tdDate);
+            tr.appendChild(tdState);
+            tr.appendChild(tdActions);
             tbody.appendChild(tr);
         });
 

@@ -140,7 +140,7 @@
 
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 let activeApiTag = 'all';
 
 function selectApiTag(tag, btn) {

@@ -171,8 +171,8 @@
     </div>
 </div>
 
-<script>
-const AUDIT_FIELD_LABELS = @json(\App\Support\StaffConstants::FIELD_LABELS_AR, JSON_UNESCAPED_UNICODE);
+<script nonce="{{ $cspNonce ?? '' }}">
+const AUDIT_FIELD_LABELS = @json(\App\Support\StaffConstants::FIELD_LABELS_AR);
 
 function formatAuditVal(v) {
     if (v === null || v === undefined || v === '') return '—';

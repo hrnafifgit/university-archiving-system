@@ -338,7 +338,8 @@
                                                 data-resubmit-url="{{ route('change_requests.resubmit', $req->request_id) }}"
                                                 data-proposed='@json($req->requested_values ?? [])'
                                                 data-notes="{{ $req->notes ?? '' }}"
-                                                onclick="openResubmitModal(this, '{{ addslashes($req->employee->full_name_ar ?? '') }}')"
+                                                data-emp-name="{{ $req->employee->full_name_ar ?? '' }}"
+                                                onclick="openResubmitModal(this)"
                                                 class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 rounded font-bold transition cursor-pointer text-[11px]">
                                             تعديل وإرسال
                                         </button>
@@ -500,13 +501,14 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     function escapeHtml(str) {
         return String(str ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
     }
 
     function openApprovalModal(btn) {
@@ -581,7 +583,10 @@
     }
 
     function openResubmitModal(btn, empName) {
-        document.getElementById('resubmitEmpName').textContent = empName || '';
+        const resolvedEmpName = (typeof empName === 'string' && empName !== '')
+            ? empName
+            : (btn?.getAttribute('data-emp-name') || '');
+        document.getElementById('resubmitEmpName').textContent = resolvedEmpName;
         document.getElementById('resubmitForm').action = btn.getAttribute('data-resubmit-url') || '';
         try {
             const parsed = JSON.parse(btn.getAttribute('data-proposed') || '{}');

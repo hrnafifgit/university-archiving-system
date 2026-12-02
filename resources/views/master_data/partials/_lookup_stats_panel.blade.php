@@ -100,8 +100,8 @@
     </div>
 </div>
 
-<script>
-window._mdLookupStatsMap = @json($lookupStatsMap, JSON_UNESCAPED_UNICODE);
+<script nonce="{{ $cspNonce ?? '' }}">
+window._mdLookupStatsMap = @json($lookupStatsMap);
 window._mdLookupTotalAll = {{ $totalAllLookup }};
 
 function updateLookupStatsPanel(tabKey) {
@@ -132,22 +132,40 @@ function updateLookupStatsPanel(tabKey) {
     }
 
     if (barsEl) {
-        barsEl.innerHTML = '';
+        barsEl.textContent = '';
         const bars = Array.isArray(info.bars) ? info.bars : [];
         const maxVal = Math.max(1, ...bars.map(b => Number(b.value || 0)));
         bars.forEach(b => {
-            const w = Math.round((Number(b.value || 0) / maxVal) * 100);
+            const valNum = Number(b.value || 0);
+            const w = Math.max(0, Math.min(100, Math.round((valNum / maxVal) * 100)));
+
             const row = document.createElement('div');
             row.className = 'text-[10.5px]';
-            row.innerHTML = `
-                <div class="flex items-center justify-between gap-2 text-slate-600 mb-0.5">
-                    <span class="truncate">${b.label}</span>
-                    <span class="font-mono font-bold text-slate-800 shrink-0">${b.value}</span>
-                </div>
-                <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full bg-primary/80 rounded-full" style="width: ${w}%"></div>
-                </div>
-            `;
+
+            const labelRow = document.createElement('div');
+            labelRow.className = 'flex items-center justify-between gap-2 text-slate-600 mb-0.5';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'truncate';
+            nameSpan.textContent = String(b.label ?? '');
+
+            const valSpan = document.createElement('span');
+            valSpan.className = 'font-mono font-bold text-slate-800 shrink-0';
+            valSpan.textContent = String(valNum);
+
+            labelRow.appendChild(nameSpan);
+            labelRow.appendChild(valSpan);
+
+            const track = document.createElement('div');
+            track.className = 'w-full h-1.5 bg-slate-100 rounded-full overflow-hidden';
+
+            const bar = document.createElement('div');
+            bar.className = 'h-full bg-primary/80 rounded-full';
+            bar.style.width = w + '%';
+
+            track.appendChild(bar);
+            row.appendChild(labelRow);
+            row.appendChild(track);
             barsEl.appendChild(row);
         });
     }

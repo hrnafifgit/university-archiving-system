@@ -223,8 +223,8 @@
         </div>
 {{-- تكامل مكتبة Chart.js (محملة مركزياً في layouts.app) وإضافة DataLabels لكافة تقارير المصفوفات (star1 و eh1 إلى eh8) --}}
 @if($reportType === 'matrices')
-    <script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}"></script>
-    <script>
+    <script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         (function() {
             let initAttempts = 0;
 
@@ -268,8 +268,8 @@
                     window.matrixChartInstance = safeCreateChart('chart-matrix-clustered', {
                         type: 'bar',
                         data: {
-                            labels: {!! json_encode($matrixData['chartLabels'] ?? []) !!},
-                            datasets: {!! json_encode($matrixData['chartDatasets'] ?? []) !!}
+                            labels: @json($matrixData['chartLabels'] ?? []),
+                            datasets: @json($matrixData['chartDatasets'] ?? [])
                         },
                         options: {
                             responsive: true,

@@ -250,7 +250,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     function toggleCrFields(val) {
         ['personal', 'employment', 'rank', 'grade', 'contract', 'payroll', 'custom'].forEach(g => {
             const el = document.getElementById('cr-group-' + g);

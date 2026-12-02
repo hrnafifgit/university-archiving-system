@@ -40,7 +40,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     function toggleArchiveUnitNode(btn) {
         if (!btn) return;
         const card = btn.closest('.archive-unit-card');

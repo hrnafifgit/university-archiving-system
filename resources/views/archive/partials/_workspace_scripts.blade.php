@@ -1,4 +1,4 @@
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     if (!window.__archiveWorkspaceBound) {
         window.__archiveWorkspaceBound = true;
         let activeArchiveAbort = null;
@@ -27,8 +27,13 @@
         }
 
         async function executeArchiveScripts(container) {
+            const cspNonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') || '';
             const scripts = Array.from(container.querySelectorAll('script'));
             for (const oldScript of scripts) {
+                const scriptType = (oldScript.type || '').trim().toLowerCase();
+                if (scriptType === 'application/json' || scriptType === 'application/ld+json') {
+                    continue;
+                }
                 if (oldScript.src) {
                     const alreadyLoaded = Array.from(document.scripts).some(
                         s => s !== oldScript && s.src === oldScript.src
@@ -37,6 +42,7 @@
                         await new Promise(function (resolve) {
                             const s = document.createElement('script');
                             s.src = oldScript.src;
+                            if (cspNonce) s.nonce = cspNonce;
                             s.onload = resolve;
                             s.onerror = resolve;
                             document.head.appendChild(s);
@@ -49,6 +55,7 @@
                 const code = oldScript.textContent || '';
                 if (code.trim() !== '') {
                     const s = document.createElement('script');
+                    if (cspNonce) s.nonce = cspNonce;
                     s.textContent = code;
                     document.body.appendChild(s);
                     s.remove();

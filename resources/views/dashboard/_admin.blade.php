@@ -78,9 +78,9 @@
 </div>
 
 @push('scripts')
-<script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}"></script>
-<script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}"></script>
-<script>
+<script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
+<script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
+<script nonce="{{ $cspNonce ?? '' }}">
     (function () {
         let initAttempts = 0;
 
