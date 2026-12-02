@@ -1,14 +1,24 @@
 /**
  * Shared offline client helpers across authentication, workspace, and report layouts.
  */
-window.openModal = window.openModal || function (id) {
+window.openModal = function (id, trigger = null) {
     const el = document.getElementById(id);
-    if (el) el.classList.remove('hidden');
+    if (!el) return;
+    el.classList.remove('hidden');
+    el.dispatchEvent(new CustomEvent('uas:modal-open', {
+        bubbles: true,
+        detail: { id, trigger: trigger ?? null },
+    }));
 };
 
-window.closeModal = window.closeModal || function (id) {
+window.closeModal = function (id, trigger = null) {
     const el = document.getElementById(id);
-    if (el) el.classList.add('hidden');
+    if (!el) return;
+    el.classList.add('hidden');
+    el.dispatchEvent(new CustomEvent('uas:modal-close', {
+        bubbles: true,
+        detail: { id, trigger: trigger ?? null },
+    }));
 };
 
 window.togglePasswordVisibility = window.togglePasswordVisibility || function (inputId = 'password', iconId = 'toggle-icon') {
@@ -36,7 +46,11 @@ if (!window.__uasCoreBound) {
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             document.querySelectorAll('[data-modal-backdrop]:not(.hidden)').forEach(function (modal) {
-                modal.classList.add('hidden');
+                if (modal.id) {
+                    window.closeModal(modal.id);
+                } else {
+                    modal.classList.add('hidden');
+                }
             });
             const alertPanel = document.getElementById('header-alerts-popover');
             if (alertPanel) alertPanel.classList.add('hidden');
@@ -46,7 +60,7 @@ if (!window.__uasCoreBound) {
     document.addEventListener('click', function (e) {
         const backdropId = e.target && e.target.getAttribute ? e.target.getAttribute('data-modal-backdrop') : null;
         if (backdropId) {
-            window.closeModal(backdropId);
+            window.closeModal(backdropId, e.target);
         }
 
         const alertsWrapper = document.getElementById('header-alerts-wrapper');
@@ -56,24 +70,40 @@ if (!window.__uasCoreBound) {
         }
     });
 
-    document.addEventListener('DOMContentLoaded', function () {
-        document.querySelectorAll('input[data-auto-filter]').forEach(function (input) {
-            let timer = null;
-            input.addEventListener('input', function () {
-                clearTimeout(timer);
-                timer = setTimeout(function () {
-                    if (input.value !== input.defaultValue && input.form) {
-                        input.form.submit();
-                    }
-                }, 450);
-            });
-            input.addEventListener('keydown', function (e) {
-                if (e.key === 'Enter') {
-                    clearTimeout(timer);
-                    if (input.form) input.form.submit();
-                }
-            });
-        });
+    const autoFilterTimers = new WeakMap();
+
+    function submitAutoFilterForm(input) {
+        if (!input || !input.form) return;
+        if (typeof input.form.requestSubmit === 'function') {
+            input.form.requestSubmit();
+        } else {
+            input.form.submit();
+        }
+    }
+
+    document.addEventListener('input', function (e) {
+        const input = e.target instanceof Element ? e.target.closest('input[data-auto-filter]') : null;
+        if (!input) return;
+
+        clearTimeout(autoFilterTimers.get(input));
+        const timer = window.setTimeout(function () {
+            if (input.value !== input.defaultValue) {
+                submitAutoFilterForm(input);
+            }
+        }, 450);
+        autoFilterTimers.set(input, timer);
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        const input = e.target instanceof Element ? e.target.closest('input[data-auto-filter]') : null;
+        if (!input) return;
+
+        clearTimeout(autoFilterTimers.get(input));
+        if (input.form) {
+            e.preventDefault();
+            submitAutoFilterForm(input);
+        }
     });
 
     function renderAlertTone(severity) {
@@ -259,6 +289,10 @@ if (!window.__uasCoreBound) {
     }
 
     window.addEventListener('pageshow', function () {
+        document.querySelectorAll('form[data-uas-submitting="1"]').forEach(resetSubmittedFormState);
+    });
+
+    document.addEventListener('uas:page-load', function () {
         document.querySelectorAll('form[data-uas-submitting="1"]').forEach(resetSubmittedFormState);
     });
 
