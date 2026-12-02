@@ -534,7 +534,17 @@ class WorkflowService
                     }
                     if ($changeRequest->request_type === 'accreditation') {
                         Employee::where('employee_id', $changeRequest->employee_id)
-                            ->update(['approval_status' => 'approved']);
+                            ->update([
+                                'approval_status' => 'approved',
+                                'is_active_record' => true,
+                            ]);
+
+                        AppUser::where('employee_id', $changeRequest->employee_id)
+                            ->where('is_active', false)
+                            ->get()
+                            ->each(function (AppUser $linkedUser): void {
+                                $linkedUser->update(['is_active' => true]);
+                            });
                     }
                 } else {
                     // موافقة وسيطة → يتقدم الطلب للمرحلة التالية في التسلسل

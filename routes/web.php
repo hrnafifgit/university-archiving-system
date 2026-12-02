@@ -253,6 +253,8 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/quick-add/job-title', [QuickAddController::class, 'storeJobTitle'])->name('quick.add.jobtitle');
         Route::post('/quick-add/university', [QuickAddController::class, 'storeUniversity'])->name('quick.add.university');
         Route::post('/quick-add/decision-type', [QuickAddController::class, 'storeDecisionType'])->name('quick.add.decisiontype');
+        Route::post('/quick-add/unit-type', [QuickAddController::class, 'storeUnitType'])->name('quick-add.unit-type');
+        Route::post('/quick-add/country', [QuickAddController::class, 'storeCountry'])->name('quick-add.country');
     });
 
 });

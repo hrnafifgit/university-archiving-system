@@ -253,7 +253,7 @@ class OpenApiController extends Controller
                                 'multipart/form-data' => [
                                     'schema' => [
                                         'type' => 'object',
-                                        'required' => ['employee_id', 'decision_type_id', 'decision_number', 'issue_date', 'effective_start_date'],
+                                        'required' => ['employee_id', 'decision_type_id', 'issue_date', 'effective_start_date'],
                                         'properties' => [
                                             'employee_id' => ['type' => 'string', 'format' => 'uuid'],
                                             'decision_type_id' => ['type' => 'string', 'format' => 'uuid'],
@@ -399,9 +399,9 @@ class OpenApiController extends Controller
                                 'application/json' => [
                                     'schema' => [
                                         'type' => 'object',
-                                        'required' => ['action', 'approval_level'],
+                                        'required' => ['action'],
                                         'properties' => [
-                                            'action' => ['type' => 'string', 'enum' => ['approved', 'rejected', 'revision_requested', 'forwarded']],
+                                            'action' => ['type' => 'string', 'enum' => ['approved', 'rejected', 'revision_requested']],
                                             'approval_level' => ['type' => 'string', 'enum' => ['dept', 'faculty', 'university', 'system']],
                                             'notes' => ['type' => 'string'],
                                             'digital_signature' => ['type' => 'string'],

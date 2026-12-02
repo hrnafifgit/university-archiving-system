@@ -33,22 +33,23 @@ class ArchiveComplianceService
     public function analyze(?AppUser $user, array $filters = [], int $perPage = 25, bool $paginate = true): array
     {
         // تحميل كافة الوحدات التنظيمية (بغض النظر عن is_active للوحدات الوسيطة) لضمان تتبع الجذر التنظيمي
-        $units = OrganizationalUnit::get([
-            'organizational_unit_id',
-            'parent_unit_id',
-            'unit_name_ar',
-            'unit_type',
-        ])->keyBy('organizational_unit_id');
+        $units = OrganizationalUnit::with('unitType:unit_type_id,type_code,type_name_ar')
+            ->get([
+                'organizational_unit_id',
+                'parent_unit_id',
+                'unit_name_ar',
+                'unit_type_id',
+            ])->keyBy('organizational_unit_id');
         $childrenMap = ReferenceCacheService::orgChildrenMap();
 
         $baseQuery = Employee::visibleTo($user)
             ->where('is_active_record', true);
 
-        if (!empty($filters['search'])) {
+        if (! empty($filters['search'])) {
             $baseQuery->search((string) $filters['search'], false);
         }
 
-        if (!empty($filters['staff_type'])) {
+        if (! empty($filters['staff_type'])) {
             match ($filters['staff_type']) {
                 'academic' => $baseQuery->whereHas('academicStaff'),
                 'administrative' => $baseQuery->whereHas('administrativeStaff'),
@@ -57,7 +58,7 @@ class ArchiveComplianceService
             };
         }
 
-        if (!empty($filters['unit_id'])) {
+        if (! empty($filters['unit_id'])) {
             $descendantUnitIds = $this->collectDescendantUnitIds((string) $filters['unit_id'], $childrenMap);
             $baseQuery->whereHas('unitAssignments', function ($q) use ($descendantUnitIds) {
                 $q->whereIn('organizational_unit_id', $descendantUnitIds)
@@ -100,7 +101,7 @@ class ArchiveComplianceService
                 ? $unit->unit_name_ar
                 : null;
 
-            if (!isset($unitBuckets[$unitKey])) {
+            if (! isset($unitBuckets[$unitKey])) {
                 $unitBuckets[$unitKey] = [
                     'unit_id' => $unitKey === '_unassigned' ? null : $unitKey,
                     'unit_name' => $unitName,
@@ -163,6 +164,7 @@ class ArchiveComplianceService
 
         $unitBreakdown = array_values(array_map(function (array $bucket): array {
             $count = max(1, $bucket['employees_count']);
+
             return [
                 'unit_id' => $bucket['unit_id'],
                 'unit_name' => $bucket['unit_name'],
@@ -365,20 +367,20 @@ class ArchiveComplianceService
             }
 
             if ($typeCode === 'PERSONAL_ID'
-                || ($appliesTo === 'employee' && $typeCode !== 'PHOTO' && $typeCode !== 'CV' && !empty($doc->is_required_by_default))
+                || ($appliesTo === 'employee' && $typeCode !== 'PHOTO' && $typeCode !== 'CV' && ! empty($doc->is_required_by_default))
                 || str_contains($title, 'هوية')
                 || str_contains($title, 'بطاقة')
                 || str_contains($title, 'جواز')) {
                 $pillars['personal_id'] = $this->upgradeState($pillars['personal_id'], $state);
             }
 
-            if (!empty($doc->qualification_id)
+            if (! empty($doc->qualification_id)
                 || in_array($typeCode, ['BACHELOR_CERT', 'MASTER_CERT', 'DOCTORATE_CERT'], true)
                 || $appliesTo === 'qualification') {
                 $pillars['qualification_doc'] = $this->upgradeState($pillars['qualification_doc'], $state);
             }
 
-            if (!empty($doc->decision_id)
+            if (! empty($doc->decision_id)
                 || in_array($typeCode, ['APPOINTMENT_DECISION', 'PROMOTION_DECISION', 'SCHOLARSHIP_DECISION', 'DECISION_DOC'], true)
                 || $appliesTo === 'decision') {
                 $pillars['decision_doc'] = $this->upgradeState($pillars['decision_doc'], $state);
@@ -395,7 +397,7 @@ class ArchiveComplianceService
                 $presentCount++;
             } elseif ($st === 'paper_only') {
                 $presentCount++;
-                $missingLabels[] = self::PILLARS[$key] . ' (ورقي)';
+                $missingLabels[] = self::PILLARS[$key].' (ورقي)';
             } else {
                 $missingLabels[] = self::PILLARS[$key];
             }
@@ -442,10 +444,10 @@ class ArchiveComplianceService
         $result = [$rootUnitId];
         $queue = [$rootUnitId];
 
-        while (!empty($queue)) {
+        while (! empty($queue)) {
             $curr = array_shift($queue);
             foreach ($childrenMap[$curr] ?? [] as $childId) {
-                if (!in_array($childId, $result, true)) {
+                if (! in_array($childId, $result, true)) {
                     $result[] = $childId;
                     $queue[] = $childId;
                 }
@@ -457,7 +459,7 @@ class ArchiveComplianceService
 
     private function resolveTopLevelUnit(?OrganizationalUnit $unit, Collection $unitsById): ?OrganizationalUnit
     {
-        if (!$unit) {
+        if (! $unit) {
             return null;
         }
 
@@ -466,7 +468,7 @@ class ArchiveComplianceService
 
         while ($cursor && $cursor->parent_unit_id && $depth < 6) {
             $parent = $unitsById->get($cursor->parent_unit_id);
-            if (!$parent || $parent->unit_type === 'university' || $parent->parent_unit_id === null) {
+            if (! $parent || $parent->unit_type === 'university' || $parent->parent_unit_id === null) {
                 break;
             }
             $cursor = $parent;
