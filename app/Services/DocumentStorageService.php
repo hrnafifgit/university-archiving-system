@@ -38,7 +38,7 @@ class DocumentStorageService
 
         $uuid = (string) Str::uuid();
         $ext = strtolower($file->getClientOriginalExtension() ?: 'pdf');
-        $folder = 'archives/'.($employee->employee_number ?? $employee->employee_id);
+        $folder = 'archives/'.self::resolveEmployeeFolderSegment($employee);
         $fileName = $uuid.'.'.$ext;
         $storageKey = $folder.'/'.$fileName;
 
@@ -112,7 +112,7 @@ class DocumentStorageService
 
         $pUuid = (string) Str::uuid();
         $ext = strtolower($photo->getClientOriginalExtension() ?: 'jpg');
-        $pFolder = 'photos/'.($employee->employee_number ?? $employee->employee_id);
+        $pFolder = 'photos/'.self::resolveEmployeeFolderSegment($employee);
         $pFileName = $pUuid.'.'.$ext;
         $pStorageKey = $pFolder.'/'.$pFileName;
 
@@ -225,7 +225,7 @@ class DocumentStorageService
                 DocumentVersion::where('document_id', $document->document_id)->update(['is_current' => false]);
 
                 $nextVersionNum = (DocumentVersion::where('document_id', $document->document_id)->max('version_number') ?? 0) + 1;
-                $folder = 'archives/'.($employee?->employee_number ?? $employee?->employee_id ?? 'general');
+                $folder = 'archives/'.self::resolveEmployeeFolderSegment($employee);
                 $fileName = $uuid.'_v'.$nextVersionNum.'.'.$ext;
                 $storedKey = $folder.'/'.$fileName;
 
@@ -264,7 +264,7 @@ class DocumentStorageService
      */
     public static function resolvePhysicalPath(DocumentVersion $version): ?string
     {
-        if (empty($version->storage_key)) {
+        if (empty($version->storage_key) || ! self::isSafeRelativeStorageKey((string) $version->storage_key)) {
             return null;
         }
 
@@ -286,7 +286,7 @@ class DocumentStorageService
      */
     public static function deletePhysicalFileIfUnreferenced(?string $storageKey, ?string $exceptVersionId = null): void
     {
-        if (empty($storageKey)) {
+        if (empty($storageKey) || ! self::isSafeRelativeStorageKey($storageKey)) {
             return;
         }
 
@@ -431,5 +431,40 @@ class DocumentStorageService
         }
 
         return $sha256;
+    }
+
+    /**
+     * استخراج اسم مجلد آمن وخالٍ من مسارات التنقل لموظف محدد.
+     */
+    private static function resolveEmployeeFolderSegment(?Employee $employee): string
+    {
+        if ($employee === null) {
+            return 'general';
+        }
+
+        $empNum = trim((string) ($employee->employee_number ?? ''));
+        if ($empNum !== '' && preg_match('/^[A-Za-z0-9_-]+$/', $empNum)) {
+            return $empNum;
+        }
+
+        $empId = trim((string) ($employee->employee_id ?? ''));
+        if ($empId !== '' && Str::isUuid($empId)) {
+            return $empId;
+        }
+
+        return 'general';
+    }
+
+    private static function isSafeRelativeStorageKey(string $storageKey): bool
+    {
+        if ($storageKey === '' || str_contains($storageKey, "\0") || str_contains($storageKey, '\\')) {
+            return false;
+        }
+
+        if (str_starts_with($storageKey, '/') || str_contains($storageKey, '..')) {
+            return false;
+        }
+
+        return true;
     }
 }

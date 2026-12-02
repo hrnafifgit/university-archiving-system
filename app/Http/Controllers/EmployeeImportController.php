@@ -62,16 +62,21 @@ class EmployeeImportController extends Controller
     public function preview(Request $request)
     {
         $request->validate([
-            'excel_file' => ['required', 'file', 'mimes:xlsx,xlsm,csv,txt', 'max:10240', new ValidFileSignature(['xlsx', 'xlsm', 'csv', 'txt'])],
+            'excel_file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:10240', new ValidFileSignature(['xlsx', 'csv', 'txt'])],
             'mode' => 'required|in:skip_existing,update_existing',
             'default_staff_type' => 'nullable|in:,academic,administrative,dual,hourly',
         ], [
-            'excel_file.required' => 'يرجى اختيار ملف Excel (.xlsx / .xlsm) أو CSV للاستيراد.',
-            'excel_file.mimes' => 'صيغة الملف غير مدعومة، الصيغ المقبولة: .xlsx أو .xlsm أو .csv.',
+            'excel_file.required' => 'يرجى اختيار ملف Excel (.xlsx) أو CSV للاستيراد.',
+            'excel_file.mimes' => 'صيغة الملف غير مدعومة، الصيغ المقبولة: .xlsx أو .csv (ملفات .xlsm غير مسموح بها).',
         ]);
 
         $file = $request->file('excel_file');
         $ext = strtolower($file->getClientOriginalExtension() ?: 'xlsx');
+        if ($ext === 'xlsm') {
+            return back()->withErrors([
+                'excel_file' => 'ملفات Excel التي تحتوي على وحدات ماكرو (.xlsm) غير مسموح باستيرادها لأسباب أمنية.',
+            ]);
+        }
 
         $defaultLabel = match ((string) $request->input('default_staff_type')) {
             'academic' => 'أكاديمي',

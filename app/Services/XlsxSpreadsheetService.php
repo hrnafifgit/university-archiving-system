@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use ZipArchive;
 
 /**
- * محرك توليد وقراءة ملفات Excel (.xlsx / .xlsm) و CSV باللغة العربية (RTL) دون تبعيات خارجية.
+ * محرك توليد وقراءة ملفات Excel (.xlsx) و CSV باللغة العربية (RTL) دون تبعيات خارجية.
  */
 class XlsxSpreadsheetService
 {
@@ -18,6 +18,10 @@ class XlsxSpreadsheetService
     private const MAX_TOTAL_XML_BYTES = 31457280; // 30 MB
 
     private const MAX_WORKBOOK_ROWS = 50000;
+
+    private const MAX_WORKBOOK_COLUMNS = 256;
+
+    private const MAX_COLUMN_LETTERS = 3;
 
     /**
      * تصدير جدول بيانات كملف CSV بترميز UTF-8 BOM مع منع حقن المعادلات.
@@ -174,13 +178,17 @@ class XlsxSpreadsheetService
     }
 
     /**
-     * قراءة ملف جدول بيانات (.xlsx أو .xlsm أو .csv) وإرجاع الترويسات والصفوف.
+     * قراءة ملف جدول بيانات (.xlsx أو .csv) وإرجاع الترويسات والصفوف.
      *
      * @return array{headers: array<int, string>, rows: array<int, array<int, string>>}
      */
     public function parseSpreadsheet(string $filePath, string $extension): array
     {
         $ext = strtolower($extension);
+        if ($ext === 'xlsm') {
+            throw new \RuntimeException('ملفات Excel التي تحتوي على وحدات ماكرو (.xlsm) غير مسموح باستيرادها لأسباب أمنية.');
+        }
+
         if ($ext === 'csv' || $ext === 'txt') {
             return $this->parseCsv($filePath);
         }
@@ -229,57 +237,119 @@ class XlsxSpreadsheetService
             throw new \RuntimeException('حجم ملف بيانات Excel غير مضغوط يتجاوز الحد المسموح به للأمان.');
         }
 
-        $runningTotalBytes += $uncompressedSize;
+        if (($runningTotalBytes + $uncompressedSize) > self::MAX_TOTAL_XML_BYTES) {
+            throw new \RuntimeException('إجمالي حجم بيانات Excel بعد فك الضغط يتجاوز الحد الأمني المسموح.');
+        }
+
+        $stream = $zip->getStream($entryName);
+        if ($stream === false) {
+            return null;
+        }
+
+        try {
+            $content = stream_get_contents($stream, self::MAX_XML_ENTRY_BYTES + 1);
+        } finally {
+            fclose($stream);
+        }
+
+        if ($content === false) {
+            return null;
+        }
+
+        $actualBytes = strlen($content);
+        if ($actualBytes > self::MAX_XML_ENTRY_BYTES) {
+            throw new \RuntimeException('حجم ملف بيانات Excel غير مضغوط يتجاوز الحد المسموح به للأمان.');
+        }
+
+        $runningTotalBytes += $actualBytes;
         if ($runningTotalBytes > self::MAX_TOTAL_XML_BYTES) {
             throw new \RuntimeException('إجمالي حجم بيانات Excel بعد فك الضغط يتجاوز الحد الأمني المسموح.');
         }
 
-        $content = $zip->getFromName($entryName);
-
-        return $content === false ? null : $content;
+        return $content;
     }
 
+    private function loadSafeXml(string $xmlContent, bool $throwOnParseFailure = false): ?\SimpleXMLElement
+    {
+        if (preg_match('/<!(?:DOCTYPE|ENTITY)\b/i', $xmlContent)) {
+            throw new \RuntimeException('تم رفض ملف Excel لاحتوائه على تعريفات XML غير آمنة (DOCTYPE/ENTITY).');
+        }
+
+        $previousErrors = libxml_use_internal_errors(true);
+
+        try {
+            $xml = simplexml_load_string(
+                $xmlContent,
+                'SimpleXMLElement',
+                LIBXML_NONET | LIBXML_NOCDATA | LIBXML_COMPACT
+            );
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previousErrors);
+        }
+
+        if ($xml === false) {
+            if ($throwOnParseFailure) {
+                throw new \RuntimeException('تعذر قراءة بنية XML لورقة العمل داخل الملف.');
+            }
+
+            return null;
+        }
+
+        return $xml;
+    }
+
+    /**
+     * @return array{headers: array<int, string>, rows: array<int, array<int, string>>}
+     */
     private function parseOpenXmlWorkbook(string $filePath): array
     {
         $zip = new ZipArchive;
         if ($zip->open($filePath) !== true) {
-            throw new \RuntimeException('تعذر فتح ملف Excel؛ تأكد أن الملف بصيغة .xlsx أو .xlsm أو .csv صالحة.');
+            throw new \RuntimeException('تعذر فتح ملف Excel؛ تأكد أن الملف بصيغة .xlsx أو .csv صالحة.');
         }
 
-        $totalXmlBytes = 0;
-        $sharedStrings = [];
-        $ssContent = $this->readSafeZipXmlEntry($zip, 'xl/sharedStrings.xml', $totalXmlBytes);
-        if ($ssContent !== null) {
-            $ssXml = @simplexml_load_string($ssContent, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
-            if ($ssXml) {
-                foreach ($ssXml->si as $si) {
-                    if (isset($si->t)) {
-                        $sharedStrings[] = trim((string) $si->t);
-                    } else {
-                        $buf = '';
-                        foreach ($si->r as $run) {
-                            $buf .= (string) ($run->t ?? '');
+        try {
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryName = (string) ($zip->getNameIndex($i) ?: '');
+                if (str_contains(strtolower($entryName), 'vbaproject.bin')) {
+                    throw new \RuntimeException('ملفات Excel التي تحتوي على وحدات ماكرو غير مسموح باستيرادها لأسباب أمنية.');
+                }
+            }
+
+            $totalXmlBytes = 0;
+            $sharedStrings = [];
+            $ssContent = $this->readSafeZipXmlEntry($zip, 'xl/sharedStrings.xml', $totalXmlBytes);
+            if ($ssContent !== null) {
+                $ssXml = $this->loadSafeXml($ssContent);
+                if ($ssXml) {
+                    foreach ($ssXml->si as $si) {
+                        if (isset($si->t)) {
+                            $sharedStrings[] = trim((string) $si->t);
+                        } else {
+                            $buf = '';
+                            foreach ($si->r as $run) {
+                                $buf .= (string) ($run->t ?? '');
+                            }
+                            $sharedStrings[] = trim($buf);
                         }
-                        $sharedStrings[] = trim($buf);
                     }
                 }
             }
-        }
 
-        $stylesContent = $this->readSafeZipXmlEntry($zip, 'xl/styles.xml', $totalXmlBytes) ?? '';
-        $dateStyleIds = $this->extractDateStyleIndexes($stylesContent);
-        $sheetEntry = $this->resolveFirstWorksheetEntry($zip);
-        $sheetContent = $this->readSafeZipXmlEntry($zip, $sheetEntry, $totalXmlBytes);
-        $zip->close();
+            $stylesContent = $this->readSafeZipXmlEntry($zip, 'xl/styles.xml', $totalXmlBytes) ?? '';
+            $dateStyleIds = $this->extractDateStyleIndexes($stylesContent);
+            $sheetEntry = $this->resolveFirstWorksheetEntry($zip, $totalXmlBytes);
+            $sheetContent = $this->readSafeZipXmlEntry($zip, $sheetEntry, $totalXmlBytes);
+        } finally {
+            $zip->close();
+        }
 
         if ($sheetContent === null) {
             throw new \RuntimeException('تعذر العثور على ورقة البيانات الأولى داخل ملف Excel.');
         }
 
-        $xml = @simplexml_load_string($sheetContent, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
-        if (! $xml) {
-            throw new \RuntimeException('تعذر قراءة بنية XML لورقة العمل داخل الملف.');
-        }
+        $xml = $this->loadSafeXml($sheetContent, true);
 
         $parsedRows = [];
         $maxCols = 0;
@@ -352,14 +422,14 @@ class XlsxSpreadsheetService
         ];
     }
 
-    private function resolveFirstWorksheetEntry(ZipArchive $zip): string
+    private function resolveFirstWorksheetEntry(ZipArchive $zip, int &$runningTotalBytes): string
     {
-        $workbookXml = $zip->getFromName('xl/workbook.xml');
-        $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
+        $workbookXml = $this->readSafeZipXmlEntry($zip, 'xl/workbook.xml', $runningTotalBytes);
+        $relsXml = $this->readSafeZipXmlEntry($zip, 'xl/_rels/workbook.xml.rels', $runningTotalBytes);
 
-        if ($workbookXml !== false && $relsXml !== false) {
-            $wb = @simplexml_load_string($workbookXml);
-            $rels = @simplexml_load_string($relsXml);
+        if ($workbookXml !== null && $relsXml !== null) {
+            $wb = $this->loadSafeXml($workbookXml);
+            $rels = $this->loadSafeXml($relsXml);
             if ($wb && $rels) {
                 $relMap = [];
                 foreach ($rels->Relationship as $rel) {
@@ -371,11 +441,12 @@ class XlsxSpreadsheetService
                     $attrs = $sheet->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships');
                     $rid = (string) ($attrs['id'] ?? '');
                     if ($rid !== '' && isset($relMap[$rid])) {
-                        $target = ltrim($relMap[$rid], '/');
+                        $rawTarget = str_replace('\\', '/', $relMap[$rid]);
+                        $target = ltrim($rawTarget, '/');
                         if (! str_starts_with($target, 'xl/')) {
                             $target = 'xl/'.$target;
                         }
-                        if ($zip->locateName($target) !== false) {
+                        if (! str_contains($target, '..') && $zip->locateName($target) !== false) {
                             return $target;
                         }
                     }
@@ -396,7 +467,7 @@ class XlsxSpreadsheetService
             return [];
         }
 
-        $xml = @simplexml_load_string($stylesContent);
+        $xml = $this->loadSafeXml($stylesContent);
         if (! $xml) {
             return [];
         }
@@ -446,13 +517,22 @@ class XlsxSpreadsheetService
         }
 
         $letters = strtoupper($m[1]);
-        $index = 0;
         $len = strlen($letters);
+        if ($len > self::MAX_COLUMN_LETTERS) {
+            throw new \RuntimeException('مرجع العمود في ملف Excel يتجاوز الحد الأقصى المسموح به (256 عموداً).');
+        }
+
+        $index = 0;
         for ($i = 0; $i < $len; $i++) {
             $index = ($index * 26) + (ord($letters[$i]) - 64);
         }
 
-        return max(0, $index - 1);
+        $colIndex = max(0, $index - 1);
+        if ($colIndex >= self::MAX_WORKBOOK_COLUMNS) {
+            throw new \RuntimeException('عدد أعمدة ملف Excel يتجاوز الحد الأقصى المسموح به (256 عموداً).');
+        }
+
+        return $colIndex;
     }
 
     private function indexToColumnLetters(int $index): string

@@ -30,6 +30,9 @@ class EncryptionAtRestService
         return self::STRING_PREFIX.base64_encode(self::encryptBytes($value, $context));
     }
 
+    /**
+     * فك تشفير نصي مع الإبقاء على تمرير القيم النصية غير المرمّزة ببادئة enc:v1: لأغراض التوافق مع البيانات التاريخية.
+     */
     public static function decryptString(?string $value, string $context = 'pii'): ?string
     {
         if ($value === null || $value === '' || ! str_starts_with($value, self::STRING_PREFIX)) {
@@ -115,6 +118,9 @@ class EncryptionAtRestService
         return self::MAGIC_HEADER.$nonce.$ciphertext;
     }
 
+    /**
+     * فك تشفير بايتات ملف مشفر؛ تُمرّر الملفات غير المسبوقة بترويسة UASENC1 حفاظاً على التوافق مع الملفات المبدئية غير المشفرة.
+     */
     public static function decryptBytes(string $blob, string $context = 'document'): string
     {
         if (! self::isEncryptedBlob($blob)) {
@@ -239,11 +245,19 @@ class EncryptionAtRestService
 
     private static function deriveKeyForSecret(string $rawKey, string $context): string
     {
-        if (str_starts_with($rawKey, 'base64:')) {
-            $decoded = base64_decode(substr($rawKey, 7), true);
-            if ($decoded !== false && $decoded !== '') {
-                $rawKey = $decoded;
+        $trimmed = trim($rawKey);
+        if ($trimmed === '') {
+            throw new \RuntimeException('مفتاح التشفير الرئيسي للتطبيق (APP_KEY) غير مضبوط أو فارغ.');
+        }
+
+        if (str_starts_with($trimmed, 'base64:')) {
+            $decoded = base64_decode(substr($trimmed, 7), true);
+            if ($decoded === false || $decoded === '') {
+                throw new \RuntimeException('مفتاح التشفير الرئيسي للتطبيق (APP_KEY) بصيغة base64 غير صالحة.');
             }
+            $rawKey = $decoded;
+        } else {
+            $rawKey = $trimmed;
         }
 
         return hash_hkdf('sha256', $rawKey, SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES, 'uas-at-rest-v1:'.$context);
@@ -254,7 +268,12 @@ class EncryptionAtRestService
      */
     private static function allCandidateSecrets(): array
     {
-        $secrets = [(string) config('app.key')];
+        $primaryKey = trim((string) config('app.key'));
+        if ($primaryKey === '') {
+            throw new \RuntimeException('مفتاح التشفير الرئيسي للتطبيق (APP_KEY) غير مضبوط أو فارغ.');
+        }
+
+        $secrets = [$primaryKey];
         foreach ((array) config('app.previous_keys', []) as $prev) {
             $prevStr = trim((string) $prev);
             if ($prevStr !== '') {
@@ -262,6 +281,6 @@ class EncryptionAtRestService
             }
         }
 
-        return array_values(array_unique(array_filter($secrets, fn ($s) => $s !== '')));
+        return array_values(array_unique($secrets));
     }
 }

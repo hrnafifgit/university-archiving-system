@@ -17,6 +17,8 @@ class BackupIntegrityService
 {
     public const BACKUP_FILENAME_REGEX = '/^uas_backup_[0-9]{8}_[0-9]{6}(?:_[a-zA-Z0-9]+)?\.zip$/';
 
+    private const SNAPSHOT_EXCLUDED_TABLES = ['sessions', 'cache', 'cache_locks'];
+
     /**
      * إنشاء نسخة احتياطية كاملة في مجلد storage/app/private/backups وحساب SHA-256 لها.
      *
@@ -200,24 +202,35 @@ class BackupIntegrityService
     }
 
     /**
-     * التحقق من سلامة النسخة الاحتياطية (تطابق بصمة SHA-256 وفحص ZIP الداخلي).
+     * التحقق من سلامة النسخة الاحتياطية (تطابق بصمة SHA-256 و HMAC وفحص ZIP الداخلي).
      *
-     * @return array{valid: bool, filename: string, checksum_match: bool, zip_intact: bool, actual_sha256: string, expected_sha256: ?string}
+     * @return array{valid: bool, filename: string, checksum_match: bool, hmac_match: bool, zip_intact: bool, actual_sha256: string, expected_sha256: ?string}
      */
     public function verifyBackupChecksum(string $filename): array
     {
         $path = $this->resolveSafeBackupPath($filename);
         $metaPath = $path.'.meta.json';
-        $meta = file_exists($metaPath) ? json_decode(file_get_contents($metaPath) ?: '{}', true) : [];
+        $metaValid = is_file($metaPath) && is_readable($metaPath);
+        $meta = $metaValid ? json_decode(file_get_contents($metaPath) ?: '', true) : null;
+        if (! is_array($meta)) {
+            $meta = [];
+            $metaValid = false;
+        }
 
         $actualSha = hash_file('sha256', $path);
-        $expectedSha = $meta['sha256'] ?? null;
-        $checksumMatch = $expectedSha ? hash_equals($expectedSha, $actualSha) : true;
+        $expectedSha = ($metaValid && is_string($meta['sha256'] ?? null) && $meta['sha256'] !== '')
+            ? $meta['sha256']
+            : null;
+        $checksumMatch = $expectedSha !== null
+            ? hash_equals(strtolower($expectedSha), strtolower($actualSha))
+            : false;
 
-        $expectedHmac = $meta['hmac_sha256'] ?? null;
-        $hmacMatch = $expectedHmac
-            ? hash_equals($expectedHmac, EncryptionAtRestService::computeFileHmac($path, 'backup'))
-            : true;
+        $expectedHmac = ($metaValid && is_string($meta['hmac_sha256'] ?? null) && $meta['hmac_sha256'] !== '')
+            ? $meta['hmac_sha256']
+            : null;
+        $hmacMatch = $expectedHmac !== null
+            ? hash_equals(strtolower($expectedHmac), strtolower(EncryptionAtRestService::computeFileHmac($path, 'backup')))
+            : false;
 
         $zipPathToCheck = $path;
         $tempDecrypted = null;
@@ -249,6 +262,7 @@ class BackupIntegrityService
             'filename' => basename($path),
             'valid' => $valid,
             'checksum_match' => $checksumMatch,
+            'hmac_match' => $hmacMatch,
             'zip_intact' => $zipIntact,
         ]);
 
@@ -256,6 +270,7 @@ class BackupIntegrityService
             'valid' => $valid,
             'filename' => basename($path),
             'checksum_match' => $checksumMatch,
+            'hmac_match' => $hmacMatch,
             'zip_intact' => $zipIntact,
             'actual_sha256' => $actualSha,
             'expected_sha256' => $expectedSha,
@@ -419,57 +434,116 @@ class BackupIntegrityService
             $conn = config('database.connections.pgsql', []);
 
             $databaseUrl = config('database.connections.pgsql.url');
-            $env = [];
+            $host = (string) ($conn['host'] ?? '127.0.0.1');
+            $port = (string) ($conn['port'] ?? '5432');
+            $db = (string) ($conn['database'] ?? 'postgres');
+            $user = (string) ($conn['username'] ?? 'postgres');
+            $pass = (string) ($conn['password'] ?? '');
+            $extraEnv = [];
 
-            if (! empty($databaseUrl)) {
-                $args = [$pgDumpBin, '--no-owner', '--no-privileges', '-f', $sqlPath, $databaseUrl];
-            } else {
-                $host = $conn['host'] ?? '127.0.0.1';
-                $port = (string) ($conn['port'] ?? '5432');
-                $db = $conn['database'] ?? 'postgres';
-                $user = $conn['username'] ?? 'postgres';
-                $pass = (string) ($conn['password'] ?? '');
-
-                $env['PGPASSWORD'] = $pass;
-                $args = [
-                    $pgDumpBin,
-                    '-h', $host,
-                    '-p', $port,
-                    '-U', $user,
-                    '--no-owner',
-                    '--no-privileges',
-                    '-f', $sqlPath,
-                    $db,
-                ];
+            if (! empty($databaseUrl) && is_string($databaseUrl)) {
+                $parsed = parse_url($databaseUrl);
+                if (is_array($parsed)) {
+                    if (! empty($parsed['host'])) {
+                        $host = (string) $parsed['host'];
+                    }
+                    if (! empty($parsed['port'])) {
+                        $port = (string) $parsed['port'];
+                    }
+                    if (isset($parsed['user']) && $parsed['user'] !== '') {
+                        $user = rawurldecode((string) $parsed['user']);
+                    }
+                    if (isset($parsed['pass'])) {
+                        $pass = rawurldecode((string) $parsed['pass']);
+                    }
+                    if (! empty($parsed['path']) && $parsed['path'] !== '/') {
+                        $db = rawurldecode(ltrim((string) $parsed['path'], '/'));
+                    }
+                    if (! empty($parsed['query'])) {
+                        $queryParams = [];
+                        parse_str((string) $parsed['query'], $queryParams);
+                        if (! empty($queryParams['sslmode']) && is_string($queryParams['sslmode'])) {
+                            $extraEnv['PGSSLMODE'] = $queryParams['sslmode'];
+                        }
+                    }
+                }
             }
 
-            $process = new Process($args, base_path(), $env, null, 120);
-            $process->run();
+            $extraEnv['PGPASSWORD'] = $pass;
+            $env = $this->buildProcessEnvironment($extraEnv);
+            $args = [
+                $pgDumpBin,
+                '-h', $host,
+                '-p', $port,
+                '-U', $user,
+                '--no-owner',
+                '--no-privileges',
+                '-f', $sqlPath,
+                $db,
+            ];
 
-            if ($process->isSuccessful() && file_exists($sqlPath) && filesize($sqlPath) > 0) {
-                return [
-                    'path' => $sqlPath,
-                    'entry' => 'database_backup.sql',
-                    'method' => 'pg_dump_sql',
-                ];
+            try {
+                $process = new Process($args, base_path(), $env, null, 120);
+                $process->run();
+
+                if ($process->isSuccessful() && file_exists($sqlPath) && filesize($sqlPath) > 0) {
+                    return [
+                        'path' => $sqlPath,
+                        'entry' => 'database_backup.sql',
+                        'method' => 'pg_dump_sql',
+                    ];
+                }
+            } catch (\Throwable) {
+                // التراجع الآمن للقطة JSON إذا تعذر تشغيل pg_dump على بيئة الخادم
             }
         }
 
-        // مسار بديل موثوق: لقطة JSON لجميع الجداول النظامية إذا لم يتوفر pg_dump
+        // مسار بديل موثوق: لقطة JSON متدفقة للجداول النظامية (دون جداول الجلسات والكاش) إذا لم يتوفر pg_dump
         $jsonPath = $tmpDir.DIRECTORY_SEPARATOR.'database_snapshot.json';
         $tables = Schema::getTableListing();
-        $dump = [
-            'exported_at' => now()->toIso8601String(),
-            'driver' => $driver,
-            'tables' => [],
-        ];
 
-        foreach ($tables as $table) {
-            $cleanTable = str_contains($table, '.') ? substr($table, strpos($table, '.') + 1) : $table;
-            $dump['tables'][$cleanTable] = DB::table($cleanTable)->get()->map(fn ($r) => (array) $r)->all();
+        $fh = fopen($jsonPath, 'wb');
+        if ($fh === false) {
+            throw new \RuntimeException('تعذر إنشاء ملف لقطة قاعدة البيانات المؤقت.');
         }
 
-        file_put_contents($jsonPath, json_encode($dump, JSON_UNESCAPED_UNICODE));
+        try {
+            $headerJson = json_encode([
+                'exported_at' => now()->toIso8601String(),
+                'driver' => $driver,
+            ], JSON_UNESCAPED_UNICODE);
+            fwrite($fh, substr((string) $headerJson, 0, -1).',"tables":{');
+
+            $firstTable = true;
+            foreach ($tables as $table) {
+                $cleanTable = str_contains($table, '.') ? substr($table, strpos($table, '.') + 1) : $table;
+                if (in_array(strtolower($cleanTable), self::SNAPSHOT_EXCLUDED_TABLES, true)) {
+                    continue;
+                }
+
+                if (! $firstTable) {
+                    fwrite($fh, ',');
+                }
+                $firstTable = false;
+
+                fwrite($fh, (string) json_encode($cleanTable, JSON_UNESCAPED_UNICODE).':[');
+
+                $firstRow = true;
+                foreach (DB::table($cleanTable)->cursor() as $row) {
+                    if (! $firstRow) {
+                        fwrite($fh, ',');
+                    }
+                    $firstRow = false;
+                    fwrite($fh, (string) json_encode((array) $row, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+                }
+
+                fwrite($fh, ']');
+            }
+
+            fwrite($fh, '}}');
+        } finally {
+            fclose($fh);
+        }
 
         return [
             'path' => $jsonPath,
@@ -495,6 +569,8 @@ class BackupIntegrityService
             $candidates[] = $winPath;
         }
 
+        $processEnv = $this->buildProcessEnvironment();
+
         foreach ($candidates as $bin) {
             if (str_contains($bin, DIRECTORY_SEPARATOR) || str_contains($bin, '/')) {
                 if (file_exists($bin)) {
@@ -504,10 +580,89 @@ class BackupIntegrityService
                 continue;
             }
 
-            $check = new Process([PHP_OS_FAMILY === 'Windows' ? 'where' : 'which', $bin]);
-            $check->run();
-            if ($check->isSuccessful()) {
-                return trim(strtok($check->getOutput(), "\r\n"));
+            $pathBin = $this->findExecutableInPath($bin, $processEnv);
+            if ($pathBin !== null) {
+                return $pathBin;
+            }
+
+            try {
+                $check = new Process([PHP_OS_FAMILY === 'Windows' ? 'where' : 'which', $bin], base_path(), $processEnv);
+                $check->run();
+                if ($check->isSuccessful()) {
+                    $resolved = trim((string) strtok($check->getOutput(), "\r\n"));
+                    if ($resolved !== '') {
+                        return $resolved;
+                    }
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * تهيئة متغيرات البيئة اللازمة لتشغيل العمليات الفرعية (خاصة على Windows).
+     *
+     * @param  array<string, string>  $extra
+     * @return array<string, string>
+     */
+    private function buildProcessEnvironment(array $extra = []): array
+    {
+        $env = [];
+        foreach (['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'USERPROFILE', 'HOME', 'PATHEXT', 'ComSpec'] as $key) {
+            $val = $_SERVER[$key] ?? $_ENV[$key] ?? getenv($key);
+            if (is_string($val) && $val !== '') {
+                $env[$key] = $val;
+            }
+        }
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $fallbackTmp = storage_path('app/private/tmp');
+            if (! is_dir($fallbackTmp)) {
+                @mkdir($fallbackTmp, 0775, true);
+            }
+            $currentTemp = $env['TEMP'] ?? ($env['TMP'] ?? '');
+            if ($currentTemp === '' || stripos($currentTemp, 'WINDOWS') !== false || ! is_writable($currentTemp)) {
+                $env['TEMP'] = $fallbackTmp;
+                $env['TMP'] = $fallbackTmp;
+            }
+            if (empty($env['SystemRoot']) && empty($env['SYSTEMROOT'])) {
+                $env['SystemRoot'] = 'C:\\Windows';
+            }
+            if (! isset($env['PATH']) && isset($env['Path'])) {
+                $env['PATH'] = $env['Path'];
+            }
+        }
+
+        return array_merge($env, $extra);
+    }
+
+    /**
+     * @param  array<string, string>  $env
+     */
+    private function findExecutableInPath(string $binary, array $env): ?string
+    {
+        $pathVar = $env['PATH'] ?? ($env['Path'] ?? '');
+        if ($pathVar === '') {
+            return null;
+        }
+
+        $names = PHP_OS_FAMILY === 'Windows' && ! str_ends_with(strtolower($binary), '.exe')
+            ? [$binary.'.exe', $binary]
+            : [$binary];
+
+        foreach (explode(PATH_SEPARATOR, $pathVar) as $dir) {
+            $cleanDir = rtrim(trim($dir, " \t\n\r\0\x0B\""), '\\/');
+            if ($cleanDir === '') {
+                continue;
+            }
+            foreach ($names as $name) {
+                $candidate = $cleanDir.DIRECTORY_SEPARATOR.$name;
+                if (is_file($candidate)) {
+                    return $candidate;
+                }
             }
         }
 
