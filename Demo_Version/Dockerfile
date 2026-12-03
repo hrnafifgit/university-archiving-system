@@ -1,5 +1,5 @@
-# Stage 1: PHP 8.3 FPM runtime & Composer production dependencies
-FROM php:8.3-fpm-alpine AS php_base
+# Stage 1: PHP 8.4 FPM runtime & Composer production dependencies
+FROM php:8.4-fpm-alpine AS php_base
 
 RUN apk add --no-cache \
     nginx \
