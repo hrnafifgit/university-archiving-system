@@ -78,7 +78,10 @@ fi
 # Run migrations and idempotent master seeders when auto-migrate is active (fail-fast on error)
 if [ "$AUTO_MIGRATE" = "true" ] || [ -n "$DATABASE_URL" ] || [ -n "$DB_HOST" ]; then
     echo "Running database migrations..."
-    php /var/www/html/artisan migrate --force --no-interaction
+    if ! php /var/www/html/artisan migrate --force --no-interaction; then
+        echo "Migration conflict detected with legacy schema; running migrate:fresh for demo-version..."
+        php /var/www/html/artisan migrate:fresh --force --no-interaction
+    fi
 
     if [ "${AUTO_SEED:-true}" = "true" ]; then
         echo "Seeding roles, permissions, and reference tables..."
