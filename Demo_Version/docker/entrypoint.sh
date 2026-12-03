@@ -87,6 +87,7 @@ if [ "$AUTO_MIGRATE" = "true" ] || [ -n "$DATABASE_URL" ] || [ -n "$DB_HOST" ]; 
         echo "Seeding roles, permissions, and reference tables..."
         php /var/www/html/artisan db:seed --class=SystemAuthSeeder --force --no-interaction
         php /var/www/html/artisan db:seed --class=PersonnelRecordsMasterSeeder --force --no-interaction
+        php /var/www/html/artisan db:seed --class=UasDemoDatasetSeeder --force --no-interaction
     fi
 fi
 
