@@ -24,14 +24,13 @@ class Document extends Model
     protected $fillable = [
         'employee_id',
         'document_type_id',
+        'qualification_id',
+        'decision_id',
+        'contract_id',
         'document_title',
-        'document_number',
+        'auto_link_number',
         'document_date',
-        'issuing_authority',
-        'description',
         'is_confidential',
-        'retention_until',
-        'uploaded_by_user_id',
     ];
 
     protected $casts = [
@@ -49,6 +48,21 @@ class Document extends Model
         return $this->belongsTo(DocumentType::class, 'document_type_id', 'document_type_id');
     }
 
+    public function qualification(): BelongsTo
+    {
+        return $this->belongsTo(EmployeeQualification::class, 'qualification_id', 'qualification_id');
+    }
+
+    public function decision(): BelongsTo
+    {
+        return $this->belongsTo(EmployeeDecision::class, 'decision_id', 'decision_id');
+    }
+
+    public function contract(): BelongsTo
+    {
+        return $this->belongsTo(ContractorContract::class, 'contract_id', 'contract_id');
+    }
+
     public function versions(): HasMany
     {
         return $this->hasMany(DocumentVersion::class, 'document_id', 'document_id')->orderBy('version_number', 'desc');
@@ -59,18 +73,16 @@ class Document extends Model
         return $this->hasOne(DocumentVersion::class, 'document_id', 'document_id')->where('is_current', true);
     }
 
-    public function decisions(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, ?AppUser $user): \Illuminate\Database\Eloquent\Builder
     {
-        return $this->belongsToMany(EmployeeDecision::class, 'decision_documents', 'document_id', 'decision_id');
-    }
+        if (!$user) {
+            return $query->whereRaw('1 = 0');
+        }
 
-    public function qualifications(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
-    {
-        return $this->belongsToMany(EmployeeQualification::class, 'qualification_documents', 'document_id', 'qualification_id');
-    }
+        if ($user->hasGlobalUnrestrictedAccess()) {
+            return $query;
+        }
 
-    public function employmentRecords(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
-    {
-        return $this->belongsToMany(EmploymentRecord::class, 'employment_documents', 'document_id', 'employment_record_id');
+        return $query->whereHas('employee', fn ($q) => $q->visibleTo($user));
     }
 }

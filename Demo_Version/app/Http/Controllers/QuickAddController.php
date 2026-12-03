@@ -2,294 +2,183 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AcademicRank;
-use App\Models\DecisionType;
-use App\Models\DocumentType;
-use App\Models\EmployeeCategory;
-use App\Models\EmploymentStatus;
-use App\Models\JobGrade;
-use App\Models\OrganizationalUnit;
-use App\Models\QualificationLevel;
-use App\Services\AuditLogService;
+use App\Services\ReferenceLookupService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 
 class QuickAddController extends Controller
 {
-    /**
-     * إضافة سريعة لوحدة تنظيمية (كلية أو قسم)
-     */
-    public function storeUnit(Request $request)
+    public function __construct(private readonly ReferenceLookupService $lookups) {}
+
+    public function storeUnit(Request $request): JsonResponse
     {
-        $request->validate([
-            'name' => 'required|string|max:200',
-            'type' => 'required|in:faculty,department,center,administration,office',
-            'parent_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-        ]);
-
-        $name = trim($request->name);
-
-        $existing = OrganizationalUnit::where('unit_name_ar', $name)
-            ->where('unit_type', $request->type)
-            ->first();
-
-        if ($existing) {
-            return response()->json([
-                'success' => true,
-                'id' => $existing->organizational_unit_id,
-                'name' => $existing->unit_name_ar,
-                'parent_id' => $existing->parent_unit_id,
-            ]);
+        $this->lookups->normalizeCode($request, 'unit_code');
+        if ($request->filled('unit_type')) {
+            $request->merge(['unit_type' => strtolower(trim((string) $request->input('unit_type')))]);
         }
 
-        $code = strtoupper(Str::slug($name, '_'));
-        if (strlen($code) < 3) $code = 'UNT_' . Str::random(5);
-        if (OrganizationalUnit::where('unit_code', $code)->exists()) {
-            $code .= '_' . rand(10, 99);
-        }
-
-        $unit = OrganizationalUnit::create([
-            'unit_name_ar' => $name,
-            'unit_code' => $code,
-            'unit_type' => $request->type,
-            'parent_unit_id' => $request->parent_id ?: null,
-            'is_active' => true,
+        $validated = $request->validate([
+            'unit_name_ar' => 'required|string|max:200',
+            'unit_code' => 'nullable|string|max:50|unique:organizational_units,unit_code',
+            'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
+            'unit_type' => 'nullable|string|max:30|exists:unit_types,type_code',
+            'parent_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
         ]);
 
-        AuditLogService::log('UNIT_QUICK_CREATE', 'organizational_units', $unit->organizational_unit_id, null, [
-            'unit_name_ar' => $unit->unit_name_ar,
-            'unit_code' => $unit->unit_code,
-        ]);
+        $unit = $this->lookups->createUnit($validated, isQuickAdd: true);
 
-        return response()->json([
-            'success' => true,
-            'id' => $unit->organizational_unit_id,
-            'name' => $unit->unit_name_ar,
-            'parent_id' => $unit->parent_unit_id,
-        ]);
+        return response()->json(['success' => true, 'item' => $unit, 'id' => $unit->organizational_unit_id, 'name' => $unit->unit_name_ar]);
     }
 
-    /**
-     * إضافة سريعة لرتبة أكاديمية
-     */
-    public function storeRank(Request $request)
+    public function storeRank(Request $request): JsonResponse
     {
-        $request->validate([
-            'name' => 'required|string|max:120',
+        $this->lookups->normalizeCode($request, 'rank_code');
+        $validated = $request->validate([
+            'rank_name_ar' => 'required|string|max:120|unique:academic_ranks,rank_name_ar',
+            'rank_code' => 'nullable|string|max:50|unique:academic_ranks,rank_code',
+            'rank_order' => 'nullable|integer|min:1|max:50|unique:academic_ranks,rank_order',
         ]);
 
-        $name = trim($request->name);
-
-        $existing = AcademicRank::where('rank_name_ar', $name)->first();
-        if ($existing) {
-            return response()->json([
-                'success' => true,
-                'id' => $existing->academic_rank_id,
-                'name' => $existing->rank_name_ar,
-            ]);
+        if ($error = $this->lookups->validateRankNameNotQualification($validated['rank_name_ar'])) {
+            return response()->json(['error' => $error], 422);
         }
 
-        $code = 'RNK_' . strtoupper(Str::slug($name, '_'));
-        if (strlen($code) < 5) $code = 'RNK_' . Str::random(4);
-        if (AcademicRank::where('rank_code', $code)->exists()) {
-            $code .= '_' . rand(10, 99);
-        }
+        $rank = $this->lookups->createRank($validated, isQuickAdd: true);
 
-        $maxOrder = AcademicRank::max('rank_order') ?? 0;
-
-        $rank = AcademicRank::create([
-            'rank_code' => $code,
-            'rank_name_ar' => $name,
-            'rank_order' => $maxOrder + 1,
-        ]);
-
-        AuditLogService::log('RANK_QUICK_CREATE', 'academic_ranks', $rank->academic_rank_id, null, [
-            'rank_name_ar' => $rank->rank_name_ar,
-            'rank_code' => $rank->rank_code,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'id' => $rank->academic_rank_id,
-            'name' => $rank->rank_name_ar,
-        ]);
+        return response()->json(['success' => true, 'item' => $rank, 'id' => $rank->academic_rank_id, 'name' => $rank->rank_name_ar]);
     }
 
-    /**
-     * إضافة سريعة لدرجة وظيفية
-     */
-    public function storeGrade(Request $request)
+    public function storeGrade(Request $request): JsonResponse
     {
-        $request->validate([
-            'name' => 'required|string|max:100',
+        $this->lookups->normalizeCode($request, 'grade_code');
+        $validated = $request->validate([
+            'grade_name_ar' => 'required|string|max:120|unique:job_grades,grade_name_ar',
+            'grade_code' => 'nullable|string|max:50|unique:job_grades,grade_code',
         ]);
 
-        $name = trim($request->name);
+        $grade = $this->lookups->createGrade($validated, isQuickAdd: true);
 
-        $existing = JobGrade::where('grade_name_ar', $name)->first();
-        if ($existing) {
-            return response()->json([
-                'success' => true,
-                'id' => $existing->job_grade_id,
-                'name' => $existing->grade_name_ar,
-            ]);
-        }
-
-        $code = 'GRD_' . strtoupper(Str::slug($name, '_'));
-        if (strlen($code) < 5) $code = 'GRD_' . Str::random(4);
-        if (JobGrade::where('grade_code', $code)->exists()) {
-            $code .= '_' . rand(10, 99);
-        }
-
-        $grade = JobGrade::create([
-            'grade_code' => $code,
-            'grade_name_ar' => $name,
-        ]);
-
-        AuditLogService::log('GRADE_QUICK_CREATE', 'job_grades', $grade->job_grade_id, null, [
-            'grade_name_ar' => $grade->grade_name_ar,
-            'grade_code' => $grade->grade_code,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'id' => $grade->job_grade_id,
-            'name' => $grade->grade_name_ar,
-        ]);
+        return response()->json(['success' => true, 'item' => $grade, 'id' => $grade->job_grade_id, 'name' => $grade->grade_name_ar]);
     }
 
-    /**
-     * إضافة سريعة لحالة وظيفية
-     */
-    public function storeStatus(Request $request)
+    public function storeStatus(Request $request): JsonResponse
     {
-        $request->validate([
-            'name' => 'required|string|max:120',
+        $this->lookups->normalizeCode($request, 'status_code');
+        $validated = $request->validate([
+            'status_name_ar' => 'required|string|max:120|unique:employment_statuses,status_name_ar',
+            'status_code' => 'nullable|string|max:40|unique:employment_statuses,status_code',
+            'is_active_status' => 'nullable|boolean',
         ]);
 
-        $name = trim($request->name);
+        $isActive = $request->has('is_active_status') ? $request->boolean('is_active_status') : true;
+        $status = $this->lookups->createStatus($validated, isQuickAdd: true, isActiveStatus: $isActive);
 
-        $existing = EmploymentStatus::where('status_name_ar', $name)->first();
-        if ($existing) {
-            return response()->json([
-                'success' => true,
-                'id' => $existing->employment_status_id,
-                'name' => $existing->status_name_ar,
-            ]);
-        }
-
-        $code = 'STS_' . strtoupper(Str::slug($name, '_'));
-        if (strlen($code) < 5) $code = 'STS_' . Str::random(4);
-        if (EmploymentStatus::where('status_code', $code)->exists()) {
-            $code .= '_' . rand(10, 99);
-        }
-
-        $status = EmploymentStatus::create([
-            'status_code' => $code,
-            'status_name_ar' => $name,
-            'is_active_status' => true,
-        ]);
-
-        AuditLogService::log('STATUS_QUICK_CREATE', 'employment_statuses', $status->employment_status_id, null, [
-            'status_name_ar' => $status->status_name_ar,
-            'status_code' => $status->status_code,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'id' => $status->employment_status_id,
-            'name' => $status->status_name_ar,
-        ]);
+        return response()->json(['success' => true, 'item' => $status, 'id' => $status->employment_status_id, 'name' => $status->status_name_ar]);
     }
 
-    /**
-     * إضافة سريعة لنوع وثيقة
-     */
-    public function storeDocType(Request $request)
+    public function storeJobPosition(Request $request): JsonResponse
     {
-        $request->validate([
-            'name' => 'required|string|max:160',
+        $this->lookups->normalizeCode($request, 'position_code');
+        $validated = $request->validate([
+            'position_name_ar' => 'required|string|max:120|unique:job_positions,position_name_ar',
+            'position_code' => 'nullable|string|max:40|unique:job_positions,position_code',
         ]);
 
-        $name = trim($request->name);
+        $pos = $this->lookups->createJobPosition($validated, isQuickAdd: true);
 
-        $existing = DocumentType::where('type_name_ar', $name)->first();
-        if ($existing) {
-            return response()->json([
-                'success' => true,
-                'id' => $existing->document_type_id,
-                'name' => $existing->type_name_ar,
-            ]);
-        }
-
-        $code = 'DOC_' . strtoupper(Str::slug($name, '_'));
-        if (strlen($code) < 5) $code = 'DOC_' . Str::random(4);
-        if (DocumentType::where('type_code', $code)->exists()) {
-            $code .= '_' . rand(10, 99);
-        }
-
-        $docType = DocumentType::create([
-            'type_code' => $code,
-            'type_name_ar' => $name,
-            'applies_to' => 'employee',
-            'is_active' => true,
-        ]);
-
-        AuditLogService::log('DOCTYPE_QUICK_CREATE', 'document_types', $docType->document_type_id, null, [
-            'type_name_ar' => $docType->type_name_ar,
-            'type_code' => $docType->type_code,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'id' => $docType->document_type_id,
-            'name' => $docType->type_name_ar,
-        ]);
+        return response()->json(['success' => true, 'item' => $pos, 'id' => $pos->job_position_id, 'name' => $pos->position_name_ar]);
     }
 
-    /**
-     * إضافة سريعة لمستوى مؤهل علمي
-     */
-    public function storeQualLevel(Request $request)
+    public function storePayrollStatus(Request $request): JsonResponse
     {
-        $request->validate([
-            'name' => 'required|string|max:120',
+        $this->lookups->normalizeCode($request, 'status_code');
+        $validated = $request->validate([
+            'status_name_ar' => 'required|string|max:120|unique:payroll_statuses,status_name_ar',
+            'status_code' => 'nullable|string|max:40|unique:payroll_statuses,status_code',
+            'scope' => 'nullable|in:all,academic,administrative',
         ]);
 
-        $name = trim($request->name);
+        $ps = $this->lookups->createPayrollStatus($validated, isQuickAdd: true);
 
-        $existing = QualificationLevel::where('level_name_ar', $name)->first();
-        if ($existing) {
-            return response()->json([
-                'success' => true,
-                'id' => $existing->qualification_level_id,
-                'name' => $existing->level_name_ar,
-            ]);
-        }
+        return response()->json(['success' => true, 'item' => $ps, 'id' => $ps->payroll_status_id, 'name' => $ps->status_name_ar]);
+    }
 
-        $code = 'QL_' . strtoupper(Str::slug($name, '_'));
-        if (strlen($code) < 4) $code = 'QL_' . Str::random(4);
-        if (QualificationLevel::where('level_code', $code)->exists()) {
-            $code .= '_' . rand(10, 99);
-        }
-
-        $maxOrder = QualificationLevel::max('level_order') ?? 0;
-
-        $qualLevel = QualificationLevel::create([
-            'level_code' => $code,
-            'level_name_ar' => $name,
-            'level_order' => $maxOrder + 1,
+    public function storeDocType(Request $request): JsonResponse
+    {
+        $this->lookups->normalizeCode($request, 'type_code');
+        $validated = $request->validate([
+            'type_name_ar' => 'required|string|max:160|unique:document_types,type_name_ar',
+            'type_code' => 'nullable|string|max:60|unique:document_types,type_code',
+            'applies_to' => 'nullable|in:employee,qualification,decision,employment,general',
         ]);
 
-        AuditLogService::log('QUAL_LEVEL_QUICK_CREATE', 'qualification_levels', $qualLevel->qualification_level_id, null, [
-            'level_name_ar' => $qualLevel->level_name_ar,
-            'level_code' => $qualLevel->level_code,
+        $dt = $this->lookups->createDocType($validated, isQuickAdd: true);
+
+        return response()->json(['success' => true, 'item' => $dt, 'id' => $dt->document_type_id, 'name' => $dt->type_name_ar]);
+    }
+
+    public function storeQualificationLevel(Request $request): JsonResponse
+    {
+        $this->lookups->normalizeCode($request, 'level_code');
+        $validated = $request->validate([
+            'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar',
+            'level_code' => 'nullable|string|max:40|unique:qualification_levels,level_code',
+            'level_order' => 'nullable|integer|min:1|max:50|unique:qualification_levels,level_order',
         ]);
 
-        return response()->json([
-            'success' => true,
-            'id' => $qualLevel->qualification_level_id,
-            'name' => $qualLevel->level_name_ar,
+        $ql = $this->lookups->createQualificationLevel($validated, isQuickAdd: true);
+
+        return response()->json(['success' => true, 'item' => $ql, 'id' => $ql->qualification_level_id, 'name' => $ql->level_name_ar]);
+    }
+
+    public function storeSpecialization(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'specialization_name_ar' => 'required|string|max:200',
+            'specialization_type' => 'nullable|in:general,sub',
+            'parent_specialization_id' => 'nullable|exists:specializations,specialization_id',
         ]);
+
+        $spec = $this->lookups->createSpecialization($validated, isQuickAdd: true);
+
+        return response()->json(['success' => true, 'item' => $spec, 'id' => $spec->specialization_id, 'name' => $spec->specialization_name_ar]);
+    }
+
+    public function storeJobTitle(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'title_name_ar' => 'required|string|max:180|unique:job_titles,title_name_ar',
+            'title_name_en' => 'nullable|string|max:180',
+        ]);
+
+        $jt = $this->lookups->createJobTitle($validated, isQuickAdd: true);
+
+        return response()->json(['success' => true, 'item' => $jt, 'id' => $jt->job_title_id, 'name' => $jt->title_name_ar]);
+    }
+
+    public function storeUniversity(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'university_name_ar' => 'required|string|max:220',
+            'country_id' => 'nullable|exists:countries,country_id',
+        ]);
+
+        $u = $this->lookups->createUniversity($validated, isQuickAdd: true);
+
+        return response()->json(['success' => true, 'item' => $u, 'id' => $u->university_id, 'name' => $u->university_name_ar]);
+    }
+
+    public function storeDecisionType(Request $request): JsonResponse
+    {
+        $this->lookups->normalizeCode($request, 'type_code');
+        $validated = $request->validate([
+            'type_name_ar' => 'required|string|max:150|unique:decision_types,type_name_ar',
+            'type_code' => 'nullable|string|max:50|unique:decision_types,type_code',
+            'requires_end_date' => 'nullable|boolean',
+        ]);
+
+        $dt = $this->lookups->createDecisionType($validated, isQuickAdd: true, requiresEndDate: $request->boolean('requires_end_date'));
+
+        return response()->json(['success' => true, 'item' => $dt, 'id' => $dt->decision_type_id, 'name' => $dt->type_name_ar]);
     }
 }

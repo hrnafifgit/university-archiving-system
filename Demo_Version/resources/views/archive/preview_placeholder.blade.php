@@ -4,9 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>معاينة الوثيقة</title>
-    <script src="{{ asset('vendor/tailwindcss/tailwind.min.js') }}"></script>
-    <link href="{{ asset('vendor/fonts/cairo/cairo.css') }}" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('vendor/fontawesome/css/all.min.css') }}">
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>body { font-family: 'Cairo', Tahoma, sans-serif; }</style>
 </head>
 <body class="bg-slate-100 min-h-screen flex items-center justify-center p-4 select-none">

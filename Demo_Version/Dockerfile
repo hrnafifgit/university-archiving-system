@@ -1,32 +1,55 @@
-FROM php:8.4-cli
+# Stage 1: PHP 8.3 FPM runtime & Composer production dependencies
+FROM php:8.3-fpm-alpine AS php_base
 
-# تثبيت مكتبات PostgreSQL وضغط الملفات
-RUN apt-get update && apt-get install -y \
-    libpq-dev \
+RUN apk add --no-cache \
+    nginx \
+    postgresql-client \
+    postgresql-dev \
+    libpng-dev \
     libzip-dev \
     zip \
     unzip \
-    git \
     curl \
-    && docker-php-ext-install pdo pdo_pgsql zip bcmath \
-    && rm -rf /var/lib/apt/lists/*
+    supervisor \
+    && docker-php-ext-install pdo pdo_pgsql bcmath gd zip opcache
 
-# تثبيت Composer
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www/html
+
+COPY composer.* ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+
+COPY . .
+RUN composer install --no-dev --optimize-autoloader --prefer-dist --no-interaction
+
+# Stage 2: Build offline Vite assets (CSS, JS, Cairo fonts, FontAwesome)
+FROM node:22-alpine AS assets_builder
 
 WORKDIR /app
+COPY --from=php_base /var/www/html /app
+RUN npm ci --no-audit --no-fund && npm run build
 
-# نسخ ملفات المشروع
-COPY . .
+# Stage 3: Final production runtime image (without Node/npm)
+FROM php_base AS final
 
-# تثبيت اعتماديات Laravel بدون تشغيل سكريبتات أثناء البناء لتفادي أي خطأ
-RUN composer install --no-dev --optimize-autoloader --no-interaction --ignore-platform-reqs --no-scripts
+COPY --from=assets_builder /app/public/build /var/www/html/public/build
 
-# إنشاء وتأكيد مجلدات التخزين مع الصلاحيات الكاملة
-RUN mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache bootstrap/cache \
-    && chmod -R 777 storage bootstrap/cache
+COPY docker/nginx.conf /etc/nginx/http.d/default.conf.template
+COPY docker/supervisord.conf /etc/supervisord.conf
+COPY docker/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY docker/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
+COPY docker/zz-php-fpm-pool.conf /usr/local/etc/php-fpm.d/zz-php-fpm-pool.conf
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-EXPOSE 8080
+RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
+    && chmod +x /usr/local/bin/entrypoint.sh \
+    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
+    && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
 
-# تشغيل اكتشاف الحزم وبدء السيرفر فوراً وترحيل البيانات في الخلفية بدون حجب المنفذ
-CMD ["sh", "-c", "php artisan config:clear && php artisan package:discover --ansi && (sleep 2 && php artisan migrate --force && php artisan db:seed --class=PersonnelRecordsMasterSeeder --force && php artisan db:seed --class=ExcelStaffMigrationSeeder --force) & exec php artisan serve --host=0.0.0.0 --port=${PORT:-8080}"]
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD sh -c 'curl -fsS "http://127.0.0.1:${PORT:-80}/up" >/dev/null || exit 1'
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -1,9 +1,107 @@
 @import 'tailwindcss';
+@import '../../public/vendor/fonts/cairo/cairo.css';
+@import '../../public/vendor/fontawesome/css/all.min.css';
 
+@source '../views/**/*.blade.php';
+@source '../../app/**/*.php';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --breakpoint-xs: 30rem;
+    --color-primary: #14532d;
+    --color-primary-dark: #052e16;
+    --color-primary-light: #15803d;
+    --color-primary-surface: #f0fdf4;
+    --color-gold: #15803d;
+    --color-gold-light: #16a34a;
+    --color-dark: #1e293b;
+    --color-muted: #64748b;
+    --font-sans: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
+    --font-cairo: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
+    --radius-sm: 0.5rem;
+    --radius-md: 0.7rem;
+    --radius-lg: 0.95rem;
+    --radius-xl: 1.15rem;
+    --radius-2xl: 1.5rem;
+}
+
+@layer base {
+    *, *::before, *::after {
+        box-sizing: border-box;
+    }
+
+    body {
+        background-color: #ffffff;
+        color: #1e293b;
+    }
+
+    input[type="text"],
+    input[type="search"],
+    input[type="password"],
+    input[type="email"],
+    input[type="number"],
+    input[type="date"],
+    select,
+    textarea {
+        font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
+        font-size: 0.9rem;
+    }
+}
+
+/* تحسين قابلية القراءة برفع الحد الأدنى لأحجام الخطوط الدقيقة */
+.text-\[10px\] {
+    font-size: 0.78rem !important;
+    line-height: 1.35 !important;
+}
+.text-\[11px\] {
+    font-size: 0.82rem !important;
+    line-height: 1.4 !important;
+}
+.text-xs {
+    font-size: 0.875rem !important;
+    line-height: 1.5 !important;
+}
+
+/* Ghost scroll utility and subtle indicator animation */
+.no-scrollbar::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+.no-scrollbar {
+    -ms-overflow-style: none !important;
+    scrollbar-width: none !important;
+}
+
+.dir-ltr {
+    direction: ltr;
+}
+
+@keyframes subtleBounce {
+    0%, 100% {
+        transform: translateY(0);
+    }
+    50% {
+        transform: translateY(3.5px);
+    }
+}
+
+.animate-subtle-bounce {
+    animation: subtleBounce 1.5s infinite ease-in-out;
+}
+
+@keyframes modalPop {
+    from {
+        opacity: 0;
+        transform: scale(0.97) translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+.animate-modal-pop {
+    animation: modalPop 150ms ease-out;
 }

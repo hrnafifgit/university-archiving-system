@@ -1,729 +1,759 @@
 @extends('layouts.app')
 
-@section('title', 'الملف الموحد وعارض الأرشيف المكتبي — ' . $employee->full_name_ar)
+@section('title', 'ملف الكادر — ' . $employee->full_name_ar)
 
 @section('content')
-<div class="flex-1 flex flex-col gap-2 min-h-0">
+@php
+    $photoDocId = $employee->photoDocument?->document_id;
+    $archivedDocs = $employee->documents
+        ->filter(fn ($d) => $d->document_id !== $photoDocId && $d->documentType?->type_code !== 'PHOTO')
+        ->sortByDesc('created_at');
+    $curr = $employee->active_employment;
+    $currUnit = $employee->current_unit;
+    $acadRank = $employee->current_academic_rank;
+    $authUser = \App\Models\AppUser::current();
+    $canManage = $authUser?->hasPermission('employees.update') ?? false;
+    $canManageDecisions = $authUser?->hasPermission('decisions.create|decisions.update') ?? false;
+    $canArchiveCreate = $authUser?->hasPermission('archive.create') ?? false;
+    $canArchiveUpdate = $authUser?->hasPermission('archive.update') ?? false;
+    $canDeleteDocs = $authUser?->hasPermission('archive.delete') ?? false;
+    $canViewReports = $authUser?->hasPermission('reports.view') ?? false;
+    $canManageChangeRequests = $authUser?->hasPermission('change_requests.create') ?? false;
+    $isSelf = $authUser?->isSelfOnly() ?? false;
+    $apStatus = $employee->approval_status ?? 'approved';
+    $hasConflict = $employee->hasDualRoleConflict();
+    $empDecisions = $employee->decisions->sortByDesc('issue_date');
+@endphp
 
-    @php 
-        $archivedDocs = $employee->documents
-            ->where('document_id', '!=', $employee->photo_document_id)
-            ->sortByDesc('created_at');
-        $firstDoc = $archivedDocs->first(fn($d) => $d->currentVersion && $d->currentVersion->file_size_bytes > 0) ?? $archivedDocs->first();
-        $firstVersion = $firstDoc?->currentVersion;
-        $curr = $employee->currentEmployment ?? $employee->employmentRecords->first();
-    @endphp
+<div class="w-full pb-4">
+    {{-- قالب ورقة سيرة ذاتية موحدة بخلفية بيضاء متصلة وحدود خطية رفيعة --}}
+    <div class="w-full bg-white border border-slate-300 rounded-md divide-y divide-slate-200">
 
-    <!-- شريط ترويسة الكادر المريح الواسع -->
-    <div class="bg-white border border-slate-200 rounded-2xl shadow-xs p-5 px-6 flex flex-wrap lg:flex-nowrap items-center justify-between gap-4 shrink-0 select-none">
-        
-        <!-- هوية الكادر -->
-        <div class="flex items-center gap-4 min-w-0">
-            <div class="w-14 h-14 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 font-bold text-base shrink-0 shadow-xs">
-                @if($employee->photo_document_id && $employee->photoDocument?->currentVersion)
-                    <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="{{ $employee->full_name_ar }}">
-                @elseif($employee->gender == 'female')
-                    <i class="fa-solid fa-user text-[#14532d] text-xl"></i>
-                @else
-                    <i class="fa-solid fa-user-tie text-[#14532d] text-xl"></i>
+        {{-- 1. ترويسة السيرة الذاتية (متجانسة مع هوية النظام بدون ألوان داكنة متنافرة) --}}
+        <div class="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b-2" style="border-bottom-color: #c69a47;">
+            <div class="flex items-center gap-4 min-w-0">
+                <div @if($canManage) onclick="openModal('modal-edit-basic')" title="تحديث الصورة والبيانات" @endif
+                     class="w-14 h-14 rounded-md overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 {{ $canManage ? 'cursor-pointer hover:border-primary transition' : '' }}">
+                    @if($employee->photoDocument?->currentVersion)
+                        <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                        <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl hidden"></i>
+                    @elseif($employee->gender == 'female')
+                        <i class="fa-solid fa-user text-xl"></i>
+                    @else
+                        <i class="fa-solid fa-user-tie text-xl"></i>
+                    @endif
+                </div>
+
+                <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-extrabold text-slate-900">{{ $employee->full_name_ar }}</h1>
+                        @if($employee->employee_number)
+                            <span class="text-xs font-bold text-primary border border-primary/30 px-2 py-0.5 rounded">
+                                {{ $employee->employee_number }}
+                            </span>
+                        @endif
+                        @if($apStatus !== 'approved')
+                            <span class="text-xs font-bold text-slate-700 border border-slate-300 px-2 py-0.5 rounded">
+                                {{ $employee->approval_status_label }}
+                            </span>
+                        @endif
+                    </div>
+                    <p class="text-xs text-slate-600 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span class="font-bold text-primary">{{ $acadRank?->rank_name_ar ?? $curr?->jobTitle?->title_name_ar ?? $employee->staff_type_label }}</span>
+                        <span class="text-slate-300">|</span>
+                        <span>{{ $currUnit?->parent?->unit_name_ar ? $currUnit->parent->unit_name_ar . ' / ' : '' }}{{ $currUnit?->unit_name_ar ?? 'غير محدد' }}</span>
+                        @if($curr?->employmentStatus?->status_name_ar)
+                            <span class="text-slate-300">|</span>
+                            <span class="font-semibold text-slate-800">{{ $curr->employmentStatus->status_name_ar }}</span>
+                        @endif
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                @if($canManage)
+                    <button type="button" onclick="openModal('modal-edit-basic')" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold px-3 py-1.5 rounded text-xs transition flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-pen text-[10px] text-primary"></i> تعديل
+                    </button>
+                @endif
+                @if($canManageChangeRequests && !$canManage)
+                    <button type="button" onclick="openModal('modal-new-change-request')" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold px-3 py-1.5 rounded text-xs transition flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-code-pull-request text-[10px] text-gold"></i> طلب تعديل
+                    </button>
+                @endif
+                @if($canArchiveCreate)
+                    <button type="button" onclick="openModal('modal-new-doc')" class="bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1.5 rounded text-xs transition flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-cloud-arrow-up text-[10px]"></i> أرشفة
+                    </button>
+                @endif
+                @if($canViewReports)
+                    <a href="{{ route('reports.index', ['employee_id' => $employee->employee_id]) }}" class="bg-white hover:bg-slate-50 text-slate-700 font-semibold px-3 py-1.5 rounded text-xs transition border border-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-print text-slate-400 text-[10px]"></i> بيان حالة
+                    </a>
+                @endif
+                <a href="{{ ($isSelf && ! ($authUser?->hasElevatedPermissions() ?? false)) ? route('dashboard') : route('employees.index') }}" class="bg-white hover:bg-slate-50 text-slate-600 font-semibold px-3 py-1.5 rounded text-xs transition border border-slate-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-arrow-right text-[10px]"></i> رجوع
+                </a>
+            </div>
+        </div>
+
+        @if($hasConflict)
+            <div class="px-5 py-2 text-rose-800 text-xs font-bold flex items-center gap-2">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span>تنبيه تضارب مسار: {{ $employee->dual_role_conflict_note }}</span>
+            </div>
+        @endif
+
+        {{-- 2. البيانات الشخصية والتعيين (تعديل مباشر داخل الصفحة بدون نوافذ منبثقة) --}}
+        <section class="p-5 space-y-3 text-xs">
+            <form id="inline-basic-form" method="POST" action="{{ route('employees.update.basic', $employee->employee_id) }}" enctype="multipart/form-data">
+                @csrf
+                @method('PUT')
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <h2 class="text-sm font-extrabold text-primary border-r-2 border-primary pr-2">البيانات الشخصية والتعيين</h2>
+                    @if($canManage)
+                        <div class="flex items-center gap-2 text-xs font-bold">
+                            <button type="button" id="btn-inline-basic-edit" onclick="toggleInlineBasicEdit(true)" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-300 text-primary hover:bg-primary hover:text-white transition cursor-pointer" title="تعديل البيانات مباشرة">
+                                <i class="fa-solid fa-pen-to-square"></i>
+                                <span>تعديل</span>
+                            </button>
+                            <div id="inline-basic-save-group" class="hidden inline-flex items-center gap-1.5">
+                                <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-primary hover:bg-primary-dark text-white transition cursor-pointer shadow-xs">
+                                    <i class="fa-solid fa-check"></i>
+                                    <span>حفظ</span>
+                                </button>
+                                <button type="button" onclick="toggleInlineBasicEdit(false)" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white border border-slate-300 text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+                                    <span>إلغاء</span>
+                                </button>
+                            </div>
+                            @if($employee->isAcademic())
+                                <button type="button" onclick="openModal('modal-edit-academic')" class="text-slate-700 hover:text-primary cursor-pointer px-2 py-1">المسار الأكاديمي</button>
+                            @endif
+                            @if($employee->isAdministrative())
+                                <button type="button" onclick="openModal('modal-edit-administrative')" class="text-slate-700 hover:text-primary cursor-pointer px-2 py-1">المسار الإداري</button>
+                            @endif
+                            @if($employee->isHourly())
+                                <button type="button" onclick="openModal('modal-edit-hourly')" class="text-slate-700 hover:text-primary cursor-pointer px-2 py-1">بيانات التعاقد</button>
+                            @endif
+                        </div>
+                    @endif
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-3 pt-2">
+                    <div class="border-b border-slate-200 pb-2 sm:col-span-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">الاسم الكامل</span>
+                        <span class="basic-view-val font-bold text-slate-900">{{ $employee->full_name_ar }}</span>
+                        <input type="text" id="inline-full-name" name="full_name_ar" required maxlength="150" value="{{ old('full_name_ar', $employee->full_name_ar) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">الرقم الوظيفي</span>
+                        <span class="basic-view-val font-mono font-bold text-slate-900">{{ $employee->employee_number ?? '—' }}</span>
+                        <input type="text" name="employee_number" maxlength="50" dir="ltr" value="{{ old('employee_number', $employee->employee_number) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">الرقم الوطني</span>
+                        <span class="basic-view-val font-mono font-bold text-slate-900">{{ $employee->national_id ?? '—' }}</span>
+                        <input type="text" name="national_id" maxlength="30" inputmode="numeric" dir="ltr" value="{{ old('national_id', $employee->national_id) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">الجنس</span>
+                        <span class="basic-view-val font-bold text-slate-900">{{ \App\Support\StaffConstants::isFemale($employee->gender) ? 'أنثى' : 'ذكر' }}</span>
+                        <select name="gender" required class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-bold text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                            <option value="male" @selected(\App\Support\StaffConstants::isMale(old('gender', $employee->gender)))>ذكر</option>
+                            <option value="female" @selected(\App\Support\StaffConstants::isFemale(old('gender', $employee->gender)))>أنثى</option>
+                        </select>
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">تاريخ الميلاد</span>
+                        <span class="basic-view-val font-mono font-bold text-slate-900">{{ $employee->date_of_birth ? $employee->date_of_birth->format('Y-m-d') : '—' }}</span>
+                        <input type="date" name="date_of_birth" max="{{ date('Y-m-d') }}" value="{{ old('date_of_birth', $employee->date_of_birth ? $employee->date_of_birth->format('Y-m-d') : '') }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-mono text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">مكان الميلاد</span>
+                        <span class="basic-view-val font-bold text-slate-900">{{ $employee->place_of_birth ?? '—' }}</span>
+                        <input type="text" name="place_of_birth" maxlength="100" value="{{ old('place_of_birth', $employee->place_of_birth) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">رقم الهاتف</span>
+                        <span class="basic-view-val font-mono font-bold text-slate-900">{{ $employee->phone_number ?? '—' }}</span>
+                        <input type="tel" name="phone_number" maxlength="25" inputmode="tel" dir="ltr" value="{{ old('phone_number', $employee->phone_number) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-mono text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">البريد الإلكتروني</span>
+                        <span class="basic-view-val font-semibold text-slate-900 break-all">{{ $employee->email ?? '—' }}</span>
+                        <input type="email" name="email" maxlength="120" dir="ltr" value="{{ old('email', $employee->email) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-mono text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">التصنيف الوظيفي</span>
+                        <span class="font-bold text-primary">{{ $employee->staff_type_label }}</span>
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">التخصص الدقيق</span>
+                        <span class="basic-view-val font-bold text-slate-900">{{ $employee->exactSpecialization?->specialization_name_ar ?? '—' }}</span>
+                        <select name="exact_specialization_id" class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                            <option value="">--</option>
+                            @foreach($specializations as $sp)
+                                <option value="{{ $sp->specialization_id }}" @selected($employee->exact_specialization_id === $sp->specialization_id)>{{ $sp->specialization_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">مؤهل التعيين</span>
+                        <span class="basic-view-val font-bold text-slate-900">{{ $employee->appointmentQualLevel?->level_name_ar ?? '—' }}</span>
+                        <select name="appointment_qual_level_id" class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                            <option value="">--</option>
+                            @foreach($qualLevels as $ql)
+                                <option value="{{ $ql->qualification_level_id }}" @selected((int)$employee->appointment_qual_level_id === (int)$ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">تاريخ التعيين الأول</span>
+                        <span class="basic-view-val font-mono font-bold text-slate-900">{{ $employee->first_appointment_date ? $employee->first_appointment_date->format('Y-m-d') : '—' }}</span>
+                        <input type="date" name="first_appointment_date" value="{{ old('first_appointment_date', $employee->first_appointment_date ? $employee->first_appointment_date->format('Y-m-d') : '') }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 font-mono text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">جهة التعيين</span>
+                        <span class="basic-view-val font-semibold text-slate-900">{{ $employee->initial_appointing_entity ?? '—' }}</span>
+                        <input type="text" name="initial_appointing_entity" maxlength="150" value="{{ old('initial_appointing_entity', $employee->initial_appointing_entity) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">الدرجة / الرتبة الحالية</span>
+                        <span class="font-bold text-slate-900">{{ $acadRank?->rank_name_ar ?? $employee->current_job_grade?->grade_name_ar ?? '—' }}</span>
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2 sm:col-span-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">العنوان</span>
+                        <span class="basic-view-val font-semibold text-slate-900">{{ $employee->address ?? '—' }}</span>
+                        <input type="text" name="address" maxlength="200" value="{{ old('address', $employee->address) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+
+                    <div class="border-b border-slate-200 pb-2 sm:col-span-2">
+                        <span class="block text-xs text-slate-500 mb-0.5">ملاحظات</span>
+                        <span class="basic-view-val text-slate-700">{{ $employee->notes ?? '—' }}</span>
+                        <input type="text" name="notes" maxlength="500" value="{{ old('notes', $employee->notes) }}"
+                               class="basic-edit-input hidden w-full bg-white border border-primary/50 rounded-lg px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25">
+                    </div>
+                </div>
+            </form>
+        </section>
+
+        <script>
+            function toggleInlineBasicEdit(enable) {
+                document.querySelectorAll('.basic-view-val').forEach(el => el.classList.toggle('hidden', enable));
+                document.querySelectorAll('.basic-edit-input').forEach(el => el.classList.toggle('hidden', !enable));
+                const btnEdit = document.getElementById('btn-inline-basic-edit');
+                const saveGroup = document.getElementById('inline-basic-save-group');
+                if (btnEdit) btnEdit.classList.toggle('hidden', enable);
+                if (saveGroup) saveGroup.classList.toggle('hidden', !enable);
+                if (enable) {
+                    const first = document.getElementById('inline-full-name');
+                    if (first) {
+                        first.focus();
+                        first.select();
+                    }
+                }
+            }
+        </script>
+
+        {{-- 3. المؤهلات العلمية --}}
+        <section id="content-tab-quals" class="p-5 space-y-3 text-xs">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xs font-extrabold text-primary border-r-2 border-gold pr-2">المؤهلات العلمية ({{ $employee->qualifications->count() }})</h2>
+                @if($canManage)
+                    <button type="button" onclick="openModal('modal-new-qual')" class="font-bold text-xs text-primary hover:underline cursor-pointer">+ إضافة مؤهل</button>
                 @endif
             </div>
 
-            <div class="min-w-0">
-                <div class="flex items-center gap-2.5 flex-wrap">
-                    <h1 class="text-xl font-black text-slate-900 tracking-tight truncate">
-                        {{ $employee->full_name_ar }}
-                    </h1>
-                    
-                    @if($curr?->academicRank)
-                        <span class="text-xs text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1 rounded-xl font-bold">
-                            {{ $curr->academicRank->rank_name_ar }}
-                        </span>
-                    @endif
-
-                    <span class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl font-bold">
-                        {{ $curr?->employmentStatus?->status_name_ar ?? 'على رأس العمل' }}
-                    </span>
-                </div>
-
-                <div class="flex items-center gap-3 text-sm text-slate-600 flex-wrap mt-1">
-                    <span>الرقم الوظيفي: <strong class="font-mono text-slate-900 font-bold">{{ $employee->employee_number ?? '—' }}</strong></span>
-                    <span class="text-slate-300">•</span>
-                    <span>الرقم الوطني: <strong class="font-mono text-slate-900 font-bold">{{ $employee->national_id ?? '—' }}</strong></span>
-                    <span class="text-slate-300">•</span>
-                    <span class="text-slate-800 font-bold truncate max-w-[320px]">
-                        {{ $curr?->organizationalUnit?->unit_name_ar ?? 'غير مسكن' }}
-                    </span>
-                </div>
-            </div>
-        </div>
-
-        <!-- أزرار التحكم وأوضاع العرض (أيقونات معبرة ومألوفة بتصميم مدمج) -->
-        <div class="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-            
-            <!-- أوضاع العرض: مزدوج، ملف فقط، وثيقة فقط -->
-            <div class="inline-flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 text-sm font-semibold">
-                <button type="button" onclick="setViewMode('split')" id="btn-mode-split" 
-                        class="w-9 h-9 rounded-lg transition bg-white text-brand-900 shadow-xs cursor-pointer flex items-center justify-center" 
-                        title="عرض مزدوج (ملف الكادر وعارض الوثيقة)">
-                    <i class="fa-solid fa-table-columns text-sm"></i>
-                </button>
-                <button type="button" onclick="setViewMode('profile')" id="btn-mode-profile" 
-                        class="w-9 h-9 rounded-lg transition text-slate-500 hover:text-slate-900 cursor-pointer flex items-center justify-center" 
-                        title="ملف الكادر فقط">
-                    <i class="fa-solid fa-id-card text-sm"></i>
-                </button>
-                <button type="button" onclick="setViewMode('viewer')" id="btn-mode-viewer" 
-                        class="w-9 h-9 rounded-lg transition text-slate-500 hover:text-slate-900 cursor-pointer flex items-center justify-center" 
-                        title="عارض الوثيقة فقط">
-                    <i class="fa-solid fa-file-pdf text-sm"></i>
-                </button>
-            </div>
-
-            <div class="h-6 w-px bg-slate-200 hidden sm:block"></div>
-
-            <!-- أرشفة وثيقة جديدة -->
-            <button type="button" onclick="openModal('modal-new-doc')" 
-                    class="w-9 h-9 rounded-xl bg-brand-900 hover:bg-brand-800 text-white flex items-center justify-center transition shadow-xs cursor-pointer" 
-                    title="أرشفة وثيقة رسمية جديدة">
-                <i class="fa-solid fa-cloud-arrow-up text-sm"></i>
-            </button>
-
-            <!-- تعديل البيانات الأساسية -->
-            <button type="button" onclick="openModal('modal-edit-basic')" 
-                    class="w-9 h-9 rounded-xl bg-white hover:bg-slate-100 text-slate-600 hover:text-brand-900 border border-slate-200 flex items-center justify-center transition shadow-2xs cursor-pointer" 
-                    title="تعديل البيانات الأساسية">
-                <i class="fa-solid fa-pen-to-square text-sm"></i>
-            </button>
-
-            <!-- طباعة بيان حالة رسمي -->
-            <a href="{{ route('reports.index', ['employee_id' => $employee->employee_id]) }}" 
-               class="w-9 h-9 rounded-xl bg-white hover:bg-slate-100 text-slate-600 hover:text-brand-900 border border-slate-200 flex items-center justify-center transition shadow-2xs cursor-pointer" 
-               title="طباعة بيان حالة رسمي">
-                <i class="fa-solid fa-print text-sm"></i>
-            </a>
-
-            <!-- العودة لدليل الكادر -->
-            <a href="{{ route('employees.index') }}" 
-               class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border border-slate-200 flex items-center justify-center transition cursor-pointer" 
-               title="العودة لقائمة الكادر">
-                <i class="fa-solid fa-arrow-right text-sm"></i>
-            </a>
-        </div>
-    </div>
-
-    <!-- مساحة العمل الرئيسية -->
-    <div id="main-workspace-grid" class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
-
-        <!-- لوحة ملف الكادر -->
-        <div id="col-profile-panel" class="lg:col-span-6 bg-white border border-slate-200 rounded-2xl shadow-xs flex flex-col min-h-0 overflow-hidden">
-            
-            <!-- تبويبات الملف -->
-            <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0 select-none">
-                <div class="flex items-center gap-2 overflow-x-auto">
-                    <button type="button" onclick="switchProfileTab('tab-summary')" id="nav-tab-summary" class="profile-tab-btn active px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 bg-[#14532d] text-white shadow-xs cursor-pointer">
-                        <i class="fa-solid fa-id-card"></i>
-                        <span>البيانات الأساسية</span>
-                    </button>
-                    <button type="button" onclick="switchProfileTab('tab-docs')" id="nav-tab-docs" class="profile-tab-btn px-4 py-2 rounded-xl text-sm font-medium transition flex items-center gap-2 bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer">
-                        <i class="fa-solid fa-folder-closed text-slate-400"></i>
-                        <span>الوثائق والأرشيف</span>
-                        <span class="bg-slate-200 text-slate-700 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">{{ $archivedDocs->count() }}</span>
-                    </button>
-                    <button type="button" onclick="switchProfileTab('tab-quals')" id="nav-tab-quals" class="profile-tab-btn px-4 py-2 rounded-xl text-sm font-medium transition flex items-center gap-2 bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer">
-                        <i class="fa-solid fa-graduation-cap text-slate-400"></i>
-                        <span>المؤهلات العلمية</span>
-                        <span class="bg-slate-200 text-slate-700 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">{{ $employee->qualifications->count() }}</span>
-                    </button>
-                    <button type="button" onclick="switchProfileTab('tab-history')" id="nav-tab-history" class="profile-tab-btn px-4 py-2 rounded-xl text-sm font-medium transition flex items-center gap-2 bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer">
-                        <i class="fa-solid fa-clock-rotate-left text-slate-400"></i>
-                        <span>السجل الوظيفي</span>
-                        <span class="bg-slate-200 text-slate-700 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">{{ $employee->employmentRecords->count() }}</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- محتوى التبويبات -->
-            <div class="flex-1 overflow-y-auto p-3 space-y-3">
-                
-                <!-- التبويب 1: البيانات والتسكين -->
-                <div id="content-tab-summary" class="profile-tab-content space-y-4">
-                    
-                    <!-- البيانات الشخصية -->
-                    <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
-                        <div class="bg-slate-50/80 border-b border-slate-200 px-5 py-3 flex items-center justify-between">
-                            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-                                <i class="fa-solid fa-user text-[#14532d]"></i> البيانات الشخصية
-                            </h2>
-                            <button type="button" onclick="openModal('modal-edit-basic')" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-brand-900 flex items-center justify-center transition cursor-pointer shadow-2xs" title="تعديل البيانات الشخصية">
-                                <i class="fa-solid fa-pen-to-square text-xs"></i>
-                            </button>
-                        </div>
-                        
-                        <table class="w-full text-right text-sm">
-                            <tbody class="divide-y divide-slate-100">
+            @if($employee->qualifications->count() > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">الدرجة العلمية</th>
+                                <th class="p-2.5 border-l border-slate-200">المستوى والتخصص</th>
+                                <th class="p-2.5 border-l border-slate-200">الجامعة / الدولة</th>
+                                <th class="p-2.5 border-l border-slate-200">التقدير</th>
+                                <th class="p-2.5 border-l border-slate-200">تاريخ التخرج</th>
+                                <th class="p-2.5 text-center w-24">إجراءات</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->qualifications as $qual)
+                                @php $qualDoc = $employee->documents->firstWhere('qualification_id', $qual->qualification_id); @endphp
                                 <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الاسم</td>
-                                    <td class="py-3 px-4 w-1/4 font-bold text-slate-900">{{ $employee->full_name_ar }}</td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الرقم الوظيفي</td>
-                                    <td class="py-3 px-4 w-1/4 font-mono font-bold text-brand-900">{{ $employee->employee_number ?? '—' }}</td>
-                                </tr>
-                                <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الرقم الوطني</td>
-                                    <td class="py-3 px-4 w-1/4 font-mono text-slate-900 font-bold">{{ $employee->national_id ?? '—' }}</td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">النوع</td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-900 font-bold">{{ $employee->gender == 'female' ? 'أنثى' : 'ذكر' }}</td>
-                                </tr>
-                                <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الميلاد</td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-900 font-medium">
-                                        {{ $employee->date_of_birth ? $employee->date_of_birth->format('Y-m-d') : '—' }}
-                                        @if($employee->place_of_birth) <span class="text-slate-500 font-normal">({{ $employee->place_of_birth }})</span> @endif
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">
+                                        {{ $qual->degree_title }}
+                                        @if($qual->is_highest_qualification)
+                                            <span class="text-[10px] font-bold text-primary border border-gold px-1.5 py-0.5 rounded mr-1">أعلى مؤهل</span>
+                                        @endif
                                     </td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الهاتف</td>
-                                    <td class="py-3 px-4 w-1/4 font-mono text-slate-900 font-medium">{{ $employee->phone_number ?? '—' }}</td>
-                                </tr>
-                                <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">البريد</td>
-                                    <td class="py-3 px-4 w-1/4 font-mono text-slate-700" colspan="{{ $employee->address ? 1 : 3 }}">{{ $employee->email ?? '—' }}</td>
-                                    @if($employee->address)
-                                        <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">العنوان</td>
-                                        <td class="py-3 px-4 w-1/4 text-slate-900 font-medium">{{ $employee->address }}</td>
-                                    @endif
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <!-- التسكين الإداري -->
-                    <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
-                        <div class="bg-slate-50/80 border-b border-slate-200 px-5 py-3 flex items-center justify-between">
-                            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-                                <i class="fa-solid fa-sitemap text-[#14532d]"></i> التسكين الإداري والوظيفي
-                            </h2>
-                            <button type="button" onclick="openModal('modal-new-assignment')" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-brand-900 flex items-center justify-center transition cursor-pointer shadow-2xs" title="إضافة تسكين أو حركة وظيفية جديدة">
-                                <i class="fa-solid fa-plus text-xs"></i>
-                            </button>
-                        </div>
-
-                        <table class="w-full text-right text-sm">
-                            <tbody class="divide-y divide-slate-100">
-                                <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الجهة</td>
-                                    <td class="py-3 px-4 w-1/4 font-bold text-slate-900">
-                                        {{ $curr?->organizationalUnit?->parent?->unit_name_ar ?? $curr?->organizationalUnit?->unit_name_ar ?? '—' }}
-                                    </td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">القسم</td>
-                                    <td class="py-3 px-4 w-1/4 font-bold text-slate-900">
-                                        {{ $curr?->organizationalUnit?->unit_name_ar ?? '—' }}
-                                    </td>
-                                </tr>
-                                <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الرتبة</td>
-                                    <td class="py-3 px-4 w-1/4 font-bold text-brand-900">
-                                        {{ $curr?->academicRank?->rank_name_ar ?? '—' }}
-                                    </td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الدرجة</td>
-                                    <td class="py-3 px-4 w-1/4 font-bold text-slate-800">
-                                        {{ $curr?->jobGrade?->grade_name_ar ?? ($curr?->payroll_job_grade ?? '—') }}
-                                    </td>
-                                </tr>
-                                <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الفئة</td>
-                                    <td class="py-3 px-4 w-1/4 font-medium text-slate-800">
-                                        {{ $curr?->category?->category_name_ar ?? 'كادر أكاديمي' }}
-                                    </td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">الحالة</td>
-                                    <td class="py-3 px-4 w-1/4 font-bold text-emerald-800">
-                                        {{ $curr?->employmentStatus?->status_name_ar ?? 'على رأس العمل' }}
-                                        @if($curr?->appointment_basis)
-                                            <span class="text-slate-400 font-normal mr-1 text-xs">({{ $curr->appointment_basis }})</span>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ collect([$qual->level?->level_name_ar, $qual->specialization?->specialization_name_ar])->filter()->implode(' — ') ?: '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ collect([$qual->university?->university_name_ar, $qual->country?->country_name_ar])->filter()->implode(' • ') ?: '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $qual->grade_or_gpa ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $qual->graduation_date ? \Carbon\Carbon::parse($qual->graduation_date)->format('Y-m-d') : '—' }}</td>
+                                    <td class="p-2.5 text-center whitespace-nowrap">
+                                        @if($qualDoc?->currentVersion)
+                                            <a href="{{ route('archive.preview', $qualDoc->currentVersion->document_version_id) }}" target="_blank" class="font-bold text-primary hover:underline ml-2">الوثيقة</a>
+                                        @endif
+                                        @if($canManage)
+                                            <button type="button" data-update-url="{{ route('employees.qualifications.update', [$employee->employee_id, $qual->qualification_id]) }}" data-qual='@json($qual)' onclick="editQual(this)" class="text-slate-500 hover:text-primary cursor-pointer" title="تعديل"><i class="fa-solid fa-pen"></i></button>
+                                            <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" onsubmit="return confirm('تأكيد الحذف؟')" class="inline">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1" title="حذف"><i class="fa-solid fa-trash-can"></i></button>
+                                            </form>
                                         @endif
                                     </td>
                                 </tr>
-                                <tr class="hover:bg-slate-50/50">
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">المباشرة</td>
-                                    <td class="py-3 px-4 w-1/4 font-mono font-bold text-slate-900">
-                                        {{ $curr?->start_date ? $curr->start_date->format('Y-m-d') : '—' }}
-                                    </td>
-                                    <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">التعيين الأكاديمي</td>
-                                    <td class="py-3 px-4 w-1/4 font-mono font-bold text-slate-900">
-                                        {{ $curr?->academic_appointment_date ? $curr->academic_appointment_date->format('Y-m-d') : '—' }}
-                                    </td>
-                                </tr>
-                                @if($curr?->payroll_status || $curr?->payroll_job_title)
-                                    <tr class="hover:bg-slate-50/50">
-                                        <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">حالة المرتب</td>
-                                        <td class="py-3 px-4 w-1/4 font-medium text-slate-900">{{ $curr->payroll_status ?? '—' }}</td>
-                                        <td class="py-3 px-4 w-1/4 text-slate-600 font-semibold">مسمى المرتب</td>
-                                        <td class="py-3 px-4 w-1/4 font-medium text-slate-900">{{ $curr->payroll_job_title ?? '—' }}</td>
-                                    </tr>
-                                @endif
-                            </tbody>
-                        </table>
-                    </div>
-
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
-
-                <!-- التبويب 2: الوثائق -->
-                <div id="content-tab-docs" class="profile-tab-content hidden space-y-4">
-                    
-                    <!-- شريط تحكم الوثائق -->
-                    <div class="bg-white border border-slate-200 rounded-2xl p-3 px-4 shadow-xs flex items-center justify-between gap-3">
-                        <span class="text-sm font-bold text-slate-900">
-                            وثائق الأرشيف الإلكتروني ({{ $archivedDocs->count() }})
-                        </span>
-
-                        <div class="flex items-center gap-2">
-                            <input type="text" id="docSearchInput" onkeyup="filterDocsTable(this.value)" placeholder="بحث سريع في الوثائق..." class="px-3.5 py-1.5 text-sm border border-slate-200 rounded-xl focus:border-brand-900 focus:outline-hidden w-52 transition bg-slate-50 focus:bg-white">
-                            <button type="button" onclick="openModal('modal-new-doc')" class="w-8 h-8 rounded-xl bg-brand-900 hover:bg-brand-800 text-white flex items-center justify-center transition shadow-xs cursor-pointer" title="أرشفة وثيقة جديدة">
-                                <i class="fa-solid fa-cloud-arrow-up text-xs"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- جدول الوثائق -->
-                    <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-right text-sm" id="table-all-documents">
-                                <thead class="bg-slate-50 text-slate-800 font-bold border-b border-slate-200 text-sm">
-                                    <tr>
-                                        <th class="py-3 px-4 w-12 text-center text-slate-400">#</th>
-                                        <th class="py-3 px-4">الوثيقة</th>
-                                        <th class="py-3 px-4">النوع</th>
-                                        <th class="py-3 px-4">التاريخ</th>
-                                        <th class="py-3 px-4">الحجم</th>
-                                        <th class="py-3 px-4 text-center">إجراءات</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-slate-100 font-medium">
-                                    @forelse($archivedDocs as $idx => $doc)
-                                        @php
-                                            $v = $doc->currentVersion;
-                                            $hasFile = $v && $v->file_size_bytes > 0;
-                                            $previewUrl = $v ? route('archive.preview', $v->document_version_id ?? $v->version_id) : '#';
-                                            $downloadUrl = $v ? route('archive.download', $v->document_version_id ?? $v->version_id) : '#';
-                                            $fileSize = $hasFile ? ($v->file_size_bytes >= 1048576 ? number_format($v->file_size_bytes / 1048576, 1) . ' MB' : number_format($v->file_size_bytes / 1024, 0) . ' KB') : null;
-                                        @endphp
-                                        <tr class="hover:bg-slate-50 transition doc-row" data-search="{{ strtolower($doc->document_title . ' ' . ($doc->documentType?->type_name_ar ?? '') . ' ' . ($doc->document_number ?? '')) }}">
-                                            <td class="py-3 px-4 text-center font-mono text-slate-400 text-sm">{{ $loop->iteration }}</td>
-                                            <td class="py-3 px-4">
-                                                <div class="font-bold text-slate-900 flex items-center gap-2">
-                                                    <i class="fa-solid fa-file-pdf text-[#14532d] text-base"></i>
-                                                    <span>{{ $doc->document_title }}</span>
-                                                    @if($doc->is_confidential)
-                                                        <span class="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg font-bold">سري</span>
-                                                    @endif
-                                                </div>
-                                                @if($doc->issuing_authority)
-                                                    <div class="text-xs text-slate-500 mt-0.5">
-                                                        {{ $doc->issuing_authority }}
-                                                    </div>
-                                                @endif
-                                            </td>
-                                            <td class="py-3 px-4 text-slate-700">
-                                                {{ $doc->documentType?->type_name_ar ?? 'عام' }}
-                                            </td>
-                                            <td class="py-3 px-4 font-mono text-slate-700 text-sm">
-                                                {{ $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—') }}
-                                            </td>
-                                            <td class="py-3 px-4">
-                                                @if($hasFile)
-                                                    <span class="font-mono text-sm text-slate-700 font-semibold">
-                                                        {{ $fileSize }}
-                                                    </span>
-                                                @else
-                                                    <span class="text-xs text-slate-400">بانتظار المسح</span>
-                                                @endif
-                                            </td>
-                                            <td class="py-3 px-4 text-center">
-                                                <div class="inline-flex items-center gap-1.5 justify-center">
-                                                    @if($hasFile)
-                                                        <button type="button" 
-                                                                onclick="previewDocFromTable('{{ $previewUrl }}', '{{ addslashes($doc->document_title) }}', '{{ $downloadUrl }}', '{{ $doc->document_id }}')" 
-                                                                class="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 flex items-center justify-center transition cursor-pointer" 
-                                                                title="معاينة في العارض">
-                                                            <i class="fa-solid fa-eye text-xs"></i>
-                                                        </button>
-                                                        <a href="{{ $downloadUrl }}" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-brand-900 flex items-center justify-center transition" title="تنزيل الملف">
-                                                            <i class="fa-solid fa-download text-xs"></i>
-                                                        </a>
-                                                    @endif
-                                                    <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline" onsubmit="return confirm('تأكيد حذف هذه الوثيقة؟')">
-                                                        @csrf
-                                                        @method('DELETE')
-                                                        <button type="submit" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center transition cursor-pointer" title="حذف الوثيقة">
-                                                            <i class="fa-solid fa-trash-can text-xs"></i>
-                                                        </button>
-                                                    </form>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    @empty
-                                        <tr>
-                                            <td colspan="6" class="p-8 text-center text-slate-400 text-sm">
-                                                لا توجد وثائق مؤرشفة لهذا الكادر.
-                                            </td>
-                                        </tr>
-                                    @endforelse
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- التبويب 3: المؤهلات -->
-                <div id="content-tab-quals" class="profile-tab-content hidden space-y-4">
-                    <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
-                        <div class="bg-slate-50/80 border-b border-slate-200 px-5 py-3 flex items-center justify-between">
-                            <span class="text-sm font-bold text-slate-900 flex items-center gap-2">
-                                <i class="fa-solid fa-graduation-cap text-[#14532d]"></i>
-                                المؤهلات العلمية المسجلة ({{ $employee->qualifications->count() }})
-                            </span>
-                            <button type="button" onclick="openModal('modal-new-qual')" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-brand-900 flex items-center justify-center transition cursor-pointer shadow-2xs" title="إضافة مؤهل علمي جديد">
-                                <i class="fa-solid fa-plus text-xs"></i>
-                            </button>
-                        </div>
-                        <div class="p-4">
-                            @if($employee->qualifications->count() > 0)
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    @foreach($employee->qualifications as $qual)
-                                        <div class="bg-white border border-slate-200 rounded-xl p-3.5 flex justify-between items-center text-sm shadow-2xs hover:border-slate-300 transition">
-                                            <div class="space-y-1">
-                                                <div class="font-bold text-slate-900 flex items-center gap-2 text-sm">
-                                                    <span>{{ $qual->degree_title }}</span>
-                                                    @if($qual->is_highest_qualification)
-                                                        <span class="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">أعلى مؤهل</span>
-                                                    @endif
-                                                </div>
-                                                <div class="text-xs text-slate-600 flex flex-wrap items-center gap-2">
-                                                    <span>{{ $qual->level?->level_name_ar ?? 'مؤهل' }}</span>
-                                                    @if($qual->university)
-                                                        <span>• {{ $qual->university->university_name_ar }}</span>
-                                                    @endif
-                                                    @if($qual->grade_or_gpa)
-                                                        <span>• تقدير: {{ $qual->grade_or_gpa }}</span>
-                                                    @endif
-                                                </div>
-                                            </div>
-                                            <div class="flex items-center gap-1.5">
-                                                <span class="font-mono text-sm font-bold text-slate-700 ml-1">
-                                                    {{ $qual->graduation_date ? $qual->graduation_date->format('Y') : '—' }}
-                                                </span>
-                                                <button type="button" onclick="editQual({{ json_encode($qual) }})" class="w-7 h-7 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-brand-900 flex items-center justify-center transition cursor-pointer" title="تعديل المؤهل">
-                                                    <i class="fa-solid fa-pen-to-square text-xs"></i>
-                                                </button>
-                                                <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" onsubmit="return confirm('تأكيد حذف هذا المؤهل؟')">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" class="w-7 h-7 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center transition cursor-pointer" title="حذف المؤهل">
-                                                        <i class="fa-solid fa-trash-can text-xs"></i>
-                                                    </button>
-                                                </form>
-                                            </div>
-                                        </div>
-                                    @endforeach
-                                </div>
-                            @else
-                                <div class="py-10 text-center text-slate-400 text-sm">
-                                    لا توجد مؤهلات مسجلة.
-                                </div>
-                            @endif
-                        </div>
-                    </div>
-                </div>
-
-                <!-- التبويب 4: السجل الوظيفي -->
-                <div id="content-tab-history" class="profile-tab-content hidden space-y-4">
-                    <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
-                        <div class="bg-slate-50/80 border-b border-slate-200 px-5 py-3 flex items-center justify-between">
-                            <span class="text-sm font-bold text-slate-900 flex items-center gap-2">
-                                <i class="fa-solid fa-clock-rotate-left text-[#14532d]"></i>
-                                السجل الوظيفي والتاريخي ({{ $employee->employmentRecords->count() }})
-                            </span>
-                            <button type="button" onclick="openModal('modal-new-assignment')" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-brand-900 flex items-center justify-center transition cursor-pointer shadow-2xs" title="إضافة حركة في السجل الوظيفي">
-                                <i class="fa-solid fa-plus text-xs"></i>
-                            </button>
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-right text-sm">
-                                <thead class="bg-slate-50 text-slate-800 font-bold border-b border-slate-200 text-sm">
-                                    <tr>
-                                        <th class="py-3 px-4">الجهة</th>
-                                        <th class="py-3 px-4">الرتبة / الدرجة</th>
-                                        <th class="py-3 px-4">من تاريخ</th>
-                                        <th class="py-3 px-4">إلى تاريخ</th>
-                                        <th class="py-3 px-4">الحالة</th>
-                                        <th class="py-3 px-4 text-center">إجراء</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-slate-100 font-medium">
-                                    @forelse($employee->employmentRecords->sortByDesc('start_date') as $hist)
-                                        <tr class="hover:bg-slate-50 transition">
-                                            <td class="py-3 px-4 font-bold text-slate-900">{{ $hist->organizationalUnit?->unit_name_ar }}</td>
-                                            <td class="py-3 px-4 text-slate-800">{{ $hist->academicRank?->rank_name_ar ?? ($hist->jobGrade?->grade_name_ar ?? 'كادر') }}</td>
-                                            <td class="py-3 px-4 font-mono text-slate-700 font-bold">{{ $hist->start_date ? $hist->start_date->format('Y-m-d') : '—' }}</td>
-                                            <td class="py-3 px-4 font-mono text-slate-700">{{ $hist->end_date ? $hist->end_date->format('Y-m-d') : 'مستمر' }}</td>
-                                            <td class="py-3 px-4">
-                                                @if($hist->is_primary && is_null($hist->end_date))
-                                                    <span class="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                                                        حالي
-                                                    </span>
-                                                @else
-                                                    <span class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                                                        سابق
-                                                    </span>
-                                                @endif
-                                            </td>
-                                            <td class="py-3 px-4 text-center">
-                                                <button type="button" onclick="editAssignment({{ json_encode($hist) }})" class="w-7 h-7 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-brand-900 inline-flex items-center justify-center transition cursor-pointer" title="تعديل هذا السجل">
-                                                    <i class="fa-solid fa-pen-to-square text-xs"></i>
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    @empty
-                                        <tr>
-                                            <td colspan="6" class="p-8 text-center text-slate-400 text-sm">لا يوجد سجل تاريخي مسجل.</td>
-                                        </tr>
-                                    @endforelse
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-        </div>
-
-        <!-- لوحة عارض الوثائق -->
-        <div id="col-viewer-panel" class="lg:col-span-6 bg-white border border-slate-200 rounded-2xl shadow-xs flex flex-col min-h-0 overflow-hidden allow-zoom" data-allow-zoom="true">
-            
-            <!-- ترويسة عارض الوثائق -->
-            <div class="bg-[#14532d] text-white p-2.5 px-4 flex items-center justify-between shrink-0 select-none">
-                <span class="font-bold text-xs flex items-center gap-2">
-                    <i class="fa-solid fa-file-pdf text-emerald-200"></i>
-                    <span>عارض الوثائق الرسمي</span>
-                    <span class="text-[11px] font-mono font-medium text-emerald-100">({{ $archivedDocs->count() }})</span>
-                </span>
-                <button type="button" onclick="openModal('modal-new-doc')" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer border border-white/20 shadow-xs" title="أرشفة وثيقة جديدة">
-                    <i class="fa-solid fa-cloud-arrow-up text-xs"></i>
-                </button>
-            </div>
-
-            <!-- شريط أزرار تبويبات الوثائق -->
-            <div class="bg-slate-50 border-b border-slate-200 p-1.5 flex gap-1.5 overflow-x-auto shrink-0 select-none">
-                @forelse($archivedDocs as $i => $doc)
-                    @if($doc->currentVersion)
-                        @php 
-                            $isActive = ($doc->document_id === $firstDoc?->document_id); 
-                            $v = $doc->currentVersion;
-                            $hasFile = $v && $v->file_size_bytes > 0;
-                        @endphp
-                        <button type="button" 
-                                data-doc-id="{{ $doc->document_id }}"
-                                onclick="loadDesktopPdfViewer('{{ route('archive.preview', $v->document_version_id ?? $v->version_id) }}', '{{ addslashes($doc->document_title) }}', '{{ route('archive.download', $v->document_version_id ?? $v->version_id) }}', this, '{{ $doc->document_id }}')"
-                                class="viewer-tab-btn px-3 py-1 rounded-lg text-xs transition flex items-center gap-1.5 cursor-pointer max-w-[150px] shrink-0 truncate {{ $isActive ? 'bg-[#14532d] text-white font-bold shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 font-medium' }}" 
-                                title="{{ $doc->document_title }}">
-                            <span class="truncate">{{ $doc->document_title }}</span>
-                        </button>
-                    @endif
-                @empty
-                    <span class="text-xs text-slate-400 p-1">لا توجد وثائق مؤرشفة.</span>
-                @endforelse
-            </div>
-
-            <!-- شريط تحكم عارض الوثيقة وإطار العرض -->
-            @if($firstDoc && $firstVersion)
-                <div id="desktop-pdf-bar" class="bg-white border-b border-slate-200 px-3 py-1.5 text-xs text-slate-800 flex justify-between items-center shrink-0">
-                    <span id="desktop-pdf-title" class="truncate font-bold max-w-[60%]" title="{{ $firstDoc->document_title }}">
-                        {{ $firstDoc->document_title }}
-                    </span>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <a id="desktop-pdf-download" href="{{ route('archive.download', $firstVersion->document_version_id ?? $firstVersion->version_id) }}" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-brand-900 flex items-center justify-center transition" title="تنزيل الملف الرقمي">
-                            <i class="fa-solid fa-download text-xs"></i>
-                        </a>
-                        <a id="desktop-pdf-link" href="{{ route('archive.preview', $firstVersion->document_version_id ?? $firstVersion->version_id) }}" target="_blank" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-brand-900 flex items-center justify-center transition" title="فتح في نافذة مستقلة">
-                            <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i>
-                        </a>
-                        <form id="viewer-delete-form" method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $firstDoc->document_id]) }}" class="inline" onsubmit="return confirm('تأكيد حذف هذه الوثيقة؟')">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center transition cursor-pointer" title="حذف الوثيقة">
-                                <i class="fa-solid fa-trash-can text-xs"></i>
-                            </button>
-                        </form>
-                    </div>
-                </div>
-                <iframe id="desktop-pdf-frame" 
-                        src="{{ route('archive.preview', $firstVersion->document_version_id ?? $firstVersion->version_id) }}" 
-                        class="w-full flex-1 bg-slate-100 border-0 min-h-0" 
-                        title="عارض الوثائق">
-                </iframe>
             @else
-                <div class="flex-1 flex flex-col items-center justify-center text-slate-400 p-8 text-center text-xs space-y-3 bg-slate-50/50">
-                    <p class="font-bold text-slate-700 text-sm">لا توجد وثائق مؤرشفة</p>
-                    <button type="button" onclick="openModal('modal-new-doc')" class="text-xs bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1.5 rounded-md shadow-xs flex items-center gap-1.5 transition cursor-pointer">
-                        <i class="fa-solid fa-plus"></i> إضافة وثيقة
-                    </button>
+                <p class="text-slate-400 text-xs">لا توجد مؤهلات علمية مسجلة.</p>
+            @endif
+        </section>
+
+        {{-- 4. السجل والتدرج الوظيفي --}}
+        <section id="content-tab-history" class="p-5 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">السجل والتدرج الوظيفي</h2>
+                @if($canManage)
+                    <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
+                        <button type="button" onclick="openUnitModal()" class="text-primary hover:underline cursor-pointer">+ وحدة</button>
+                        <button type="button" onclick="openModal('modal-new-assignment')" class="text-primary hover:underline cursor-pointer">+ حركة وظيفية</button>
+                        @if($employee->isAcademic())
+                            <button type="button" onclick="openRankModal()" class="text-primary hover:underline cursor-pointer">+ رتبة علمية</button>
+                        @endif
+                        @if($employee->isHourly())
+                            <button type="button" onclick="openContractModal()" class="text-primary hover:underline cursor-pointer">+ عقد</button>
+                        @endif
+                    </div>
+                @endif
+            </div>
+
+            @if($employee->unitAssignments->count() > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">الكلية / الوحدة</th>
+                                <th class="p-2.5 border-l border-slate-200">القسم</th>
+                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                <th class="p-2.5 border-l border-slate-200">الصفة</th>
+                                @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->unitAssignments as $ua)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $ua->organizationalUnit?->parent?->unit_name_ar ?? $ua->organizationalUnit?->unit_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $ua->organizationalUnit?->parent ? $ua->organizationalUnit->unit_name_ar : '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $ua->start_date ? $ua->start_date->format('Y-m-d') : '—' }} ← {{ $ua->end_date ? $ua->end_date->format('Y-m-d') : 'مستمر' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $ua->is_primary_unit ? 'أساسية' : 'فرعية' }}</td>
+                                    @if($canManage)
+                                        <td class="p-2.5 text-center whitespace-nowrap">
+                                            <button type="button" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-unit='@json($ua)' onclick="openUnitModal(this)" class="text-slate-500 hover:text-primary cursor-pointer"><i class="fa-solid fa-pen-to-square"></i></button>
+                                            @if($employee->unitAssignments->count() > 1)
+                                                <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" onsubmit="return confirm('تأكيد الحذف؟')" class="inline">
+                                                    @csrf @method('DELETE')
+                                                    <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1"><i class="fa-solid fa-trash-can"></i></button>
+                                                </form>
+                                            @endif
+                                        </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
             @endif
 
-        </div>
+            @if($employee->isAcademic() && ($employee->academicStaff?->rankHistories?->count() ?? 0) > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">الرتبة العلمية</th>
+                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->academicStaff->rankHistories as $rh)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $rh->academicRank?->rank_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $rh->start_date ? $rh->start_date->format('Y-m-d') : '—' }} ← {{ $rh->end_date ? $rh->end_date->format('Y-m-d') : 'مستمر' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-700">{{ $rh->is_current ? 'حالية' : 'سابقة' }}</td>
+                                    @if($canManage)
+                                        <td class="p-2.5 text-center whitespace-nowrap">
+                                            <button type="button" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rh->rank_history_id]) }}" data-rank='@json($rh)' onclick="openRankModal(this)" class="text-slate-500 hover:text-primary cursor-pointer"><i class="fa-solid fa-pen-to-square"></i></button>
+                                            <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" onsubmit="return confirm('تأكيد الحذف؟')" class="inline">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1"><i class="fa-solid fa-trash-can"></i></button>
+                                            </form>
+                                        </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if($employee->employmentRecords->count() > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">المسمى الوظيفي</th>
+                                <th class="p-2.5 border-l border-slate-200">الموقف</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة الوظيفية</th>
+                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->employmentRecords->sortByDesc('start_date') as $hist)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $hist->jobTitle?->title_name_ar ?: '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $hist->jobPosition?->position_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $hist->employmentStatus?->status_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $hist->start_date ? $hist->start_date->format('Y-m-d') : '—' }} ← {{ $hist->end_date ? $hist->end_date->format('Y-m-d') : 'مستمر' }}</td>
+                                    @if($canManage)
+                                        <td class="p-2.5 text-center whitespace-nowrap">
+                                            <button type="button" data-update-url="{{ route('employees.assignments.update', [$employee->employee_id, $hist->employment_record_id]) }}" data-hist='@json($hist)' onclick="editAssignment(this)" class="text-slate-500 hover:text-primary cursor-pointer"><i class="fa-solid fa-pen-to-square"></i></button>
+                                            @if($employee->employmentRecords->count() > 1)
+                                                <form method="POST" action="{{ route('employees.assignments.destroy', [$employee->employee_id, $hist->employment_record_id]) }}" onsubmit="return confirm('تأكيد الحذف؟')" class="inline">
+                                                    @csrf @method('DELETE')
+                                                    <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1"><i class="fa-solid fa-trash-can"></i></button>
+                                                </form>
+                                            @endif
+                                        </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if($employee->isHourly() && ($employee->hourlyContractor?->contracts?->count() ?? 0) > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">رقم العقد</th>
+                                <th class="p-2.5 border-l border-slate-200">نظام الأجر</th>
+                                <th class="p-2.5 border-l border-slate-200">الأجر</th>
+                                <th class="p-2.5 border-l border-slate-200">الساعات</th>
+                                <th class="p-2.5 border-l border-slate-200">المدة</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                <th class="p-2.5 text-center w-24">إجراء</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->hourlyContractor->contracts as $cnt)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $cnt->contract_number ?: '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $cnt->wage_system === 'monthly' ? 'شهري' : 'بالساعة' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-800">{{ $cnt->approved_wage !== null ? number_format((float) $cnt->approved_wage, 2) : '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $cnt->weekly_hours ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $cnt->contract_start_date?->format('Y-m-d') }} — {{ $cnt->contract_end_date?->format('Y-m-d') ?? 'مفتوح' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold {{ $cnt->isActive() ? 'text-primary' : 'text-rose-700' }}">{{ $cnt->isActive() ? 'سارٍ' : 'منتهٍ' }}</td>
+                                    <td class="p-2.5 text-center whitespace-nowrap">
+                                        <a href="{{ route('employees.contracts.print', [$employee->employee_id, $cnt->contract_id]) }}" target="_blank" class="text-primary hover:underline" title="طباعة"><i class="fa-solid fa-print"></i></a>
+                                        @if($canManage)
+                                            <button type="button" data-update-url="{{ route('employees.contracts.update', [$employee->employee_id, $cnt->contract_id]) }}" data-contract='@json($cnt)' onclick="openContractModal(this)" class="text-slate-500 hover:text-primary cursor-pointer mr-1" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></button>
+                                            <form method="POST" action="{{ route('employees.contracts.destroy', [$employee->employee_id, $cnt->contract_id]) }}" onsubmit="return confirm('تأكيد الحذف؟')" class="inline">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1" title="حذف"><i class="fa-solid fa-trash-can"></i></button>
+                                            </form>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </section>
+
+        {{-- 5. القرارات الإدارية --}}
+        <section id="content-tab-decisions" class="p-5 space-y-3 text-xs">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xs font-extrabold text-primary border-r-2 border-gold pr-2">القرارات الإدارية ({{ $empDecisions->count() }})</h2>
+                @if($canManageDecisions)
+                    <button type="button" onclick="openEmployeeDecisionModal()" class="font-bold text-xs text-primary hover:underline cursor-pointer">+ إصدار قرار</button>
+                @endif
+            </div>
+
+            @if($empDecisions->count() > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">رقم القرار</th>
+                                <th class="p-2.5 border-l border-slate-200">النوع</th>
+                                <th class="p-2.5 border-l border-slate-200">تاريخ الإصدار</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                <th class="p-2.5 text-center w-24">إجراء</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($empDecisions as $dec)
+                                @php $decDocFirst = $dec->documents->first(); $decVerFirst = $decDocFirst?->currentVersion; @endphp
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $dec->decision_number ?: '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-800">{{ $dec->type?->type_name_ar ?? 'قرار إداري' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700 font-semibold">{{ $dec->is_valid ? 'سارٍ' : 'غير سارٍ' }}</td>
+                                    <td class="p-2.5 text-center whitespace-nowrap">
+                                        @if($decVerFirst)
+                                            <a href="{{ route('archive.preview', $decVerFirst->document_version_id) }}" target="_blank" class="text-primary" title="معاينة"><i class="fa-solid fa-file-pdf"></i></a>
+                                        @endif
+                                        @if($canManageDecisions)
+                                            <button type="button" data-update-url="{{ route('decisions.update', $dec->decision_id) }}" data-dec='@json($dec)' onclick="openEmployeeDecisionModal(this)" class="text-slate-500 hover:text-primary cursor-pointer mr-1"><i class="fa-solid fa-pen-to-square"></i></button>
+                                            <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" onsubmit="return confirm('تأكيد الحذف؟')" class="inline">
+                                                @csrf @method('DELETE')
+                                                <input type="hidden" name="redirect_to" value="employee">
+                                                <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1"><i class="fa-solid fa-trash-can"></i></button>
+                                            </form>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @else
+                <p class="text-slate-400 text-xs">لا توجد قرارات إدارية مسجلة.</p>
+            @endif
+        </section>
+
+        {{-- 6. الوثائق المؤرشفة --}}
+        <section id="content-tab-docs" class="p-5 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">الوثائق المؤرشفة ({{ $archivedDocs->count() }})</h2>
+                <div class="flex items-center gap-3">
+                    @if($archivedDocs->count() > 2)
+                        <input type="text" id="docSearchInput" onkeyup="filterDocsTable(this.value)" placeholder="بحث في الوثائق..." class="px-2.5 py-1 text-xs border border-slate-300 rounded focus:border-primary focus:outline-hidden w-44">
+                    @endif
+                    @if($archivedDocs->count() > 0)
+                        <a href="{{ route('employees.documents.zip', $employee->employee_id) }}" class="text-slate-600 hover:text-primary font-bold text-xs">تنزيل ZIP</a>
+                    @endif
+                    @if($canArchiveCreate)
+                        <button type="button" onclick="openModal('modal-new-doc')" class="font-bold text-xs text-primary hover:underline cursor-pointer">+ أرشفة وثيقة</button>
+                    @endif
+                </div>
+            </div>
+
+            @if($archivedDocs->count() > 0)
+                <div id="cards-all-documents" class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse" id="table-all-documents">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">الوثيقة</th>
+                                <th class="p-2.5 border-l border-slate-200">النوع</th>
+                                <th class="p-2.5 border-l border-slate-200">التاريخ</th>
+                                <th class="p-2.5 text-center w-28">إجراءات</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($archivedDocs as $doc)
+                                @php
+                                    $v = $doc->currentVersion;
+                                    $hasFile = $v && $v->file_size_bytes > 0;
+                                    $previewUrl = $v ? route('archive.preview', $v->document_version_id ?? $v->version_id) : '#';
+                                    $downloadUrl = $v ? route('archive.download', $v->document_version_id ?? $v->version_id) : '#';
+                                @endphp
+                                <tr class="doc-row" data-search="{{ strtolower($doc->document_title . ' ' . ($doc->documentType?->type_name_ar ?? '') . ' ' . ($doc->auto_link_number ?? '')) }}">
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">
+                                        <span>{{ $doc->document_title }}</span>
+                                        @if($doc->auto_link_number) <span class="text-[10px] text-slate-500 mr-1">#{{ $doc->auto_link_number }}</span> @endif
+                                        @if($doc->qualification) <span class="text-[10px] px-1.5 py-0.5 rounded border border-slate-300 text-primary mr-1">تثبت مؤهلاً: {{ $doc->qualification->level?->level_name_ar ?? $doc->qualification->degree_title }}</span> @endif
+                                        @if($doc->decision) <span class="text-[10px] px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 mr-1">تثبت قراراً: {{ $doc->decision->decision_number }}</span> @endif
+                                        @if($doc->contract) <span class="text-[10px] px-1.5 py-0.5 rounded border border-slate-300 text-primary mr-1">تثبت عقداً: {{ $doc->contract->contract_number ?: $doc->contract->contract_start_date?->format('Y-m-d') }}</span> @endif
+                                    </td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $doc->documentType?->type_name_ar ?? 'عام' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—') }}</td>
+                                    <td class="p-2.5 text-center whitespace-nowrap">
+                                        @if($hasFile)
+                                            <a href="{{ $previewUrl }}" target="_blank" class="font-bold text-primary hover:underline ml-1.5">معاينة</a>
+                                            <a href="{{ $downloadUrl }}" class="text-slate-500 hover:text-slate-900" title="تنزيل"><i class="fa-solid fa-download"></i></a>
+                                        @endif
+                                        @if($canArchiveUpdate)
+                                            <button type="button" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" data-doc='@json($doc)' onclick="openEditDocMetaModal(this)" class="text-slate-500 hover:text-primary cursor-pointer mr-1"><i class="fa-solid fa-pen-to-square"></i></button>
+                                        @endif
+                                        @if($canDeleteDocs)
+                                            <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline" onsubmit="return confirm('تأكيد الحذف؟')">
+                                                @csrf @method('DELETE')
+                                                <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1"><i class="fa-solid fa-trash-can"></i></button>
+                                            </form>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @else
+                <div id="cards-all-documents"><p class="text-slate-400 text-xs">لا توجد وثائق مؤرشفة.</p></div>
+            @endif
+        </section>
+
+        {{-- 7. كشوف الراتب --}}
+        @if($employee->payrollRecords->count() > 0 || $canManage)
+            <section id="content-tab-payrolls" class="p-5 space-y-3 text-xs">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-extrabold text-primary border-r-2 border-gold pr-2">كشوف الراتب ({{ $employee->payrollRecords->count() }})</h2>
+                    @if($canManage)
+                        <button type="button" onclick="openPayrollModal()" class="font-bold text-xs text-primary hover:underline cursor-pointer">+ كشف راتب</button>
+                    @endif
+                </div>
+                @if($employee->payrollRecords->count() > 0)
+                    <div class="overflow-x-auto border border-slate-300 rounded">
+                        <table class="w-full text-right text-xs border-collapse">
+                            <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                                <tr>
+                                    <th class="p-2.5 border-l border-slate-200">الشهر</th>
+                                    <th class="p-2.5 border-l border-slate-200">حالة الصرف</th>
+                                    <th class="p-2.5 border-l border-slate-200">الوظيفة</th>
+                                    <th class="p-2.5 border-l border-slate-200">الدرجة</th>
+                                    @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                @foreach($employee->payrollRecords as $pr)
+                                    <tr>
+                                        <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $pr->payroll_month }}</td>
+                                        <td class="p-2.5 border-l border-slate-200 text-slate-800">{{ $pr->payrollStatus?->status_name_ar ?? '—' }}</td>
+                                        <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $pr->jobTitle?->title_name_ar ?? '—' }}</td>
+                                        <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $pr->jobGrade?->grade_name_ar ?? '—' }}</td>
+                                        @if($canManage)
+                                            <td class="p-2.5 text-center whitespace-nowrap">
+                                                <button type="button" data-update-url="{{ route('employees.payrolls.update', [$employee->employee_id, $pr->payroll_id]) }}" data-payroll='@json($pr)' onclick="openPayrollModal(this)" class="text-slate-500 hover:text-primary cursor-pointer"><i class="fa-solid fa-pen-to-square"></i></button>
+                                                <form method="POST" action="{{ route('employees.payrolls.destroy', [$employee->employee_id, $pr->payroll_id]) }}" onsubmit="return confirm('تأكيد الحذف؟')" class="inline">
+                                                    @csrf @method('DELETE')
+                                                    <button type="submit" class="text-slate-400 hover:text-rose-600 cursor-pointer mr-1"><i class="fa-solid fa-trash-can"></i></button>
+                                                </form>
+                                            </td>
+                                        @endif
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @else
+                    <p class="text-slate-400 text-xs">لا توجد كشوف راتب مسجلة.</p>
+                @endif
+            </section>
+        @endif
+
+        {{-- 8. سجل طلبات التعديل (إن وجد) --}}
+        @if($employee->changeRequests->count() > 0)
+            <section id="content-tab-change-requests" class="p-5 space-y-3 text-xs">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">سجل طلبات التعديل ({{ $employee->changeRequests->count() }})</h2>
+                    @if($canManageChangeRequests && !$canManage)
+                        <button type="button" onclick="openModal('modal-new-change-request')" class="font-bold text-xs text-primary hover:underline cursor-pointer">+ طلب تعديل</button>
+                    @endif
+                </div>
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-[11px]">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">المرجع</th>
+                                <th class="p-2.5 border-l border-slate-200">الموضوع</th>
+                                <th class="p-2.5 border-l border-slate-200">التاريخ</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                <th class="p-2.5 text-center w-20">طباعة</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->changeRequests->sortByDesc('submitted_at') as $cr)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-800">{{ $cr->reference_code }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $cr->action_summary }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $cr->submitted_at ? $cr->submitted_at->format('Y-m-d') : '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold {{ $cr->status === 'applied' ? 'text-primary' : ($cr->status === 'rejected' ? 'text-rose-700' : 'text-slate-700') }}">
+                                        {{ $cr->status_label }}
+                                    </td>
+                                    <td class="p-2.5 text-center">
+                                        <a href="{{ route('change_requests.print', $cr->request_id) }}" target="_blank" class="text-slate-500 hover:text-primary"><i class="fa-solid fa-print"></i></a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        @endif
 
     </div>
-
 </div>
 
-<!-- ========================================================================= -->
-<!-- النوافذ المنبثقة للعمليات الإدارية المباشرة (Clean Modal Dialogs)           -->
-<!-- ========================================================================= -->
-
-    {{-- النوافذ المنبثقة التفاعلية لإدارة ملف الكادر --}}
+<!-- النوافذ المنبثقة للعمليات التفاعلية (Modals) -->
+@if($canManage)
     @include('employees.modals.edit_basic')
+    @include('employees.modals.edit_academic')
+    @include('employees.modals.edit_administrative')
+    @include('employees.modals.edit_hourly')
+    @include('employees.modals.new_contract')
     @include('employees.modals.new_assignment')
-    @include('employees.modals.new_qual')
-    @include('employees.modals.new_doc')
-    @include('employees.modals.edit_qual')
     @include('employees.modals.edit_assignment')
-
+    @include('employees.modals.new_unit_assignment')
+    @include('employees.modals.new_rank_history')
+    @include('employees.modals.new_payroll')
+    @include('employees.modals.new_qual')
+    @include('employees.modals.edit_qual')
+@endif
+@if($canManageDecisions)
+    @include('employees.modals.new_decision')
+@endif
+@if($canManageChangeRequests)
+    @include('employees.modals.new_change_request')
+@endif
+@if($canArchiveCreate)
+    @include('employees.modals.new_doc')
+@endif
+@if($canArchiveUpdate)
+    @include('employees.modals.edit_doc_meta')
+@endif
 @endsection
 
 @section('scripts')
 <script>
-    // التبديل بين أوضاع العرض (View Modes: split | profile | viewer)
-    function setViewMode(mode) {
-        const grid = document.getElementById('main-workspace-grid');
-        const profilePanel = document.getElementById('col-profile-panel');
-        const viewerPanel = document.getElementById('col-viewer-panel');
-
-        const btnSplit = document.getElementById('btn-mode-split');
-        const btnProfile = document.getElementById('btn-mode-profile');
-        const btnViewer = document.getElementById('btn-mode-viewer');
-
-        // إعادة ضبط أزرار التبديل
-        [btnSplit, btnProfile, btnViewer].forEach(b => {
-            if (b) {
-                b.className = 'px-2.5 py-1 rounded transition text-slate-600 hover:text-slate-900 cursor-pointer flex items-center gap-1.5';
-            }
-        });
-
-        if (mode === 'profile') {
-            // كادر كامل
-            profilePanel.classList.remove('lg:col-span-6', 'hidden');
-            profilePanel.classList.add('lg:col-span-12');
-            viewerPanel.classList.add('hidden');
-            if (btnProfile) btnProfile.className = 'px-2.5 py-1 rounded transition bg-white text-slate-900 shadow-xs font-bold cursor-pointer flex items-center gap-1.5';
-        } else if (mode === 'viewer') {
-            // وثيقة كاملة
-            profilePanel.classList.add('hidden');
-            viewerPanel.classList.remove('lg:col-span-6', 'hidden');
-            viewerPanel.classList.add('lg:col-span-12');
-            if (btnViewer) btnViewer.className = 'px-2.5 py-1 rounded transition bg-white text-slate-900 shadow-xs font-bold cursor-pointer flex items-center gap-1.5';
-        } else {
-            // عرض مزدوج متوازن 50 / 50
-            profilePanel.classList.remove('hidden', 'lg:col-span-12');
-            profilePanel.classList.add('lg:col-span-6');
-            viewerPanel.classList.remove('hidden', 'lg:col-span-12');
-            viewerPanel.classList.add('lg:col-span-6');
-            if (btnSplit) btnSplit.className = 'px-2.5 py-1 rounded transition bg-white text-slate-900 shadow-xs font-bold cursor-pointer flex items-center gap-1.5';
-        }
-    }
-
-    // التبديل بين تبويبات ملف الكادر (Profile Tabs)
-    function switchProfileTab(tabId) {
-        // إخفاء كل المحتويات
-        document.querySelectorAll('.profile-tab-content').forEach(el => el.classList.add('hidden'));
-
-        // إزالة التنشيط من جميع الأزرار
-        document.querySelectorAll('.profile-tab-btn').forEach(b => {
-            b.classList.remove('bg-primary', 'text-white', 'shadow-xs');
-            b.classList.add('bg-white', 'text-slate-700', 'border', 'border-slate-200');
-        });
-
-        // تنشيط الزر والمحتوى المطلوب
-        const activeNav = document.getElementById('nav-' + tabId);
-        const activeContent = document.getElementById('content-' + tabId);
-
-        if (tabId === 'tab-all') {
-            // تفعيل عرض الكل
-            const allContent = document.getElementById('content-tab-all');
-            const summaryHtml = document.getElementById('content-tab-summary') ? document.getElementById('content-tab-summary').innerHTML : '';
-            const docsHtml = document.getElementById('content-tab-docs') ? document.getElementById('content-tab-docs').innerHTML : '';
-            const qualsHtml = document.getElementById('content-tab-quals') ? document.getElementById('content-tab-quals').innerHTML : '';
-            const historyHtml = document.getElementById('content-tab-history') ? document.getElementById('content-tab-history').innerHTML : '';
-            allContent.innerHTML = summaryHtml + docsHtml + qualsHtml + historyHtml;
-            allContent.classList.remove('hidden');
-        } else if (activeContent) {
-            activeContent.classList.remove('hidden');
-        }
-
-        if (activeNav) {
-            activeNav.classList.remove('bg-white', 'text-slate-700', 'border', 'border-slate-200');
-            activeNav.classList.add('bg-primary', 'text-white', 'shadow-xs');
-        }
-    }
-
-    // تصفية جدول الوثائق فورياً
     function filterDocsTable(query) {
         query = (query || '').toLowerCase().trim();
-        document.querySelectorAll('#table-all-documents .doc-row').forEach(row => {
-            const text = row.getAttribute('data-search') || '';
-            row.style.display = text.includes(query) ? '' : 'none';
+        document.querySelectorAll('#table-all-documents .doc-row').forEach(el => {
+            const text = el.getAttribute('data-search') || '';
+            el.style.display = text.includes(query) ? '' : 'none';
         });
-    }
-
-    // تحميل وتحديث عارض الوثائق
-    function loadDesktopPdfViewer(previewUrl, title, downloadUrl, tabEl, docId) {
-        const frame = document.getElementById('desktop-pdf-frame');
-        const titleEl = document.getElementById('desktop-pdf-title');
-        const linkEl = document.getElementById('desktop-pdf-link');
-        const downloadEl = document.getElementById('desktop-pdf-download');
-        const deleteForm = document.getElementById('viewer-delete-form');
-
-        if (frame) frame.src = previewUrl;
-        if (titleEl) {
-            titleEl.innerHTML = '<i class="fa-solid fa-file-pdf text-rose-600 shrink-0"></i> <span class="truncate font-bold">' + title + '</span>';
-            titleEl.title = title;
-        }
-        if (linkEl) linkEl.href = previewUrl;
-        if (downloadEl) downloadEl.href = downloadUrl;
-        if (deleteForm && docId) {
-            deleteForm.action = '/employees/{{ $employee->employee_id }}/documents/' + docId;
-            deleteForm.classList.remove('hidden');
-        }
-
-        // إدارة الحالة النشطة للأزرار (Active Tab styling)
-        if (tabEl) {
-            document.querySelectorAll('.viewer-tab-btn').forEach(el => {
-                el.classList.remove('bg-primary', 'text-white', 'shadow-xs');
-                el.classList.add('bg-white', 'text-slate-700', 'border', 'border-slate-200');
-                const dot = el.querySelector('.w-1\\.5.h-1\\.5');
-                if (dot) {
-                    dot.classList.remove('bg-white');
-                    dot.classList.add('bg-emerald-500');
-                }
-            });
-
-            tabEl.classList.remove('bg-white', 'text-slate-700', 'border', 'border-slate-200');
-            tabEl.classList.add('bg-primary', 'text-white', 'shadow-xs');
-            const activeDot = tabEl.querySelector('.w-1\\.5.h-1\\.5');
-            if (activeDot) {
-                activeDot.classList.remove('bg-emerald-500');
-                activeDot.classList.add('bg-white');
-            }
-        }
-    }
-
-    // معاينة الوثيقة من جدول كافة الوثائق
-    function previewDocFromTable(previewUrl, title, downloadUrl, docId) {
-        // فتح العارض المزدوج إذا كان مخفياً
-        const viewerPanel = document.getElementById('col-viewer-panel');
-        if (viewerPanel && viewerPanel.classList.contains('hidden')) {
-            setViewMode('split');
-        }
-        const matchingTab = document.querySelector(`.viewer-tab-btn[data-doc-id="${docId}"]`);
-        loadDesktopPdfViewer(previewUrl, title, downloadUrl, matchingTab, docId);
     }
 
     function openModal(id) {
@@ -736,51 +766,221 @@
         if (modal) modal.classList.add('hidden');
     }
 
-    // تعبئة وفتح نافذة تعديل المؤهل
-    function editQual(qual) {
-        document.getElementById('form-edit-qual').action = '/employees/{{ $employee->employee_id }}/qualifications/' + qual.qualification_id;
+    function openContractModal(btn = null) {
+        const form = document.getElementById('form-contract');
+        const methodInput = document.getElementById('contract-form-method');
+        const titleEl = document.getElementById('contract-modal-title');
+        if (!form) return;
+
+        if (btn && btn.getAttribute('data-update-url')) {
+            const c = JSON.parse(btn.getAttribute('data-contract') || '{}');
+            form.action = btn.getAttribute('data-update-url');
+            methodInput.value = 'PUT';
+            titleEl.textContent = 'تعديل بيانات العقد';
+            document.getElementById('contract_number_field').value = c.contract_number || '';
+            document.getElementById('contract_wage_system_field').value = c.wage_system || 'hourly';
+            document.getElementById('contract_approved_wage_field').value = c.approved_wage ?? '';
+            document.getElementById('contract_weekly_hours_field').value = c.weekly_hours ?? '';
+            document.getElementById('contract_start_date_field').value = c.contract_start_date ? c.contract_start_date.substring(0, 10) : '';
+            document.getElementById('contract_end_date_field').value = c.contract_end_date ? c.contract_end_date.substring(0, 10) : '';
+            document.getElementById('contract_notes_field').value = c.notes || '';
+        } else {
+            form.action = "{{ route('employees.contracts.store', $employee->employee_id) }}";
+            methodInput.value = 'POST';
+            titleEl.textContent = 'إضافة عقد متعاقد جديد';
+            document.getElementById('contract_number_field').value = '';
+            document.getElementById('contract_wage_system_field').value = 'hourly';
+            document.getElementById('contract_approved_wage_field').value = '';
+            document.getElementById('contract_weekly_hours_field').value = '';
+            document.getElementById('contract_start_date_field').value = '{{ date('Y-m-d') }}';
+            document.getElementById('contract_end_date_field').value = '';
+            document.getElementById('contract_notes_field').value = '';
+        }
+        openModal('modal-contract');
+    }
+
+    function editQual(btnOrQual) {
+        const isEl = btnOrQual instanceof HTMLElement;
+        const qual = isEl ? JSON.parse(btnOrQual.getAttribute('data-qual') || '{}') : btnOrQual;
+        const actionUrl = isEl ? btnOrQual.getAttribute('data-update-url') : '';
+        if (actionUrl) document.getElementById('form-edit-qual').action = actionUrl;
         document.getElementById('edit_qual_level_id').value = qual.qualification_level_id || '';
         document.getElementById('edit_qual_degree_title').value = qual.degree_title || '';
-        document.getElementById('edit_qual_university_name').value = (qual.university ? qual.university.university_name_ar : '') || '';
+        if (document.getElementById('edit_qual_specialization_id')) document.getElementById('edit_qual_specialization_id').value = qual.specialization_id || '';
+        if (document.getElementById('edit_qual_university_id')) document.getElementById('edit_qual_university_id').value = qual.university_id || '';
+        if (document.getElementById('edit_qual_country_id')) document.getElementById('edit_qual_country_id').value = qual.country_id || '';
         document.getElementById('edit_qual_graduation_date').value = qual.graduation_date ? qual.graduation_date.substring(0, 10) : '';
+        if (document.getElementById('edit_qual_award_date')) document.getElementById('edit_qual_award_date').value = qual.award_date ? qual.award_date.substring(0, 10) : '';
+        if (document.getElementById('edit_qual_study_mode')) document.getElementById('edit_qual_study_mode').value = qual.study_mode || '';
+        if (document.getElementById('edit_qual_dispatch_decision_id')) document.getElementById('edit_qual_dispatch_decision_id').value = qual.dispatch_decision_id || '';
         document.getElementById('edit_qual_grade_or_gpa').value = qual.grade_or_gpa || '';
+        if (document.getElementById('edit_qual_verification_status')) document.getElementById('edit_qual_verification_status').value = qual.verification_status || 'unknown';
         document.getElementById('edit_is_highest').checked = !!qual.is_highest_qualification;
         openModal('modal-edit-qual');
     }
 
-    // تعبئة وفتح نافذة تعديل السجل الوظيفي والتسكين
-    function editAssignment(hist) {
-        document.getElementById('form-edit-assignment').action = '/employees/{{ $employee->employee_id }}/assignments/' + hist.employment_record_id;
-        document.getElementById('edit_assign_category_id').value = hist.employee_category_id || '';
-        document.getElementById('edit_assign_unit_id').value = hist.organizational_unit_id || '';
+    function openEditDocMetaModal(btn) {
+        const form = document.getElementById('form-edit-doc-meta');
+        if (!form) return;
+        const doc = JSON.parse(btn.getAttribute('data-doc') || '{}');
+        form.action = btn.getAttribute('data-update-url') || '';
+        document.getElementById('edit_doc_meta_type_id').value = doc.document_type_id || '';
+        document.getElementById('edit_doc_meta_title').value = doc.document_title || '';
+        document.getElementById('edit_doc_meta_link_num').value = doc.auto_link_number || '';
+        document.getElementById('edit_doc_meta_date').value = doc.document_date ? String(doc.document_date).substring(0, 10) : '';
+        if (document.getElementById('edit_doc_meta_qual_id')) document.getElementById('edit_doc_meta_qual_id').value = doc.qualification_id || '';
+        if (document.getElementById('edit_doc_meta_dec_id')) document.getElementById('edit_doc_meta_dec_id').value = doc.decision_id || '';
+        document.getElementById('edit_doc_meta_confidential').checked = Boolean(doc.is_confidential);
+        openModal('modal-edit-doc-meta');
+    }
+
+    function openEmployeeDecisionModal(btn) {
+        const form = document.getElementById('form-employee-decision');
+        if (!form) return;
+        const methodEl = document.getElementById('emp_dec_method');
+        const titleEl = document.getElementById('emp_dec_modal_title');
+        if (btn) {
+            const dec = JSON.parse(btn.getAttribute('data-dec') || '{}');
+            form.action = btn.getAttribute('data-update-url') || '';
+            methodEl.value = 'PUT';
+            titleEl.textContent = 'تعديل بيانات القرار الإداري';
+            document.getElementById('emp_dec_type_id').value = dec.decision_type_id || '';
+            document.getElementById('emp_dec_number').value = dec.decision_number || '';
+            if (document.getElementById('emp_dec_annual_number')) document.getElementById('emp_dec_annual_number').value = dec.annual_number || '';
+            if (document.getElementById('emp_dec_year')) document.getElementById('emp_dec_year').value = dec.decision_year || '';
+            document.getElementById('emp_dec_issue_date').value = dec.issue_date ? String(dec.issue_date).substring(0, 10) : '';
+            document.getElementById('emp_dec_start_date').value = dec.effective_start_date ? String(dec.effective_start_date).substring(0, 10) : '';
+            document.getElementById('emp_dec_end_date').value = dec.effective_end_date ? String(dec.effective_end_date).substring(0, 10) : '';
+            document.getElementById('emp_dec_is_valid').value = dec.is_valid ? '1' : '0';
+            document.getElementById('emp_dec_notes').value = dec.notes || '';
+            if (document.getElementById('emp_dec_statement')) document.getElementById('emp_dec_statement').value = dec.statement || '';
+            document.getElementById('emp_dec_existing_doc_id').value = '';
+        } else {
+            form.action = "{{ route('decisions.store') }}";
+            methodEl.value = 'POST';
+            titleEl.textContent = 'إصدار قرار إداري للكادر';
+            document.getElementById('emp_dec_type_id').selectedIndex = 0;
+            document.getElementById('emp_dec_number').value = '';
+            if (document.getElementById('emp_dec_annual_number')) document.getElementById('emp_dec_annual_number').value = '';
+            if (document.getElementById('emp_dec_year')) document.getElementById('emp_dec_year').value = "{{ date('Y') }}";
+            document.getElementById('emp_dec_issue_date').value = "{{ date('Y-m-d') }}";
+            document.getElementById('emp_dec_start_date').value = "{{ date('Y-m-d') }}";
+            document.getElementById('emp_dec_end_date').value = '';
+            document.getElementById('emp_dec_is_valid').value = '1';
+            document.getElementById('emp_dec_notes').value = '';
+            if (document.getElementById('emp_dec_statement')) document.getElementById('emp_dec_statement').value = '';
+            document.getElementById('emp_dec_existing_doc_id').value = '';
+        }
+        openModal('modal-employee-decision');
+    }
+
+    function editAssignment(btnOrHist) {
+        const isEl = btnOrHist instanceof HTMLElement;
+        const hist = isEl ? JSON.parse(btnOrHist.getAttribute('data-hist') || '{}') : btnOrHist;
+        const actionUrl = isEl ? btnOrHist.getAttribute('data-update-url') : '';
+        if (actionUrl) document.getElementById('form-edit-assignment').action = actionUrl;
         document.getElementById('edit_assign_status_id').value = hist.employment_status_id || '';
-        document.getElementById('edit_assign_rank_id').value = hist.academic_rank_id || '';
-        document.getElementById('edit_assign_grade_id').value = hist.job_grade_id || '';
+        document.getElementById('edit_assign_position_id').value = hist.job_position_id || '';
+        document.getElementById('edit_assign_job_title_id').value = hist.job_title_id || '';
         document.getElementById('edit_assign_start_date').value = hist.start_date ? hist.start_date.substring(0, 10) : '';
         document.getElementById('edit_assign_end_date').value = hist.end_date ? hist.end_date.substring(0, 10) : '';
-        document.getElementById('edit_assign_basis').value = hist.appointment_basis || '';
-        document.getElementById('edit_assign_payroll_status').value = hist.payroll_status || '';
-        document.getElementById('edit_assign_payroll_job_title').value = hist.payroll_job_title || '';
-        document.getElementById('edit_assign_payroll_job_grade').value = hist.payroll_job_grade || '';
-        document.getElementById('edit_assign_qual_appointment').value = hist.qualification_at_appointment || '';
-        document.getElementById('edit_assign_first_date').value = hist.first_appointment_date ? hist.first_appointment_date.substring(0, 10) : '';
-        document.getElementById('edit_assign_academic_date').value = hist.academic_appointment_date ? hist.academic_appointment_date.substring(0, 10) : '';
+        document.getElementById('edit_assign_notes').value = hist.notes || '';
         openModal('modal-edit-assignment');
     }
 
-    // إغلاق النوافذ عند الضغط على Escape
+    function openUnitModal(btn) {
+        const form = document.getElementById('form-unit-assignment');
+        const methodInput = document.getElementById('unit_form_method');
+        const title = document.getElementById('unit_modal_title');
+        if (btn) {
+            const ua = JSON.parse(btn.getAttribute('data-unit') || '{}');
+            form.action = btn.getAttribute('data-update-url');
+            methodInput.value = 'PUT';
+            title.textContent = 'تعديل سجل الوحدة التنظيمية';
+            document.getElementById('unit_modal_org_id').value = ua.organizational_unit_id || '';
+            document.getElementById('unit_modal_start_date').value = ua.start_date ? ua.start_date.substring(0, 10) : '';
+            document.getElementById('unit_modal_end_date').value = ua.end_date ? ua.end_date.substring(0, 10) : '';
+            document.getElementById('unit_modal_is_primary').checked = !!ua.is_primary_unit;
+        } else {
+            form.action = "{{ route('employees.units.store', $employee->employee_id) }}";
+            methodInput.value = 'POST';
+            title.textContent = 'تسجيل انتقال / وحدة تنظيمية';
+            document.getElementById('unit_modal_org_id').value = '';
+            document.getElementById('unit_modal_start_date').value = "{{ date('Y-m-d') }}";
+            document.getElementById('unit_modal_end_date').value = '';
+            document.getElementById('unit_modal_is_primary').checked = true;
+        }
+        openModal('modal-unit-assignment');
+    }
+
+    function openRankModal(btn) {
+        const form = document.getElementById('form-rank-history');
+        if (!form) return;
+        const methodInput = document.getElementById('rank_form_method');
+        const title = document.getElementById('rank_modal_title');
+        const rankSelect = document.getElementById('rank_modal_rank_id');
+        if (btn) {
+            Array.from(rankSelect.options).forEach(opt => { opt.disabled = false; });
+            const rh = JSON.parse(btn.getAttribute('data-rank') || '{}');
+            form.action = btn.getAttribute('data-update-url');
+            methodInput.value = 'PUT';
+            title.textContent = 'تعديل سجل الرتبة العلمية';
+            rankSelect.value = rh.academic_rank_id || '';
+            document.getElementById('rank_modal_start_date').value = rh.start_date ? rh.start_date.substring(0, 10) : '';
+            document.getElementById('rank_modal_end_date').value = rh.end_date ? rh.end_date.substring(0, 10) : '';
+            document.getElementById('rank_modal_is_current').checked = !!rh.is_current;
+        } else {
+            Array.from(rankSelect.options).forEach(opt => {
+                opt.disabled = opt.getAttribute('data-allowed') === '0';
+            });
+            const firstAllowed = Array.from(rankSelect.options).find(opt => !opt.disabled);
+            if (firstAllowed) rankSelect.value = firstAllowed.value;
+            form.action = "{{ route('employees.ranks.store', $employee->employee_id) }}";
+            methodInput.value = 'POST';
+            title.textContent = 'إضافة رتبة علمية جديدة';
+            document.getElementById('rank_modal_start_date').value = "{{ date('Y-m-d') }}";
+            document.getElementById('rank_modal_end_date').value = '';
+            document.getElementById('rank_modal_is_current').checked = true;
+        }
+        openModal('modal-rank-history');
+    }
+
+    function openPayrollModal(btn) {
+        const form = document.getElementById('form-payroll-record');
+        const methodInput = document.getElementById('payroll_form_method');
+        const title = document.getElementById('payroll_modal_title');
+        if (btn) {
+            const pr = JSON.parse(btn.getAttribute('data-payroll') || '{}');
+            form.action = btn.getAttribute('data-update-url');
+            methodInput.value = 'PUT';
+            title.textContent = 'تعديل كشف الراتب';
+            document.getElementById('payroll_modal_month').value = pr.payroll_month || '';
+            document.getElementById('payroll_modal_status_id').value = pr.payroll_status_id || '';
+            document.getElementById('payroll_modal_title_id').value = pr.job_title_id || '';
+            document.getElementById('payroll_modal_grade_id').value = pr.job_grade_id || '';
+            document.getElementById('payroll_modal_notes').value = pr.notes || '';
+        } else {
+            form.action = "{{ route('employees.payrolls.store', $employee->employee_id) }}";
+            methodInput.value = 'POST';
+            title.textContent = 'إضافة كشف راتب شهري';
+            document.getElementById('payroll_modal_month').value = "{{ now()->format('Y-m') }}";
+            document.getElementById('payroll_modal_status_id').value = '';
+            document.getElementById('payroll_modal_title_id').value = '';
+            document.getElementById('payroll_modal_grade_id').value = '';
+            document.getElementById('payroll_modal_notes').value = '';
+        }
+        openModal('modal-payroll-record');
+    }
+
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
             document.querySelectorAll('[id^="modal-"]').forEach(el => el.classList.add('hidden'));
         }
     });
 
-    // إغلاق النافذة عند الضغط على الخلفية المعتمة
     document.querySelectorAll('[id^="modal-"]').forEach(modal => {
         modal.addEventListener('click', function(e) {
-            if (e.target === this) {
-                closeModal(this.id);
-            }
+            if (e.target === this) closeModal(this.id);
         });
     });
 </script>

@@ -1,0 +1,195 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AppPermission;
+use App\Models\AppRole;
+use App\Support\StaffConstants;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\TestCase;
+
+class EmployeePermissionVisibilityTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    public function test_elevating_employee_self_role_in_matrix_without_apply_scope_checkbox_upgrades_self_user_and_shows_all_granted_screens(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'موظف اختبار الصلاحيات']);
+        $empOther = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'زميل الكلية المرقى']);
+
+        $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
+        $empUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
+        $employeeRole = AppRole::where('role_code', 'EMPLOYEE_SELF')->firstOrFail();
+
+        $permIds = AppPermission::whereIn('permission_code', [
+            'dashboard.view',
+            'employees.view',
+            'decisions.view',
+            'reports.view',
+            'archive.view',
+            'change_requests.view',
+            'master_data.view',
+        ])->pluck('permission_id')->all();
+
+        $this->actingAsAppUser($admin);
+
+        $this->post(route('users.role_permissions.update'), [
+            'role_id' => $employeeRole->role_id,
+            'default_scope_level' => 'university',
+            'allowed_staff_types' => array_keys(StaffConstants::STAFF_CATEGORY_OPTIONS),
+            'scope_configured' => '1',
+            'permissions' => $permIds,
+        ])->assertRedirect();
+
+        $empUser->refresh();
+        $this->assertSame('university', $empUser->scope_level);
+        $this->assertFalse($empUser->isSelfOnly());
+        $this->assertTrue($empUser->hasElevatedPermissions());
+        $this->assertTrue($empUser->canAccessEmployeesDirectory());
+        $this->assertContains('dashboard.view', $empUser->effectivePermissions());
+        $this->assertContains('decisions.view', $empUser->effectivePermissions());
+        $this->assertContains('reports.view', $empUser->effectivePermissions());
+        $this->assertContains('master_data.view', $empUser->effectivePermissions());
+
+        $this->actingAsAppUser($empUser);
+
+        $dashboard = $this->get(route('dashboard'));
+        $dashboard->assertStatus(200);
+        $dashboard->assertDontSee('بوابة الكادر الذاتية');
+        $dashboard->assertSee('href="'.route('dashboard').'"', false);
+        $dashboard->assertSee('href="'.route('employees.index').'"', false);
+        $dashboard->assertSee('href="'.route('decisions.index').'"', false);
+        $dashboard->assertSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
+        $dashboard->assertSee('href="'.route('archive.index').'"', false);
+        $dashboard->assertSee('href="'.route('change_requests.index').'"', false);
+        $dashboard->assertSee('href="'.route('master_data.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('users.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('maintenance.backups.index').'"', false);
+
+        $this->get(route('employees.index'))
+            ->assertStatus(200)
+            ->assertSee($empOther->full_name_ar);
+
+        $this->get(route('decisions.index'))->assertStatus(200);
+        $this->get(route('reports.index', ['type' => 'individual']))->assertStatus(200);
+        $this->get(route('archive.index'))->assertStatus(200);
+        $this->get(route('change_requests.index'))->assertStatus(200);
+        $this->get(route('master_data.index'))->assertStatus(200);
+    }
+
+    public function test_granting_direct_permissions_to_employee_user_preserves_dashboard_view_and_shows_all_granted_screens_even_at_self_scope(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'موظف مباشر الصلاحيات']);
+
+        $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
+        $empUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
+
+        // محاكاة مصفوفة المستخدمين: صلاحيات الكادر/الأرشيف موروثة من الدور وتُرسل فقط الصلاحيات الإضافية المباشرة
+        $directIds = AppPermission::whereIn('permission_code', [
+            'dashboard.view',
+            'decisions.view',
+            'reports.view',
+            'master_data.view',
+        ])->pluck('permission_id')->all();
+
+        $this->actingAsAppUser($admin);
+
+        $this->post(route('users.direct_permissions.update', $empUser->user_id), [
+            'scope_level' => 'self',
+            'scope_configured' => '1',
+            'allowed_staff_types' => [],
+            'permissions' => $directIds,
+        ])->assertRedirect();
+
+        $empUser->refresh();
+        $this->assertTrue($empUser->hasElevatedPermissions());
+        $this->assertTrue($empUser->canAccessEmployeesDirectory());
+        $this->assertTrue($empUser->canAccessArchiveDirectory());
+        $this->assertContains('dashboard.view', $empUser->directPermissionCodes());
+        $this->assertContains('decisions.view', $empUser->directPermissionCodes());
+        $this->assertContains('reports.view', $empUser->directPermissionCodes());
+        $this->assertContains('master_data.view', $empUser->directPermissionCodes());
+
+        $this->actingAsAppUser($empUser);
+
+        $dashboard = $this->get(route('dashboard'));
+        $dashboard->assertStatus(200);
+        $dashboard->assertDontSee('بوابة الكادر الذاتية');
+        $dashboard->assertSee('href="'.route('dashboard').'"', false);
+        $dashboard->assertSee('href="'.route('employees.index').'"', false);
+        $dashboard->assertSee('href="'.route('decisions.index').'"', false);
+        $dashboard->assertSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
+        $dashboard->assertSee('href="'.route('archive.index').'"', false);
+        $dashboard->assertSee('href="'.route('change_requests.index').'"', false);
+        $dashboard->assertSee('href="'.route('master_data.index').'"', false);
+
+        $this->get(route('employees.index'))->assertStatus(200);
+        $this->get(route('decisions.index'))->assertStatus(200);
+        $this->get(route('reports.index', ['type' => 'individual']))->assertStatus(200);
+        $this->get(route('archive.index'))->assertStatus(200);
+        $this->get(route('master_data.index'))->assertStatus(200);
+    }
+
+    public function test_permissions_matrix_renders_dashboard_screen_for_employee_self_role_and_user_modes(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
+
+        $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
+        $empUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
+        $employeeRole = AppRole::where('role_code', 'EMPLOYEE_SELF')->firstOrFail();
+
+        $this->actingAsAppUser($admin);
+
+        $roleMatrix = $this->get(route('users.index', [
+            'tab' => 'matrix',
+            'mode' => 'roles',
+            'role_id' => $employeeRole->role_id,
+        ]));
+        $roleMatrix->assertStatus(200);
+        $roleMatrix->assertSee('data-perm-code="dashboard.view"', false);
+        $roleMatrix->assertSee('data-perm-code="decisions.view"', false);
+        $roleMatrix->assertSee('data-perm-code="reports.view"', false);
+        $roleMatrix->assertSee('data-perm-code="master_data.view"', false);
+
+        $userMatrix = $this->get(route('users.index', [
+            'tab' => 'matrix',
+            'mode' => 'users',
+            'user_id' => $empUser->user_id,
+        ]));
+        $userMatrix->assertStatus(200);
+        $userMatrix->assertSee('data-perm-code="dashboard.view"', false);
+        $userMatrix->assertSee('data-perm-code="decisions.view"', false);
+        $userMatrix->assertSee('data-perm-code="reports.view"', false);
+        $userMatrix->assertSee('data-perm-code="master_data.view"', false);
+    }
+
+    public function test_untouched_default_employee_self_user_remains_strictly_isolated_in_self_portal(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
+        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
+
+        $this->assertFalse($selfUser->hasElevatedPermissions());
+        $this->assertFalse($selfUser->canAccessEmployeesDirectory());
+        $this->assertFalse($selfUser->canAccessArchiveDirectory());
+
+        $this->actingAsAppUser($selfUser);
+
+        $dashboard = $this->get(route('dashboard'));
+        $dashboard->assertStatus(200);
+        $dashboard->assertSee('بوابة الكادر الذاتية');
+        $dashboard->assertSee('href="'.route('profile.self').'"', false);
+        $dashboard->assertSee('href="'.route('change_requests.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('employees.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('decisions.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
+        $dashboard->assertDontSee('href="'.route('master_data.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('maintenance.backups.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('users.index').'"', false);
+
+        $this->get(route('employees.index'))->assertRedirect(route('profile.self'));
+    }
+}
