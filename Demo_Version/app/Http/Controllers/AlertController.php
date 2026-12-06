@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\ScanOperationalAlertsJob;
+use App\Models\AppUser;
+use App\Services\OperationalAlertService;
+use Illuminate\Http\Request;
+
+class AlertController extends Controller
+{
+    public function __construct(
+        private readonly OperationalAlertService $alertService
+    ) {}
+
+    /**
+     * تحديث وفحص التنبيهات التشغيلية فوراً
+     */
+    public function scan(Request $request)
+    {
+        if ($request->boolean('async')) {
+            ScanOperationalAlertsJob::dispatch();
+        } else {
+            $this->alertService->scanAndCache(true);
+        }
+
+        if ($request->expectsJson()) {
+            $user = AppUser::current($request);
+
+            return response()->json($this->alertService->alertsForUser($user));
+        }
+
+        return back()->with('success', 'تم تحديث فحص التنبيهات التشغيلية.');
+    }
+
+    /**
+     * إخفاء تنبيه محدد أو كافة التنبيهات الحالية للمستخدم
+     */
+    public function dismiss(Request $request)
+    {
+        $request->validate([
+            'alert_key' => 'required|string|max:160',
+        ]);
+
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(403);
+        }
+
+        $this->alertService->dismissForUser($user, (string) $request->input('alert_key'));
+
+        if ($request->expectsJson()) {
+            return response()->json($this->alertService->alertsForUser($user));
+        }
+
+        return back();
+    }
+
+    /**
+     * استعادة عرض التنبيهات المخفية للمستخدم
+     */
+    public function reset(Request $request)
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(403);
+        }
+
+        $this->alertService->resetDismissedForUser($user);
+
+        if ($request->expectsJson()) {
+            return response()->json($this->alertService->alertsForUser($user));
+        }
+
+        return back()->with('success', 'تمت استعادة كافة التنبيهات المتاحة.');
+    }
+}

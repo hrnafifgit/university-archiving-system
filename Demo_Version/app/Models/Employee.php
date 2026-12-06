@@ -2,10 +2,15 @@
 
 namespace App\Models;
 
+use App\Services\ArabicSearchService;
+use App\Services\EncryptionAtRestService;
+use App\Support\StaffConstants;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -14,45 +19,140 @@ class Employee extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'employees';
+
     protected $primaryKey = 'employee_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     const CREATED_AT = 'created_at';
+
     const UPDATED_AT = 'updated_at';
 
     protected $fillable = [
         'employee_number',
         'national_id',
+        'national_id_hash',
         'full_name_ar',
-        'full_name_en',
         'gender',
         'date_of_birth',
         'place_of_birth',
         'phone_number',
-        'email',
+        'phone_number_hash',
         'address',
-        'photo_document_id',
+        'email',
+        'first_appointment_date',
+        'initial_appointing_entity',
+        'exact_specialization_id',
+        'appointment_qual_level_id',
         'notes',
+        'approval_status',
         'is_active_record',
-        'created_from_source_id',
     ];
+
+    protected $hidden = [
+        'national_id_hash',
+        'phone_number_hash',
+    ];
+
+    public function getNationalIdAttribute($value): ?string
+    {
+        return EncryptionAtRestService::decryptString($value, 'pii');
+    }
+
+    public function setNationalIdAttribute($value): void
+    {
+        $trimmed = $value !== null ? trim((string) $value) : null;
+        $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
+        $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
+        $this->attributes['national_id'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        $this->attributes['national_id_hash'] = EncryptionAtRestService::blindIndex($plain, 'pii');
+    }
+
+    public function getPhoneNumberAttribute($value): ?string
+    {
+        return EncryptionAtRestService::decryptString($value, 'pii');
+    }
+
+    public function setPhoneNumberAttribute($value): void
+    {
+        $trimmed = $value !== null ? trim((string) $value) : null;
+        $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
+        $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
+        $this->attributes['phone_number'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        $this->attributes['phone_number_hash'] = EncryptionAtRestService::blindIndex($plain, 'pii');
+    }
 
     protected $casts = [
         'date_of_birth' => 'date',
+        'first_appointment_date' => 'date',
         'is_active_record' => 'boolean',
     ];
 
-    /**
-     * سجلات التوظيف والتكليف المؤرخة (Employment History)
-     */
-    public function employmentRecords(): HasMany
+    public function exactSpecialization(): BelongsTo
     {
-        return $this->hasMany(EmploymentRecord::class, 'employee_id', 'employee_id');
+        return $this->belongsTo(Specialization::class, 'exact_specialization_id', 'specialization_id');
+    }
+
+    public function appointmentQualLevel(): BelongsTo
+    {
+        return $this->belongsTo(QualificationLevel::class, 'appointment_qual_level_id', 'qualification_level_id');
     }
 
     /**
-     * التكليف الأساسي الحالي النشط (Current Primary Employment)
+     * سجل التنقلات والعمل في الوحدات التنظيمية (يعمل_في N:M)
+     */
+    public function unitAssignments(): HasMany
+    {
+        return $this->hasMany(EmployeeUnitAssignment::class, 'employee_id', 'employee_id')
+            ->orderByDesc('is_primary_unit')
+            ->orderByDesc('start_date');
+    }
+
+    /**
+     * الوحدة التنظيمية الأساسية الحالية النشطة
+     */
+    public function currentUnitAssignment(): HasOne
+    {
+        return $this->hasOne(EmployeeUnitAssignment::class, 'employee_id', 'employee_id')
+            ->where('is_primary_unit', true)
+            ->whereNull('end_date')
+            ->latest('start_date');
+    }
+
+    /**
+     * أحدث وحدة أساسية (تشمل المؤرشفين/المتقاعدين)
+     */
+    public function latestUnitAssignment(): HasOne
+    {
+        return $this->hasOne(EmployeeUnitAssignment::class, 'employee_id', 'employee_id')
+            ->where('is_primary_unit', true)
+            ->latest('start_date');
+    }
+
+    public function getActiveUnitAssignmentAttribute(): ?EmployeeUnitAssignment
+    {
+        return $this->currentUnitAssignment ?? $this->latestUnitAssignment;
+    }
+
+    public function getCurrentUnitAttribute(): ?OrganizationalUnit
+    {
+        return $this->active_unit_assignment?->organizationalUnit;
+    }
+
+    /**
+     * سجلات التوظيف والحالات الوظيفية المؤرخة (سجل وظيفي)
+     */
+    public function employmentRecords(): HasMany
+    {
+        return $this->hasMany(EmploymentRecord::class, 'employee_id', 'employee_id')
+            ->orderByDesc('is_primary')
+            ->orderByDesc('start_date');
+    }
+
+    /**
+     * السجل الوظيفي الأساسي الحالي النشط
      */
     public function currentEmployment(): HasOne
     {
@@ -63,7 +163,7 @@ class Employee extends Model
     }
 
     /**
-     * أحدث تكليف رسمي مسجل (سواء كان نشطاً أو منتهي الصلاحية) لمنع الـ null للمتقاعدين
+     * أحدث سجل وظيفي مسجل (سواء كان نشطاً أو منتهياً)
      */
     public function latestEmployment(): HasOne
     {
@@ -72,12 +172,26 @@ class Employee extends Model
             ->latest('start_date');
     }
 
-    /**
-     * جلب التكليف النشط أو الأحدث تلقائياً
-     */
     public function getActiveEmploymentAttribute(): ?EmploymentRecord
     {
         return $this->currentEmployment ?? $this->latestEmployment;
+    }
+
+    /**
+     * كشوف الراتب الخاصة بالكادر (كيان ضعيف مستقل)
+     */
+    public function payrollRecords(): HasMany
+    {
+        return $this->hasMany(PayrollRecord::class, 'employee_id', 'employee_id')
+            ->orderByDesc('payroll_month')
+            ->orderByDesc('created_at');
+    }
+
+    public function latestPayroll(): HasOne
+    {
+        return $this->hasOne(PayrollRecord::class, 'employee_id', 'employee_id')
+            ->orderByDesc('payroll_month')
+            ->orderByDesc('created_at');
     }
 
     /**
@@ -89,11 +203,16 @@ class Employee extends Model
     }
 
     /**
-     * سجل القرارات الإدارية الخاصة بالموظف
+     * سجل القرارات الإدارية التي يشملها الكادر (علاقة يشمل M:N)
      */
-    public function decisions(): HasMany
+    public function decisions(): BelongsToMany
     {
-        return $this->hasMany(EmployeeDecision::class, 'employee_id', 'employee_id');
+        return $this->belongsToMany(
+            EmployeeDecision::class,
+            'employee_decision_members',
+            'employee_id',
+            'decision_id'
+        );
     }
 
     /**
@@ -105,18 +224,326 @@ class Employee extends Model
     }
 
     /**
-     * الإجازات والإيفاد والغياب
+     * وثيقة الصورة الشخصية الرسمية من الأرشيف (نوع PHOTO)
      */
-    public function absences(): HasMany
+    public function photoDocument(): HasOne
     {
-        return $this->hasMany(EmployeeAbsence::class, 'employee_id', 'employee_id');
+        return $this->hasOne(Document::class, 'employee_id', 'employee_id')
+            ->whereHas('documentType', fn (Builder $q) => $q->where('type_code', 'PHOTO'))
+            ->whereHas('currentVersion')
+            ->latest('created_at');
+    }
+
+    public function userAccount(): HasOne
+    {
+        return $this->hasOne(AppUser::class, 'employee_id', 'employee_id');
     }
 
     /**
-     * وثيقة الصورة الشخصية الرسمية
+     * تخصص الكادر الأكاديمي (Total Overlapping ISA 1)
      */
-    public function photoDocument(): BelongsTo
+    public function academicStaff(): HasOne
     {
-        return $this->belongsTo(Document::class, 'photo_document_id', 'document_id');
+        return $this->hasOne(AcademicStaff::class, 'employee_id', 'employee_id');
+    }
+
+    /**
+     * تخصص الكادر الإداري (Total Overlapping ISA 2)
+     */
+    public function administrativeStaff(): HasOne
+    {
+        return $this->hasOne(AdministrativeStaff::class, 'employee_id', 'employee_id');
+    }
+
+    /**
+     * تخصص المتعاقدين بالساعات (Total Overlapping ISA 3)
+     */
+    public function hourlyContractor(): HasOne
+    {
+        return $this->hasOne(HourlyContractor::class, 'employee_id', 'employee_id');
+    }
+
+    /**
+     * طلبات التعديل الرقمية وسير العمل
+     */
+    public function changeRequests(): HasMany
+    {
+        return $this->hasMany(ChangeRequest::class, 'employee_id', 'employee_id')->orderBy('submitted_at', 'desc');
+    }
+
+    public function getCurrentAcademicRankAttribute(): ?AcademicRank
+    {
+        return $this->academicStaff?->currentRankAssignment?->academicRank
+            ?? $this->academicStaff?->latestRankAssignment?->academicRank;
+    }
+
+    public function getCurrentJobGradeAttribute(): ?JobGrade
+    {
+        return $this->administrativeStaff?->currentGradeAssignment?->jobGrade
+            ?? $this->administrativeStaff?->latestGradeAssignment?->jobGrade;
+    }
+
+    /**
+     * حساب نوع الكادر ديناميكياً مع دعم الجمع بين التصنيفات
+     */
+    public function getStaffTypeLabelAttribute(): string
+    {
+        $hasAcademic = $this->relationLoaded('academicStaff') ? (bool) $this->academicStaff : $this->academicStaff()->exists();
+        $hasAdmin = $this->relationLoaded('administrativeStaff') ? (bool) $this->administrativeStaff : $this->administrativeStaff()->exists();
+        $hasHourly = $this->relationLoaded('hourlyContractor') ? (bool) $this->hourlyContractor : $this->hourlyContractor()->exists();
+
+        if ($hasAcademic && $hasAdmin) {
+            return 'أكاديمي وإداري';
+        } elseif ($hasAcademic) {
+            return 'أكاديمي';
+        } elseif ($hasAdmin) {
+            return 'إداري';
+        } elseif ($hasHourly) {
+            return 'متعاقد بالساعة';
+        }
+
+        return 'غير محدد';
+    }
+
+    public function getGenderLabelAttribute(): string
+    {
+        return StaffConstants::genderLabel($this->gender);
+    }
+
+    public function getApprovalStatusLabelAttribute(): string
+    {
+        return StaffConstants::approvalStatusLabel($this->approval_status ?? 'approved');
+    }
+
+    /**
+     * قصر الاستعلام على الكوادر المعتمدة نهائياً فقط (يستثني pending / under_review / rejected).
+     */
+    public function scopeApprovedOnly(Builder $query): Builder
+    {
+        return $query->where('employees.approval_status', 'approved');
+    }
+
+    public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
+    {
+        if (! $user) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        if ($user->isSelfOnly() || ($user->data_domain ?? 'all') === 'self') {
+            return $user->employee_id
+                ? $query->where('employees.employee_id', $user->employee_id)
+                : $query->whereRaw('1 = 0');
+        }
+
+        if (! $user->isSuperAdmin()) {
+            $staffTypes = $user->effectiveStaffTypes();
+            $legacyDomain = $user->data_domain ?? 'all';
+
+            if ($legacyDomain === 'dispatched') {
+                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('qualifications', fn (Builder $q) => $q->whereNotNull('dispatch_decision_id'));
+            } elseif ($legacyDomain === 'contractor' && empty($user->allowed_staff_types)) {
+                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('hourlyContractor');
+            } elseif (! in_array('all', $staffTypes, true)) {
+                $applyDomainFilter = fn (Builder $domQ) => $this->applyCategoryFilterToEloquent($domQ, $staffTypes);
+            } else {
+                $applyDomainFilter = null;
+            }
+
+            if ($applyDomainFilter !== null) {
+                if ($user->employee_id) {
+                    $query->where(function (Builder $sub) use ($user, $applyDomainFilter) {
+                        $sub->where('employees.employee_id', $user->employee_id)
+                            ->orWhere($applyDomainFilter);
+                    });
+                } else {
+                    $applyDomainFilter($query);
+                }
+            }
+        }
+
+        if ($user->isSuperAdmin() || $user->isUniversityAdmin() || $user->scope_level === 'university') {
+            return $query;
+        }
+
+        $unitIds = $user->accessibleUnitIds();
+        if (empty($unitIds)) {
+            return $user->employee_id
+                ? $query->where('employees.employee_id', $user->employee_id)
+                : $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $sub) use ($unitIds, $user) {
+            if ($user->employee_id) {
+                $sub->where('employees.employee_id', $user->employee_id);
+            }
+
+            $sub->orWhereHas('unitAssignments', function (Builder $rec) use ($unitIds) {
+                $rec->whereIn('organizational_unit_id', $unitIds)
+                    ->where(function (Builder $activeOrFinal) {
+                        $activeOrFinal->whereNull('end_date')
+                            ->orWhere(function (Builder $finalPrimary) {
+                                $finalPrimary->where('is_primary_unit', true)
+                                    ->whereDoesntHave('employee.unitAssignments', fn (Builder $open) => $open->whereNull('end_date'));
+                            });
+                    });
+            });
+        });
+    }
+
+    public function scopeOfStaffCategories(Builder $query, array $staffTypes): Builder
+    {
+        return $this->applyCategoryFilterToEloquent($query, $staffTypes);
+    }
+
+    private function applyCategoryFilterToEloquent(Builder $query, array $staffTypes): Builder
+    {
+        $normalized = StaffConstants::normalizeStaffTypes($staffTypes);
+        if (in_array('all', $normalized, true)) {
+            return $query;
+        }
+        if (empty($normalized)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $catQ) use ($normalized) {
+            $retiredClause = function (Builder $rq): void {
+                $rq->whereHas('employmentRecords.employmentStatus', fn (Builder $es) => $es->where('status_code', 'RETIRED'))
+                    ->orWhereHas('payrollRecords.payrollStatus', fn (Builder $ps) => $ps->where('status_code', 'RETIREMENT_TERM'));
+            };
+
+            if (in_array('retired', $normalized, true)) {
+                $catQ->orWhere($retiredClause);
+            }
+
+            if (in_array('academic', $normalized, true)) {
+                $catQ->orWhere(function (Builder $aq) use ($retiredClause) {
+                    $aq->whereNot($retiredClause)
+                        ->whereHas('academicStaff');
+                });
+            }
+
+            if (in_array('administrative', $normalized, true)) {
+                $catQ->orWhere(function (Builder $adq) use ($retiredClause) {
+                    $adq->whereNot($retiredClause)
+                        ->where(function (Builder $sub) {
+                            $sub->whereHas('administrativeStaff')
+                                ->orWhereHas('hourlyContractor');
+                        });
+                });
+            }
+        });
+    }
+
+    public function isRetired(): bool
+    {
+        $hasRetiredEmployment = $this->relationLoaded('employmentRecords')
+            ? $this->employmentRecords->contains(fn ($r) => $r->employmentStatus?->status_code === 'RETIRED')
+            : $this->employmentRecords()
+                ->whereHas('employmentStatus', fn (Builder $q) => $q->where('status_code', 'RETIRED'))
+                ->exists();
+
+        if ($hasRetiredEmployment) {
+            return true;
+        }
+
+        return $this->relationLoaded('payrollRecords')
+            ? $this->payrollRecords->contains(fn ($r) => $r->payrollStatus?->status_code === 'RETIREMENT_TERM')
+            : $this->payrollRecords()
+                ->whereHas('payrollStatus', fn (Builder $q) => $q->where('status_code', 'RETIREMENT_TERM'))
+                ->exists();
+    }
+
+    public function isAcademic(): bool
+    {
+        return $this->relationLoaded('academicStaff') ? $this->academicStaff !== null : $this->academicStaff()->exists();
+    }
+
+    public function isAdministrative(): bool
+    {
+        return $this->relationLoaded('administrativeStaff') ? $this->administrativeStaff !== null : $this->administrativeStaff()->exists();
+    }
+
+    public function isHourly(): bool
+    {
+        return $this->relationLoaded('hourlyContractor') ? $this->hourlyContractor !== null : $this->hourlyContractor()->exists();
+    }
+
+    public function hasAnySubtype(): bool
+    {
+        return $this->isAcademic() || $this->isAdministrative() || $this->isHourly();
+    }
+
+    /**
+     * رصد تضارب المسار: كادر إداري يحمل دكتوراه أو مسجل بصفة مزدوجة (أكاديمي + إداري) ولم يُحسم انتقاله المالي.
+     */
+    public function hasDualRoleConflict(): bool
+    {
+        if (! $this->isAdministrative()) {
+            return false;
+        }
+
+        if ($this->isAcademic()) {
+            return true;
+        }
+
+        $quals = $this->relationLoaded('qualifications')
+            ? $this->qualifications
+            : $this->qualifications()->with('level')->get();
+
+        return $quals->contains(fn ($q) => in_array($q->level?->level_code, ['DOCTORATE', 'PROF_DOCTORATE', 'PHD'], true)
+            || str_contains((string) $q->level?->level_name_ar, 'دكتوراه'));
+    }
+
+    public function getDualRoleConflictNoteAttribute(): ?string
+    {
+        if (! $this->hasDualRoleConflict()) {
+            return null;
+        }
+
+        if ($this->isAcademic()) {
+            return 'تنبيه تضارب مسار: مسجل كإداري وأكاديمي معاً (مزدوج الصفة) — يرجى مراجعة الوضع المالي والإداري.';
+        }
+
+        return 'تنبيه تضارب مسار: مسجل في الكادر الإداري ويحمل مؤهل دكتوراه — يُرجى التحقق من تعيينه/انتقاله إلى الكادر الأكاديمي.';
+    }
+
+    /**
+     * نطاق بحث عربي مطبع ومُفهرَس (يدعم توحيد الهمزات والتاء المربوطة وتعدد الكلمات).
+     */
+    public function scopeSearch(Builder $query, ?string $term, bool $includePhone = true): Builder
+    {
+        $raw = trim((string) $term);
+        if ($raw === '') {
+            return $query;
+        }
+
+        return $query->where(function (Builder $sub) use ($raw, $includePhone) {
+            ArabicSearchService::whereNormalizedMatch($sub, 'employees.full_name_ar', $raw, true, 'where');
+            ArabicSearchService::whereIdentifierMatch($sub, 'employees.employee_number', $raw, 'or');
+
+            $blindHash = EncryptionAtRestService::blindIndex($raw, 'pii');
+            if ($blindHash) {
+                $sub->orWhere('employees.national_id_hash', $blindHash);
+                if ($includePhone) {
+                    $sub->orWhere('employees.phone_number_hash', $blindHash);
+                }
+            }
+        });
+    }
+
+    /**
+     * اشتقاق وتحديث حالة النشاط (~نشط) استناداً للحالة الوظيفية الحالية.
+     */
+    public function syncDerivedActiveFlag(): void
+    {
+        $curr = $this->currentEmployment()->with('employmentStatus')->first()
+            ?? $this->latestEmployment()->with('employmentStatus')->first();
+
+        if ($curr && $curr->employmentStatus) {
+            $active = (bool) $curr->employmentStatus->is_active_status && $curr->end_date === null;
+            if ($this->is_active_record !== $active) {
+                $this->update(['is_active_record' => $active]);
+            }
+        }
     }
 }

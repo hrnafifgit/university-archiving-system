@@ -1,0 +1,23 @@
+{
+    "Showing": "عرض",
+    "to": "إلى",
+    "of": "من أصل",
+    "results": "نتيجة",
+    "Pagination Navigation": "التنقل بين الصفحات",
+    "Go to page :page": "الانتقال إلى الصفحة :page",
+    "Go to previous page": "الانتقال إلى الصفحة السابقة",
+    "Go to next page": "الانتقال إلى الصفحة التالية",
+    "Previous": "السابق",
+    "Next": "التالي",
+    "Page": "الصفحة",
+    "Whoops! Something went wrong.": "عذراً، حدث خطأ ما.",
+    "Server Error": "خطأ في الخادم",
+    "Service Unavailable": "الخدمة غير متاحة حالياً",
+    "Too Many Requests": "طلبات كثيرة جداً",
+    "Not Found": "الصفحة غير موجودة",
+    "Forbidden": "غير مصرّح",
+    "Unauthorized": "غير مصرّح",
+    "Page Expired": "انتهت صلاحية الصفحة",
+    "Choose File": "اختيار ملف",
+    "No file chosen": "لم يتم اختيار ملف"
+}

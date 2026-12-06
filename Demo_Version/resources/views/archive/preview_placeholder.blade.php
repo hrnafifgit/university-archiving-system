@@ -4,9 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>معاينة الوثيقة</title>
-    <script src="{{ asset('vendor/tailwindcss/tailwind.min.js') }}"></script>
-    <link href="{{ asset('vendor/fonts/cairo/cairo.css') }}" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('vendor/fontawesome/css/all.min.css') }}">
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>body { font-family: 'Cairo', Tahoma, sans-serif; }</style>
 </head>
 <body class="bg-slate-100 min-h-screen flex items-center justify-center p-4 select-none">
@@ -17,7 +15,7 @@
         </div>
 
         <div>
-            <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 mb-2">
+            <span class="inline-block px-2.5 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 mb-2">
                 <i class="fa-solid fa-clock"></i> بانتظار رفع النسخة الرقمية
             </span>
             <h2 class="text-sm font-black text-slate-800 leading-tight">
@@ -28,7 +26,7 @@
             </p>
         </div>
 
-        <div class="bg-slate-50 border border-slate-200 p-3 rounded text-right text-[11.5px] space-y-1 text-slate-700 font-medium">
+        <div class="bg-slate-50 border border-slate-200 p-3 rounded text-right text-xs space-y-1 text-slate-700 font-medium">
             <div class="flex justify-between">
                 <span class="text-slate-500">رقم الوثيقة / القيد:</span>
                 <span class="font-mono font-bold text-slate-900">{{ $version->document->document_number ?? 'غير مسجل' }}</span>

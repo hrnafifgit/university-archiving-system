@@ -1,0 +1,212 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * مدقق البصمة الثنائية (Magic Bytes) لحماية المستودع الرقمي وبوابة الاستيراد
+ * من انتحال الامتدادات أو رفع ملفات تنفيذية أو نصوص HTML/JS مموهة.
+ */
+final class FileSignatureValidator
+{
+    private const DANGEROUS_EMBEDDED_EXTENSIONS = [
+        'php', 'phtml', 'phar', 'php3', 'php4', 'php5', 'php7', 'php8',
+        'exe', 'dll', 'com', 'bat', 'cmd', 'sh', 'bash', 'ps1', 'vbs', 'js', 'mjs',
+        'html', 'htm', 'svg', 'jsp', 'asp', 'aspx', 'cgi', 'pl', 'py',
+    ];
+
+    public const CANONICAL_MIMES = [
+        'pdf'  => 'application/pdf',
+        'jpg'  => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png'  => 'image/png',
+        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'xlsm' => 'application/vnd.ms-excel.sheet.macroEnabled.12',
+        'csv'  => 'text/csv',
+        'txt'  => 'text/plain',
+    ];
+
+    /**
+     * التحقق الكامل من البصمة الثنائية لملف مرفوع أو مسار فعلي.
+     *
+     * @param  list<string>  $allowedExtensions
+     * @return array{valid: bool, reason: ?string, detected_mime: ?string, extension: string}
+     */
+    public static function validate(
+        UploadedFile|string $fileOrPath,
+        ?string $expectedExtension = null,
+        array $allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png']
+    ): array {
+        if ($fileOrPath instanceof UploadedFile) {
+            $path = $fileOrPath->getRealPath();
+            $originalName = $fileOrPath->getClientOriginalName();
+            $ext = strtolower($expectedExtension ?: $fileOrPath->getClientOriginalExtension());
+        } else {
+            $path = $fileOrPath;
+            $originalName = basename($fileOrPath);
+            $ext = strtolower($expectedExtension ?: pathinfo($fileOrPath, PATHINFO_EXTENSION));
+        }
+
+        if ($originalName !== '' && self::hasDangerousDoubleExtension($originalName)) {
+            return [
+                'valid'         => false,
+                'reason'        => 'اسم الملف يحتوي على امتداد مزدوج محظور لأسباب أمنية.',
+                'detected_mime' => null,
+                'extension'     => $ext,
+            ];
+        }
+
+        if (!in_array($ext, $allowedExtensions, true)) {
+            return [
+                'valid'         => false,
+                'reason'        => 'امتداد الملف غير مسموح به: ' . ($ext ?: 'غير محدد') . '.',
+                'detected_mime' => null,
+                'extension'     => $ext,
+            ];
+        }
+
+        if (!$path || !is_file($path) || !is_readable($path)) {
+            return [
+                'valid'         => false,
+                'reason'        => 'تعذر قراءة محتوى الملف للتحقق من بصمته الثنائية.',
+                'detected_mime' => null,
+                'extension'     => $ext,
+            ];
+        }
+
+        $size = filesize($path);
+        if ($size === false || $size <= 0) {
+            return [
+                'valid'         => false,
+                'reason'        => 'الملف المرفوع فارغ أو تالف ولا يحمل بصمة صالحة.',
+                'detected_mime' => null,
+                'extension'     => $ext,
+            ];
+        }
+
+        $fh = @fopen($path, 'rb');
+        if (!$fh) {
+            return [
+                'valid'         => false,
+                'reason'        => 'تعذر فتح الملف لفحص التوقيع الثنائي.',
+                'detected_mime' => null,
+                'extension'     => $ext,
+            ];
+        }
+        $sample = fread($fh, 4096) ?: '';
+        fclose($fh);
+
+        $matches = match ($ext) {
+            'pdf'         => self::isPdfSignature($sample),
+            'jpg', 'jpeg' => self::isJpegSignature($sample),
+            'png'         => self::isPngSignature($sample),
+            'xlsx', 'xlsm'=> self::isZipOfficeSignature($sample),
+            'csv', 'txt'  => self::isSafeTextSpreadsheet($sample),
+            default       => false,
+        };
+
+        if (!$matches) {
+            return [
+                'valid'         => false,
+                'reason'        => "محتوى الملف لا يطابق البصمة الثنائية المعتمدة لصيغة (.{$ext})؛ تم رفض الملف لاحتمال التمويه أو التلف.",
+                'detected_mime' => null,
+                'extension'     => $ext,
+            ];
+        }
+
+        return [
+            'valid'         => true,
+            'reason'        => null,
+            'detected_mime' => self::CANONICAL_MIMES[$ext] ?? 'application/octet-stream',
+            'extension'     => $ext,
+        ];
+    }
+
+    /**
+     * التحقق وإطلاق ValidationException عند فشل مطابقة البصمة.
+     */
+    public static function assertValidOrFail(
+        UploadedFile $file,
+        array $allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'],
+        string $attribute = 'document_file'
+    ): string {
+        $result = self::validate($file, null, $allowedExtensions);
+        if (!$result['valid']) {
+            throw ValidationException::withMessages([
+                $attribute => [$result['reason'] ?? 'صيغة الملف غير موثوقة.'],
+            ]);
+        }
+
+        return $result['detected_mime'] ?? 'application/octet-stream';
+    }
+
+    public static function canonicalMimeFor(UploadedFile $file, array $allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png']): string
+    {
+        $ext = strtolower($file->getClientOriginalExtension() ?: '');
+
+        return self::CANONICAL_MIMES[$ext]
+            ?? ($file->getMimeType() ?: 'application/octet-stream');
+    }
+
+    private static function hasDangerousDoubleExtension(string $filename): bool
+    {
+        $parts = explode('.', strtolower($filename));
+        if (count($parts) <= 2) {
+            return false;
+        }
+
+        // فحص الأجزاء الوسطى والأخيرة (عدا الاسم الأول)
+        for ($i = 1; $i < count($parts); $i++) {
+            if (in_array($parts[$i], self::DANGEROUS_EMBEDDED_EXTENSIONS, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function isPdfSignature(string $bytes): bool
+    {
+        $trimmed = ltrim($bytes, "\xEF\xBB\xBF \t\r\n\0");
+
+        return str_starts_with(substr($trimmed, 0, 16), '%PDF-');
+    }
+
+    private static function isJpegSignature(string $bytes): bool
+    {
+        return strlen($bytes) >= 3 && substr($bytes, 0, 3) === "\xFF\xD8\xFF";
+    }
+
+    private static function isPngSignature(string $bytes): bool
+    {
+        return strlen($bytes) >= 8 && substr($bytes, 0, 8) === "\x89PNG\r\n\x1A\n";
+    }
+
+    private static function isZipOfficeSignature(string $bytes): bool
+    {
+        return strlen($bytes) >= 4 && substr($bytes, 0, 4) === "PK\x03\x04";
+    }
+
+    private static function isSafeTextSpreadsheet(string $bytes): bool
+    {
+        if (str_contains($bytes, "\x00")) {
+            return false;
+        }
+
+        // رفض الترويسات التنفيذية أو الثنائية المموهة كـ CSV
+        foreach (["MZ", "\x7FELF", "\xCA\xFE\xBA\xBE", "%PDF-", "\xFF\xD8\xFF", "\x89PNG", "PK\x03\x04"] as $sig) {
+            if (str_starts_with($bytes, $sig)) {
+                return false;
+            }
+        }
+
+        $lower = strtolower($bytes);
+        if (str_contains($lower, '<?php') || str_contains($lower, '<script')) {
+            return false;
+        }
+
+        return true;
+    }
+}

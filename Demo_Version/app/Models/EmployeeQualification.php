@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class EmployeeQualification extends Model
 {
@@ -16,7 +16,9 @@ class EmployeeQualification extends Model
     protected $primaryKey = 'qualification_id';
     public $incrementing = false;
     protected $keyType = 'string';
-    public $timestamps = false;
+
+    const CREATED_AT = 'created_at';
+    const UPDATED_AT = 'updated_at';
 
     protected $fillable = [
         'employee_id',
@@ -26,20 +28,17 @@ class EmployeeQualification extends Model
         'country_id',
         'degree_title',
         'grade_or_gpa',
+        'study_mode',
+        'dispatch_decision_id',
         'graduation_date',
         'award_date',
         'is_highest_qualification',
         'verification_status',
-        'verification_date',
-        'data_source_id',
-        'notes',
-        'created_at',
     ];
 
     protected $casts = [
         'graduation_date' => 'date',
         'award_date' => 'date',
-        'verification_date' => 'date',
         'is_highest_qualification' => 'boolean',
     ];
 
@@ -68,8 +67,13 @@ class EmployeeQualification extends Model
         return $this->belongsTo(Country::class, 'country_id', 'country_id');
     }
 
-    public function documents(): BelongsToMany
+    public function dispatchDecision(): BelongsTo
     {
-        return $this->belongsToMany(Document::class, 'qualification_documents', 'qualification_id', 'document_id');
+        return $this->belongsTo(EmployeeDecision::class, 'dispatch_decision_id', 'decision_id');
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(Document::class, 'qualification_id', 'qualification_id');
     }
 }

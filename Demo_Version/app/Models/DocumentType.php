@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\InvalidatesReferenceCache;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 class DocumentType extends Model
 {
-    use HasUuids;
+    use HasUuids, InvalidatesReferenceCache;
 
     protected $table = 'document_types';
     protected $primaryKey = 'document_type_id';
@@ -17,8 +18,8 @@ class DocumentType extends Model
 
     protected $fillable = ['type_code', 'type_name_ar', 'type_name_en', 'applies_to', 'is_required_by_default', 'is_active'];
 
-    public function documents()
-    {
-        return $this->hasMany(Document::class, 'document_type_id', 'document_type_id');
-    }
+    protected $casts = [
+        'is_required_by_default' => 'boolean',
+        'is_active' => 'boolean',
+    ];
 }

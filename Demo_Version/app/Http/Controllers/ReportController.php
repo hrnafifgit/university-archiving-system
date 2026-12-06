@@ -2,563 +2,702 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AcademicRank;
+use App\Models\AppUser;
 use App\Models\Employee;
-use App\Models\EmploymentStatus;
 use App\Models\OrganizationalUnit;
+use App\Services\ReferenceCacheService;
 use App\Services\ReportMatrixService;
+use App\Services\StatisticsService;
+use App\Services\XlsxSpreadsheetService;
+use App\Support\StaffConstants;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
-    protected ReportMatrixService $matrixService;
-
-    public function __construct(ReportMatrixService $matrixService)
-    {
-        $this->matrixService = $matrixService;
-    }
+    public function __construct(
+        private readonly ReportMatrixService $matrixService,
+        private readonly StatisticsService $statisticsService,
+        private readonly XlsxSpreadsheetService $spreadsheet
+    ) {}
 
     /**
-     * مركز التقارير والإحصائيات الرسمي (مطابق لنظام إكسل UAS)
+     * شاشة التقارير والمصفوفات الإحصائية الرسمية (4 تبويبات رئيسية)
      */
     public function index(Request $request)
     {
-        $reportType = $request->query('type', 'individual'); // individual | roster_19 | custom_builder | matrices
-        $matrixCode = $request->query('matrix', 'star1'); // star1 | eh1 .. eh8
+        $reportType = $request->input('type', 'individual');
+        if ($reportType === 'decisions') {
+            return app(DecisionController::class)->report($request);
+        }
+        if ($reportType === 'contractors') {
+            return app(DecisionController::class)->contractorsReport($request);
+        }
 
-        // البيانات المرجعية المشتركة
-        $faculties = OrganizationalUnit::whereIn('unit_type', ['faculty', 'college', 'center'])->orderBy('unit_name_ar')->get();
-        $departments = OrganizationalUnit::where('unit_type', 'department')->orWhere('unit_name_ar', 'عام')->orderBy('unit_name_ar')->get();
-        $ranks = AcademicRank::orderBy('rank_order')->get();
-        $statuses = EmploymentStatus::orderBy('status_name_ar')->get();
+        $user = $this->currentUser();
 
-        // 1. التقرير الفردي (بيان الحالة الأكاديمية والوظيفية - prnn)
-        $employee = null;
+        if ($reportType === 'individual' && $request->input('partial') === 'preview') {
+            $targetEmpId = $request->input('employee_id');
+            $employee = $targetEmpId
+                ? Employee::visibleTo($user)->where('employee_id', $targetEmpId)->with($this->reportRelations())->first()
+                : null;
+            $qualificationsByLevel = $employee
+                ? $this->extractQualificationsByLevel($employee)
+                : ['bachelor' => null, 'master' => null, 'phd' => null];
+            $latestDecision = $employee
+                ? $employee->decisions->sortByDesc('issue_date')->first()
+                : null;
+
+            return view('reports.partials._individual_preview', compact(
+                'employee',
+                'qualificationsByLevel',
+                'latestDecision'
+            ));
+        }
+
+        if ($reportType === 'individual' && $request->input('partial') === 'sidebar') {
+            $empListQuery = Employee::visibleTo($user)
+                ->select(['employee_id', 'full_name_ar', 'employee_number'])
+                ->orderBy('full_name_ar');
+
+            if ($request->filled('search_emp')) {
+                $s = trim((string) $request->input('search_emp'));
+                $empListQuery->search($s, false);
+            }
+
+            $sidebarPage = max(1, (int) $request->input('sidebar_page', 1));
+            $paginator = $empListQuery->paginate(20, ['*'], 'sidebar_page', $sidebarPage);
+            $employeeList = $paginator->getCollection();
+            $activeEmpId = $request->input('employee_id');
+            $employee = $activeEmpId ? (object) ['employee_id' => $activeEmpId] : null;
+
+            return response()->json([
+                'count' => $paginator->total(),
+                'has_more' => $paginator->hasMorePages(),
+                'next_page' => $paginator->currentPage() + 1,
+                'html' => view('reports.partials._individual_sidebar_list', compact('employeeList', 'employee'))->render(),
+            ]);
+        }
+        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
+            ? $user->accessibleUnitIds()
+            : null;
+
+        $matrixCode = $request->input('matrix', 'eh2');
+        $needsFilterLookups = in_array($reportType, ['roster_19', 'custom_builder'], true);
+
+        $faculties = collect();
+        $departments = collect();
+        $ranks = collect();
+        $statuses = collect();
+        $positions = collect();
+        $payrollStatuses = collect();
+        $distinctAppointmentBases = collect();
+        $distinctPayrollStatuses = collect();
+
+        if ($needsFilterLookups) {
+            $faculties = OrganizationalUnit::topBranch()
+                ->where('is_active', true)
+                ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
+                    if (empty($scopeUnitIds)) {
+                        $q->whereRaw('1 = 0');
+                    } else {
+                        $q->where(function (Builder $sub) use ($scopeUnitIds) {
+                            $sub->whereIn('organizational_unit_id', $scopeUnitIds)
+                                ->orWhereHas('children', fn (Builder $c) => $c->whereIn('organizational_unit_id', $scopeUnitIds));
+                        });
+                    }
+                })
+                ->orderBy('unit_name_ar')
+                ->get();
+
+            $departmentsQuery = OrganizationalUnit::whereHas('unitType', fn (Builder $q) => $q->where('type_code', '!=', 'university')->where('is_top_branch', false))
+                ->where('is_active', true)
+                ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
+                    if (empty($scopeUnitIds)) {
+                        $q->whereRaw('1 = 0');
+                    } else {
+                        $q->whereIn('organizational_unit_id', $scopeUnitIds);
+                    }
+                });
+
+            if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
+                $departmentsQuery->where('parent_unit_id', $request->input('faculty_id'));
+            }
+            $departments = $departmentsQuery->orderBy('unit_name_ar')->get();
+
+            $ranks = ReferenceCacheService::academicRanks();
+            $statuses = ReferenceCacheService::employmentStatuses();
+            $positions = ReferenceCacheService::jobPositions();
+            $payrollStatuses = ReferenceCacheService::payrollStatuses();
+
+            $distinctAppointmentBases = $positions->pluck('position_name_ar')->filter()->unique()->values();
+            $distinctPayrollStatuses = $payrollStatuses->pluck('status_name_ar')->filter()->unique()->values();
+        }
+
+        // متغيرات افتراضية لجميع التبويبات
         $employeeList = collect();
+        $sidebarHasMore = false;
+        $sidebarTotal = 0;
+        $employee = null;
         $qualificationsByLevel = ['bachelor' => null, 'master' => null, 'phd' => null];
         $latestDecision = null;
+        $rosterEmployees = collect();
+        $appliedFilters = [];
+        $availableColumns = $reportType === 'custom_builder' ? $this->availableCustomColumns() : [];
+        $selectedColumns = $reportType === 'custom_builder' ? $this->resolveSelectedColumns($request, $availableColumns) : [];
+        $customReportData = [];
+        $selectedFacultyName = 'كافة الكليات والمراكز';
+        $matrixData = [];
+        $matrixChartLabels = [];
+        $matrixChartDatasets = [];
 
         if ($reportType === 'individual') {
-            $employeesQuery = Employee::orderBy('full_name_ar');
-            if ($request->filled('search_emp')) {
-                $s = trim($request->search_emp);
-                $employeesQuery->where(function ($q) use ($s) {
-                    $q->where('full_name_ar', 'ilike', "%{$s}%")
-                      ->orWhere('employee_number', 'ilike', "%{$s}%");
-                });
-            }
-            $employeeList = $employeesQuery->limit(200)->get(['employee_id', 'full_name_ar', 'employee_number']);
+            $empListQuery = Employee::visibleTo($user)
+                ->select(['employee_id', 'full_name_ar', 'employee_number'])
+                ->orderBy('full_name_ar');
 
-            $employeeId = $request->query('employee_id');
-            if ($employeeId) {
-                $employee = $this->loadEmployeeData($employeeId);
+            if ($request->filled('search_emp')) {
+                $s = trim((string) $request->input('search_emp'));
+                $empListQuery->search($s, false);
             }
-            if (!$employee) {
-                $firstEmp = Employee::first();
-                if ($firstEmp) {
-                    $employee = $this->loadEmployeeData($firstEmp->employee_id);
-                }
+
+            $paginator = $empListQuery->paginate(20, ['*'], 'sidebar_page', 1);
+            $employeeList = $paginator->getCollection();
+            $sidebarHasMore = $paginator->hasMorePages();
+            $sidebarTotal = $paginator->total();
+
+            $targetEmpId = $request->input('employee_id') ?? $employeeList->first()?->employee_id;
+            if ($targetEmpId) {
+                $employee = Employee::visibleTo($user)
+                    ->where('employee_id', $targetEmpId)
+                    ->with($this->reportRelations())
+                    ->first();
             }
 
             if ($employee) {
-                foreach ($employee->qualifications as $q) {
-                    $lvl = mb_strtolower($q->level->level_code ?? '');
-                    if (str_contains($lvl, 'doc') || str_contains($lvl, 'phd')) {
-                        $qualificationsByLevel['phd'] = $q;
-                    } elseif (str_contains($lvl, 'master') || str_contains($lvl, 'magister')) {
-                        $qualificationsByLevel['master'] = $q;
-                    } elseif (str_contains($lvl, 'bach') || str_contains($lvl, 'licence')) {
-                        $qualificationsByLevel['bachelor'] = $q;
-                    }
-                }
+                $qualificationsByLevel = $this->extractQualificationsByLevel($employee);
                 $latestDecision = $employee->decisions->sortByDesc('issue_date')->first();
             }
-        }
+        } elseif ($reportType === 'roster_19') {
+            $rosterEmployees = $this->buildFilteredRosterQuery($request, $user)
+                ->with($this->reportRelations())
+                ->orderBy('full_name_ar')
+                ->get();
 
-        // 2. كشف بيانات الكادر التدريسي المفلتر الشامل (19 عموداً - Sheet2)
-        $rosterEmployees = collect();
-        $appliedFilters = [];
+            $appliedFilters = [
+                'الجهة / الكلية' => ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
+                    ? ($faculties->firstWhere('organizational_unit_id', $request->input('faculty_id'))?->unit_name_ar ?? 'الكل')
+                    : 'كافة الكليات',
+                'القسم' => $request->filled('department_id')
+                    ? ($departments->firstWhere('organizational_unit_id', $request->input('department_id'))?->unit_name_ar ?? 'الكل')
+                    : 'كافة الأقسام',
+                'الدرجة الحالية' => $request->filled('rank_id')
+                    ? ($ranks->firstWhere('academic_rank_id', $request->input('rank_id'))?->rank_name_ar ?? 'الكل')
+                    : 'الكل',
+                'الموقف الوظيفي' => $request->input('appointment_basis') ?: ($request->filled('position_id')
+                    ? ($positions->firstWhere('job_position_id', $request->input('position_id'))?->position_name_ar ?? 'الكل')
+                    : 'الكل'),
+                'الحالة بكشف الراتب' => $request->input('payroll_status') ?: ($request->filled('payroll_status_id')
+                    ? ($payrollStatuses->firstWhere('payroll_status_id', $request->input('payroll_status_id'))?->status_name_ar ?? 'الكل')
+                    : 'الكل'),
+                'الوضع الحالي' => $request->filled('status_id')
+                    ? ($statuses->firstWhere('employment_status_id', $request->input('status_id'))?->status_name_ar ?? 'الكل')
+                    : 'الكل',
+                'فئة الكادر' => match ($request->input('staff_type')) {
+                    'academic' => 'أكاديمي',
+                    'administrative' => 'إداري',
+                    'dual' => 'مزدوج',
+                    'hourly' => 'متعاقد',
+                    default => 'الكل',
+                },
+                'حالة الاعتماد' => $request->filled('approval_status') && $request->input('approval_status') !== 'all'
+                    ? StaffConstants::approvalStatusLabel($request->input('approval_status'))
+                    : 'الكل',
+                'الجنس' => $request->filled('gender') ? StaffConstants::genderLabel($request->input('gender')) : 'الكل',
+            ];
+        } elseif ($reportType === 'custom_builder') {
+            $emps = $this->buildFilteredRosterQuery($request, $user)
+                ->with($this->reportRelations())
+                ->orderBy('full_name_ar')
+                ->get();
 
-        if ($reportType === 'roster_19') {
-            $query = Employee::with([
-                'currentEmployment.organizationalUnit.parent',
-                'currentEmployment.academicRank',
-                'currentEmployment.jobGrade',
-                'currentEmployment.employmentStatus',
-                'qualifications.level'
-            ]);
-
-            // الفلترة بالكلية
-            if ($request->filled('faculty_id')) {
-                $fId = $request->faculty_id;
-                $query->whereHas('currentEmployment', function ($q) use ($fId) {
-                    $q->where('organizational_unit_id', $fId)
-                      ->orWhereHas('organizationalUnit', fn($ou) => $ou->where('parent_unit_id', $fId));
-                });
-                $fName = OrganizationalUnit::find($fId)?->unit_name_ar;
-                if ($fName) $appliedFilters['الجهة / الكلية'] = $fName;
+            if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
+                $selectedFacultyName = $faculties->firstWhere('organizational_unit_id', $request->input('faculty_id'))?->unit_name_ar ?? 'كافة الكليات والمراكز';
             }
 
-            // الفلترة بالقسم
-            if ($request->filled('department_id')) {
-                $dId = $request->department_id;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('organizational_unit_id', $dId));
-                $dName = OrganizationalUnit::find($dId)?->unit_name_ar;
-                if ($dName) $appliedFilters['القسم'] = $dName;
+            foreach ($emps as $idx => $emp) {
+                $customReportData[] = $this->formatCustomReportRow($idx, $emp);
             }
+        } elseif ($reportType === 'matrices') {
+            $collegeId = ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
+                ? $request->input('faculty_id')
+                : null;
+            $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
+            $dataDomain = ($user && ! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
 
-            // الرتبة الأكاديمية
-            if ($request->filled('rank_id')) {
-                $rId = $request->rank_id;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('academic_rank_id', $rId));
-                $rName = AcademicRank::find($rId)?->rank_name_ar;
-                if ($rName) $appliedFilters['الدرجة الحالية'] = $rName;
-            }
+            $matrixData = match ($matrixCode) {
+                'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh2' => $this->matrixService->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh3' => $this->matrixService->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh4' => $this->matrixService->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh5' => $this->matrixService->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh6' => $this->matrixService->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                default => $this->matrixService->getSummaryStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            };
 
-            // الوضع الحالي الأكاديمي
-            if ($request->filled('status_id')) {
-                $stId = $request->status_id;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('employment_status_id', $stId));
-                $stName = EmploymentStatus::find($stId)?->status_name_ar;
-                if ($stName) $appliedFilters['الوضع الحالي'] = $stName;
-            }
-
-            // الموقف الوظيفي
-            if ($request->filled('appointment_basis')) {
-                $basis = $request->appointment_basis;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('appointment_basis', $basis));
-                $appliedFilters['الموقف الوظيفي'] = $basis;
-            }
-
-            // الحالة بكشف الراتب
-            if ($request->filled('payroll_status')) {
-                $pst = $request->payroll_status;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('payroll_status', $pst));
-                $appliedFilters['الحالة بكشف الراتب'] = $pst;
-            }
-
-            // الدرجة بكشف الراتب
-            if ($request->filled('payroll_job_grade')) {
-                $pjg = $request->payroll_job_grade;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('payroll_job_grade', $pjg));
-                $appliedFilters['الدرجة بكشف الراتب'] = $pjg;
-            }
-
-            // الجنس
-            if ($request->filled('gender')) {
-                $g = $request->gender;
-                $query->where('gender', $g);
-                $appliedFilters['الجنس'] = ($g === 'F') ? 'أنثى' : 'ذكر';
-            }
-
-            // البحث بالاسم
-            if ($request->filled('search')) {
-                $s = trim($request->search);
-                $query->where(function ($q) use ($s) {
-                    $q->where('full_name_ar', 'ilike', "%{$s}%")
-                      ->orWhere('employee_number', 'ilike', "%{$s}%")
-                      ->orWhere('national_id', 'ilike', "%{$s}%");
-                });
-                $appliedFilters['بحث'] = $s;
-            }
-
-            $rosterEmployees = $query->orderBy('full_name_ar')->get();
-        }
-
-        // 3. منشئ التقارير المخصص الديناميكي (ReportForm -> Repj1)
-        $customReportData = [];
-        $availableColumns = [
-            'serial' => 'م',
-            'full_name_ar' => 'الاسم',
-            'gender' => 'الجنس',
-            'date_of_birth' => 'تاريخ الميلاد',
-            'appointment_basis' => 'الموقف الوظيفي',
-            'national_id' => 'الرقم الوطني',
-            'employee_number' => 'الرقم الوظيفي',
-            'payroll_status' => 'الحالة بكشف الراتب',
-            'payroll_job_title' => 'الوظيفة بكشف الراتب',
-            'payroll_job_grade' => 'الدرجة بكشف الراتب',
-            'first_appointment_date' => 'تاريخ التعيين بالوظيفة لاول مرة',
-            'initial_appointing_entity' => 'الجهة المعين بها',
-            'academic_appointment_date' => 'تاريخ التعين بالجامعة اكاديمي',
-            'qualification_at_appointment' => 'المؤهل عند التعيين بالجامعة اكاديمي',
-            'initial_rank' => 'الدرجة المعين فيها',
-            'faculty_name' => 'الجهة',
-            'dept_name' => 'الادارة/القسم',
-            'academic_rank' => 'الدرجة الحالية',
-            'academic_status' => 'الوضع الحالي',
-            'bachelor_major' => 'تخصص بك',
-            'bachelor_grade' => 'تقدير بك',
-            'bachelor_date' => 'تاريخ بك',
-            'bachelor_university' => 'جامعة بك',
-            'bachelor_country' => 'الدولة بك',
-            'master_major' => 'تخصص مج',
-            'master_date' => 'تاريخ مج',
-            'master_university' => 'جامعة مج',
-            'master_country' => 'الدولة مج',
-            'phd_major' => 'تخصص دك',
-            'phd_date' => 'تاريخ دك',
-            'phd_university' => 'جامعة دك',
-            'phd_country' => 'الدولة دك',
-            'phone_number' => 'رقم التليفون',
-            'doc_name' => 'اسم الملف الالكتروني',
-            'doc_link' => 'الرابط',
-            'place_of_birth' => 'محل الميلاد',
-            'auto_link_file' => 'اسم ملف الربط التلقائي',
-            'last_decision_number' => 'رقم اخر قرار',
-            'decision_type' => 'نوعة',
-            'decision_date' => 'تاريخ صدوره',
-            'decision_end_date' => 'تاريخ انتهائه',
-            'decision_status' => 'حالة القرار',
-            'notes' => 'ملاحظات',
-            'specialization' => 'التخصص الدقيق',
-        ];
-
-        $selectedColumns = $request->input('columns', [
-            'serial', 'full_name_ar', 'gender', 'appointment_basis', 'national_id',
-            'employee_number', 'payroll_status', 'dept_name', 'academic_rank', 'academic_status'
-        ]);
-
-        $selectedFacultyName = 'كافة كليات ومراكز الجامعة';
-        if ($request->filled('faculty_id') && $request->faculty_id !== 'all') {
-            $matchedFac = OrganizationalUnit::find($request->faculty_id);
-            if ($matchedFac) {
-                $selectedFacultyName = $matchedFac->unit_name_ar;
+            if ($matrixCode !== 'star1' && ! empty($matrixData)) {
+                $matrixChartLabels = $matrixData['faculties'] ?? [];
+                $matrixChartDatasets = $matrixData['chartDatasets'] ?? [];
             }
         }
-
-        if ($reportType === 'custom_builder') {
-            $cQuery = Employee::with([
-                'currentEmployment.organizationalUnit.parent',
-                'currentEmployment.academicRank',
-                'currentEmployment.jobGrade',
-                'currentEmployment.employmentStatus',
-                'qualifications.level',
-                'qualifications.country',
-                'qualifications.university',
-                'qualifications.specialization',
-                'decisions.type',
-                'decisions.status',
-                'documents'
-            ])->where('is_active_record', true);
-
-            if ($request->filled('faculty_id') && $request->faculty_id !== 'all') {
-                $fId = $request->faculty_id;
-                $cQuery->whereHas('currentEmployment', function ($q) use ($fId) {
-                    $q->where('organizational_unit_id', $fId)
-                      ->orWhereHas('organizationalUnit', fn($ou) => $ou->where('parent_unit_id', $fId));
-                });
-            }
-
-            $rawList = $cQuery->orderBy('full_name_ar')->get();
-
-            foreach ($rawList as $idx => $emp) {
-                $empRec = $emp->currentEmployment;
-                $ou = $empRec?->organizationalUnit;
-                $faculty = $ou?->parent ?? $ou;
-                $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
-
-                $bachelor = $emp->qualifications->first(fn($q) => str_contains(mb_strtolower($q->level->level_code ?? ''), 'bach') || str_contains(mb_strtolower($q->level->level_name_ar ?? ''), 'بكالوريوس'));
-                $master = $emp->qualifications->first(fn($q) => str_contains(mb_strtolower($q->level->level_code ?? ''), 'master') || str_contains(mb_strtolower($q->level->level_name_ar ?? ''), 'ماجستير'));
-                $phd = $emp->qualifications->first(fn($q) => str_contains(mb_strtolower($q->level->level_code ?? ''), 'phd') || str_contains(mb_strtolower($q->level->level_name_ar ?? ''), 'دكتوراه'));
-                $lastDec = $emp->decisions->sortByDesc('issue_date')->first();
-                $firstDoc = $emp->documents->first();
-
-                $isFemale = in_array(strtolower(trim($emp->gender ?? '')), ['female', 'f', 'أنثى', 'انثى'], true);
-
-                $row = [
-                    'serial' => $idx + 1,
-                    'full_name_ar' => $emp->full_name_ar,
-                    'gender' => $isFemale ? 'انثى' : 'ذكر',
-                    'date_of_birth' => $emp->date_of_birth?->format('Y') ?? '',
-                    'appointment_basis' => $empRec?->appointment_basis ?? 'مثبت',
-                    'national_id' => $emp->national_id ?? '',
-                    'employee_number' => $emp->employee_number ?? '',
-                    'payroll_status' => $empRec?->payroll_status ?? 'غير محدد',
-                    'payroll_job_title' => $empRec?->payroll_job_title ?? 'غير محدد',
-                    'payroll_job_grade' => $empRec?->payroll_job_grade ?? 'غير محدد',
-                    'first_appointment_date' => $empRec?->first_appointment_date?->format('Y/m/d') ?? '',
-                    'initial_appointing_entity' => 'غير محدد',
-                    'academic_appointment_date' => $empRec?->academic_appointment_date?->format('Y/m/d') ?? '',
-                    'qualification_at_appointment' => $empRec?->qualification_at_appointment ?? 'غير محدد',
-                    'initial_rank' => $empRec?->initial_rank ?? 'معيد',
-                    'faculty_name' => $faculty?->unit_name_ar ?? 'جامعة إب',
-                    'dept_name' => $dept?->unit_name_ar ?? 'عام',
-                    'academic_rank' => $empRec?->academicRank?->rank_name_ar ?? 'غير محدد',
-                    'academic_status' => $empRec?->employmentStatus?->status_name_ar ?? 'غير محدد',
-                    'bachelor_major' => $bachelor?->degree_title ?? $bachelor?->specialization?->specialization_name_ar ?? '',
-                    'bachelor_grade' => $bachelor?->grade_or_gpa ?? '',
-                    'bachelor_date' => $bachelor?->graduation_date?->format('Y') ?? '',
-                    'bachelor_university' => $bachelor?->university?->university_name_ar ?? '',
-                    'bachelor_country' => $bachelor?->country?->country_name_ar ?? '',
-                    'master_major' => $master?->degree_title ?? $master?->specialization?->specialization_name_ar ?? '',
-                    'master_date' => $master?->graduation_date?->format('Y') ?? '',
-                    'master_university' => $master?->university?->university_name_ar ?? '',
-                    'master_country' => $master?->country?->country_name_ar ?? '',
-                    'phd_major' => $phd?->degree_title ?? $phd?->specialization?->specialization_name_ar ?? '',
-                    'phd_date' => $phd?->graduation_date?->format('Y') ?? '',
-                    'phd_university' => $phd?->university?->university_name_ar ?? '',
-                    'phd_country' => $phd?->country?->country_name_ar ?? '',
-                    'phone_number' => $emp->phone_number ?? '',
-                    'doc_name' => $firstDoc?->document_number ? ($firstDoc->document_number . '.PDF') : ($emp->employee_number . '.PDF'),
-                    'doc_link' => 'فتح الملف',
-                    'place_of_birth' => $emp->place_of_birth ?? 'إب',
-                    'auto_link_file' => $emp->employee_number ?? '',
-                    'last_decision_number' => $lastDec?->decision_number ?? '',
-                    'decision_type' => $lastDec?->type?->type_name_ar ?? '',
-                    'decision_date' => $lastDec?->issue_date?->format('Y/m/d') ?? '',
-                    'decision_end_date' => $lastDec?->effective_end_date?->format('Y/m/d') ?? '',
-                    'decision_status' => $lastDec?->status?->status_name_ar ?? 'ساري',
-                    'notes' => $emp->notes ?? '',
-                    'specialization' => $phd?->degree_title ?? ($master?->degree_title ?? ($bachelor?->degree_title ?? '')),
-                ];
-                $customReportData[] = $row;
-            }
-        }
-
-        // 4. مركز الإحصائيات والمصفوفات الثمانية (eh1 .. eh8 + star1)
-        $matrixData = null;
-        if ($reportType === 'matrices') {
-            switch ($matrixCode) {
-                case 'eh1':
-                    $matrixData = $this->matrixService->getMatrixEh1();
-                    break;
-                case 'eh2':
-                    $matrixData = $this->matrixService->getMatrixEh2();
-                    break;
-                case 'eh3':
-                    $matrixData = $this->matrixService->getMatrixEh3();
-                    break;
-                case 'eh4':
-                    $matrixData = $this->matrixService->getMatrixEh4();
-                    break;
-                case 'eh5':
-                    $matrixData = $this->matrixService->getMatrixEh5();
-                    break;
-                case 'eh6':
-                    $matrixData = $this->matrixService->getMatrixEh6();
-                    break;
-                case 'eh7':
-                    $matrixData = $this->matrixService->getMatrixEh7();
-                    break;
-                case 'eh8':
-                    $matrixData = $this->matrixService->getMatrixEh8();
-                    break;
-                case 'star1':
-                default:
-                    $matrixData = $this->matrixService->getSummaryStar1();
-                    break;
-            }
-        }
-
-        // قوائم الحالات المرجعية للفلاتر
-        $distinctPayrollStatuses = ['مستمر', 'منقطع', 'ايفاد', 'تفرغ علمي', 'اجازه بدون راتب', 'بالغي احد الاجلين', 'متوفي', 'اختلالات 2017', 'غير محدد'];
-        $distinctPayrollGrades = ['نائب وزير', 'استاذ', 'استاذ مشارك', 'استاذ مساعد', 'مدرس', 'معيد', 'باحث', 'غير محدد'];
-        $distinctAppointmentBases = ['مثبت', 'بدون راتب', 'خفض واضافة', 'احلال', 'بدل', 'غير محدد'];
 
         return view('reports.index', compact(
             'reportType',
             'matrixCode',
-            'employee',
-            'employeeList',
-            'qualificationsByLevel',
-            'latestDecision',
             'faculties',
             'departments',
             'ranks',
             'statuses',
+            'positions',
+            'payrollStatuses',
+            'distinctAppointmentBases',
+            'distinctPayrollStatuses',
+            'employeeList',
+            'sidebarHasMore',
+            'sidebarTotal',
+            'employee',
+            'qualificationsByLevel',
+            'latestDecision',
             'rosterEmployees',
             'appliedFilters',
             'availableColumns',
             'selectedColumns',
-            'selectedFacultyName',
             'customReportData',
+            'selectedFacultyName',
             'matrixData',
-            'distinctPayrollStatuses',
-            'distinctPayrollGrades',
-            'distinctAppointmentBases'
+            'matrixChartLabels',
+            'matrixChartDatasets'
         ));
     }
 
     /**
-     * تصدير مصفوفة إحصائية إلى CSV / Excel
-     */
-    public function exportMatrix(Request $request, $matrixCode)
-    {
-        switch ($matrixCode) {
-            case 'eh1': $data = $this->matrixService->getMatrixEh1(); break;
-            case 'eh2': $data = $this->matrixService->getMatrixEh2(); break;
-            case 'eh3': $data = $this->matrixService->getMatrixEh3(); break;
-            case 'eh4': $data = $this->matrixService->getMatrixEh4(); break;
-            case 'eh5': $data = $this->matrixService->getMatrixEh5(); break;
-            case 'eh6': $data = $this->matrixService->getMatrixEh6(); break;
-            case 'eh7': $data = $this->matrixService->getMatrixEh7(); break;
-            case 'eh8': $data = $this->matrixService->getMatrixEh8(); break;
-            default:
-                return redirect()->route('reports.index', ['type' => 'matrices', 'matrix' => 'star1']);
-        }
-
-        $filename = "{$matrixCode}_matrix_export_" . date('Y_m_d') . ".csv";
-
-        return new StreamedResponse(function () use ($data) {
-            $handle = fopen('php://output', 'w');
-            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF)); // UTF-8 BOM
-
-            // عنوان المصفوفة
-            fputcsv($handle, [$data['title']]);
-            fputcsv($handle, []);
-
-            // ترويسة الأعمدة
-            $headers = array_merge([$data['rowHeader']], $data['columns'], ['الإجمالي']);
-            fputcsv($handle, $headers);
-
-            // صفوف الكليات
-            foreach ($data['faculties'] as $f) {
-                $fName = is_object($f) ? $f->unit_name_ar : (string)$f;
-                $row = [$fName];
-                foreach ($data['columns'] as $c) {
-                    $row[] = $data['matrix'][$fName][$c] ?? 0;
-                }
-                $row[] = $data['rowTotals'][$fName] ?? 0;
-                fputcsv($handle, $row);
-            }
-
-            // سطر الإجمالي العام
-            $totalRow = ['الإجمالي العام'];
-            foreach ($data['columns'] as $c) {
-                $totalRow[] = $data['colTotals'][$c] ?? 0;
-            }
-            $totalRow[] = $data['grandTotal'];
-            fputcsv($handle, $totalRow);
-
-            fclose($handle);
-        }, 200, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
-        ]);
-    }
-
-    /**
-     * تصدير كشف الكادر (19 عموداً) أو التقرير المخصص إلى CSV
+     * تصدير الكشف الشامل أو التقرير المخصص إلى Excel (.xlsx) أو CSV UTF-8
      */
     public function export(Request $request)
     {
-        $filename = "staff_report_export_" . date('Y_m_d') . ".csv";
+        $user = $this->currentUser();
+        $employees = $this->buildFilteredRosterQuery($request, $user)
+            ->with($this->reportRelations())
+            ->orderBy('full_name_ar')
+            ->get();
 
-        return new StreamedResponse(function () use ($request) {
-            $handle = fopen('php://output', 'w');
-            fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF)); // UTF-8 BOM
+        $availableColumns = $this->availableCustomColumns();
+        $selectedColumns = $request->has('columns')
+            ? $this->resolveSelectedColumns($request, $availableColumns)
+            : array_keys($availableColumns);
 
-            // 19 عموداً
-            $headers = [
-                'م', 'الاسم', 'الجنس', 'تاريخ الميلاد', 'الموقف الوظيفي', 'الرقم الوطني', 'الرقم الوظيفي',
-                'الحالة بكشف الراتب', 'الوظيفة بكشف الراتب', 'الدرجة بكشف الراتب',
-                'تاريخ التعيين بالوظيفة أول مرة', 'الجهة المعين بها', 'تاريخ التعيين بالجامعة أكاديمي',
-                'المؤهل عند التعيين بالجامعة أكاديمي', 'الدرجة المعين فيها', 'الجهة', 'القسم/الإدارة',
-                'الدرجة الحالية', 'الوضع الحالي'
-            ];
-            fputcsv($handle, $headers);
+        $headerRow = [];
+        foreach ($selectedColumns as $colKey) {
+            $headerRow[] = $availableColumns[$colKey] ?? $colKey;
+        }
 
-            $query = Employee::with([
-                'currentEmployment.organizationalUnit.parent',
-                'currentEmployment.academicRank',
-                'currentEmployment.jobGrade',
-                'currentEmployment.employmentStatus',
-            ])->where('is_active_record', true);
-
-            // تطبيق فلاتر البحث في التصدير
-            if ($request->filled('faculty_id') && $request->faculty_id !== 'all') {
-                $fId = $request->faculty_id;
-                $query->whereHas('currentEmployment', function ($q) use ($fId) {
-                    $q->where('organizational_unit_id', $fId)
-                      ->orWhereHas('organizationalUnit', fn($ou) => $ou->where('parent_unit_id', $fId));
-                });
+        $rows = [];
+        foreach ($employees as $idx => $emp) {
+            $row = $this->formatCustomReportRow($idx, $emp);
+            $outRow = [];
+            foreach ($selectedColumns as $colKey) {
+                $outRow[] = $row[$colKey] ?? '';
             }
+            $rows[] = $outRow;
+        }
 
-            if ($request->filled('department_id')) {
-                $dId = $request->department_id;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('organizational_unit_id', $dId));
-            }
+        $stamp = now()->format('Ymd_His');
+        if (strtolower((string) $request->input('format', 'csv')) === 'xlsx') {
+            return $this->spreadsheet->downloadXlsx("uas_report_{$stamp}.xlsx", $headerRow, $rows, 'تقرير الكادر');
+        }
 
-            if ($request->filled('rank_id')) {
-                $rId = $request->rank_id;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('academic_rank_id', $rId));
-            }
-
-            if ($request->filled('status_id')) {
-                $sId = $request->status_id;
-                $query->whereHas('currentEmployment', fn($q) => $q->where('employment_status_id', $sId));
-            }
-
-            if ($request->filled('search')) {
-                $s = trim($request->search);
-                $query->where(function ($q) use ($s) {
-                    $q->where('full_name_ar', 'ilike', "%{$s}%")
-                      ->orWhere('employee_number', 'ilike', "%{$s}%")
-                      ->orWhere('national_id', 'ilike', "%{$s}%");
-                });
-            }
-
-            $employees = $query->orderBy('full_name_ar')->get();
-
-            foreach ($employees as $idx => $emp) {
-                $empRec = $emp->currentEmployment;
-                $ou = $empRec?->organizationalUnit;
-                $faculty = $ou?->parent ?? $ou;
-                $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
-
-                $isFemale = in_array(strtolower(trim($emp->gender ?? '')), ['female', 'f', 'أنثى', 'انثى'], true);
-
-                $row = [
-                    $idx + 1,
-                    $emp->full_name_ar,
-                    $isFemale ? 'أنثى' : 'ذكر',
-                    $emp->date_of_birth?->format('Y') ?? '',
-                    $empRec?->appointment_basis ?? 'مثبت',
-                    $emp->national_id ?? '',
-                    $emp->employee_number ?? '',
-                    $empRec?->payroll_status ?? 'غير محدد',
-                    $empRec?->payroll_job_title ?? 'غير محدد',
-                    $empRec?->payroll_job_grade ?? 'غير محدد',
-                    $empRec?->first_appointment_date?->format('Y/m/d') ?? '',
-                    'غير محدد',
-                    $empRec?->academic_appointment_date?->format('Y/m/d') ?? '',
-                    $empRec?->qualification_at_appointment ?? 'غير محدد',
-                    $empRec?->initial_rank ?? 'معيد',
-                    $faculty?->unit_name_ar ?? 'جامعة إب',
-                    $dept?->unit_name_ar ?? 'عام',
-                    $empRec?->academicRank?->rank_name_ar ?? 'غير محدد',
-                    $empRec?->employmentStatus?->status_name_ar ?? 'غير محدد',
-                ];
-                fputcsv($handle, $row);
-            }
-
-            fclose($handle);
-        }, 200, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
-        ]);
+        return $this->spreadsheet->streamCsv("uas_report_{$stamp}.csv", $headerRow, $rows);
     }
 
-    private function loadEmployeeData($employeeId)
+    /**
+     * تصدير إحدى المصفوفات الإحصائية الثمانية (eh1..eh8) إلى Excel (.xlsx) أو CSV UTF-8
+     */
+    public function exportMatrix(Request $request, string $matrix)
     {
-        return Employee::with([
-            'currentEmployment.organizationalUnit.parent',
-            'currentEmployment.academicRank',
-            'currentEmployment.jobGrade',
+        $user = $this->currentUser();
+        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
+            ? $user->accessibleUnitIds()
+            : null;
+        $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
+        $dataDomain = ($user && ! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
+
+        $matrixData = match ($matrix) {
+            'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh2' => $this->matrixService->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh3' => $this->matrixService->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh4' => $this->matrixService->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh5' => $this->matrixService->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh6' => $this->matrixService->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+            default => abort(404, 'المصفوفة المطلوبة غير موجودة.'),
+        };
+
+        $header = array_merge([$matrixData['rowHeader'] ?? 'الجهة / الكلية'], $matrixData['columns'], ['الإجمالي']);
+        $rows = [];
+
+        foreach ($matrixData['faculties'] as $fac) {
+            $facName = is_object($fac) ? $fac->unit_name_ar : (string) $fac;
+            $row = [$facName];
+            foreach ($matrixData['columns'] as $col) {
+                $row[] = $matrixData['matrix'][$facName][$col] ?? 0;
+            }
+            $row[] = $matrixData['rowTotals'][$facName] ?? 0;
+            $rows[] = $row;
+        }
+
+        $totalsRow = ['الإجمالي العام'];
+        foreach ($matrixData['columns'] as $col) {
+            $totalsRow[] = $matrixData['colTotals'][$col] ?? 0;
+        }
+        $totalsRow[] = $matrixData['grandTotal'] ?? array_sum($matrixData['colTotals'] ?? []);
+
+        $stamp = now()->format('Ymd_His');
+        if (strtolower((string) $request->input('format', 'csv')) === 'xlsx') {
+            return $this->spreadsheet->downloadXlsx(
+                "matrix_{$matrix}_{$stamp}.xlsx",
+                $header,
+                $rows,
+                strtoupper($matrix),
+                $totalsRow
+            );
+        }
+
+        return $this->spreadsheet->streamCsv("matrix_{$matrix}_{$stamp}.csv", $header, $rows, $totalsRow);
+    }
+
+    /**
+     * بناء استعلام كوادر التقرير مع كافة فلاتر الكشف والتقرير المخصص وفق الجداول المعيارية
+     */
+    private function buildFilteredRosterQuery(Request $request, ?AppUser $user): Builder
+    {
+        $query = Employee::visibleTo($user);
+
+        if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
+            $facultyIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id'));
+            $query->whereHas('unitAssignments', function (Builder $u) use ($facultyIds) {
+                $u->where('is_primary_unit', true)
+                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
+                    ->whereIn('organizational_unit_id', $facultyIds);
+            });
+        }
+
+        if ($request->filled('department_id')) {
+            $deptId = $request->input('department_id');
+            $query->whereHas('unitAssignments', function (Builder $u) use ($deptId) {
+                $u->where('is_primary_unit', true)
+                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
+                    ->where('organizational_unit_id', $deptId);
+            });
+        }
+
+        if ($request->filled('rank_id')) {
+            $rankId = $request->input('rank_id');
+            $query->whereHas('academicStaff.rankHistories', function (Builder $r) use ($rankId) {
+                $r->where('is_current', true)->where('academic_rank_id', $rankId);
+            });
+        }
+
+        if ($request->filled('position_id')) {
+            $posId = $request->input('position_id');
+            $query->whereHas('employmentRecords', function (Builder $e) use ($posId) {
+                $e->where('is_primary', true)
+                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentEmployment'))
+                    ->where('job_position_id', $posId);
+            });
+        } elseif ($request->filled('appointment_basis')) {
+            $basis = trim((string) $request->input('appointment_basis'));
+            $query->whereHas('employmentRecords', function (Builder $e) use ($basis) {
+                $e->where('is_primary', true)
+                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentEmployment'))
+                    ->whereHas('jobPosition', fn (Builder $p) => $p->where('position_name_ar', $basis));
+            });
+        }
+
+        if ($request->filled('payroll_status_id')) {
+            $psId = $request->input('payroll_status_id');
+            $query->whereHas('latestPayroll', fn (Builder $p) => $p->where('payroll_status_id', $psId));
+        } elseif ($request->filled('payroll_status')) {
+            $psName = trim((string) $request->input('payroll_status'));
+            $query->whereHas('latestPayroll.payrollStatus', fn (Builder $p) => $p->where('status_name_ar', $psName));
+        }
+
+        if ($request->filled('status_id')) {
+            $statusId = $request->input('status_id');
+            $query->whereHas('employmentRecords', function (Builder $e) use ($statusId) {
+                $e->where('is_primary', true)
+                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentEmployment'))
+                    ->where('employment_status_id', $statusId);
+            });
+        }
+
+        if ($request->filled('gender')) {
+            $norm = StaffConstants::normalizeGender($request->input('gender'));
+            if ($norm === StaffConstants::GENDER_MALE) {
+                $query->whereIn('gender', ['male', 'M', 'ذكر']);
+            } elseif ($norm === StaffConstants::GENDER_FEMALE) {
+                $query->whereIn('gender', ['female', 'F', 'أنثى', 'انثى']);
+            }
+        }
+
+        if ($request->filled('search')) {
+            $term = trim((string) $request->input('search'));
+            $query->search($term, false);
+        }
+
+        if ($request->filled('staff_type') && $request->input('staff_type') !== 'all') {
+            $type = $request->input('staff_type');
+            if ($type === 'academic') {
+                $query->whereHas('academicStaff');
+            } elseif ($type === 'administrative') {
+                $query->whereHas('administrativeStaff');
+            } elseif ($type === 'dual') {
+                $query->whereHas('academicStaff')->whereHas('administrativeStaff');
+            } elseif ($type === 'hourly') {
+                $query->whereHas('hourlyContractor');
+            }
+        }
+
+        if ($request->filled('approval_status') && $request->input('approval_status') !== 'all') {
+            $query->where('approval_status', $request->input('approval_status'));
+        }
+
+        if ($request->filled('contract_status') && $request->input('contract_status') !== 'all') {
+            $today = now()->toDateString();
+            $cs = $request->input('contract_status');
+            $query->whereHas('hourlyContractor.contracts', function (Builder $c) use ($cs, $today) {
+                if ($cs === 'active') {
+                    $c->where('contract_start_date', '<=', $today)
+                        ->where(fn ($q) => $q->whereNull('contract_end_date')->orWhere('contract_end_date', '>=', $today));
+                } elseif ($cs === 'expired') {
+                    $c->whereNotNull('contract_end_date')->where('contract_end_date', '<', $today);
+                } elseif ($cs === 'upcoming') {
+                    $c->where('contract_start_date', '>', $today);
+                }
+            });
+        }
+
+        return $query;
+    }
+
+    private function reportRelations(): array
+    {
+        return [
+            'currentUnitAssignment.organizationalUnit.parent',
+            'latestUnitAssignment.organizationalUnit.parent',
+            'academicStaff.rankHistories.academicRank',
+            'academicStaff.currentRankAssignment.academicRank',
+            'academicStaff.latestRankAssignment.academicRank',
+            'administrativeStaff.currentGradeAssignment.jobGrade',
+            'administrativeStaff.latestGradeAssignment.jobGrade',
+            'hourlyContractor.latestContract',
             'currentEmployment.employmentStatus',
-            'employmentRecords.organizationalUnit',
-            'employmentRecords.academicRank',
-            'employmentRecords.category',
+            'currentEmployment.jobPosition',
+            'currentEmployment.jobTitle',
+            'latestEmployment.employmentStatus',
+            'latestEmployment.jobPosition',
+            'latestEmployment.jobTitle',
+            'latestPayroll.payrollStatus',
+            'latestPayroll.jobTitle',
+            'latestPayroll.jobGrade',
+            'exactSpecialization',
+            'appointmentQualLevel',
             'qualifications.level',
+            'qualifications.specialization',
             'qualifications.university',
             'qualifications.country',
-            'qualifications.specialization',
             'decisions.type',
-            'decisions.status',
-            'documents.versions'
-        ])->find($employeeId);
+            'documents.versions',
+            'documents.documentType',
+            'photoDocument.currentVersion',
+        ];
+    }
+
+    private function extractQualificationsByLevel(Employee $emp): array
+    {
+        $bachelor = null;
+        $master = null;
+        $phd = null;
+
+        foreach ($emp->qualifications as $q) {
+            $lvlCode = strtolower((string) ($q->level?->level_code ?? ''));
+            $lvlName = (string) ($q->level?->level_name_ar ?? '');
+
+            if ($lvlCode === 'phd' || str_contains($lvlName, 'دكتوراه')) {
+                $phd = $q;
+            } elseif ($lvlCode === 'master' || str_contains($lvlName, 'ماجستير')) {
+                $master = $q;
+            } elseif ($lvlCode === 'bachelor' || str_contains($lvlName, 'بكالوريوس') || str_contains($lvlName, 'ليسانس')) {
+                $bachelor = $q;
+            }
+        }
+
+        return [
+            'bachelor' => $bachelor,
+            'master' => $master,
+            'phd' => $phd,
+        ];
+    }
+
+    private function availableCustomColumns(): array
+    {
+        return [
+            'serial' => 'م',
+            'employee_number' => 'الرقم الوظيفي',
+            'national_id' => 'الرقم الوطني',
+            'full_name_ar' => 'الاسم الرباعي',
+            'gender' => 'الجنس',
+            'date_of_birth' => 'تاريخ الميلاد',
+            'place_of_birth' => 'مكان الميلاد',
+            'phone_number' => 'رقم الجوال',
+            'appointment_basis' => 'الموقف الوظيفي',
+            'payroll_status' => 'الحالة بكشف الراتب',
+            'payroll_job_title' => 'الوظيفة بكشف الراتب',
+            'payroll_job_grade' => 'الدرجة بكشف الراتب',
+            'first_appointment_date' => 'تاريخ التعيين أول مرة',
+            'initial_appointing_entity' => 'الجهة المعين بها',
+            'academic_appointment_date' => 'تاريخ التعيين الأكاديمي',
+            'qualification_at_appointment' => 'المؤهل عند التعيين',
+            'initial_rank' => 'الرتبة عند التعيين',
+            'faculty' => 'الكلية / المركز',
+            'dept' => 'القسم / الإدارة',
+            'academic_rank' => 'الرتبة العلمية الحالية',
+            'academic_status' => 'الحالة الوظيفية الحالية',
+            'specialization' => 'التخصص الدقيق',
+            'bachelor_date' => 'سنة البكالوريوس',
+            'master_date' => 'سنة الماجستير',
+            'phd_date' => 'سنة الدكتوراه',
+            'decision_number' => 'رقم آخر قرار',
+            'decision_date' => 'تاريخ القرار',
+            'decision_status' => 'حالة القرار (سارٍ)',
+            'doc_link' => 'الوثيقة المرفقة',
+            'staff_type' => 'فئة الكادر',
+            'contractor_classification' => 'تصنيف وظيفة المتعاقد',
+            'first_contract_date' => 'تاريخ التعاقد الأول',
+            'contract_number' => 'رقم آخر عقد',
+            'wage_system' => 'نظام الأجر',
+            'approved_wage' => 'الأجر المعتمد',
+            'weekly_hours' => 'ساعات التعاقد/أسبوع',
+            'contract_start_date' => 'بداية العقد',
+            'contract_end_date' => 'نهاية العقد',
+            'contract_status' => 'حالة العقد',
+            'estimated_monthly_due' => 'المستحق الشهري التقديري',
+            'approval_status' => 'حالة الاعتماد',
+            'dual_role_conflict' => 'تعارض الأدوار',
+        ];
+    }
+
+    private function resolveSelectedColumns(Request $request, array $available): array
+    {
+        $requested = $request->input('columns');
+        if (is_array($requested) && ! empty($requested)) {
+            $filtered = array_values(array_intersect($requested, array_keys($available)));
+            if (! empty($filtered)) {
+                return $filtered;
+            }
+        }
+
+        return [
+            'serial',
+            'full_name_ar',
+            'gender',
+            'employee_number',
+            'appointment_basis',
+            'faculty',
+            'dept',
+            'academic_rank',
+            'academic_status',
+            'payroll_status',
+        ];
+    }
+
+    private function formatCustomReportRow(int $idx, Employee $emp): array
+    {
+        $empRec = $emp->active_employment;
+        $ou = $emp->current_unit;
+        $faculty = $ou?->parent ?? $ou;
+        $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
+
+        $quals = $this->extractQualificationsByLevel($emp);
+        $bachelor = $quals['bachelor'];
+        $master = $quals['master'];
+        $phd = $quals['phd'];
+
+        $earliestRankHistory = $emp->academicStaff?->rankHistories->sortBy('start_date')->first();
+        $lastDecision = $emp->decisions->sortByDesc('issue_date')->first();
+        $firstDoc = $emp->documents->first();
+        $payroll = $emp->latestPayroll;
+        $hourly = $emp->hourlyContractor;
+        $latestContract = $hourly?->latestContract;
+
+        $spec = $emp->exactSpecialization?->specialization_name_ar
+            ?? $phd?->specialization?->specialization_name_ar
+            ?? $master?->specialization?->specialization_name_ar
+            ?? $bachelor?->specialization?->specialization_name_ar
+            ?? 'غير محدد';
+
+        return [
+            'serial' => $idx + 1,
+            'employee_number' => $emp->employee_number ?? '—',
+            'national_id' => $emp->national_id ?? '—',
+            'full_name_ar' => $emp->full_name_ar,
+            'gender' => $emp->gender_label,
+            'date_of_birth' => $emp->date_of_birth ? $emp->date_of_birth->format('Y-m-d') : '—',
+            'place_of_birth' => $emp->place_of_birth ?? '—',
+            'phone_number' => $emp->phone_number ?? '—',
+            'appointment_basis' => $empRec?->jobPosition?->position_name_ar ?? 'غير محدد',
+            'payroll_status' => $payroll?->payrollStatus?->status_name_ar ?? 'غير محدد',
+            'payroll_job_title' => $payroll?->jobTitle?->title_name_ar ?? $empRec?->jobTitle?->title_name_ar ?? 'غير محدد',
+            'payroll_job_grade' => $payroll?->jobGrade?->grade_name_ar ?? $emp->current_job_grade?->grade_name_ar ?? 'غير محدد',
+            'first_appointment_date' => $emp->first_appointment_date
+                ? $emp->first_appointment_date->format('Y-m-d')
+                : ($empRec?->start_date ? $empRec->start_date->format('Y-m-d') : '—'),
+            'initial_appointing_entity' => $emp->initial_appointing_entity ?? ($faculty?->unit_name_ar ?? '—'),
+            'academic_appointment_date' => $emp->academicStaff?->academic_appointment_date
+                ? $emp->academicStaff->academic_appointment_date->format('Y-m-d')
+                : '—',
+            'qualification_at_appointment' => $emp->appointmentQualLevel?->level_name_ar ?? '—',
+            'initial_rank' => $earliestRankHistory?->academicRank?->rank_name_ar ?? '—',
+            'faculty' => $faculty?->unit_name_ar ?? 'غير محدد',
+            'dept' => $dept?->unit_name_ar ?? 'عام',
+            'academic_rank' => $emp->current_academic_rank?->rank_name_ar ?? ($empRec?->jobTitle?->title_name_ar ?? '—'),
+            'academic_status' => $empRec?->employmentStatus?->status_name_ar ?? 'غير محدد',
+            'specialization' => $spec,
+            'bachelor_date' => $bachelor?->graduation_date?->format('Y') ?? '—',
+            'master_date' => $master?->graduation_date?->format('Y') ?? '—',
+            'phd_date' => $phd?->graduation_date?->format('Y') ?? '—',
+            'decision_number' => $lastDecision?->decision_number ?? '—',
+            'decision_date' => $lastDecision?->issue_date ? $lastDecision->issue_date->format('Y-m-d') : '—',
+            'decision_status' => $lastDecision ? ($lastDecision->is_valid ? 'سارٍ' : 'غير سارٍ') : '—',
+            'doc_name' => $firstDoc?->auto_link_number ?? $firstDoc?->document_title ?? '',
+            'doc_link' => $firstDoc?->auto_link_number ?? $firstDoc?->document_title ?? '—',
+            'staff_type' => $emp->staff_type_label,
+            'contractor_classification' => $hourly?->job_classification ?? '—',
+            'first_contract_date' => $hourly?->first_contract_date?->format('Y-m-d') ?? '—',
+            'contract_number' => $latestContract?->contract_number ?? '—',
+            'wage_system' => $latestContract?->wage_system_label ?? '—',
+            'approved_wage' => $latestContract?->approved_wage !== null ? number_format((float) $latestContract->approved_wage, 2) : '—',
+            'weekly_hours' => $latestContract?->weekly_hours ?? $hourly?->weekly_hours ?? '—',
+            'contract_start_date' => ($latestContract?->contract_start_date ?? $hourly?->contract_start_date)?->format('Y-m-d') ?? '—',
+            'contract_end_date' => ($latestContract?->contract_end_date ?? $hourly?->contract_end_date)?->format('Y-m-d') ?? '—',
+            'contract_status' => $latestContract?->contract_status_label ?? '—',
+            'estimated_monthly_due' => $latestContract?->estimated_monthly_due !== null ? number_format((float) $latestContract->estimated_monthly_due, 2) : '—',
+            'approval_status' => StaffConstants::approvalStatusLabel($emp->approval_status ?? 'approved'),
+            'dual_role_conflict' => $emp->hasDualRoleConflict() ? 'نعم — تعارض أدوار' : 'لا',
+        ];
     }
 }

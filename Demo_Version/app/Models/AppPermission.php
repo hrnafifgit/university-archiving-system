@@ -19,11 +19,25 @@ class AppPermission extends Model
 
     protected $fillable = [
         'permission_code',
+        'screen_key',
+        'action_key',
+        'sort_order',
+        'screen_name',
+        'operation_name',
         'description',
+    ];
+
+    protected $casts = [
+        'sort_order' => 'integer',
     ];
 
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(AppRole::class, 'role_permissions', 'permission_id', 'role_id');
+    }
+
+    public function users(): BelongsToMany
+    {
+        return $this->belongsToMany(AppUser::class, 'user_permissions', 'permission_id', 'user_id');
     }
 }
