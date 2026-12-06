@@ -115,6 +115,14 @@
             }
             #system-sidebar-nav .sidebar-short-label {
                 display: block !important;
+                font-size: 11px !important;
+            }
+            #system-sidebar-nav svg {
+                width: 1.5rem !important;
+                height: 1.5rem !important;
+            }
+            #system-sidebar-nav i {
+                font-size: 1.35rem !important;
             }
             #sidebar-toggle-btn {
                 width: 2.25rem !important;
