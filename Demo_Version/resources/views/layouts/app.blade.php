@@ -86,7 +86,7 @@
         .sidebar-short-label {
             display: none;
         }
-        @media (max-width: 1023.98px) {
+        @media (min-width: 0px) {
             #system-sidebar-slot {
                 width: 64px;
                 min-width: 64px;
