@@ -88,15 +88,15 @@
         }
         @media (min-width: 0px) {
             #system-sidebar-slot {
-                width: 82px;
-                min-width: 82px;
-                max-width: 82px;
+                width: 92px;
+                min-width: 92px;
+                max-width: 92px;
                 transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1), min-width 0.2s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
             }
             #system-sidebar {
-                width: 82px !important;
-                min-width: 82px !important;
-                max-width: 82px !important;
+                width: 92px !important;
+                min-width: 92px !important;
+                max-width: 92px !important;
                 border-left: 1.5px solid rgba(198, 154, 71, 0.55) !important;
                 transition: opacity 0.18s ease;
             }
@@ -115,14 +115,15 @@
             }
             #system-sidebar-nav .sidebar-short-label {
                 display: block !important;
-                font-size: 11px !important;
+                font-size: 12.5px !important;
+                font-weight: 600 !important;
             }
             #system-sidebar-nav svg {
-                width: 1.5rem !important;
-                height: 1.5rem !important;
+                width: 1.75rem !important;
+                height: 1.75rem !important;
             }
             #system-sidebar-nav i {
-                font-size: 1.35rem !important;
+                font-size: 1.6rem !important;
             }
             #sidebar-toggle-btn {
                 width: 2.25rem !important;
