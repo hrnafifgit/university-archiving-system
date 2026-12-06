@@ -88,15 +88,15 @@
         }
         @media (min-width: 0px) {
             #system-sidebar-slot {
-                width: 64px;
-                min-width: 64px;
-                max-width: 64px;
+                width: 82px;
+                min-width: 82px;
+                max-width: 82px;
                 transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1), min-width 0.2s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
             }
             #system-sidebar {
-                width: 64px !important;
-                min-width: 64px !important;
-                max-width: 64px !important;
+                width: 82px !important;
+                min-width: 82px !important;
+                max-width: 82px !important;
                 border-left: 1.5px solid rgba(198, 154, 71, 0.55) !important;
                 transition: opacity 0.18s ease;
             }
