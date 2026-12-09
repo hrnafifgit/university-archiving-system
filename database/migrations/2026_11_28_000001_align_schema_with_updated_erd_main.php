@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 return new class extends Migration
 {
@@ -20,17 +21,17 @@ return new class extends Migration
 
         // 1. إضافة حالة الاعتماد إلى الكادر
         Schema::table('employees', function (Blueprint $table) {
-            if (!Schema::hasColumn('employees', 'approval_status')) {
+            if (! Schema::hasColumn('employees', 'approval_status')) {
                 $table->string('approval_status', 30)->default('approved')->index();
             }
         });
 
         // 2. تعميم متعاقد (hourly_contractors)
         Schema::table('hourly_contractors', function (Blueprint $table) {
-            if (!Schema::hasColumn('hourly_contractors', 'first_contract_date')) {
+            if (! Schema::hasColumn('hourly_contractors', 'first_contract_date')) {
                 $table->date('first_contract_date')->nullable();
             }
-            if (!Schema::hasColumn('hourly_contractors', 'job_classification')) {
+            if (! Schema::hasColumn('hourly_contractors', 'job_classification')) {
                 $table->string('job_classification', 30)->nullable();
             }
         });
@@ -40,7 +41,7 @@ return new class extends Migration
         }
 
         // 3. إنشاء الكيان الضعيف: عقد متعاقد (contractor_contracts)
-        if (!Schema::hasTable('contractor_contracts')) {
+        if (! Schema::hasTable('contractor_contracts')) {
             Schema::create('contractor_contracts', function (Blueprint $table) use ($driver) {
                 $table->uuid('contract_id')->primary();
                 $table->uuid('employee_id');
@@ -88,9 +89,9 @@ return new class extends Migration
                 ->where('contract_start_date', $row->contract_start_date)
                 ->exists();
 
-            if (!$alreadyExists) {
+            if (! $alreadyExists) {
                 DB::table('contractor_contracts')->insert([
-                    'contract_id' => (string) \Illuminate\Support\Str::uuid(),
+                    'contract_id' => (string) Str::uuid(),
                     'employee_id' => $row->employee_id,
                     'wage_system' => 'hourly',
                     'weekly_hours' => $row->weekly_hours,
@@ -110,7 +111,7 @@ return new class extends Migration
 
         // 4. ربط الوثائق بعقد المتعاقد (تثبت عقداً)
         Schema::table('documents', function (Blueprint $table) {
-            if (!Schema::hasColumn('documents', 'contract_id')) {
+            if (! Schema::hasColumn('documents', 'contract_id')) {
                 $table->uuid('contract_id')->nullable()->after('decision_id');
                 $table->foreign('contract_id')
                     ->references('contract_id')
@@ -122,13 +123,13 @@ return new class extends Migration
 
         // 5. توسيع طلب التعديل إلى طلب اعتماد وتعديل
         Schema::table('change_requests', function (Blueprint $table) {
-            if (!Schema::hasColumn('change_requests', 'request_type')) {
+            if (! Schema::hasColumn('change_requests', 'request_type')) {
                 $table->string('request_type', 40)->default('modification')->after('requested_by_user_id');
             }
-            if (!Schema::hasColumn('change_requests', 'competent_authority')) {
+            if (! Schema::hasColumn('change_requests', 'competent_authority')) {
                 $table->string('competent_authority', 40)->nullable()->after('change_category');
             }
-            if (!Schema::hasColumn('change_requests', 'request_channel')) {
+            if (! Schema::hasColumn('change_requests', 'request_channel')) {
                 $table->string('request_channel', 30)->default('web_portal')->after('competent_authority');
             }
             $table->index(['request_type', 'competent_authority'], 'ix_change_requests_type_auth');

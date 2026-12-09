@@ -20,48 +20,49 @@ canvas{display:block;touch-action:none;cursor:grab}
 #ch ol{margin:4px 0 0;padding-right:18px}
 #ip{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:8px;width:min(340px,60vw);padding:9px 12px;display:none}
 .k{color:#b45309;font-weight:700}
+#printImg{display:none}
+@media print{
+  @page{size:A3 landscape;margin:3mm}
+  html,body{margin:0;padding:0;background:#fff !important;overflow:visible !important}
+  #bar,#ch,#ip,#lg,#c{display:none !important}
+  #printImg{display:block !important;width:100%;height:auto;max-width:100%;max-height:288mm;margin:0 auto}
+}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="bar" class="pn">
-<span class="t">ERD (Chen) — نظام الأرشفة الجامعي — متطابق مع القاعدة الفعلية</span>
-<button class="b" onclick="zb(1.25)">＋</button><button class="b" onclick="zb(.8)">－</button>
-<button class="b" onclick="fitV()">⊡ ملاءمة</button>
-<button class="b" onclick="resetP()">↺ الترتيب الأصلي</button>
-<button class="b on" id="ba" onclick="showA=!showA;this.classList.toggle('on');draw()">الصفات</button>
-<button class="b" onclick="var c=document.getElementById('ch');c.style.display=c.style.display=='block'?'none':'block'">ما الذي تغيّر؟</button>
-</div>
-<div id="ch" class="pn"><b>التعديلات ولماذا</b><ol>
-<li>الرتبة والدرجة والمسمى انتقلت إلى «سجل وظيفي» (له تواريخ) بدل الأكاديمي/الإداري (صف واحد لكل موظف). بقيت ISA كما هي، وصار تاريخ الترقيات محفوظاً.</li>
-<li>حُذف رابط الأكاديمي بالتخصص ورابط المتعاقد بالوحدة لأنهما يكرران معلومة موجودة: التخصص من المؤهل، والوحدة من السجل الوظيفي.</li>
-<li>وثيقة ← مؤهل / قرار (اختياري): لمعرفة أي ملف يثبت أي شيء.</li>
-<li>إصدار وثيقة: أُضيفت بصمة SHA256 ومفتاح التخزين.</li>
-<li>حُذفت صفة «نطاق_الوحدة» من المستخدم لأنها مكررة بعلاقة «نطاقه»، و«أعلى_مؤهل» صارت مشتقة.</li>
-<li>الخط المزدوج = مشاركة كلية: الارتباط إلزامي من هذا الطرف.</li>
-<li>سجل التدقيق يُنفَّذ كجدول تقني (triggers) ولا يُرسم هنا.</li>
-<li style="color:#be123c;font-weight:700">إضافة حديثة: ربط «موقف وظيفي» و«حالة كشف الراتب» بـ «سجل وظيفي» (الكيان الجامع لكل فئات الكادر) لتغطية تقارير الأكاديميين والإداريين.</li>
-<li style="color:#0284c7;font-weight:700">تدقيق ومطابقة القاعدة المركزية (44 عموداً): فصل «معرّف الكادر» عن «الرقم الوظيفي»، إكمال الصفات المفقودة (رقم التليفون، محل الميلاد، التعيين الأول، الجهة المعين بها، الدرجة المعين فيها، التخصص الدقيق، تقدير البكالوريوس، الوظيفة والدرجة بكشف الراتب، تاريخ انتهاء القرار)، وإصلاح 5 علاقات/مشاركات.</li>
-<li style="color:#0f766e;font-weight:700">حسم التضاربات المتبقية والتبسيط: إنشاء كيان ضعيف مستقل «كشف راتب»، ربط «التخصص الدقيق» مباشرة بـ «كادر»، تبسيط حالة القرار إلى صفة ثنائية «ساري (0/1)».</li>
-<li style="color:#4338ca;font-weight:700">تطبيق متطلبات المختص (المعتمدة): إرجاع ربط «موقف وظيفي» بـ «سجل وظيفي»، إعادة كيان «إصدار وثيقة» مع «معتمد_حالياً»، إعادة علاقة «بدولة الدراسة» على «مؤهل علمي»، وإضافة «الشاشة» و«العملية» في «صلاحية» وعلاقة «صلاحية_استثنائية».</li>
-<li style="color:#0f172a;font-weight:700">الهيكلة المعتمدة النهائية: ربط «وحدة تنظيمية» مباشرة بـ «كادر» (يعمل_في N:M)، وإبقاء «رتبة علمية» مرتبطة بـ «أكاديمي» فقط (يتدرج_برتبة N:M).</li>
-<li style="color:#c026d3;font-weight:700">تحديثات المقابلة التفصيلية والقرارات: علاقة «يشمل» (M:N)، قصر «درجة وظيفية» على «إداري» (ينال_درجة M:N)، إضافة (نمط_الدراسة، بقرار_إيفاد N:1) في «مؤهل علمي»، و(العنوان، البريد_الإلكتروني) لـ «كادر».</li>
-<li style="color:#c2410c;font-weight:700">تحديثات المتعاقدين والاعتماد وصلاحيات الكليات: تعميم «متعاقد» وفصل كيان ضعيف تابع «عقد متعاقد» (1:N)، وتوسيع «طلب اعتماد وتعديل» ومسار الموافقات.</li>
-<li style="color:#6d28d9;font-weight:700">تحديثات النطاق المزدوج والإحصائيات: إضافة «مستوى_الصلاحية_الافتراضي» و«فئات_البيانات_المسموحة» في «دور» و«مستخدم النظام».</li>
-<li style="color:#0f766e;font-weight:700">المزامنة الكاملة مع القاعدة الفعلية: (1) ضبط اشتراك «مؤهل علمي» في علاقة «يمتلك» إلى اشتراك كلي (N! مطابق لـ NOT NULL)، (2) إضافة كيان «مفتاح API» (api_tokens 1:N من مستخدم النظام)، (3) استكمال الصفات التشغيلية الفعلية (اسم_الملف_الأصلي ونوع_MIME في إصدار وثيقة، رمز_الدور في دور، نشط وكلمة_المرور_المشفرة في مستخدم النظام، الجدول_المستهدف وسبب_الرفض وت_الحسم في طلب اعتماد وتعديل، ت_الإجراء وملاحظات في موافقة، ملاحظات في عقد متعاقد)، (4) فرض قيد UNIQUE فعلي في PostgreSQL على app_users.employee_id لضمان علاقة 1:1، مع الإبقاء برمجياً على الأعمدة الانتقالية للتوافق الخلفي.</li>
-<li style="color:#0f766e;font-weight:700">فصل «نوع وحدة» في كيان مستقل (unit_types): نقل صفة «نوع_الوحدة» من «وحدة تنظيمية» إلى كيان مرجعي مستقل «نوع وحدة» (رقم_النوع، رمز_النوع، اسم_النوع، جهة_عليا) بعلاقة إلزامية «من نوع» (N! : 1) عبر unit_type_id، لإتاحة إضافة وإدارة أنواع الوحدات ديناميكياً من الواجهة وفق التطبيع الثالث (3NF).</li>
-</ol>
-<div class="k">نقاط مؤجلة للتأكيد لاحقاً: (1) إزالة الأعمدة الانتقالية بعد إيقاف التوافق الخلفي، (2) اعتماد مسميات الأدوار والصلاحيات لكل كلية وجهة مراجعة.</div></div>
-<div id="ip" class="pn"></div>
-<div id="lg" class="pn"><b>المفتاح</b><br>
-مستطيل مزدوج = كيان ضعيف · معين مزدوج = علاقة تعريفية<br>
-خط مزدوج = مشاركة كلية (إلزامي) · خط مفرد = اختياري<br>
-صفة بخط سفلي = مفتاح · صفة متقطعة = مشتقة · بيضاوي مزدوج = متعددة القيم<br>
-<span style="color:#2e7d32;font-weight:700">■ أخضر</span> = تغيّر سابقاً · <span style="color:#be123c;font-weight:700">■ قرمزي</span> = إضافة · <span style="color:#0284c7;font-weight:700">■ سماوي</span> = تدقيق · <span style="color:#0f766e;font-weight:700">■ زمردي</span> = متزامن · <span style="color:#4338ca;font-weight:700">■ نيلي</span> = متطلبات · <span style="color:#0f172a;font-weight:700">■ داكن</span> = هيكلي · <span style="color:#c026d3;font-weight:700">■ فوشي</span> = تعديل سابق · <span style="color:#c2410c;font-weight:700">■ برتقالي</span> = عقود واعتماد · <span style="color:#6d28d9;font-weight:700">■ بنفسجي</span> = نطاق مزدوج<br>
-اضغط أي كيان أو علاقة لشرحها · اسحب لتحريك</div>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
-let W,H,tx=0,ty=0,sc=.3,showA=true;
+let W,H,tx=0,ty=0,sc=.3,showA=true,viewMode='db';
+const DB_RAW=[["academic_rank_histories","junction",["rank_history_id","employee_id","academic_rank_id","start_date","end_date?","is_current","created_at","updated_at"],[["academic_rank_id","academic_ranks"],["employee_id","academic_staff"]]],["academic_ranks","domain",["academic_rank_id","rank_code","rank_name_ar","rank_name_en?","rank_order?","min_qualification_level_id?","is_entry_rank"],[["min_qualification_level_id","qualification_levels"]]],["academic_staff","domain",["employee_id","academic_appointment_date?","is_department_head","created_at","updated_at"],[["employee_id","employees"]]],["administrative_grade_histories","junction",["admin_grade_history_id","employee_id","job_grade_id","start_date","end_date?","is_current","created_at","updated_at"],[["employee_id","administrative_staff"],["job_grade_id","job_grades"]]],["administrative_staff","domain",["employee_id","admin_appointment_date?","contract_type?","created_at","updated_at"],[["employee_id","employees"]]],["ai_chat_messages","ai",["message_id","session_id","role","content","metadata?","created_at"],[["session_id","ai_chat_sessions"]]],["ai_chat_sessions","ai",["session_id","user_id","title?","model","last_message_at?","created_at?","updated_at?"],[["user_id","app_users"]]],["api_tokens","ai",["token_id","user_id","token_hash","token_name?","abilities","expires_at?","last_used_at?","created_at?","updated_at?"],[["user_id","app_users"]]],["app_permissions","domain",["permission_id","permission_code","screen_name?","operation_name?","description?","screen_key?","action_key?","sort_order"],[]],["app_roles","domain",["role_id","role_code","role_name","description?","data_domain","default_scope_level?","allowed_staff_types?"],[]],["app_users","domain",["user_id","employee_id?","username","password_hash","is_active","scope_level","scope_unit_id?","last_login_at?","created_at","updated_at","data_domain","allowed_staff_types?","active_session_id?","last_login_ip?","last_user_agent?"],[["employee_id","employees"],["scope_unit_id","organizational_units"]]],["audit_logs","audit",["audit_log_id","user_id?","action_code","entity_name","entity_id?","occurred_at","ip_address?","old_values?","new_values?"],[["user_id","app_users"]]],["cache","infra",["key","value","expiration"],[]],["cache_locks","infra",["key","owner","expiration"],[]],["change_request_approvals","domain",["approval_id","request_id","approver_user_id","approval_level","action","digital_signature?","notes?","acted_at"],[["approver_user_id","app_users"],["request_id","change_requests"]]],["change_requests","domain",["request_id","employee_id","requested_by_user_id","change_category","target_table?","target_record_id?","old_values?","requested_values","status","rejection_reason?","notes?","submitted_at","resolved_at?","request_type","competent_authority?","request_channel"],[["employee_id","employees"],["requested_by_user_id","app_users"]]],["contractor_contracts","domain",["contract_id","employee_id","contract_number?","wage_system","approved_wage?","weekly_hours?","contract_start_date","contract_end_date?","notes?","created_at","updated_at"],[["employee_id","hourly_contractors"]]],["countries","domain",["country_id","country_name_ar","country_name_en?","iso_code?"],[]],["decision_types","domain",["decision_type_id","type_code","type_name_ar","type_name_en?","requires_end_date","is_active"],[]],["document_types","domain",["document_type_id","type_code","type_name_ar","type_name_en?","applies_to","is_required_by_default","is_active"],[]],["document_versions","domain",["document_version_id","document_id","version_number","storage_key","original_file_name","mime_type?","file_size_bytes?","checksum_sha256?","uploaded_at","is_current"],[["document_id","documents"]]],["documents","domain",["document_id","employee_id","document_type_id","qualification_id?","decision_id?","document_title","auto_link_number?","document_date?","is_confidential","created_at","updated_at","contract_id?"],[["contract_id","contractor_contracts"],["decision_id","employee_decisions"],["document_type_id","document_types"],["employee_id","employees"],["qualification_id","employee_qualifications"]]],["employee_decision_members","junction",["employee_id","decision_id"],[["decision_id","employee_decisions"],["employee_id","employees"]]],["employee_decisions","domain",["decision_id","employee_id?","decision_type_id","decision_number?","issue_date?","effective_start_date?","effective_end_date?","is_valid","notes?","created_at","annual_number?","decision_year?","statement?"],[["decision_type_id","decision_types"],["employee_id","employees"]]],["employee_organizational_units","junction",["unit_assignment_id","employee_id","organizational_unit_id","start_date","end_date?","is_primary_unit","created_at","updated_at"],[["employee_id","employees"],["organizational_unit_id","organizational_units"]]],["employee_qualifications","domain",["qualification_id","employee_id","qualification_level_id","specialization_id?","university_id?","country_id?","degree_title?","grade_or_gpa?","graduation_date?","award_date?","is_highest_qualification","verification_status","created_at","updated_at","study_mode?","dispatch_decision_id?"],[["country_id","countries"],["dispatch_decision_id","employee_decisions"],["employee_id","employees"],["qualification_level_id","qualification_levels"],["specialization_id","specializations"],["university_id","universities"]]],["employees","domain",["employee_id","employee_number?","national_id?","full_name_ar","gender?","date_of_birth?","place_of_birth?","phone_number?","first_appointment_date?","initial_appointing_entity?","exact_specialization_id?","appointment_qual_level_id?","notes?","is_active_record","created_at","updated_at","address?","email?","approval_status","national_id_hash?","phone_number_hash?"],[["appointment_qual_level_id","qualification_levels"],["exact_specialization_id","specializations"]]],["employment_records","domain",["employment_record_id","employee_id","employment_status_id?","job_position_id?","job_title_id?","start_date","end_date?","is_primary","notes?","created_at","updated_at"],[["employee_id","employees"],["employment_status_id","employment_statuses"],["job_position_id","job_positions"],["job_title_id","job_titles"]]],["employment_statuses","domain",["employment_status_id","status_code","status_name_ar","status_name_en?","is_active_status","allows_active_payroll"],[]],["failed_jobs","infra",["id","uuid","connection","queue","payload","exception","failed_at"],[]],["hourly_contractors","domain",["employee_id","contract_start_date?","contract_end_date?","weekly_hours?","created_at","updated_at","first_contract_date?","job_classification?"],[["employee_id","employees"]]],["job_batches","infra",["id","name","total_jobs","pending_jobs","failed_jobs","failed_job_ids","options?","cancelled_at?","created_at","finished_at?"],[]],["job_grades","domain",["job_grade_id","grade_code","grade_name_ar","grade_name_en?","description?"],[]],["job_positions","domain",["job_position_id","position_code","position_name_ar","position_name_en?","is_active"],[]],["job_titles","domain",["job_title_id","title_name_ar","title_name_en?","is_active","is_unique_per_unit","allowed_unit_type_codes?"],[]],["jobs","infra",["id","queue","payload","attempts","reserved_at?","available_at","created_at"],[]],["migrations","infra",["id","migration","batch"],[]],["organizational_units","domain",["organizational_unit_id","parent_unit_id?","unit_code?","unit_name_ar","unit_name_en?","is_active","created_at","unit_type_id"],[["parent_unit_id","organizational_units"],["unit_type_id","unit_types"]]],["password_reset_tokens","infra",["email","token","created_at?"],[]],["payroll_records","domain",["payroll_id","employee_id","payroll_month?","payroll_status_id?","job_title_id?","job_grade_id?","notes?","created_at","updated_at"],[["employee_id","employees"],["job_grade_id","job_grades"],["job_title_id","job_titles"],["payroll_status_id","payroll_statuses"]]],["payroll_statuses","domain",["payroll_status_id","status_code","status_name_ar","scope","is_active","is_active_disbursement"],[]],["qualification_levels","domain",["qualification_level_id","level_code","level_name_ar","level_name_en?","level_order?","prerequisite_level_id?","min_graduation_age"],[["prerequisite_level_id","qualification_levels"]]],["role_permissions","junction",["role_id","permission_id"],[["permission_id","app_permissions"],["role_id","app_roles"]]],["sessions","infra",["id","user_id?","ip_address?","user_agent?","payload","last_activity"],[]],["specializations","domain",["specialization_id","parent_specialization_id?","specialization_name_ar","specialization_name_en?","specialization_type","is_active"],[["parent_specialization_id","specializations"]]],["unit_types","domain",["unit_type_id","type_code","type_name_ar","type_name_en?","is_top_branch","sort_order","is_active"],[]],["universities","domain",["university_id","university_name_ar","university_name_en?","country_id?","is_active"],[["country_id","countries"]]],["user_permissions","junction",["user_id","permission_id"],[["permission_id","app_permissions"],["user_id","app_users"]]],["user_roles","junction",["user_id","role_id"],[["role_id","app_roles"],["user_id","app_users"]]],["users","infra",["id","name","email","email_verified_at?","password","remember_token?","created_at?","updated_at?"],[]]];
+const DB_T=DB_RAW.map((r,i)=>{
+  const col=i%5,row=Math.floor(i/5);
+  const w=260,h=34+r[2].length*16+10;
+  return {name:r[0],grp:r[1],cols:r[2],fks:r[3],x:col*360+180,y:row*420+180,x0:col*360+180,y0:row*420+180,w,h};
+});
+const gdb=n=>DB_T.find(t=>t.name===n);
+function toggleMode(){
+  viewMode=viewMode==='erd'?'db':'erd';
+  const b=document.getElementById('bm');
+  b.classList.toggle('on',viewMode==='db');
+  b.textContent=viewMode==='db'?'العودة لمخطط ERD':'القاعدة الفعلية (50 جدولاً)';
+  show('');
+  fitV();
+}
+function printA3(){
+  const PW=4200,PH=2970;
+  const origW=W,origH=H,origTx=tx,origTy=ty,origSc=sc;
+  cv.width=PW;cv.height=PH;W=PW;H=PH;
+  let a=1e9,b=1e9,c=-1e9,d=-1e9;
+  E.concat(DB_EXTRA_E).forEach(e=>{a=Math.min(a,e.x-180);b=Math.min(b,e.y-160);c=Math.max(c,e.x+180);d=Math.max(d,e.y+160)});
+  sc=Math.min((PW-40)/(c-a),(PH-40)/(d-b),2.5);
+  tx=PW/2-(a+c)/2*sc;ty=PH/2-(b+d)/2*sc;
+  draw();
+  document.getElementById('printImg').src=cv.toDataURL('image/png');
+  cv.width=origW;cv.height=origH;W=origW;H=origH;tx=origTx;ty=origTy;sc=origSc;
+  draw();
+  setTimeout(()=>window.print(),120);
+}
 function rs(){W=cv.width=innerWidth;H=cv.height=document.body.clientHeight||innerHeight;draw()}
 const P={c:['#e8f1fd','#1976d2','#0b3d78'],s:['#e8f5e9','#2e7d32','#14532d'],l:['#fff8e1','#d99a00','#78530b'],d:['#fff3e0','#ef6c00','#7c2d00'],a:['#f3e5f5','#7b1fa2','#4a148c'],w:['#fffde7','#b89b00','#5c4b00'],n:['#fff1f2','#be123c','#881337'],b:['#e0f2fe','#0284c7','#075985'],t:['#ccfbf1','#0f766e','#134e4a'],i:['#e0e7ff','#4338ca','#312e81']};
 const E0=[
@@ -71,60 +72,55 @@ const E0=[
 ['emp_qual','مؤهل علمي',1150,520,'c',0,7,['*رقم_المؤهل','عنوان_الشهادة','+التقدير','%نمط_الدراسة','ت_التخرج','+ت_المنح','~أعلى_مؤهل','حالة_التحقق'],-0.55*Math.PI],
 ['emp_dec','قرار إداري',3800,1500,'c',0,7,['*رقم_القرار','رقم_الرسمي','%الرقم_السنوي','%السنة','ت_الإصدار','ت_النفاذ','+ت_الانتهاء','%البيان','^ساري_0_1','+ملاحظات'],0.52*Math.PI],
 ['docs','وثيقة',3800,1000,'d',0,5,['*رقم_الوثيقة','العنوان','+رقم_الربط_الآلي','ت_الوثيقة','سري']],
-['doc_ver','إصدار وثيقة',4980,1080,'d',1,5,['*رقم_الإصدار','رقم_النسخة','^اسم_الملف_الأصلي','^نوع_MIME','ت_الرفع','حجم_الملف','بصمة_SHA256','مفتاح_التخزين','@معتمد_حالياً']],
-['usr','مستخدم النظام',3800,480,'a',0,9,['*رقم_المستخدم','اسم_المستخدم','^كلمة_المرور_المشفرة','^نشط','مستوى_الصلاحية','!=فئات_البيانات_المسموحة']],
-['api_tok','مفتاح API',4460,640,'a',1,4,['*معرّف_المفتاح','^اسم_المفتاح','^الصلاحيات','^ت_الانتهاء','^آخر_استخدام'],0.15*Math.PI],
-['role','دور',4550,240,'a',0,9,['*رقم_الدور','^رمز_الدور','اسم_الدور','!مستوى_الصلاحية_الافتراضي','!=فئات_البيانات_المسموحة']],
-['perm','صلاحية',5250,480,'a',0,5,['*رقم_الصلاحية','رمز_الصلاحية','@الشاشة','@العملية']],
+['doc_ver','إصدار وثيقة',4580,1080,'d',1,5,['*رقم_الإصدار','رقم_النسخة','^اسم_الملف_الأصلي','^نوع_MIME','ت_الرفع','حجم_الملف','بصمة_SHA256','مفتاح_التخزين','@معتمد_حالياً']],
+['usr','مستخدم النظام',3800,480,'a',0,1,['*رقم_المستخدم','اسم_المستخدم','كلمة_المرور_المشفرة','نشط','مستوى_الصلاحية','فئات_البيانات_المسموحة','§آخر_دخول','§جلسة_نشطة']],
+['role','دور',4550,240,'a',0,9,['*رقم_الدور','^رمز_الدور','اسم_الدور','!مستوى_الصلاحية_الافتراضي','!فئات_البيانات_المسموحة']],
+['perm','صلاحية',4860,640,'a',0,5,['*رقم_الصلاحية','رمز_الصلاحية','@الشاشة','@العملية']],
 ['chg','طلب اعتماد وتعديل',3360,120,'w',0,8,['*رقم_الطلب','?نوع_الطلب','فئة_التعديل','^الجدول_المستهدف','?الجهة_المختصة','?قناة_الطلب','القيم_المطلوبة','الحالة','^سبب_الرفض','ت_الإرسال','^ت_الحسم'],-Math.PI/2],
 ['appr','موافقة',4240,120,'w',1,7,['*رقم_الموافقة','مستوى_الموافقة','الإجراء','التوقيع','^ملاحظات','^ت_الإجراء'],-Math.PI/2],
 ['acs','أكاديمي',2580,2060,'s',0,6,['#معرّف_الكادر','ت_التعيين_الأكاديمي','رئيس_قسم'],0.72*Math.PI],
 ['adm','إداري',1850,2080,'s',0,7,['#معرّف_الكادر','ت_التعيين_الإداري','نوع_العقد'],0.55*Math.PI],
 ['hrc','متعاقد',3400,2060,'s',0,8,['#معرّف_الكادر','?ت_التعاقد_الأول','?تصنيف_الوظيفة'],0.55*Math.PI],
 ['contract','عقد متعاقد',4260,2060,'s',1,8,['*رقم_العقد','?نظام_الأجر','?الأجر_المعتمد','ساعات_أسبوعية','ت_بدء_العقد','ت_انتهاء_العقد','^ملاحظات','?~حالة_العقد'],0.25*Math.PI],
-['org','وحدة تنظيمية',3120,460,'l',0,6,['*رقم_الوحدة','اسم_الوحدة'],-0.25*Math.PI],
+['org','وحدة تنظيمية',3120,460,'l',0,1,['*رقم_الوحدة','اسم_الوحدة','§رمز_الوحدة','§الاسم_الإنجليزي','§نشط'],-0.25*Math.PI],
 ['utyp','نوع وحدة',2650,310,'l',0,4,['*رقم_النوع','^رمز_النوع','^اسم_النوع','^جهة_عليا'],-0.85*Math.PI],
-['estatus','حالة توظيف',480,960,'l',0,0,['*رقم_الحالة','اسم_الحالة']],
+['estatus','حالة توظيف',480,960,'l',0,0,['*رقم_الحالة','اسم_الحالة','^يسمح_بصرف_نشط']],
+['jpos','موقف وظيفي',480,720,'n',0,5,['*رقم_الموقف','اسم_الموقف','الرمز']],
+['pstat','حالة كشف الراتب',480,1620,'n',0,2,['*رقم_الحالة','اسم_الحالة','النطاق','^صرف_نشط'],Math.PI],
+['dtype','نوع قرار',4760,1500,'l',0,0,['*رقم_النوع','اسم_النوع']],
+['dtyp2','نوع وثيقة',4460,840,'l',0,0,['*رقم_النوع','اسم_النوع','مطلوب_افتراضياً'],-0.45*Math.PI],
 ['rnk','رتبة علمية',2920,2480,'l',0,6,['*رقم_الرتبة','اسم_الرتبة','الترتيب']],
 ['jtit','مسمى وظيفي',480,1240,'l',0,6,['*رقم_المسمى','اسم_المسمى']],
 ['jgrd','درجة وظيفية',480,1980,'l',0,7,['*رقم_الدرجة','اسم_الدرجة'],0.78*Math.PI],
-['jpos','موقف وظيفي',480,720,'n',0,5,['*رقم_الموقف','اسم_الموقف','الرمز']],
-['pstat','حالة كشف الراتب',480,1620,'n',0,2,['*رقم_الحالة','اسم_الحالة','النطاق'],Math.PI],
-['dtype','نوع قرار',4760,1500,'l',0,0,['*رقم_النوع','اسم_النوع']],
 ['qlv','مستوى مؤهل',240,320,'l',0,0,['*رقم_المستوى','اسم_المستوى','الترتيب']],
 ['spec','تخصص',620,200,'l',0,0,['*رقم_التخصص','اسم_التخصص','نوع']],
 ['uni','جامعة',1560,140,'l',0,0,['*رقم_الجامعة','اسم_الجامعة']],
 ['cou','دولة',2100,140,'l',0,0,['*رقم_الدولة','اسم_الدولة','رمز_ISO'],-0.35*Math.PI],
-['dtyp2','نوع وثيقة',4460,840,'l',0,0,['*رقم_النوع','اسم_النوع','مطلوب_افتراضياً'],-0.45*Math.PI]
 ];
 const E=E0.map(r=>({id:r[0],l:r[1],x:r[2],y:r[3],x0:r[2],y0:r[3],p:P[r[4]],w:r[5],ch:r[6],a:r[7],ao:r[8]}));
 const g=id=>E.find(e=>e.id===id);
 const R=[
-['له سجل','emp','1','emp_rec','N!','w'],['له كشف راتب','emp','1','pay','N!','w','v',[2060,1270]],['يمتلك','emp','1','emp_qual','N!'],['يشمل','emp','N','emp_dec','M','','u'],
-['له وثيقة','emp','1','docs','N!'],['له حساب','emp','1','usr','1'],
-['يعمل_في','emp','N','org','M','','s1',[2920,680],[['&ت_البدء',145,-38],['&ت_الانتهاء',145,0],['&وحدة_أساسية',150,38]]],
-['يخص','emp','1','chg','N!','','u',[2650,120]],['يرفعه','usr','1','chg','N!','','u',[3560,295]],
-['بحالة','emp_rec','N','estatus','1','','c'],['بموقف','emp_rec','N','jpos','1','','h'],['بمسمى','emp_rec','N','jtit','1','','s1'],
-['بحالة صرف','pay','N','pstat','1','','v'],['وظيفة بالراتب','pay','N','jtit','1','','v'],['درجة بالراتب','pay','N','jgrd','1','','v'],
-['ينال_درجة','adm','N','jgrd','M','','u',[1165,1970],[['%ت_البدء',-115,58],['%ت_الانتهاء',0,58],['%حالية',115,58]]],
-['يتدرج_برتبة','acs','N','rnk','M','','s1',[2840,2260],[['&ت_البدء',135,-42],['&ت_الانتهاء',150,0],['&حالية',135,42]]],
-['يُبرم_عقداً','hrc','1','contract','N!','w','k'],
-['تخصصه الدقيق','emp','N','spec','1','','v',[760,620]],['مؤهل عند التعيين','emp','N','qlv','1','','v',[900,-110]],
-['بمستوى','emp_qual','N!','qlv','1'],['بتخصص','emp_qual','N','spec','1','','c',[820,320]],['من جامعة','emp_qual','N','uni','1','','c',[1390,295]],['بدولة_الدراسة','emp_qual','N','cou','1','','h',[1740,340]],['في دولة','uni','N','cou','1','','c'],
-['بقرار_إيفاد','emp_qual','N','emp_dec','1','','u',[1960,1440]],
-['من نوع','emp_dec','N!','dtype','1'],
-['له إصدارات','docs','1','doc_ver','N!','w','h'],['من نوع','docs','N!','dtyp2','1'],
-['تثبت مؤهلاً','docs','N','emp_qual','1','','n',[2500,640]],['تثبت قراراً','docs','N','emp_dec','1','','n',[3730,1260]],['تثبت عقداً','docs','N','contract','1','','k',[3360,1660]],
-['يملك دور','usr','N','role','M'],['يمنح صلاحية','role','N','perm','M'],['صلاحية_استثنائية','usr','N','perm','M','','h',[4525,530]],['نطاقه','usr','N','org','1'],
-['من نوع','org','N!','utyp','1','','v'],
-['له مفتاح','usr','1','api_tok','N!','w','v',[4130,585]],
-['له موافقات','chg','1','appr','N!','w','u'],['يوافق','usr','1','appr','N!','','u',[4010,290]]
+['يمتلك','emp','1','emp_rec','N!','w'],['يستلم','emp','1','pay','N!','w','v',[2060,1270]],['يمتلك','emp','1','emp_qual','N!'],['يشمل','emp','N','emp_dec','M','','u'],
+['يوثّق','emp','1','docs','N!'],['يمتلك','emp','1','usr','1'],
+['يعمل في','emp','N','org','M','','s1',[2920,680],[['&ت_البدء',145,-38],['&ت_الانتهاء',145,0],['&وحدة_أساسية',150,38]]],
+['يرفع','emp','1','chg','N!','','u',[2650,120]],['يقدّم','usr','1','chg','N!','','u',[3560,295]],
+['ينال','adm','N','jgrd','M','','u',[1165,1970],[['%ت_البدء',-115,58],['%ت_الانتهاء',0,58],['%حالية',115,58]]],
+['يتدرج في','acs','N','rnk','M','','s1',[2840,2260],[['&ت_البدء',135,-42],['&ت_الانتهاء',150,0],['&حالية',135,42]]],
+['يبرم','hrc','1','contract','N!','w','k'],
+['يتخصص في','emp','N','spec','1','','v',[760,620]],['يحمل','emp','N','qlv','1','','v',[900,-110]],
+['ينتمي إلى','emp_qual','N!','qlv','1'],['يدرس','emp_qual','N','spec','1','','c',[820,320]],['يتخرج من','emp_qual','N','uni','1','','c',[1390,295]],['يدرس في','emp_qual','N','cou','1','','h',[1740,340]],['تقع في','uni','N','cou','1','','c'],
+['يستند إلى','emp_qual','N','emp_dec','1','','u',[1960,1440]],
+['تثبت','docs','N','emp_qual','1','','n',[2500,640]],['تثبت','docs','N','emp_dec','1','','n',[3730,1260]],['تثبت','docs','N','contract','1','','k',[3360,1660]],
+['يمتلك','usr','N','role','M'],['يمنح','role','N','perm','M'],['ينال','usr','N','perm','M','','h',[4525,530]],['يشرف على','usr','N','org','1'],
+['يمر بـ','chg','1','appr','N!','w','u'],['يعتمد','usr','1','appr','N!','','u',[4010,290]]
+,['يحمل','emp_rec','N','jtit','1','','s1'],['يحتوي على','docs','1','doc_ver','N!','w','h'],['يُصنف بـ','pay','N','jtit','1','','v'],['يستحق','pay','N','jgrd','1','','v']
+,['ينتمي إلى','org','N!','utyp','1','','v'],['يتصف بـ','emp_rec','N','estatus','1','','c'],['يشغل','emp_rec','N','jpos','1','','h'],['يتبع','pay','N','pstat','1','','v'],['ينتمي إلى','emp_dec','N!','dtype','1'],['ينتمي إلى','docs','N!','dtyp2','1']
 ].map(r=>({lb:r[0],a:g(r[1]),c1:r[2].replace('!',''),t1:r[2].includes('!'),b:g(r[3]),c2:r[4].replace('!',''),t2:r[4].includes('!'),w:r[5]==='w',n:r[6]||'',o:r[7]||null,ra:r[8]||[]}));
 const ISA={x:2650,y:1560,par:'emp',subs:['acs','adm','hrc']};
 const S=[{id:'org',lbl:'تبعية هرمية',side:'l'},{id:'spec',lbl:'فرعي من',side:'t'}];
 
-function ew(e){ctx.font="bold 14px 'Segoe UI',Arial";return Math.max(150,ctx.measureText(e.l).width+34)}
-function rw(r){ctx.font="bold 12px 'Segoe UI',Arial";return Math.max(120,ctx.measureText(r.lb).width*1.6+26)}
+function ew(e){ctx.font="bold 18px 'Segoe UI',Arial";return Math.max(180,ctx.measureText(e.l).width+42)}
+function rw(r){ctx.font="bold 15px 'Segoe UI',Arial";return Math.max(145,ctx.measureText(r.lb).width*1.6+34)}
 function eEdge(e,px,py){const hw=ew(e)/2+5,hh=26,dx=px-e.x,dy=py-e.y,l=Math.hypot(dx,dy)||1,nx=dx/l,ny=dy/l;const t=Math.min(hw/Math.abs(nx||1e-9),hh/Math.abs(ny||1e-9));return{x:e.x+nx*t,y:e.y+ny*t}}
 function dEdge(r,px,py){const hw=rw(r)/2,hh=26,dx=px-r.x,dy=py-r.y,l=Math.hypot(dx,dy)||1,nx=dx/l,ny=dy/l;const t=1/(Math.abs(nx)/hw+Math.abs(ny)/hh);return{x:r.x+nx*t,y:r.y+ny*t}}
 function aEdge(ax,ay,aw,ah,px,py){const dx=px-ax,dy=py-ay,l=Math.hypot(dx,dy)||1,nx=dx/l,ny=dy/l;const t=1/Math.hypot(nx/aw,ny/ah);return{x:ax+nx*t,y:ay+ny*t}}
@@ -137,16 +133,17 @@ function seg(x1,y1,x2,y2,tot,c){
 function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
 function lbl(x,y,t,c,sz,b){ctx.font=(b?'bold ':'')+sz+"px 'Segoe UI',Arial";const w=ctx.measureText(t).width;ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillRect(x-w/2-3,y-sz/2-2,w+6,sz+4);ctx.fillStyle=c;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y)}
 function tag(x,y,c){ctx.font="bold 10px 'Segoe UI',Arial";const txt=c===9?'نطاق مزدوج':(c===8?'عقود/اعتماد':(c===7?'تعديل':(c===6?'هيكلي':(c===5?'متطلبات':(c===4?'متزامن':(c===3?'مصحح':(c===2?'جديد':'معدّل')))))));const tw=c===9?62:(c===8?64:(c===5?50:44));rr(x-tw/2,y-8,tw,16,4);ctx.fillStyle=c===9?'#6d28d9':(c===8?'#c2410c':(c===7?'#c026d3':(c===6?'#0f172a':(c===5?'#4338ca':(c===4?'#0f766e':(c===3?'#0284c7':(c===2?'#be123c':'#2e7d32')))))));ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(txt,x,y)}
-function cleanAttr(t){return t.replace(/^[*~+#^@&%?!=$]+/,'')}
+function cleanAttr(t){return t.replace(/^[*~+#^@&%?!=$§]+/,'').replace(/_/g,' ')}
 function attrPos(e){
   const c=g('emp'),n=e.a.length;let ang=e.ao!==undefined?e.ao:(e===c?-Math.PI/2:Math.atan2(e.y-c.y,e.x-c.x));
   const rad=n>12?314:(n>9?255:(n>6?228:175)),span=n>12?1.68*Math.PI:(n>9?1.42*Math.PI:(n>6?1.24*Math.PI:0.8*Math.PI));
   return e.a.map((_,i)=>{const t=n===1?.5:i/(n-1),a=ang-span/2+t*span;return{x:e.x+rad*Math.cos(a),y:e.y+rad*Math.sin(a)}})
 }
-function aw(t){ctx.font="11px 'Segoe UI',Arial";return Math.max(90,ctx.measureText(cleanAttr(t)).width+26)}
+function aw(t){ctx.font="14px 'Segoe UI',Arial";return Math.max(115,ctx.measureText(cleanAttr(t)).width+34)}
 function draw(){
-  ctx.clearRect(0,0,W,H);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+  ctx.clearRect(0,0,W,H);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.direction='rtl';
   ctx.save();ctx.translate(tx,ty);ctx.scale(sc,sc);
+  if(viewMode==='db'){drawDB();ctx.restore();return}
   R.forEach(r=>{
     r.x=r.o?r.o[0]:(r.a.x+r.b.x)/2;r.y=r.o?r.o[1]:(r.a.y+r.b.y)/2;
     const col=r.n==='k'?'#c2410c':(r.n==='u'?'#c026d3':(r.n==='s1'?'#0f172a':(r.n==='h'?'#4338ca':(r.n==='v'?'#0f766e':(r.n==='c'?'#0284c7':(r.n==='m'?'#e11d48':(r.w?'#e57373':'#d4a017')))))));
@@ -175,7 +172,7 @@ function draw(){
     const w=ew(e),h=44;
     if(e.w){rr(e.x-w/2-6,e.y-h/2-6,w+12,h+12,3);ctx.fillStyle=e.p[0];ctx.fill();ctx.strokeStyle=e.p[1];ctx.lineWidth=1.2;ctx.stroke()}
     rr(e.x-w/2,e.y-h/2,w,h,3);ctx.fillStyle=e.p[0];ctx.fill();ctx.strokeStyle=e.ch===9?'#6d28d9':(e.ch===8?'#c2410c':(e.ch===7?'#c026d3':(e.ch===6?'#0f172a':(e.ch===5?'#4338ca':(e.ch===4?'#0f766e':(e.ch===3?'#0284c7':(e.ch===2?'#be123c':(e.ch?'#2e7d32':e.p[1]))))))));ctx.lineWidth=e.ch?3.2:2;ctx.stroke();
-    ctx.font="bold 14px 'Segoe UI',Tahoma,Arial";ctx.fillStyle=e.p[2];ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e.l,e.x,e.y);
+    ctx.font="bold 18px 'Segoe UI',Tahoma,Arial";ctx.fillStyle=e.p[2];ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e.l,e.x,e.y);
     if(e.ch)tag(e.x+w/2-14,e.y-h/2-(e.w?14:6),e.ch)});
   if(showA){
     const drawOval=(t,px,py,bc)=>{const k=t[0]==='*'||t[0]==='#',dv=t.includes('~'),mv=t.includes('='),vl=t[0]==='!',or=t[0]==='?',fc=t[0]==='%',sl=t[0]==='&',ind=t[0]==='@',tl=t[0]==='^',ad=t[0]==='+'||t[0]==='#',w=aw(t);
@@ -183,17 +180,104 @@ function draw(){
       if(mv){ctx.beginPath();ctx.ellipse(px,py,w/2+4,17,0,0,7);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle=scColor;ctx.lineWidth=1.2;ctx.stroke()}
       ctx.beginPath();ctx.ellipse(px,py,w/2,14,0,0,7);ctx.fillStyle=vl?'#ede9fe':(or?'#ffedd5':(fc?'#fae8ff':(sl?'#e2e8f0':(ind?'#e0e7ff':(tl?'#ccfbf1':(ad?'#e0f2fe':'#fff'))))));ctx.fill();
       if(dv)ctx.setLineDash([4,3]);ctx.strokeStyle=scColor;ctx.lineWidth=(k||ad||tl||ind||sl||fc||or||vl)?1.8:1.2;ctx.stroke();ctx.setLineDash([]);
-      const s=cleanAttr(t);ctx.font=((k||ad||tl||ind||sl||fc||or||vl)?'bold ':'')+"11px 'Segoe UI',Arial";ctx.fillStyle=vl?'#4c1d95':(or?'#7c2d12':(fc?'#701a75':(sl?'#0f172a':(ind?'#312e81':(tl?'#134e4a':(ad?'#075985':(k?'#b45309':'#475569')))))));ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(s,px,py);
+      const s=cleanAttr(t);ctx.font=((k||ad||tl||ind||sl||fc||or||vl)?'bold ':'')+"14px 'Segoe UI',Arial";ctx.fillStyle=vl?'#4c1d95':(or?'#7c2d12':(fc?'#701a75':(sl?'#0f172a':(ind?'#312e81':(tl?'#134e4a':(ad?'#075985':(k?'#b45309':'#475569')))))));ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(s,px,py);
       if(k){const tw=ctx.measureText(s).width;ln(px-tw/2,py+7,px+tw/2,py+7,ad?'#0284c7':'#b45309',1.2)}};
     E.forEach(e=>attrPos(e).forEach((p,i)=>drawOval(e.a[i],p.x,p.y,e.p[1])));
     R.forEach(r=>r.ra.forEach(a=>drawOval(a[0],r.x+a[1],r.y+a[2],'#0f172a')))}
   ctx.restore()
 }
+const DB_EXTRA_E=[
+  {id:'db_audit',l:'audit_logs (سجل التدقيق)',x:4860,y:920,w:0,ch:1,a:['*id','user_id','action','table_name','record_id','old_values','new_values','ip_address','created_at'],ao:0},
+];
+const DB_DIFF_ATTRS={
+  emp:['§national_id_hash','§phone_number_hash'],
+  usr:['§active_session_id','§last_login_ip','§last_user_agent']
+};
+function drawDB(){
+  // 1. Draw all base ERD relationships in warm amber
+  R.forEach(r=>{
+    r.x=r.o?r.o[0]:(r.a.x+r.b.x)/2;r.y=r.o?r.o[1]:(r.a.y+r.b.y)/2;
+    const p1=eEdge(r.a,r.x,r.y),d1=dEdge(r,r.a.x,r.a.y),d2=dEdge(r,r.b.x,r.b.y),p2=eEdge(r.b,r.x,r.y);
+    seg(p1.x,p1.y,d1.x,d1.y,r.t1,'#d97706');seg(d2.x,d2.y,p2.x,p2.y,r.t2,'#d97706');
+    lbl(p1.x+(d1.x-p1.x)*.2,p1.y+(d1.y-p1.y)*.2,r.c1,'#92400e',15,1);
+    lbl(d2.x+(p2.x-d2.x)*.8,d2.y+(p2.y-d2.y)*.8,r.c2,'#92400e',15,1);
+  });
+  // Extra DB direct FK: employee_decisions.employee_id -> employees (1:N!)
+  {const emp=g('emp'),dec=g('emp_dec'),rx=(emp.x+dec.x)/2+160,ry=(emp.y+dec.y)/2-90;
+   const dr={x:rx,y:ry,lb:'صاحب_القرار (FK)'};
+   const p1=eEdge(emp,rx,ry),d1=dEdge(dr,emp.x,emp.y),d2=dEdge(dr,dec.x,dec.y),p2=eEdge(dec,rx,ry);
+   seg(p1.x,p1.y,d1.x,d1.y,false,'#d97706');seg(d2.x,d2.y,p2.x,p2.y,true,'#d97706');
+   lbl(p1.x+(d1.x-p1.x)*.2,p1.y+(d1.y-p1.y)*.2,'1','#92400e',13,1);
+   lbl(d2.x+(p2.x-d2.x)*.8,d2.y+(p2.y-d2.y)*.8,'N!','#92400e',13,1);
+   const w=rw(dr),h=48;
+   ctx.beginPath();ctx.moveTo(rx,ry-h/2);ctx.lineTo(rx+w/2,ry);ctx.lineTo(rx,ry+h/2);ctx.lineTo(rx-w/2,ry);ctx.closePath();
+   ctx.fillStyle='#fef3c7';ctx.fill();ctx.strokeStyle='#d97706';ctx.lineWidth=2.5;ctx.stroke();
+   ctx.font="bold 12px 'Segoe UI',Arial";ctx.fillStyle='#78350f';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(dr.lb,rx,ry);}
+  // ISA & self-relationships
+  {const pe=g(ISA.par),rad=28,ep=eEdge(pe,ISA.x,ISA.y);ln(ep.x,ep.y,ISA.x,ISA.y-rad,'#7e22ce',2);
+   ISA.subs.forEach(s=>{const se=g(s),sp=eEdge(se,ISA.x,ISA.y);ln(ISA.x,ISA.y+rad,sp.x,sp.y,'#7e22ce',1.8)});
+   ctx.beginPath();ctx.arc(ISA.x,ISA.y,rad,0,7);ctx.fillStyle='#f3e8ff';ctx.fill();ctx.strokeStyle='#7e22ce';ctx.lineWidth=2.5;ctx.stroke();
+   ctx.font="bold 20px 'Courier New',monospace";ctx.fillStyle='#6b21a8';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('o',ISA.x,ISA.y);}
+  S.forEach(s=>{const e=g(s.id),L=36;ctx.setLineDash([5,3]);ctx.strokeStyle='#d97706';ctx.lineWidth=1.5;ctx.beginPath();
+    if(s.side==='l'){const cx=e.x-ew(e)/2-L;ctx.arc(cx,e.y,L,Math.PI*1.3,Math.PI*.7,true);ctx.stroke();ctx.setLineDash([]);lbl(cx-L-34,e.y,s.lbl,'#92400e',11)}
+    else{const cy=e.y-50-L;ctx.arc(e.x,cy,L,Math.PI*.8,Math.PI*2.2);ctx.stroke();ctx.setLineDash([]);lbl(e.x,cy-L-14,s.lbl,'#92400e',11)}
+    ctx.setLineDash([])});
+  // Draw attributes in emerald green
+  if(showA){
+    E.forEach(e=>{
+      const extra=DB_DIFF_ATTRS[e.id]||[];
+      const allA=e.a.concat(extra);
+      const tmp={...e,a:allA};
+      attrPos(tmp).forEach((p,i)=>{
+        const t=allA[i],isDiff=t[0]==='§';
+        const w=aw(t),a=eEdge(e,p.x,p.y),b=aEdge(p.x,p.y,w/2,14,e.x,e.y);
+        ln(a.x,a.y,b.x,b.y,'#10b981',isDiff?1.6:1.1);
+        const k=t[0]==='*'||t[0]==='#',dv=t.includes('~'),mv=t.includes('=');
+        const scColor=k?'#047857':'#059669';
+        if(mv){ctx.beginPath();ctx.ellipse(p.x,p.y,w/2+4,17,0,0,7);ctx.fillStyle='#ecfdf5';ctx.fill();ctx.strokeStyle=scColor;ctx.lineWidth=1.2;ctx.stroke()}
+        ctx.beginPath();ctx.ellipse(p.x,p.y,w/2,18,0,0,7);ctx.fillStyle='#ecfdf5';ctx.fill();
+        if(dv)ctx.setLineDash([4,3]);ctx.strokeStyle=scColor;ctx.lineWidth=(k||isDiff)?1.8:1.2;ctx.stroke();ctx.setLineDash([]);
+        const s=cleanAttr(t);ctx.font=((k||isDiff)?'bold ':'')+"14px 'Segoe UI',Arial";ctx.fillStyle='#065f46';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(s,p.x,p.y);
+        if(k){const tw=ctx.measureText(s).width;ln(p.x-tw/2,p.y+7,p.x+tw/2,p.y+7,'#047857',1.2)}
+      });
+    });
+    DB_EXTRA_E.forEach(e=>{
+      attrPos(e).forEach((p,i)=>{
+        const t=e.a[i],w=aw(t),a=eEdge(e,p.x,p.y),b=aEdge(p.x,p.y,w/2,14,e.x,e.y);
+        ln(a.x,a.y,b.x,b.y,'#10b981',1.4);
+        ctx.beginPath();ctx.ellipse(p.x,p.y,w/2,18,0,0,7);ctx.fillStyle='#ecfdf5';ctx.fill();
+        ctx.strokeStyle='#059669';ctx.lineWidth=1.5;ctx.stroke();
+        ctx.font="bold 11px 'Segoe UI',Arial";ctx.fillStyle='#065f46';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(cleanAttr(t),p.x,p.y);
+      });
+    });
+  }
+  // Draw relationship diamonds in warm amber
+  R.forEach(r=>{
+    const w=rw(r),h=58;
+    const dm=(k,lw)=>{ctx.beginPath();ctx.moveTo(r.x,r.y-h/2-k);ctx.lineTo(r.x+w/2+k*1.3,r.y);ctx.lineTo(r.x,r.y+h/2+k);ctx.lineTo(r.x-w/2-k*1.3,r.y);ctx.closePath();ctx.fillStyle='#fef3c7';ctx.fill();ctx.strokeStyle='#d97706';ctx.lineWidth=lw;ctx.stroke()};
+    if(r.w)dm(8,1.2);dm(0,2);
+    ctx.font="bold 15px 'Segoe UI',Arial";ctx.fillStyle='#78350f';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(r.lb,r.x,r.y);
+  });
+  // Draw entity rectangles in royal blue
+  E.forEach(e=>{
+    const w=ew(e),h=54,hasDiff=Boolean(DB_DIFF_ATTRS[e.id]);
+    if(e.w){rr(e.x-w/2-6,e.y-h/2-6,w+12,h+12,3);ctx.fillStyle='#dbeafe';ctx.fill();ctx.strokeStyle='#1d4ed8';ctx.lineWidth=1.2;ctx.stroke()}
+    rr(e.x-w/2,e.y-h/2,w,h,3);ctx.fillStyle='#dbeafe';ctx.fill();ctx.strokeStyle='#1d4ed8';ctx.lineWidth=hasDiff?2.6:2;ctx.stroke();
+    ctx.font="bold 18px 'Segoe UI',Tahoma,Arial";ctx.fillStyle='#1e3a8a';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e.l,e.x,e.y);
+  });
+  DB_EXTRA_E.forEach(e=>{
+    const w=ew(e),h=44;
+    rr(e.x-w/2,e.y-h/2,w,h,3);ctx.fillStyle='#dbeafe';ctx.fill();ctx.strokeStyle='#1d4ed8';ctx.lineWidth=2.6;ctx.stroke();
+    ctx.font="bold 13px 'Segoe UI',Tahoma,Arial";ctx.fillStyle='#1e3a8a';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e.l,e.x,e.y);
+  });
+}
 function zoomAt(f,cx,cy){const n=Math.min(Math.max(sc*f,.07),3);tx=cx-(cx-tx)*(n/sc);ty=cy-(cy-ty)*(n/sc);sc=n;draw()}
 function zb(f){zoomAt(f,W/2,H/2)}
-function fitV(){let a=1e9,b=1e9,c=-1e9,d=-1e9;E.forEach(e=>{a=Math.min(a,e.x-320);b=Math.min(b,e.y-320);c=Math.max(c,e.x+320);d=Math.max(d,e.y+320)});R.forEach(r=>{if(r.o){a=Math.min(a,r.o[0]-160);b=Math.min(b,r.o[1]-100);c=Math.max(c,r.o[0]+160);d=Math.max(d,r.o[1]+110)}});
-  sc=Math.min((W-40)/(c-a),(H-130)/(d-b),.8);tx=W/2-(a+c)/2*sc;ty=H/2+30-(b+d)/2*sc;draw()}
-function resetP(){E.forEach(e=>{e.x=e.x0;e.y=e.y0});fitV()}
+function fitV(){let a=1e9,b=1e9,c=-1e9,d=-1e9;
+  if(viewMode==='db'){E.concat(DB_EXTRA_E).forEach(e=>{a=Math.min(a,e.x-320);b=Math.min(b,e.y-320);c=Math.max(c,e.x+320);d=Math.max(d,e.y+320)});}
+  else{E.forEach(e=>{a=Math.min(a,e.x-320);b=Math.min(b,e.y-320);c=Math.max(c,e.x+320);d=Math.max(d,e.y+320)});R.forEach(r=>{if(r.o){a=Math.min(a,r.o[0]-160);b=Math.min(b,r.o[1]-100);c=Math.max(c,r.o[0]+160);d=Math.max(d,r.o[1]+110)}});}
+  sc=Math.min((W-40)/(c-a),(H-40)/(d-b),.8);tx=W/2-(a+c)/2*sc;ty=H/2-(b+d)/2*sc;draw()}
+function resetP(){if(viewMode==='db'){DB_T.forEach(t=>{t.x=t.x0;t.y=t.y0})}else{E.forEach(e=>{e.x=e.x0;e.y=e.y0})}fitV()}
 function ent(e){const rs=R.filter(r=>r.a===e||r.b===e);
   return `<b>${e.l}</b> ${e.w?'(كيان ضعيف: لا يوجد بدون كيان آخر)':''}<br>الصفات: ${e.a.map(t=>{const s=cleanAttr(t),dv=t.includes('~')?' (مشتقة)':'',mv=t.includes('=')?' (متعددة القيم)':'';return t[0]==='*'?'<span class="k">'+s+'</span>':t[0]==='#'?'<span class="k" style="color:#0284c7">'+s+' (مفتاح مصحح)</span>':t[0]==='!'?'<span style="color:#6d28d9;font-weight:700">'+s+mv+' (نطاق مزدوج)</span>':t[0]==='?'?'<span style="color:#c2410c;font-weight:700">'+s+dv+' (عقود واعتماد)</span>':t[0]==='%'?'<span style="color:#c026d3;font-weight:700">'+s+' (تعديل المقابلة)</span>':t[0]==='&'?'<span style="color:#0f172a;font-weight:700">'+s+' (تفعيل ISA)</span>':t[0]==='@'?'<span style="color:#4338ca;font-weight:700">'+s+' (متطلبات المختص)</span>':t[0]==='^'?'<span style="color:#0f766e;font-weight:700">'+s+' (مزامنة القاعدة)</span>':t[0]==='+'?'<span style="color:#0284c7;font-weight:700">'+s+' (مضاف/مصحح)</span>':t[0]==='~'?s+' (مشتقة)':t}).join('، ')}<br>علاقاته: ${rs.map(r=>r.lb+' ← '+(r.a===e?r.b:r.a).l).join('، ')}`}
 function rel(r){const A='«'+r.a.l+'»',B='«'+r.b.l+'»';
@@ -201,17 +285,23 @@ function rel(r){const A='«'+r.a.l+'»',B='«'+r.b.l+'»';
   const s2=`وكل ${B} يرتبط بـ ${r.c1==='1'?A+' واحد':'عدة '+A}${r.t2?'، ولا يوجد '+B+' بلا '+A:'، وقد يوجد '+B+' بلا '+A}.`;
   const ra=r.ra.length?`<br>صفات العلاقة: <span style="color:#0f172a;font-weight:700">${r.ra.map(a=>cleanAttr(a[0])).join('، ')}</span>`:'';
   return `<b>${r.lb}</b>: ${A} ${r.c1} : ${r.c2} ${B}${r.w?' — علاقة تعريفية':''}<br>${s1}<br>${s2}${ra}`}
-function show(h){const p=document.getElementById('ip');p.innerHTML=h||'';p.style.display=h?'block':'none'}
+function show(h){const p=document.getElementById('ip');if(!p)return;p.innerHTML=h||'';p.style.display=h?'block':'none'}
 let dr=null,pan=false,lx=0,ly=0,sx=0,sy=0,mv=0;
 const wp=ev=>[(ev.clientX-tx)/sc,(ev.clientY-ty)/sc];
 cv.addEventListener('pointerdown',ev=>{const[x,y]=wp(ev);
-  dr=E.slice().reverse().find(e=>Math.abs(x-e.x)<ew(e)/2+8&&Math.abs(y-e.y)<30)||null;pan=!dr;lx=sx=ev.clientX;ly=sy=ev.clientY;mv=0;cv.setPointerCapture(ev.pointerId)});
+  dr=viewMode==='db'?(DB_T.slice().reverse().find(t=>Math.abs(x-t.x)<t.w/2&&Math.abs(y-t.y)<t.h/2)||null):(E.slice().reverse().find(e=>Math.abs(x-e.x)<ew(e)/2+8&&Math.abs(y-e.y)<30)||null);pan=!dr;lx=sx=ev.clientX;ly=sy=ev.clientY;mv=0;cv.setPointerCapture(ev.pointerId)});
 cv.addEventListener('pointermove',ev=>{if(!dr&&!pan)return;const dx=ev.clientX-lx,dy=ev.clientY-ly;lx=ev.clientX;ly=ev.clientY;mv=Math.max(mv,Math.hypot(ev.clientX-sx,ev.clientY-sy));
   if(dr){dr.x+=dx/sc;dr.y+=dy/sc}else{tx+=dx;ty+=dy}draw()});
 cv.addEventListener('pointerup',ev=>{
-  if(mv<5){const[x,y]=wp(ev);const e=E.slice().reverse().find(e=>Math.abs(x-e.x)<ew(e)/2+8&&Math.abs(y-e.y)<30);
-    const r=!e&&R.find(r=>Math.abs(x-r.x)/(rw(r)/2)+Math.abs(y-r.y)/24<=1);
-    show(e?ent(e):r?rel(r):'')}
+  if(mv<5){const[x,y]=wp(ev);
+    if(viewMode==='db'){
+      const t=DB_T.slice().reverse().find(t=>Math.abs(x-t.x)<t.w/2&&Math.abs(y-t.y)<t.h/2);
+      show(t?`<b>${t.name}</b> (${t.cols.length} عمود)<br>الأعمدة: ${t.cols.join('، ')}<br>المفاتيح الأجنبية: ${t.fks.length?t.fks.map(f=>f[0]+' → '+f[1]).join('، '):'لا يوجد'}`:'');
+    }else{
+      const e=E.slice().reverse().find(e=>Math.abs(x-e.x)<ew(e)/2+8&&Math.abs(y-e.y)<30);
+      const r=!e&&R.find(r=>Math.abs(x-r.x)/(rw(r)/2)+Math.abs(y-r.y)/24<=1);
+      show(e?ent(e):r?rel(r):'');
+    }}
   dr=null;pan=false});
 cv.addEventListener('wheel',ev=>{ev.preventDefault();zoomAt(ev.deltaY<0?1.1:.91,ev.clientX,ev.clientY)},{passive:false});
 addEventListener('resize',rs);

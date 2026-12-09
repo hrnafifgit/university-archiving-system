@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Models\AppUser;
 use App\Models\ChangeRequest;
-use App\Models\Employee;
+use App\Models\EmployeeQualification;
+use App\Models\EmploymentRecord;
+use App\Models\EmploymentStatus;
+use App\Models\QualificationLevel;
 use App\Services\OperationalAlertService;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -33,7 +35,14 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
         $superAdmin = $this->createScopedUser('system', 'SUPER_ADMIN');
 
         // مقدم الطلب: مستخدم بالقسم
-        $requester = $this->createScopedUser('department', 'COLLEGE_DATA_ENTRY', $org['deptA1']->organizational_unit_id);
+        $requester = $this->createScopedUser(
+            'department',
+            'UNIVERSITY_LEADERSHIP',
+            $org['deptA1']->organizational_unit_id,
+            null,
+            'all',
+            ['change_requests.create']
+        );
 
         $cr = WorkflowService::submitChangeRequest(
             $requester,
@@ -131,12 +140,19 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'أ. تنبيهات متقدمة '.$suffix,
         ], 'hourly');
-        $emp->hourlyContractor()->update([
+        $emp->hourlyContractor->update([
             'job_classification' => 'إداري',
         ]);
         $emp->refresh();
 
-        $sender = $this->createScopedUser('faculty', 'COLLEGE_DATA_ENTRY', $org['facultyA']->organizational_unit_id);
+        $sender = $this->createScopedUser(
+            'university',
+            'UNIVERSITY_LEADERSHIP',
+            null,
+            null,
+            'all',
+            ['change_requests.create']
+        );
         $hrManager = $this->createScopedUser('university', 'HR_MANAGER');
         $acadManager = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER');
         $superAdmin = $this->createScopedUser('system', 'SUPER_ADMIN');
@@ -215,13 +231,13 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
 
         $this->assertSame('777000111', $emp->fresh()->phone_number);
 
-        $qualLevel = \App\Models\QualificationLevel::firstOrFail();
+        $qualLevel = QualificationLevel::firstOrFail();
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $qualLevel->qualification_level_id,
             'degree_title' => 'دبلوم عالي '.$suffix,
         ])->assertRedirect()->assertSessionHas('success');
 
-        $this->assertSame(0, \App\Models\EmployeeQualification::where('employee_id', $emp->employee_id)->count());
+        $this->assertSame(0, EmployeeQualification::where('employee_id', $emp->employee_id)->count());
 
         $phoneCr = ChangeRequest::where('employee_id', $emp->employee_id)
             ->where('target_table', 'employees')
@@ -272,8 +288,8 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
             'phone_number' => '771000111',
             'is_active_record' => false,
         ], 'academic');
-        $retiredStatus = \App\Models\EmploymentStatus::where('status_code', 'RETIRED')->firstOrFail();
-        \App\Models\EmploymentRecord::where('employee_id', $emp->employee_id)->update([
+        $retiredStatus = EmploymentStatus::where('status_code', 'RETIRED')->firstOrFail();
+        EmploymentRecord::where('employee_id', $emp->employee_id)->update([
             'employment_status_id' => $retiredStatus->employment_status_id,
         ]);
 
@@ -323,6 +339,13 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
 
         // طلبات مختلفة القيم تُنشأ بشكل منفصل (طلب basic + طلب store = 2 وليس 4)
         $this->assertSame(2, ChangeRequest::where('employee_id', $emp->employee_id)->count());
+
+        // بعد اعتماد الشؤون الأكاديمية لمرحلة الجامعة (بما أن التقاعد لا يعزل الموظف عن فئته)، يصل الطلب إلى مدير النظام مرة واحدة فقط
+        $acadApprover = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER');
+        $basicCr = ChangeRequest::where('employee_id', $emp->employee_id)
+            ->orderBy('submitted_at')
+            ->firstOrFail();
+        WorkflowService::processApproval($basicCr, $acadApprover, 'approved', 'university', 'اعتماد الشؤون الأكاديمية');
 
         // التحقق عند شاشة مدير النظام: طلب الاسم المعدّل يظهر مرة واحدة فقط
         $this->actingAsAppUser($superAdmin);

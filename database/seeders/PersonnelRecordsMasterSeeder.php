@@ -231,16 +231,16 @@ class PersonnelRecordsMasterSeeder extends Seeder
 
         // 11. أنواع الوحدات التنظيمية (Unit Types)
         $unitTypes = [
-            ['type_code' => 'university', 'type_name_ar' => 'جامعة', 'type_name_en' => 'University', 'is_top_branch' => false, 'sort_order' => 1, 'is_active' => true],
-            ['type_code' => 'faculty', 'type_name_ar' => 'كلية', 'type_name_en' => 'Faculty', 'is_top_branch' => true, 'sort_order' => 2, 'is_active' => true],
-            ['type_code' => 'college', 'type_name_ar' => 'كلية فرعية', 'type_name_en' => 'College', 'is_top_branch' => true, 'sort_order' => 3, 'is_active' => true],
-            ['type_code' => 'center', 'type_name_ar' => 'مركز', 'type_name_en' => 'Center', 'is_top_branch' => true, 'sort_order' => 4, 'is_active' => true],
-            ['type_code' => 'institute', 'type_name_ar' => 'معهد', 'type_name_en' => 'Institute', 'is_top_branch' => true, 'sort_order' => 5, 'is_active' => true],
-            ['type_code' => 'administration', 'type_name_ar' => 'إدارة عامة', 'type_name_en' => 'Administration', 'is_top_branch' => true, 'sort_order' => 6, 'is_active' => true],
-            ['type_code' => 'department', 'type_name_ar' => 'قسم علمي / إداري', 'type_name_en' => 'Department', 'is_top_branch' => false, 'sort_order' => 7, 'is_active' => true],
-            ['type_code' => 'office', 'type_name_ar' => 'مكتب', 'type_name_en' => 'Office', 'is_top_branch' => false, 'sort_order' => 8, 'is_active' => true],
-            ['type_code' => 'unit', 'type_name_ar' => 'وحدة', 'type_name_en' => 'Unit', 'is_top_branch' => false, 'sort_order' => 9, 'is_active' => true],
-            ['type_code' => 'other', 'type_name_ar' => 'أخرى', 'type_name_en' => 'Other', 'is_top_branch' => false, 'sort_order' => 99, 'is_active' => true],
+            ['type_code' => 'university', 'type_name_ar' => 'جامعة', 'type_name_en' => 'University', 'is_top_branch' => false, 'scope_level' => 'university', 'is_scope_enabled' => true, 'sort_order' => 1, 'is_active' => true],
+            ['type_code' => 'faculty', 'type_name_ar' => 'كلية', 'type_name_en' => 'Faculty', 'is_top_branch' => true, 'scope_level' => 'faculty', 'is_scope_enabled' => true, 'sort_order' => 2, 'is_active' => true],
+            ['type_code' => 'college', 'type_name_ar' => 'كلية فرعية', 'type_name_en' => 'College', 'is_top_branch' => true, 'scope_level' => 'faculty', 'is_scope_enabled' => true, 'sort_order' => 3, 'is_active' => true],
+            ['type_code' => 'center', 'type_name_ar' => 'مركز', 'type_name_en' => 'Center', 'is_top_branch' => true, 'scope_level' => 'faculty', 'is_scope_enabled' => true, 'sort_order' => 4, 'is_active' => true],
+            ['type_code' => 'institute', 'type_name_ar' => 'معهد', 'type_name_en' => 'Institute', 'is_top_branch' => true, 'scope_level' => 'faculty', 'is_scope_enabled' => true, 'sort_order' => 5, 'is_active' => true],
+            ['type_code' => 'administration', 'type_name_ar' => 'إدارة عامة', 'type_name_en' => 'Administration', 'is_top_branch' => true, 'scope_level' => 'faculty', 'is_scope_enabled' => true, 'sort_order' => 6, 'is_active' => true],
+            ['type_code' => 'department', 'type_name_ar' => 'قسم علمي / إداري', 'type_name_en' => 'Department', 'is_top_branch' => false, 'scope_level' => 'department', 'is_scope_enabled' => false, 'sort_order' => 7, 'is_active' => true],
+            ['type_code' => 'office', 'type_name_ar' => 'مكتب', 'type_name_en' => 'Office', 'is_top_branch' => false, 'scope_level' => 'department', 'is_scope_enabled' => false, 'sort_order' => 8, 'is_active' => true],
+            ['type_code' => 'unit', 'type_name_ar' => 'وحدة', 'type_name_en' => 'Unit', 'is_top_branch' => false, 'scope_level' => 'unit', 'is_scope_enabled' => false, 'sort_order' => 9, 'is_active' => true],
+            ['type_code' => 'other', 'type_name_ar' => 'أخرى', 'type_name_en' => 'Other', 'is_top_branch' => false, 'scope_level' => 'unit', 'is_scope_enabled' => false, 'sort_order' => 99, 'is_active' => true],
         ];
         foreach ($unitTypes as $ut) {
             DB::table('unit_types')->updateOrInsert(['type_code' => $ut['type_code']], $ut);

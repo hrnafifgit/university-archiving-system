@@ -1,0 +1,667 @@
+/* ============================================================================
+ * تخطيط التطبيق الرئيسي والطباعة والقائمة الجانبية ونوافذ النظام (UAS Layout)
+ * ============================================================================ */
+
+:root {
+    --uas-radius-sm: 0.5rem;
+    --uas-radius-md: 0.7rem;
+    --uas-radius-lg: 0.95rem;
+    --uas-border-subtle: #e2e8f0;
+    --uas-border-control: #cbd5e1;
+    --uas-focus-ring: 0 0 0 2px rgba(21, 83, 45, 0.18);
+}
+
+html.uas-app-root {
+    font-size: var(--uas-root-default);
+    height: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    font-feature-settings: "locl" 0, "numr" 0, "tnum" 1;
+    font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* تحجيم ذكي للخطوط ومقاييس النظام حسب دقة ونوع الشاشة عبر متغيرات الملف الرئيسي */
+@media (max-width: 640px) {
+    html.uas-app-root { font-size: var(--uas-root-mobile); }
+}
+@media (min-width: 641px) and (max-width: 1024px) {
+    html.uas-app-root { font-size: var(--uas-root-tablet); }
+}
+@media (min-width: 1025px) {
+    html.uas-app-root { font-size: var(--uas-root-desktop); }
+}
+@media (min-width: 1440px) {
+    html.uas-app-root { font-size: var(--uas-root-wide); }
+}
+
+body.uas-app-shell {
+    font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: auto;
+    line-height: 1.5;
+    font-feature-settings: "locl" 0, "numr" 0, "tnum" 1;
+    font-variant-numeric: tabular-nums lining-nums;
+    background-color: #ffffff !important;
+}
+
+/* توحيد أسلوب الأرقام في الجداول ليكون متطابقاً دون تباين */
+body.uas-app-shell .font-mono,
+body.uas-app-shell td.font-mono,
+body.uas-app-shell th.font-mono,
+body.uas-app-shell table td,
+body.uas-app-shell table th {
+    font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif !important;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "locl" 0, "numr" 0;
+}
+
+/* توحيد مبدأ القالب: خلفية بيضاء متصلة وحدود خطية رفيعة بدون ظلال */
+body.uas-app-shell,
+#system-main-container {
+    background-color: #ffffff !important;
+}
+#system-main-container {
+    contain: layout style;
+    -webkit-overflow-scrolling: touch;
+}
+#system-sidebar-nav {
+    -webkit-overflow-scrolling: touch;
+}
+#system-top-progress {
+    background: linear-gradient(90deg, #15803d, #14532d, #16a34a, #15803d);
+    width: 100%;
+    transform: scaleX(0);
+}
+#system-main-container .shadow-xs,
+#system-main-container .shadow-2xs,
+#system-main-container .shadow-sm,
+#system-main-container .shadow {
+    box-shadow: none !important;
+}
+#system-main-container .border,
+#system-main-container .border-slate-200,
+#system-main-container .border-slate-100 {
+    border-color: #cbd5e1 !important;
+}
+#system-main-container .bg-slate-50,
+#system-main-container .bg-slate-50\/50,
+#system-main-container .bg-slate-50\/60,
+#system-main-container .bg-slate-50\/30 {
+    background-color: #ffffff !important;
+}
+#system-main-container table:not(.matrix-table) thead:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) tr:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) th:not([class*="bg-"]):not([class*="text-white"]) {
+    border-bottom: 1px solid #94a3b8 !important;
+    background-color: #ffffff !important;
+}
+
+#system-main-container :where(h2, h3):not(#star1-container *):not(#report-preview-container *) {
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+#system-main-container :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea):not(#star1-container *):not(#report-preview-container *),
+#system-modals-portal :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea),
+#globalQuickAddModal :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    font-size: 0.875rem;
+}
+#system-main-container label:not(#star1-container *):not(#report-preview-container *) {
+    font-size: 0.75rem;
+}
+#system-modals-portal label,
+#globalQuickAddModal label {
+    font-size: 0.75rem;
+}
+#system-main-container table:not(.matrix-table):not(#star1-container table):not(#report-preview-container table) td {
+    font-size: 0.8125rem;
+}
+#system-main-container table:not(.matrix-table):not(#star1-container table):not(#report-preview-container table) th {
+    font-size: 0.75rem;
+}
+#system-modals-portal table td {
+    font-size: 0.8125rem;
+}
+#system-modals-portal table th {
+    font-size: 0.75rem;
+}
+
+/* Restore the legible text scale used by the previous interface. */
+body.uas-app-shell .text-xs {
+    font-size: 0.875rem !important;
+    line-height: 1.5 !important;
+}
+.text-\[10px\],
+.text-\[9\.5px\] {
+    font-size: 0.78rem !important;
+    line-height: 1.35 !important;
+}
+.text-\[10\.5px\],
+.text-\[11px\] {
+    font-size: 0.82rem !important;
+    line-height: 1.4 !important;
+}
+
+#system-sidebar-nav .sidebar-btn-wrapper.bg-primary {
+    background-color: rgb(21 128 61 / 10%) !important;
+    color: var(--color-dark) !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+#system-sidebar-nav .sidebar-btn-wrapper.bg-primary .sidebar-icon {
+    color: var(--color-gold) !important;
+}
+
+/* ضبط شامل للنوافذ المنبثقة (Modals) في الهاتف والويب خارج نطاق contain: layout */
+#system-modals-portal [data-modal-backdrop],
+#globalQuickAddModal {
+    overscroll-behavior: contain;
+}
+#system-modals-portal [data-modal-backdrop] > div,
+#globalQuickAddModal > div {
+    max-height: 90dvh;
+}
+#system-modals-portal form,
+#system-modals-portal .grid > *,
+#system-modals-portal :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+#globalQuickAddModal :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+}
+#system-modals-portal .overflow-y-auto {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+
+/* إخفاء شريط التمرير مع إبقاء التمرير التفاعلي فعالاً */
+#system-sidebar-nav,
+.no-scrollbar {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+#system-sidebar-nav::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+@media (max-width: 767.98px) {
+    #reports-workspace.contractors-report-scrollbars-hidden,
+    #reports-workspace.contractors-report-scrollbars-hidden * {
+        scrollbar-width: none !important;
+        -ms-overflow-style: none !important;
+    }
+    #reports-workspace.contractors-report-scrollbars-hidden::-webkit-scrollbar,
+    #reports-workspace.contractors-report-scrollbars-hidden *::-webkit-scrollbar {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
+    }
+}
+
+#editDecisionModal > div > .overflow-y-auto {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+#editDecisionModal > div > .overflow-y-auto::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+.sidebar-transition {
+    transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sidebar-short-label {
+    display: none;
+}
+
+/* وضع الهاتف والتابلت: درج منزلق فوق المحتوى بعرض مضغوط 72px */
+@media (max-width: 1023.98px) {
+    #system-sidebar-slot {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        right: 0;
+        z-index: 9940;
+        width: 72px;
+        transform: translateX(0);
+        will-change: transform;
+        transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    #system-sidebar-slot.mobile-sidebar-hidden {
+        transform: translateX(100%);
+        pointer-events: none;
+    }
+    #system-sidebar-slot.mobile-sidebar-hidden + #sidebar-backdrop {
+        display: none;
+    }
+    #system-sidebar-slot.mobile-sidebar-hidden ~ #system-main-shell #mobile-sidebar-reopen-btn {
+        display: flex !important;
+    }
+    #system-sidebar {
+        width: 72px !important;
+        box-shadow: -6px 0 18px -8px rgba(15, 23, 42, 0.18);
+    }
+    #system-sidebar > div:first-child {
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        height: auto !important;
+        padding: 0.45rem 0.2rem !important;
+        gap: 0.3rem !important;
+    }
+    #system-sidebar > div:first-child .sidebar-text,
+    #sidebar-search-box,
+    #system-sidebar-nav .sidebar-full-label {
+        display: none !important;
+    }
+    #system-sidebar-nav .sidebar-short-label {
+        display: block !important;
+    }
+    #sidebar-toggle-btn {
+        width: 2.25rem !important;
+        height: 1.25rem !important;
+        border: 1px solid #e2e8f0 !important;
+        background-color: #f8fafc !important;
+    }
+    #sidebar-toggle-icon {
+        transform: rotate(0deg);
+    }
+    #system-sidebar-nav {
+        padding: 0.375rem 3px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 3px !important;
+        min-height: 0 !important;
+    }
+    #system-sidebar-nav > * {
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+    }
+    #system-sidebar .sidebar-btn-wrapper {
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        flex-shrink: 0 !important;
+        padding: 0.4rem 0.15rem !important;
+        gap: 0.22rem !important;
+        text-align: center !important;
+    }
+    #system-sidebar .sidebar-icon {
+        margin: 0 !important;
+        font-size: var(--text-base) !important;
+        width: auto !important;
+        line-height: 1 !important;
+    }
+    #system-sidebar-nav .sidebar-text:not(.sidebar-full-label) {
+        display: block !important;
+        font-size: var(--text-micro-plus) !important;
+        line-height: 1.2 !important;
+        font-weight: 700 !important;
+        text-align: center !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
+        white-space: nowrap !important;
+        text-overflow: ellipsis !important;
+    }
+    #system-sidebar .sidebar-nav-badge {
+        position: absolute !important;
+        top: 2px !important;
+        left: 4px !important;
+        margin: 0 !important;
+        font-size: var(--text-nano) !important;
+        padding: 0 4px !important;
+        line-height: 1.3 !important;
+    }
+    #sidebar-bottom-bar {
+        padding: 0.375rem 0.25rem !important;
+    }
+    #sidebar-bottom-actions {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        justify-items: center !important;
+        align-items: center !important;
+        gap: 0.35rem !important;
+    }
+    #sidebar-bottom-actions > a,
+    #sidebar-bottom-actions > form button,
+    #sidebar-bottom-actions #header-alerts-toggle {
+        width: 1.75rem !important;
+        height: 1.75rem !important;
+    }
+}
+
+/* وضع سطح المكتب: سطر واحد موحد لجميع البطاقات العلوية مهما كان عددها */
+@media (min-width: 1024px) {
+    .dashboard-summary-grid {
+        grid-template-columns: repeat(var(--summary-card-count, 4), minmax(0, 1fr)) !important;
+    }
+    .dashboard-summary-grid.dashboard-summary-compact .dashboard-stat-card {
+        min-height: 4.1rem;
+        padding: 0.45rem 0.65rem;
+    }
+}
+
+@media (min-width: 641px) and (max-width: 1023px) {
+    .dashboard-summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .dashboard-summary-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+}
+
+/* Dashboard statistics: restrained, readable, and consistent across screen and print */
+.dashboard-summary-grid .dashboard-stat-card {
+    min-height: 4.5rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.7rem;
+    border-color: #e2e8f0 !important;
+    background: #ffffff;
+    transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+#system-main-container .dashboard-summary-grid .dashboard-stat-card,
+#system-main-container .dashboard-unified-card,
+#system-main-container [data-dashboard-density="detailed"] .dashboard-matrix-card {
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 0.7rem;
+    background: #ffffff;
+}
+
+#system-main-container .dashboard-summary-grid.dashboard-summary-compact .dashboard-stat-card {
+    min-height: 3.75rem;
+    padding: 0.4rem 0.55rem;
+}
+
+#system-main-container .dashboard-summary-grid .dashboard-stat-card:hover,
+#system-main-container .dashboard-unified-card:hover {
+    border-color: #cbd5e1 !important;
+    background: #ffffff;
+}
+
+.dashboard-unified-card {
+    background: #ffffff;
+    transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.dashboard-summary-grid .dashboard-stat-card [class*="rounded-xl"] {
+    border-radius: 0.65rem;
+}
+
+.star1-print-sheet .dashboard-matrix-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.7rem;
+    background: #ffffff;
+    overflow: visible;
+}
+
+.star1-print-sheet .dashboard-matrix-table {
+    border: 1px solid #dfe5e9;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+    border-radius: 0.55rem;
+}
+
+.star1-print-sheet .dashboard-matrix-table th,
+.star1-print-sheet .dashboard-matrix-table td {
+    border: 0;
+    border-bottom: 1px solid #edf1f3;
+}
+
+.star1-print-sheet .dashboard-matrix-table th {
+    background: #285642 !important;
+    color: #ffffff !important;
+    border-right: 1px solid rgb(255 255 255 / 18%);
+}
+
+.star1-print-sheet .dashboard-matrix-table tbody tr:nth-child(even) {
+    background: #f8faf9 !important;
+}
+
+.star1-print-sheet .dashboard-matrix-table tbody tr:nth-child(odd) {
+    background: #ffffff !important;
+}
+
+.star1-print-sheet .dashboard-matrix-table tbody tr {
+    color: #334155;
+}
+
+.star1-print-sheet .dashboard-matrix-table:not(.dashboard-matrix-table-plain) tbody tr:last-child td {
+    background: #edf5f0 !important;
+    color: #1f4934 !important;
+    border-bottom: 0;
+    font-weight: 800;
+}
+
+.star1-print-sheet .dashboard-matrix-table:not(.dashboard-matrix-table-plain) tbody tr:last-child td:first-child {
+    border-radius: 0 0 0.45rem 0;
+}
+
+.star1-print-sheet .dashboard-matrix-table:not(.dashboard-matrix-table-plain) tbody tr:last-child td:last-child {
+    border-radius: 0 0 0 0.45rem;
+}
+
+.star1-print-sheet .dashboard-matrix-table th:first-child {
+    border-radius: 0 0.45rem 0 0;
+}
+
+.star1-print-sheet .dashboard-matrix-table th:last-child {
+    border-radius: 0.45rem 0 0 0;
+}
+
+@media (min-width: 1024px) {
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar {
+        width: 5.25rem !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar > div:first-child {
+        padding-left: 0.45rem !important;
+        padding-right: 0.45rem !important;
+        gap: 0.25rem !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar > div:first-child .sidebar-text,
+    #system-sidebar-slot.sidebar-is-collapsed #sidebar-search-box,
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar-nav .sidebar-full-label {
+        display: none !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar-nav .sidebar-short-label {
+        display: block !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar-nav .sidebar-text:not(.sidebar-full-label) {
+        display: block !important;
+        font-size: var(--text-2xs) !important;
+        line-height: 1.15 !important;
+        font-weight: 700 !important;
+        text-align: center !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
+        white-space: nowrap !important;
+        text-overflow: clip !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar .sidebar-btn-wrapper {
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0.45rem 0.2rem !important;
+        gap: 0.2rem !important;
+        text-align: center !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #system-sidebar .sidebar-icon {
+        margin: 0 !important;
+        font-size: calc(1.3rem * var(--uas-font-scale)) !important;
+        width: auto !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #sidebar-toggle-icon {
+        transform: rotate(180deg);
+    }
+    #system-sidebar-slot.sidebar-is-collapsed #sidebar-bottom-actions {
+        flex-direction: column !important;
+        align-items: center !important;
+        gap: 0.45rem !important;
+    }
+    #system-sidebar-slot.sidebar-is-collapsed .sidebar-nav-badge {
+        position: absolute !important;
+        top: 3px !important;
+        left: 6px !important;
+        margin: 0 !important;
+        font-size: var(--text-micro) !important;
+    }
+}
+
+/* السماح بالزوم التفاعلي للأجزاء المخصصة فقط */
+#report-preview-container,
+.allow-zoom,
+[data-allow-zoom] {
+    touch-action: pinch-zoom pan-x pan-y;
+}
+
+body.uas-app-shell input:not([type="checkbox"]):not([type="radio"]),
+body.uas-app-shell select,
+body.uas-app-shell textarea {
+    font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif;
+}
+
+/* موصلات شجرة الهيكل التنظيمي باتجاه RTL */
+#org-tree-list .org-tree-root-list,
+#lazy-reference-list .org-tree-root-list {
+    margin-right: 0.25rem;
+    padding-right: 0.75rem;
+    border-right: 1px solid #64748b;
+}
+#org-tree-list .dept-list,
+#lazy-reference-list .dept-list {
+    border-right-color: #94a3b8 !important;
+}
+#org-tree-list .dept-list .dept-list,
+#lazy-reference-list .dept-list .dept-list {
+    border-right-color: #cbd5e1 !important;
+}
+#org-tree-list .dept-list .dept-list .dept-list,
+#lazy-reference-list .dept-list .dept-list .dept-list {
+    border-right-color: #e2e8f0 !important;
+}
+#org-tree-list .org-root-row,
+#org-tree-list .org-dept-row,
+#org-tree-list .dept-empty-node,
+#lazy-reference-list .org-root-row,
+#lazy-reference-list .org-dept-row,
+#lazy-reference-list .dept-empty-node {
+    position: relative;
+}
+#org-tree-list .org-root-row::before,
+#org-tree-list .org-dept-row::before,
+#org-tree-list .dept-empty-node::before,
+#lazy-reference-list .org-root-row::before,
+#lazy-reference-list .org-dept-row::before,
+#lazy-reference-list .dept-empty-node::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: -0.75rem;
+    width: 0.75rem;
+    border-top: 1px solid #94a3b8;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+#org-tree-list .org-root-row::before,
+#lazy-reference-list .org-root-row::before {
+    border-top-color: #64748b;
+}
+#org-tree-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
+#org-tree-list .dept-list .dept-list > .dept-empty-node::before,
+#lazy-reference-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
+#lazy-reference-list .dept-list .dept-list > .dept-empty-node::before {
+    border-top-color: #cbd5e1;
+}
+#org-tree-list .dept-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
+#org-tree-list .dept-list .dept-list .dept-list > .dept-empty-node::before,
+#lazy-reference-list .dept-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
+#lazy-reference-list .dept-list .dept-list .dept-list > .dept-empty-node::before {
+    border-top-color: #e2e8f0;
+}
+
+@media print {
+    html.uas-app-root {
+        font-size: 14px !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        display: block !important;
+        background: #ffffff !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    body.uas-app-shell *,
+    body.uas-app-shell *::before,
+    body.uas-app-shell *::after {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        color-adjust: exact !important;
+    }
+    body.uas-app-shell {
+        display: block !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+        height: auto !important;
+        max-height: none !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        zoom: 1 !important;
+    }
+    #system-top-progress,
+    #system-sidebar-slot,
+    #system-subnav-header,
+    #system-role-footer,
+    #system-modals-portal,
+    #mobile-top-header,
+    header,
+    footer,
+    nav,
+    aside,
+    #sidebar-backdrop,
+    .print\:hidden,
+    #globalQuickAddModal,
+    #globalDocViewerModal,
+    #emp-sidebar,
+    #emp-drawer-backdrop,
+    #individual-mobile-summary {
+        display: none !important;
+    }
+    #system-main-shell,
+    body.uas-app-shell main,
+    body.uas-app-shell #system-main-container {
+        display: block !important;
+        position: static !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: transparent !important;
+        overflow: visible !important;
+        height: auto !important;
+        max-height: none !important;
+        min-height: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-shadow: none !important;
+        border: none !important;
+    }
+    body.uas-app-shell main .overflow-auto:not(.hidden):not(.print\:hidden),
+    body.uas-app-shell main .overflow-y-auto:not(.hidden):not(.print\:hidden),
+    body.uas-app-shell main .overflow-x-auto:not(.hidden):not(.print\:hidden) {
+        overflow: visible !important;
+        height: auto !important;
+        max-height: none !important;
+    }
+    @page { margin: 8mm; }
+    body.uas-app-shell table { page-break-inside: auto; break-inside: auto; }
+    body.uas-app-shell tr { page-break-inside: avoid; break-inside: avoid; page-break-after: auto; }
+    body.uas-app-shell thead { display: table-header-group; position: static !important; }
+    body.uas-app-shell tfoot { display: table-row-group; }
+}

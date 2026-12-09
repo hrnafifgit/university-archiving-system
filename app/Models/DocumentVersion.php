@@ -12,9 +12,13 @@ class DocumentVersion extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'document_versions';
+
     protected $primaryKey = 'document_version_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = [

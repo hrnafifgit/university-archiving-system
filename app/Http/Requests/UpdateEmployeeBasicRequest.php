@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use App\Models\Employee;
 use App\Rules\ValidFileSignature;
 use App\Services\EncryptionAtRestService;
@@ -10,9 +11,11 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateEmployeeBasicRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        return true;
+        return $this->authorizeEmployeeRequest('employees.update', checkEmployeeScope: true);
     }
 
     public function rules(): array

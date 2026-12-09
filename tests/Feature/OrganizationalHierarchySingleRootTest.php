@@ -90,9 +90,56 @@ class OrganizationalHierarchySingleRootTest extends TestCase
             ->assertSee($branch->organizational_unit_id, false)
             ->assertSee('شعبة الذكاء الاصطناعي');
 
-        $this->get(route('master_data.index', ['tab' => 'org_units']))
+        $hierarchyHtml = $this->get(route('master_data.index', ['tab' => 'org_units']))
             ->assertStatus(200)
-            ->assertSee('شعبة الذكاء الاصطناعي');
+            ->assertSee('شعبة الذكاء الاصطناعي')
+            ->getContent();
+        $this->assertStringContainsString('id="od-gender-male"', $hierarchyHtml);
+        $this->assertStringContainsString('id="od-gender-ring-female"', $hierarchyHtml);
+        $this->assertStringNotContainsString('od-dept-chart', $hierarchyHtml);
+        $this->assertStringNotContainsString('dept-actions-list', $hierarchyHtml);
+        $previousLibxmlErrorSetting = libxml_use_internal_errors(true);
+        $hierarchyDom = new \DOMDocument;
+        $hierarchyDom->loadHTML($hierarchyHtml);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previousLibxmlErrorSetting);
+
+        $xpath = new \DOMXPath($hierarchyDom);
+        $departmentNode = null;
+        foreach ($xpath->query('//li[contains(@class, "org-dept-node")]') as $candidate) {
+            $departmentRow = $xpath->query('./div[contains(@class, "org-dept-row")]', $candidate)->item(0);
+            if ($departmentRow && str_contains($departmentRow->textContent, $dept->unit_name_ar)) {
+                $departmentNode = $candidate;
+                break;
+            }
+        }
+
+        $this->assertNotNull($departmentNode);
+        $departmentPayload = json_decode($departmentRow->getAttribute('data-unit'), true);
+        $this->assertSame($dept->organizational_unit_id, $departmentPayload['id'] ?? null);
+        $this->assertArrayHasKey('direct_members_count', $departmentPayload);
+        $this->assertArrayHasKey('direct_academic_count', $departmentPayload);
+        $departmentChildren = $xpath->query('./ul[contains(@class, "dept-list")]', $departmentNode)->item(0);
+        $this->assertNotNull($departmentChildren);
+
+        $branchIsNested = false;
+        $branchRow = null;
+        foreach ($xpath->query('./li[contains(@class, "org-dept-node")]/div[contains(@class, "org-dept-row")]', $departmentChildren) as $childRow) {
+            if (str_contains($childRow->textContent, $branch->unit_name_ar)) {
+                $branchIsNested = true;
+                $branchRow = $childRow;
+                break;
+            }
+        }
+        $this->assertTrue($branchIsNested);
+        $branchNode = $branchRow->parentNode;
+        $this->assertNotNull($xpath->query('./button[contains(@class, "dept-toggle-btn")]', $branchRow)->item(0));
+        $branchChildren = $xpath->query('./ul[contains(@class, "dept-list")]', $branchNode)->item(0);
+        $this->assertNotNull($branchChildren);
+        $emptyMessage = $xpath->query('./li[contains(@class, "dept-empty-node")]', $branchChildren)->item(0);
+        $this->assertNotNull($emptyMessage);
+        $this->assertStringContainsString('لا توجد وحدات تابعة', $emptyMessage->textContent);
+        $this->assertStringContainsString('org-tree-root-list', $hierarchyHtml);
 
         $this->get(route('archive.index'))
             ->assertStatus(200)

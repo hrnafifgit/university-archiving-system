@@ -2,13 +2,18 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SaveQualificationRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        return true;
+        $perm = $this->isMethod('POST') ? 'employees.create' : 'employees.update';
+
+        return $this->authorizeEmployeeRequest($perm, checkEmployeeScope: true);
     }
 
     public function rules(): array

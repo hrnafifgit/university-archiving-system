@@ -1,6 +1,6 @@
         <div class="flex-1 bg-white flex flex-col min-h-0 w-full max-w-full overflow-hidden">
             <!-- محتوى المصفوفة المحددة -->
-            <div class="flex-1 overflow-auto p-2 sm:p-3 print:p-0">
+            <div class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 pb-12 md:pb-3 print:p-0">
                 <div class="bg-white print:p-0">
                     
                     {{-- 1. لوحة المؤشرات والمخططات البيانية star1 (مطابقة للواجهة الرئيسية والإكسل 1:1) --}}
@@ -10,32 +10,18 @@
                         <!-- =================== الصفحة الأولى: ورقة الجدول الإحصائي A4 كاملة بالعرض =================== -->
                         <div id="matrix-table-container" class="print-table-sheet">
                             <!-- ترويسة التقرير الرسمية لصفحة الجدول المطابقة للإكسل 1:1 -->
-                            <div class="border-b-2 border-slate-700 pb-2 mb-3 flex items-center justify-between flex-wrap gap-2 select-none print:pb-1.5 print:mb-2">
-                                <!-- الجانب الأيمن: شعار الجمهورية اليمنية وجامعة إب -->
-                                <div class="flex items-center gap-2.5">
-                                    <x-university-logo class="w-12 h-12 print:w-11 print:h-11" />
-                                    <div class="text-right">
-                                        <div class="text-[10px] font-bold text-slate-700 leading-tight">الجمهورية اليمنية</div>
-                                        <div class="text-xs font-black text-primary leading-tight">جامعة إب</div>
-                                        <div class="text-[9.5px] font-bold text-slate-500 leading-tight">نيابة الشؤون الأكاديمية</div>
+                            <x-report-print-header title="احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب {{ $matrixData['colHeader'] }}">
+                                <x-slot:meta>
+                                    <p class="text-2xs font-mono text-slate-500 mt-0.5">رمز المصفوفة المرجعية: <strong class="text-primary font-bold">{{ strtoupper($matrixCode) }}</strong> | التاريخ: <strong>{{ date('Y/m/d') }}م</strong></p>
+                                </x-slot:meta>
+                                <x-slot:right>
+                                    <div class="flex items-center gap-2">
+                                        <span class="bg-white border-2 border-black px-3 py-0.5 text-xs font-black shadow-2xs print:px-2.5 print:py-0 print:text-compact">
+                                            مستمر
+                                        </span>
                                     </div>
-                                </div>
-
-                                <!-- الوسط: العنوان الرسمي للإحصائية -->
-                                <div class="text-center w-full md:w-auto md:flex-1 print:flex-1">
-                                    <h2 class="text-sm sm:text-base font-black text-slate-900 leading-tight print:text-sm">
-                                        احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب {{ $matrixData['colHeader'] }}
-                                    </h2>
-                                    <p class="text-[10px] font-mono text-slate-500 mt-0.5">رمز المصفوفة المرجعية: <strong class="text-primary font-bold">{{ strtoupper($matrixCode) }}</strong> | التاريخ: <strong>{{ date('Y/m/d') }}م</strong></p>
-                                </div>
-
-                                <!-- الجانب الأيسر: شارة التصفية الرسمية المطابقة للإكسل (مستمر) -->
-                                <div class="flex items-center gap-2">
-                                    <span class="bg-white border-2 border-black px-3 py-0.5 text-xs font-black shadow-2xs print:px-2.5 print:py-0 print:text-[11px]">
-                                        مستمر
-                                    </span>
-                                </div>
-                            </div>
+                                </x-slot:right>
+                            </x-report-print-header>
 
                             <!-- هيكلية الهاتف: ملخص الإجماليات + بطاقة لكل كلية بدون تمرير أفقي عريض -->
                             <div class="md:hidden print:hidden space-y-2.5 mb-3">
@@ -44,7 +30,7 @@
                                         <span>الإجمالي العام لكل التصنيفات</span>
                                         <span class="px-2 py-0.5 rounded bg-primary text-white font-mono">{{ $matrixData['grandTotal'] }}</span>
                                     </div>
-                                    <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                                    <div class="grid grid-cols-2 gap-1.5 text-compact">
                                         @foreach($matrixData['columns'] as $col)
                                             @php $cTotal = $matrixData['colTotals'][$col] ?? 0; @endphp
                                             <div class="bg-white/90 rounded px-2 py-1 flex items-center justify-between gap-1">
@@ -63,9 +49,9 @@
                                     <div class="border border-slate-200 rounded-lg bg-white p-2.5 shadow-2xs text-xs">
                                         <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 mb-2">
                                             <span class="font-extrabold text-slate-900">{{ $fName }}</span>
-                                            <span class="px-2 py-0.5 rounded bg-[#d9e1f2] text-slate-900 font-mono font-black text-[11px] shrink-0">الإجمالي: {{ $rTotal }}</span>
+                                            <span class="px-2 py-0.5 rounded bg-[#d9e1f2] text-slate-900 font-mono font-black text-compact shrink-0">الإجمالي: {{ $rTotal }}</span>
                                         </div>
-                                        <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                                        <div class="grid grid-cols-2 gap-1.5 text-compact">
                                             @foreach($matrixData['columns'] as $col)
                                                 @php $val = $matrixData['matrix'][$fName][$col] ?? 0; @endphp
                                                 <div class="rounded px-2 py-1 flex items-center justify-between gap-1 {{ $val > 0 ? 'bg-[#fce4d6]/60 text-slate-900' : 'bg-slate-50 text-slate-400' }}">
@@ -79,26 +65,26 @@
                             </div>
 
                             <!-- 1. جدول المصفوفة الشبكي المعتمد للديسكتوب والطباعة 1:1 -->
-                            <div class="hidden md:block print:block overflow-x-auto pb-1 print:pb-0 w-full">
+                            <div class="hidden md:block print:block overflow-x-auto no-scrollbar pb-1 print:pb-0 w-full">
                                 <table class="w-full text-right text-xs border-collapse border border-black shadow-2xs matrix-table">
                                     <thead>
                                         <tr>
                                             <!-- العمود الأول من اليمين: رأس مشترك للتصنيف والجهة -->
                                             <th class="p-1.5 border border-black bg-[#fce4d6] text-black font-black text-center min-w-[190px] print:min-w-0 print:py-1">
-                                                <div class="text-[10.5px] font-black print:text-[10px]">{{ $matrixData['colHeader'] }}</div>
+                                                <div class="text-2xs-plus font-black print:text-2xs">{{ $matrixData['colHeader'] }}</div>
                                                 <div class="border-t border-black my-0.5"></div>
-                                                <div class="text-[10.5px] font-black print:text-[10px]">{{ $matrixData['rowHeader'] }}</div>
+                                                <div class="text-2xs-plus font-black print:text-2xs">{{ $matrixData['rowHeader'] }}</div>
                                             </th>
 
                                             <!-- أعمدة التصنيفات باللون البيج الأصلي للإكسل #fce4d6 -->
                                             @foreach($matrixData['columns'] as $col)
-                                                <th class="p-1.5 border border-black bg-[#fce4d6] text-black font-black text-center text-xs print:text-[10px] print:py-1 min-w-[65px] print:min-w-0">
+                                                <th class="p-1.5 border border-black bg-[#fce4d6] text-black font-black text-center text-xs print:text-2xs print:py-1 min-w-[65px] print:min-w-0">
                                                     {{ $col }}
                                                 </th>
                                             @endforeach
 
                                             <!-- عمود الإجمالي على أقصى اليسار باللون الأزرق الفاتح #d9e1f2 -->
-                                            <th class="p-1.5 border border-black bg-[#d9e1f2] text-black font-black text-center text-xs print:text-[10px] print:py-1 min-w-[70px] print:min-w-0">
+                                            <th class="p-1.5 border border-black bg-[#d9e1f2] text-black font-black text-center text-xs print:text-2xs print:py-1 min-w-[70px] print:min-w-0">
                                                 الإجمالي
                                             </th>
                                         </tr>
@@ -111,20 +97,20 @@
                                             @endphp
                                             <tr class="hover:bg-amber-50/40">
                                                 <!-- اسم الكلية / المركز -->
-                                                <td class="p-1 px-2.5 border border-black font-bold text-black text-right text-xs print:text-[9.5px] print:py-0.5 bg-white">
+                                                <td class="p-1 px-2.5 border border-black font-bold text-black text-right text-xs print:text-micro-plus print:py-0.5 bg-white">
                                                     {{ $fName }}
                                                 </td>
 
                                                 <!-- خلايا البيانات المتوافقة مع الإكسل -->
                                                 @foreach($matrixData['columns'] as $col)
                                                     @php $val = $matrixData['matrix'][$fName][$col] ?? 0; @endphp
-                                                    <td class="p-1 border border-black text-center font-mono font-black text-xs print:text-[9.5px] print:py-0.5 bg-white text-black">
+                                                    <td class="p-1 border border-black text-center font-mono font-black text-xs print:text-micro-plus print:py-0.5 bg-white text-black">
                                                         {{ $val }}
                                                     </td>
                                                 @endforeach
 
                                                 <!-- إجمالي الصف باللون الأزرق الفاتح #d9e1f2 -->
-                                                <td class="p-1 border border-black text-center font-mono font-black text-xs print:text-[9.5px] print:py-0.5 bg-[#d9e1f2] text-black">
+                                                <td class="p-1 border border-black text-center font-mono font-black text-xs print:text-micro-plus print:py-0.5 bg-[#d9e1f2] text-black">
                                                     {{ $rTotal }}
                                                 </td>
                                             </tr>
@@ -132,16 +118,16 @@
 
                                         <!-- سطر الإجمالي العام في قاع الجدول باللون الأزرق الفاتح #d9e1f2 كاملاً -->
                                         <tr class="bg-[#d9e1f2] font-black text-black border-t-2 border-black">
-                                            <td class="p-1.5 px-2.5 border border-black text-center font-black text-xs print:text-[10px] print:py-1 bg-[#d9e1f2] text-black">
+                                            <td class="p-1.5 px-2.5 border border-black text-center font-black text-xs print:text-2xs print:py-1 bg-[#d9e1f2] text-black">
                                                 الإجمالي العام
                                             </td>
                                             @foreach($matrixData['columns'] as $col)
                                                 @php $cTotal = $matrixData['colTotals'][$col] ?? 0; @endphp
-                                                <td class="p-1.5 border border-black text-center font-mono font-black text-xs print:text-[10px] print:py-1 bg-[#d9e1f2] text-black">
+                                                <td class="p-1.5 border border-black text-center font-mono font-black text-xs print:text-2xs print:py-1 bg-[#d9e1f2] text-black">
                                                     {{ $cTotal }}
                                                 </td>
                                             @endforeach
-                                            <td class="p-1.5 border border-black text-center font-mono font-black text-sm print:text-[11px] bg-[#d9e1f2] text-black">
+                                            <td class="p-1.5 border border-black text-center font-mono font-black text-sm print:text-compact bg-[#d9e1f2] text-black">
                                                 {{ $matrixData['grandTotal'] }}
                                             </td>
                                         </tr>
@@ -150,7 +136,7 @@
                             </div>
 
                             <!-- تذييل التوقيعات لصفحة الجدول عند الطباعة -->
-                            <div class="mt-4 pt-2 border-t border-slate-400 grid grid-cols-3 gap-4 text-center text-[10px] font-bold select-none print:mt-3 print:pt-1.5">
+                            <div class="mt-4 pt-2 border-t border-slate-400 grid grid-cols-3 gap-4 text-center text-2xs font-bold select-none print:mt-3 print:pt-1.5">
                                 <div class="space-y-4 print:space-y-3">
                                     <p>إعداد / أخصائي الإحصاء</p>
                                     <p class="text-slate-400 font-mono">........................</p>
@@ -174,16 +160,16 @@
                                 <div class="flex items-center gap-2.5">
                                     <x-university-logo class="w-12 h-12 print:w-11 print:h-11" />
                                     <div class="text-right">
-                                        <div class="text-[10px] font-bold text-slate-700 leading-tight">الجمهورية اليمنية</div>
+                                        <div class="text-2xs font-bold text-slate-700 leading-tight">الجمهورية اليمنية</div>
                                         <div class="text-xs font-black text-primary leading-tight">جامعة إب</div>
-                                        <div class="text-[9.5px] font-bold text-slate-500 leading-tight">نيابة الشؤون الأكاديمية</div>
+                                        <div class="text-micro-plus font-bold text-slate-500 leading-tight">نيابة الشؤون الأكاديمية</div>
                                     </div>
                                 </div>
                                 <div class="text-center flex-1">
                                     <h2 class="text-sm font-black text-slate-900 leading-tight">
                                         المخطط البياني لإحصائية أعضاء هيئة التدريس بالكليات والمراكز بحسب {{ $matrixData['colHeader'] }}
                                     </h2>
-                                    <p class="text-[10px] font-mono text-slate-500 mt-0.5">رمز المصفوفة المرجعية: <strong class="text-primary font-bold">{{ strtoupper($matrixCode) }}</strong> | التاريخ: <strong>{{ date('Y/m/d') }}م</strong></p>
+                                    <p class="text-2xs font-mono text-slate-500 mt-0.5">رمز المصفوفة المرجعية: <strong class="text-primary font-bold">{{ strtoupper($matrixCode) }}</strong> | التاريخ: <strong>{{ date('Y/m/d') }}م</strong></p>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <span class="bg-white border-2 border-black px-3 py-0.5 text-xs font-black">مستمر</span>
@@ -200,7 +186,7 @@
                             </div>
 
                             <!-- تذييل التوقيعات لصفحة الرسم البياني عند الطباعة -->
-                            <div class="mt-4 pt-2 border-t border-slate-400 grid grid-cols-3 gap-4 text-center text-[10px] font-bold select-none print:mt-3 print:pt-1.5">
+                            <div class="mt-4 pt-2 border-t border-slate-400 grid grid-cols-3 gap-4 text-center text-2xs font-bold select-none print:mt-3 print:pt-1.5">
                                 <div class="space-y-4 print:space-y-3">
                                     <p>إعداد / أخصائي الإحصاء</p>
                                     <p class="text-slate-400 font-mono">........................</p>
@@ -225,118 +211,13 @@
 @if($reportType === 'matrices')
     <script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
     <script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
-    <script nonce="{{ $cspNonce ?? '' }}">
-        (function() {
-            let initAttempts = 0;
-
-            function initMatricesCharts() {
-                if (typeof Chart === 'undefined') {
-                    if (initAttempts < 50) {
-                        initAttempts++;
-                        setTimeout(initMatricesCharts, 50);
-                    }
-                    return;
-                }
-
-                // تسجيل إضافة كتابة الأرقام أعلى الأعمدة كما في إكسل (DataLabels)
-                if (typeof ChartDataLabels !== 'undefined' && !window.__uasChartDataLabelsRegistered) {
-                    try {
-                        Chart.register(ChartDataLabels);
-                        window.__uasChartDataLabelsRegistered = true;
-                    } catch(e) {}
-                }
-
-                function safeCreateChart(canvasId, config) {
-                    const canvas = document.getElementById(canvasId);
-                    if (!canvas) return null;
-                    try {
-                        const existing = Chart.getChart(canvas);
-                        if (existing) {
-                            existing.destroy();
-                        }
-                    } catch (e) {
-                        console.warn('Destroy error on ' + canvasId, e);
-                    }
-                    try {
-                        return new Chart(canvas, config);
-                    } catch (e) {
-                        console.error('Create error on ' + canvasId, e);
-                        return null;
-                    }
-                }
-
-                @if($matrixCode === 'star1')
-                    @include('reports.partials._star1_scripts')
-                @else
-                    // رسم المخطط الشريطي لمصفوفات الكليات (eh1 إلى eh8)
-                    window.matrixChartInstance = safeCreateChart('chart-matrix-clustered', {
-                        type: 'bar',
-                        data: {
-                            labels: @json($matrixData['chartLabels'] ?? []),
-                            datasets: @json($matrixData['chartDatasets'] ?? [])
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: {
-                                    position: 'left',
-                                    labels: {
-                                        boxWidth: 12,
-                                        font: { size: 10, weight: 'bold' },
-                                        padding: 8
-                                    }
-                                },
-                                datalabels: {
-                                    anchor: 'end',
-                                    align: 'top',
-                                    offset: 1,
-                                    font: { weight: 'bold', size: 9 },
-                                    color: '#000000',
-                                    formatter: function(val) {
-                                        return val > 0 ? val : '';
-                                    }
-                                }
-                            },
-                            scales: {
-                                y: {
-                                    beginAtZero: true,
-                                    ticks: {
-                                        stepSize: 1,
-                                        font: { size: 10, weight: 'bold' }
-                                    },
-                                    grid: { color: '#e2e8f0' }
-                                },
-                                x: {
-                                    ticks: {
-                                        font: { size: 9, weight: 'bold' },
-                                        maxRotation: 45,
-                                        minRotation: 20
-                                    },
-                                    grid: { display: false }
-                                }
-                            }
-                        }
-                    });
-                @endif
-            }
-
-            window.__uasInitMatricesCharts = initMatricesCharts;
-
-            if (!window.__uasMatricesBound) {
-                window.__uasMatricesBound = true;
-                document.addEventListener('uas:page-load', function () {
-                    if (typeof window.__uasInitMatricesCharts === 'function') {
-                        window.__uasInitMatricesCharts();
-                    }
-                });
-            }
-
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', initMatricesCharts, { once: true });
-            } else {
-                initMatricesCharts();
-            }
-        })();
-    </script>
+    @php
+        $matricesChartConfig = [
+            'matrixCode' => $matrixCode,
+            'matrices' => $matrixData['matrices'] ?? [],
+            'chartLabels' => $matrixData['chartLabels'] ?? [],
+            'chartDatasets' => $matrixData['chartDatasets'] ?? [],
+        ];
+    @endphp
+    <script type="application/json" id="matrices-chart-config">@json($matricesChartConfig)</script>
 @endif

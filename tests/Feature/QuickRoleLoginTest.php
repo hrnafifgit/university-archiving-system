@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AppUser;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
@@ -39,15 +38,15 @@ class QuickRoleLoginTest extends TestCase
         $this->assertSame($facUser->user_id, session('logged_user_id'));
         $this->assertSame('FACULTY_ADMIN', session('logged_role_code'));
 
-        // تسجيل الخروج ثم تجربة الدخول بدور مدخل بيانات الكلية
+        // الدور المحذوف لا ينشئ حساب تجربة ولا يسمح بتسجيل الدخول به
         $this->post(route('logout'))->assertRedirect(route('login'));
 
         $this->post(route('login.quick_role'), [
             'target' => 'role:COLLEGE_DATA_ENTRY',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect()->assertSessionHas('error');
 
-        $this->assertSame('COLLEGE_DATA_ENTRY', session('logged_role_code'));
-        $this->assertNotNull(AppUser::find(session('logged_user_id')));
+        $this->assertNull(session('logged_role_code'));
+        $this->assertDatabaseMissing('app_roles', ['role_code' => 'COLLEGE_DATA_ENTRY']);
 
         // 2. حتى عند تفعيل الدخول السريع في التطوير يُمنع انتحال دور SUPER_ADMIN
         $this->post(route('logout'))->assertRedirect(route('login'));

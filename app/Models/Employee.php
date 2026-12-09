@@ -52,6 +52,8 @@ class Employee extends Model
     ];
 
     protected $hidden = [
+        'national_id',
+        'phone_number',
         'national_id_hash',
         'phone_number_hash',
     ];
@@ -212,7 +214,7 @@ class Employee extends Model
             'employee_decision_members',
             'employee_id',
             'decision_id'
-        );
+        )->withPivot('is_primary');
     }
 
     /**
@@ -284,25 +286,61 @@ class Employee extends Model
     }
 
     /**
-     * حساب نوع الكادر ديناميكياً مع دعم الجمع بين التصنيفات
+     * حساب نوع الكادر الحصري (أكاديمي / إداري / متعاقد أكاديمي / متعاقد إداري).
      */
     public function getStaffTypeLabelAttribute(): string
     {
         $hasAcademic = $this->relationLoaded('academicStaff') ? (bool) $this->academicStaff : $this->academicStaff()->exists();
         $hasAdmin = $this->relationLoaded('administrativeStaff') ? (bool) $this->administrativeStaff : $this->administrativeStaff()->exists();
-        $hasHourly = $this->relationLoaded('hourlyContractor') ? (bool) $this->hourlyContractor : $this->hourlyContractor()->exists();
+        $hourly = $this->relationLoaded('hourlyContractor') ? $this->hourlyContractor : $this->hourlyContractor()->first();
 
-        if ($hasAcademic && $hasAdmin) {
-            return 'أكاديمي وإداري';
-        } elseif ($hasAcademic) {
+        if ($hasAcademic) {
             return 'أكاديمي';
-        } elseif ($hasAdmin) {
+        }
+        if ($hasAdmin) {
             return 'إداري';
-        } elseif ($hasHourly) {
-            return 'متعاقد بالساعة';
+        }
+        if ($hourly) {
+            return $hourly->classification_label;
         }
 
         return 'غير محدد';
+    }
+
+    /**
+     * التصنيف النوعي الموحد للكادر (academic | administrative).
+     */
+    public function primaryCategory(): ?string
+    {
+        if ($this->isAcademic()) {
+            return 'academic';
+        }
+        if ($this->isAdministrative()) {
+            return 'administrative';
+        }
+        if ($this->isHourly()) {
+            $hourly = $this->relationLoaded('hourlyContractor') ? $this->hourlyContractor : $this->hourlyContractor()->first();
+
+            return StaffConstants::normalizeHourlyClassification($hourly?->job_classification);
+        }
+
+        return null;
+    }
+
+    public function hasDualNote(): bool
+    {
+        return str_contains((string) $this->notes, 'مزدوج');
+    }
+
+    public static function appendDualNoteText(?string $notes): string
+    {
+        $trimmed = trim((string) $notes);
+        $tag = '[مزدوج: يمارس مهاماً أكاديمية وإدارية]';
+        if (str_contains($trimmed, 'مزدوج')) {
+            return $trimmed;
+        }
+
+        return $trimmed !== '' ? $trimmed."\n".$tag : $tag;
     }
 
     public function getGenderLabelAttribute(): string
@@ -337,13 +375,8 @@ class Employee extends Model
 
         if (! $user->isSuperAdmin()) {
             $staffTypes = $user->effectiveStaffTypes();
-            $legacyDomain = $user->data_domain ?? 'all';
 
-            if ($legacyDomain === 'dispatched') {
-                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('qualifications', fn (Builder $q) => $q->whereNotNull('dispatch_decision_id'));
-            } elseif ($legacyDomain === 'contractor' && empty($user->allowed_staff_types)) {
-                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('hourlyContractor');
-            } elseif (! in_array('all', $staffTypes, true)) {
+            if (! in_array('all', $staffTypes, true)) {
                 $applyDomainFilter = fn (Builder $domQ) => $this->applyCategoryFilterToEloquent($domQ, $staffTypes);
             } else {
                 $applyDomainFilter = null;
@@ -361,7 +394,7 @@ class Employee extends Model
             }
         }
 
-        if ($user->isSuperAdmin() || $user->isUniversityAdmin() || $user->scope_level === 'university') {
+        if ($user->isSuperAdmin() || $user->isUniversityScoped() || $user->isUniversityAdmin() || $user->scope_level === 'university') {
             return $query;
         }
 
@@ -395,6 +428,35 @@ class Employee extends Model
         return $this->applyCategoryFilterToEloquent($query, $staffTypes);
     }
 
+    /**
+     * تصفية موحدة لتصنيف الكادر (أكاديمي، إداري، دائم، متعاقد، مزدوج) عبر كامل النظام.
+     */
+    public function scopeOfStaffTypeFilter(Builder $query, ?string $type): Builder
+    {
+        $type = trim((string) $type);
+        if ($type === '' || $type === 'all') {
+            return $query;
+        }
+
+        return match ($type) {
+            'academic' => $query->where(function (Builder $q): void {
+                $q->whereHas('academicStaff')
+                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw(StaffConstants::hourlyAcademicSqlCondition('hourly_contractors')));
+            }),
+            'administrative' => $query->where(function (Builder $q): void {
+                $q->whereHas('administrativeStaff')
+                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw('NOT ('.StaffConstants::hourlyAcademicSqlCondition('hourly_contractors').')'));
+            }),
+            'academic_permanent' => $query->whereHas('academicStaff'),
+            'administrative_permanent' => $query->whereHas('administrativeStaff'),
+            'hourly_academic' => $query->whereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw(StaffConstants::hourlyAcademicSqlCondition('hourly_contractors'))),
+            'hourly_administrative' => $query->whereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw('NOT ('.StaffConstants::hourlyAcademicSqlCondition('hourly_contractors').')')),
+            'dual' => $query->where(fn (Builder $q) => $q->where('notes', 'like', '%مزدوج%')->orWhere(fn (Builder $s) => $s->whereHas('academicStaff')->whereHas('administrativeStaff'))),
+            'hourly', 'contractor' => $query->whereHas('hourlyContractor'),
+            default => $query,
+        };
+    }
+
     private function applyCategoryFilterToEloquent(Builder $query, array $staffTypes): Builder
     {
         $normalized = StaffConstants::normalizeStaffTypes($staffTypes);
@@ -406,30 +468,14 @@ class Employee extends Model
         }
 
         return $query->where(function (Builder $catQ) use ($normalized) {
-            $retiredClause = function (Builder $rq): void {
-                $rq->whereHas('employmentRecords.employmentStatus', fn (Builder $es) => $es->where('status_code', 'RETIRED'))
-                    ->orWhereHas('payrollRecords.payrollStatus', fn (Builder $ps) => $ps->where('status_code', 'RETIREMENT_TERM'));
-            };
-
-            if (in_array('retired', $normalized, true)) {
-                $catQ->orWhere($retiredClause);
-            }
-
             if (in_array('academic', $normalized, true)) {
-                $catQ->orWhere(function (Builder $aq) use ($retiredClause) {
-                    $aq->whereNot($retiredClause)
-                        ->whereHas('academicStaff');
-                });
+                $catQ->orWhereHas('academicStaff')
+                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->where('job_classification', 'academic'));
             }
 
             if (in_array('administrative', $normalized, true)) {
-                $catQ->orWhere(function (Builder $adq) use ($retiredClause) {
-                    $adq->whereNot($retiredClause)
-                        ->where(function (Builder $sub) {
-                            $sub->whereHas('administrativeStaff')
-                                ->orWhereHas('hourlyContractor');
-                        });
-                });
+                $catQ->orWhereHas('administrativeStaff')
+                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->where('job_classification', 'administrative'));
             }
         });
     }
@@ -478,6 +524,10 @@ class Employee extends Model
      */
     public function hasDualRoleConflict(): bool
     {
+        if ($this->hasDualNote()) {
+            return true;
+        }
+
         if (! $this->isAdministrative()) {
             return false;
         }
@@ -500,8 +550,8 @@ class Employee extends Model
             return null;
         }
 
-        if ($this->isAcademic()) {
-            return 'تنبيه تضارب مسار: مسجل كإداري وأكاديمي معاً (مزدوج الصفة) — يرجى مراجعة الوضع المالي والإداري.';
+        if ($this->hasDualNote() || $this->isAcademic()) {
+            return 'تنبيه تضارب مسار: مسجل بصفة مزدوجة (أكاديمي وإداري) — يرجى مراجعة الوضع المالي والإداري.';
         }
 
         return 'تنبيه تضارب مسار: مسجل في الكادر الإداري ويحمل مؤهل دكتوراه — يُرجى التحقق من تعيينه/انتقاله إلى الكادر الأكاديمي.';
@@ -517,15 +567,26 @@ class Employee extends Model
             return $query;
         }
 
-        return $query->where(function (Builder $sub) use ($raw, $includePhone) {
-            ArabicSearchService::whereNormalizedMatch($sub, 'employees.full_name_ar', $raw, true, 'where');
+        $cleanRaw = ArabicSearchService::stripPersonTitle($raw);
+        $cleanRaw = $cleanRaw !== '' ? $cleanRaw : $raw;
+
+        return $query->where(function (Builder $sub) use ($raw, $cleanRaw, $includePhone) {
+            $sub->where(function (Builder $nameMatch) use ($cleanRaw) {
+                ArabicSearchService::whereNormalizedMatch(
+                    $nameMatch,
+                    'employees.full_name_ar',
+                    $cleanRaw,
+                    true,
+                    'where'
+                );
+            });
             ArabicSearchService::whereIdentifierMatch($sub, 'employees.employee_number', $raw, 'or');
 
-            $blindHash = EncryptionAtRestService::blindIndex($raw, 'pii');
-            if ($blindHash) {
-                $sub->orWhere('employees.national_id_hash', $blindHash);
+            $blindHashes = EncryptionAtRestService::blindIndexCandidates($raw, 'pii');
+            if (! empty($blindHashes)) {
+                $sub->orWhereIn('employees.national_id_hash', $blindHashes);
                 if ($includePhone) {
-                    $sub->orWhere('employees.phone_number_hash', $blindHash);
+                    $sub->orWhereIn('employees.phone_number_hash', $blindHashes);
                 }
             }
         });
@@ -540,7 +601,9 @@ class Employee extends Model
             ?? $this->latestEmployment()->with('employmentStatus')->first();
 
         if ($curr && $curr->employmentStatus) {
-            $active = (bool) $curr->employmentStatus->is_active_status && $curr->end_date === null;
+            $active = (bool) $curr->employmentStatus->is_active_status
+                && $curr->end_date === null
+                && ! in_array($this->approval_status, ['pending', 'rejected'], true);
             if ($this->is_active_record !== $active) {
                 $this->update(['is_active_record' => $active]);
             }

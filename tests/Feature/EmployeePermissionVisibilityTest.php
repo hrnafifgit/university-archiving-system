@@ -67,7 +67,7 @@ class EmployeePermissionVisibilityTest extends TestCase
         $dashboard->assertDontSee('href="'.route('users.index').'"', false);
         $dashboard->assertDontSee('href="'.route('maintenance.backups.index').'"', false);
 
-        $this->get(route('employees.index'))
+        $this->get(route('employees.index', ['search' => $empOther->full_name_ar]))
             ->assertStatus(200)
             ->assertSee($empOther->full_name_ar);
 
@@ -110,7 +110,7 @@ class EmployeePermissionVisibilityTest extends TestCase
         $this->assertContains('dashboard.view', $empUser->directPermissionCodes());
         $this->assertContains('decisions.view', $empUser->directPermissionCodes());
         $this->assertContains('reports.view', $empUser->directPermissionCodes());
-        $this->assertContains('master_data.view', $empUser->directPermissionCodes());
+        $this->assertNotContains('master_data.view', $empUser->directPermissionCodes());
 
         $this->actingAsAppUser($empUser);
 
@@ -123,13 +123,13 @@ class EmployeePermissionVisibilityTest extends TestCase
         $dashboard->assertSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
         $dashboard->assertSee('href="'.route('archive.index').'"', false);
         $dashboard->assertSee('href="'.route('change_requests.index').'"', false);
-        $dashboard->assertSee('href="'.route('master_data.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('master_data.index').'"', false);
 
         $this->get(route('employees.index'))->assertStatus(200);
         $this->get(route('decisions.index'))->assertStatus(200);
         $this->get(route('reports.index', ['type' => 'individual']))->assertStatus(200);
         $this->get(route('archive.index'))->assertStatus(200);
-        $this->get(route('master_data.index'))->assertStatus(200);
+        $this->get(route('master_data.index'))->assertRedirect(route('dashboard'));
     }
 
     public function test_permissions_matrix_renders_dashboard_screen_for_employee_self_role_and_user_modes(): void

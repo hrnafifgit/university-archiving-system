@@ -20,6 +20,19 @@ class CareerProgressionGuardrailsTest extends TestCase
         $org = $this->createOrgHierarchy();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
         $emp->academicStaff->rankHistories()->delete();
+        $emp->qualifications()->delete();
+
+        $bachelor = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
+        $master = QualificationLevel::where('level_code', 'MASTER')->firstOrFail();
+        $doctorate = QualificationLevel::where('level_code', 'DOCTORATE')->firstOrFail();
+
+        EmployeeQualification::create([
+            'employee_id' => $emp->employee_id,
+            'qualification_level_id' => $bachelor->qualification_level_id,
+            'degree_title' => 'بكالوريوس',
+            'graduation_date' => '2016-06-01',
+            'is_highest_qualification' => true,
+        ]);
 
         $teachingAsst = AcademicRank::where('rank_code', 'TEACHING_ASST')->firstOrFail();
         $lecturer = AcademicRank::where('rank_code', 'LECTURER')->firstOrFail();
@@ -61,7 +74,15 @@ class CareerProgressionGuardrailsTest extends TestCase
             'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
 
-        // 5. Sequential progression: TEACHING_ASST -> LECTURER -> ASST_PROF -> ASSOC_PROF -> PROF
+        // 5. Sequential progression: TEACHING_ASST -> LECTURER (with Master) -> ASST_PROF (with Doctorate) -> ASSOC_PROF -> PROF
+        EmployeeQualification::create([
+            'employee_id' => $emp->employee_id,
+            'qualification_level_id' => $master->qualification_level_id,
+            'degree_title' => 'ماجستير',
+            'graduation_date' => '2020-06-01',
+            'is_highest_qualification' => true,
+        ]);
+
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $lecturer->academic_rank_id,
             'start_date' => '2021-01-01',
@@ -74,6 +95,14 @@ class CareerProgressionGuardrailsTest extends TestCase
             'start_date' => '2022-01-01',
             'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
+
+        EmployeeQualification::create([
+            'employee_id' => $emp->employee_id,
+            'qualification_level_id' => $doctorate->qualification_level_id,
+            'degree_title' => 'دكتوراه',
+            'graduation_date' => '2022-05-01',
+            'is_highest_qualification' => true,
+        ]);
 
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $asstProf->academic_rank_id,
@@ -154,7 +183,16 @@ class CareerProgressionGuardrailsTest extends TestCase
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
 
         $phd = QualificationLevel::where('level_code', 'DOCTORATE')->firstOrFail();
+        $master = QualificationLevel::where('level_code', 'MASTER')->firstOrFail();
         $bachelor = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
+
+        // Grant BACHELOR first (prerequisite)
+        $this->post(route('employees.qualifications.store', $emp->employee_id), [
+            'qualification_level_id' => $bachelor->qualification_level_id,
+            'degree_title' => 'بكالوريوس علوم الحاسوب',
+            'graduation_date' => '2014-06-01',
+            'is_highest' => 1,
+        ])->assertRedirect();
 
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $phd->qualification_level_id,
@@ -164,23 +202,23 @@ class CareerProgressionGuardrailsTest extends TestCase
             'is_highest' => 1,
         ])->assertRedirect();
 
-        // Cannot mark BACHELOR as highest when DOCTORATE already exists
+        // Cannot mark MASTER as highest when DOCTORATE already exists
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
-            'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس علوم الحاسوب',
-            'graduation_date' => '2014-06-01',
+            'qualification_level_id' => $master->qualification_level_id,
+            'degree_title' => 'ماجستير علوم الحاسوب',
+            'graduation_date' => '2017-06-01',
             'is_highest' => 1,
         ])->assertSessionHasErrors('qualification_level_id');
 
-        // Adding BACHELOR with is_highest=0 succeeds
+        // Adding MASTER with is_highest=0 succeeds
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
-            'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس علوم الحاسوب',
-            'graduation_date' => '2014-06-01',
+            'qualification_level_id' => $master->qualification_level_id,
+            'degree_title' => 'ماجستير علوم الحاسوب',
+            'graduation_date' => '2017-06-01',
             'is_highest' => 0,
         ])->assertRedirect();
 
-        // Deleting DOCTORATE auto-promotes BACHELOR to highest
+        // Deleting DOCTORATE auto-promotes MASTER to highest
         $phdRow = EmployeeQualification::where('employee_id', $emp->employee_id)
             ->where('qualification_level_id', $phd->qualification_level_id)
             ->firstOrFail();
@@ -188,11 +226,11 @@ class CareerProgressionGuardrailsTest extends TestCase
         $this->delete(route('employees.qualifications.destroy', [$emp->employee_id, $phdRow->qualification_id]))
             ->assertRedirect();
 
-        $bachelorRow = EmployeeQualification::where('employee_id', $emp->employee_id)
-            ->where('qualification_level_id', $bachelor->qualification_level_id)
+        $masterRow = EmployeeQualification::where('employee_id', $emp->employee_id)
+            ->where('qualification_level_id', $master->qualification_level_id)
             ->firstOrFail();
 
-        $this->assertTrue((bool) $bachelorRow->is_highest_qualification);
+        $this->assertTrue((bool) $masterRow->is_highest_qualification);
     }
 
     public function test_admin_grade_blocks_demotion(): void

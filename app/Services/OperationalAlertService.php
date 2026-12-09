@@ -32,10 +32,76 @@ class OperationalAlertService
             $today = now()->startOfDay();
             $threshold = now()->addDays(30)->endOfDay();
 
-            // 1. عقود المتعاقدين المنتهية أو القريبة من الانتهاء خلال 30 يوماً (من مصدر الحقيقة contractor_contracts)
+            // 1. طلبات التعديل والاعتماد المفتوحة أولاً لأنها مهام تنفيذية مباشرة بانتظار صاحب الدور الحالي
+            $approverCandidates = WorkflowService::activeApproverCandidates();
+            $pendingRequests = ChangeRequest::with([
+                'employee.currentUnitAssignment.organizationalUnit',
+                'employee.latestUnitAssignment.organizationalUnit',
+                'employee.unitAssignments',
+                'employee.academicStaff',
+                'employee.administrativeStaff',
+                'employee.hourlyContractor',
+                'employee.employmentRecords.employmentStatus',
+                'employee.payrollRecords.payrollStatus',
+                'employee.qualifications:qualification_id,employee_id,dispatch_decision_id',
+                'requestedBy.employee',
+                'requestedBy.roles.permissions',
+                'requestedBy.directPermissions',
+                'requestedBy.scopeUnit',
+                'approvals',
+            ])
+                ->whereIn('status', ['pending', 'in_review'])
+                ->orderByDesc('submitted_at')
+                ->limit(60)
+                ->get();
+
+            $overdueCutoff = now()->subHours(48);
+            foreach ($pendingRequests as $cr) {
+                $emp = $cr->employee;
+                if (! $emp) {
+                    continue;
+                }
+
+                $unit = $emp->current_unit;
+                $unitIds = array_values(array_filter([
+                    $unit?->organizational_unit_id,
+                    $unit?->parent_unit_id,
+                ]));
+                $isOverdue = $cr->submitted_at && $cr->submitted_at->lt($overdueCutoff);
+                $currentStage = WorkflowService::currentStage($cr, $approverCandidates);
+                $stageLabel = $currentStage ? WorkflowService::levelLabel($currentStage, $cr->competent_authority) : 'مكتمل';
+                $senderName = $cr->requestedBy?->display_name ?? $cr->requestedBy?->username ?? 'غير محدد';
+                $senderUnit = $cr->requestedBy?->scopeUnit?->unit_name_ar ?? $unit?->unit_name_ar;
+                $senderSummary = $senderUnit ? "{$senderName} ({$senderUnit})" : $senderName;
+
+                $items[] = [
+                    'alert_key' => 'change_req_'.$cr->request_id.'_'.($currentStage ?? 'done'),
+                    'category' => 'change_request',
+                    'severity' => $isOverdue ? 'warning' : 'info',
+                    'title' => $isOverdue
+                        ? "طلب متأخر بانتظار {$stageLabel} (#{$cr->reference_code})"
+                        : "طلب بانتظار {$stageLabel} (#{$cr->reference_code})",
+                    'summary' => "{$emp->full_name_ar} — {$cr->category_label} • المرسل: {$senderSummary}",
+                    'url' => route('change_requests.index', ['queue' => 'my_turn'], false),
+                    'employee_id' => $emp->employee_id,
+                    'unit_ids' => $unitIds,
+                    'current_stage' => $currentStage,
+                    'competent_authority' => $cr->competent_authority,
+                    'requested_by_user_id' => $cr->requested_by_user_id,
+                    'required_any_permission' => ['change_requests.approve'],
+                    'allow_employee_self' => false,
+                ];
+            }
+
+            // 2. عقود المتعاقدين المنتهية أو القريبة من الانتهاء خلال 30 يوماً (من مصدر الحقيقة contractor_contracts)
             $expiringContracts = ContractorContract::with([
                 'employee.currentUnitAssignment.organizationalUnit',
                 'employee.latestUnitAssignment.organizationalUnit',
+                'employee.academicStaff',
+                'employee.administrativeStaff',
+                'employee.hourlyContractor',
+                'employee.employmentRecords.employmentStatus',
+                'employee.payrollRecords.payrollStatus',
             ])
                 ->whereNotNull('contract_end_date')
                 ->whereDate('contract_end_date', '<=', $threshold->toDateString())
@@ -60,7 +126,9 @@ class OperationalAlertService
                                 });
                         });
                 })
-                ->orderBy('contract_end_date')
+                ->orderByRaw('CASE WHEN contract_end_date >= ? THEN 0 ELSE 1 END ASC', [$today->toDateString()])
+                ->orderByRaw('CASE WHEN contract_end_date >= ? THEN contract_end_date END ASC', [$today->toDateString()])
+                ->orderByDesc('contract_end_date')
                 ->limit(40)
                 ->get();
 
@@ -101,24 +169,26 @@ class OperationalAlertService
             // 1ب. القرارات الإدارية السارية المنتهية أو القريبة من الانتهاء (إيفاد / تفرغ / إجازة)
             $expiringDecisions = EmployeeDecision::with([
                 'type',
-                'employee.currentUnitAssignment.organizationalUnit',
-                'employee.latestUnitAssignment.organizationalUnit',
                 'employees.currentUnitAssignment.organizationalUnit',
                 'employees.latestUnitAssignment.organizationalUnit',
+                'employees.academicStaff',
+                'employees.administrativeStaff',
+                'employees.hourlyContractor',
+                'employees.employmentRecords.employmentStatus',
+                'employees.payrollRecords.payrollStatus',
             ])
                 ->where('is_valid', true)
                 ->whereNotNull('effective_end_date')
                 ->whereDate('effective_end_date', '<=', $threshold->toDateString())
-                ->where(function ($q) {
-                    $q->whereHas('employee', fn ($eq) => $eq->where('is_active_record', true))
-                        ->orWhereHas('employees', fn ($eq) => $eq->where('is_active_record', true));
-                })
-                ->orderBy('effective_end_date')
+                ->whereHas('employees', fn ($eq) => $eq->where('is_active_record', true))
+                ->orderByRaw('CASE WHEN effective_end_date >= ? THEN 0 ELSE 1 END ASC', [$today->toDateString()])
+                ->orderByRaw('CASE WHEN effective_end_date >= ? THEN effective_end_date END ASC', [$today->toDateString()])
+                ->orderByDesc('effective_end_date')
                 ->limit(40)
                 ->get();
 
             foreach ($expiringDecisions as $dec) {
-                $emp = $dec->employee ?? $dec->employees->first();
+                $emp = $dec->employees->firstWhere('pivot.is_primary', true) ?? $dec->employees->first();
                 if (! $emp || ! $dec->effective_end_date) {
                     continue;
                 }
@@ -150,60 +220,6 @@ class OperationalAlertService
                     'eligible_domains' => $this->eligibleDomainsForEmployee($emp),
                     'required_any_permission' => ['decisions.view', 'decisions.update', 'employees.update'],
                     'allow_employee_self' => true,
-                ];
-            }
-
-            // 2. طلبات التعديل والاعتماد المفتوحة (تُوجّه حصراً لصاحب الدور الحالي في التسلسل)
-            $approverCandidates = WorkflowService::activeApproverCandidates();
-            $pendingRequests = ChangeRequest::with([
-                'employee.currentUnitAssignment.organizationalUnit',
-                'employee.latestUnitAssignment.organizationalUnit',
-                'employee.unitAssignments',
-                'requestedBy.employee',
-                'requestedBy.roles.permissions',
-                'requestedBy.scopeUnit',
-                'approvals',
-            ])
-                ->whereIn('status', ['pending', 'in_review'])
-                ->orderBy('submitted_at')
-                ->limit(60)
-                ->get();
-
-            $overdueCutoff = now()->subHours(48);
-            foreach ($pendingRequests as $cr) {
-                $emp = $cr->employee;
-                if (! $emp) {
-                    continue;
-                }
-
-                $unit = $emp->current_unit;
-                $unitIds = array_values(array_filter([
-                    $unit?->organizational_unit_id,
-                    $unit?->parent_unit_id,
-                ]));
-                $isOverdue = $cr->submitted_at && $cr->submitted_at->lt($overdueCutoff);
-                $currentStage = WorkflowService::currentStage($cr, $approverCandidates);
-                $stageLabel = $currentStage ? WorkflowService::levelLabel($currentStage, $cr->competent_authority) : 'مكتمل';
-                $senderName = $cr->requestedBy?->display_name ?? $cr->requestedBy?->username ?? 'غير محدد';
-                $senderUnit = $cr->requestedBy?->scopeUnit?->unit_name_ar ?? $unit?->unit_name_ar;
-                $senderSummary = $senderUnit ? "{$senderName} ({$senderUnit})" : $senderName;
-
-                $items[] = [
-                    'alert_key' => 'change_req_'.$cr->request_id.'_'.($currentStage ?? 'done'),
-                    'category' => 'change_request',
-                    'severity' => $isOverdue ? 'warning' : 'info',
-                    'title' => $isOverdue
-                        ? "طلب متأخر بانتظار {$stageLabel} (#{$cr->reference_code})"
-                        : "طلب بانتظار {$stageLabel} (#{$cr->reference_code})",
-                    'summary' => "{$emp->full_name_ar} — {$cr->category_label} • المرسل: {$senderSummary}",
-                    'url' => route('change_requests.index', ['queue' => 'my_turn'], false),
-                    'employee_id' => $emp->employee_id,
-                    'unit_ids' => $unitIds,
-                    'current_stage' => $currentStage,
-                    'competent_authority' => $cr->competent_authority,
-                    'requested_by_user_id' => $cr->requested_by_user_id,
-                    'required_any_permission' => ['change_requests.approve'],
-                    'allow_employee_self' => false,
                 ];
             }
 
@@ -273,7 +289,7 @@ class OperationalAlertService
      *
      * @return array{alerts: array<int, array<string, mixed>>, unread_count: int, dismissed_count: int, scanned_at: string}
      */
-    public function alertsForUser(?AppUser $user): array
+    public function alertsForUser(?AppUser $user, int $limit = 20): array
     {
         if (! $user) {
             return [
@@ -308,7 +324,7 @@ class OperationalAlertService
         }
 
         return [
-            'alerts' => array_slice($visible, 0, 20),
+            'alerts' => array_slice($visible, 0, max(1, $limit)),
             'unread_count' => count($visible),
             'dismissed_count' => $hiddenDismissedCount,
             'scanned_at' => $snapshot['scanned_at'],
@@ -318,14 +334,22 @@ class OperationalAlertService
     public function dismissForUser(AppUser $user, string $alertKey): void
     {
         $dismissed = $this->getDismissedKeys($user->user_id);
+        $current = $this->alertsForUser($user);
 
         if ($alertKey === '__all__') {
-            $current = $this->alertsForUser($user);
             foreach ($current['alerts'] as $item) {
                 $dismissed[$item['alert_key']] = now()->toIso8601String();
             }
         } else {
+            $validKeys = array_column($current['alerts'], 'alert_key');
+            if (! in_array($alertKey, $validKeys, true)) {
+                return;
+            }
             $dismissed[$alertKey] = now()->toIso8601String();
+        }
+
+        if (count($dismissed) > 500) {
+            $dismissed = array_slice($dismissed, -500, 500, true);
         }
 
         $this->saveDismissedKeys($user->user_id, $dismissed);
@@ -429,6 +453,9 @@ class OperationalAlertService
 
         $authority = $item['competent_authority'] ?? null;
         if (! $user->isSuperAdmin() && $authority) {
+            if ($authority === 'system_admin') {
+                return false;
+            }
             if ($user->hasRole('HR_MANAGER') && $authority !== 'hr') {
                 return false;
             }
@@ -436,6 +463,16 @@ class OperationalAlertService
                 return false;
             }
             if ($user->hasRole('LEGAL_AFFAIRS') && $authority !== 'legal_affairs') {
+                return false;
+            }
+        }
+
+        if (! $user->hasUnrestrictedDomain() && ! empty($item['eligible_domains'])) {
+            $allowedDomains = $user->effectiveStaffTypes();
+            if (! empty($user->data_domain) && in_array($user->data_domain, ['contractor', 'academic_and_contractor', 'dispatched'], true) && empty($user->allowed_staff_types)) {
+                $allowedDomains = [$user->data_domain];
+            }
+            if (count(array_intersect($allowedDomains, $item['eligible_domains'])) === 0) {
                 return false;
             }
         }
@@ -455,20 +492,19 @@ class OperationalAlertService
     private function eligibleDomainsForEmployee(Employee $emp): array
     {
         $domains = ['all', 'legal'];
-        if ($emp->isRetired()) {
-            $domains[] = 'retired';
-        }
-        if ($emp->isAcademic()) {
+        $primary = $emp->primaryCategory();
+
+        if ($primary === 'academic') {
             $domains[] = 'academic';
-            $domains[] = 'academic_and_contractor';
-        }
-        if ($emp->isAdministrative()) {
+            if ($emp->isHourly()) {
+                $domains[] = 'contractor';
+                $domains[] = 'academic_and_contractor';
+            }
+        } else {
             $domains[] = 'administrative';
-        }
-        if ($emp->isHourly()) {
-            $domains[] = 'contractor';
-            $domains[] = 'administrative';
-            $domains[] = 'academic_and_contractor';
+            if ($emp->isHourly()) {
+                $domains[] = 'contractor';
+            }
         }
 
         return array_values(array_unique($domains));

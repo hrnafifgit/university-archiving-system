@@ -2,29 +2,18 @@
 
 namespace App\Http\Requests;
 
-use App\Models\AppUser;
-use App\Models\Employee;
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SaveRankHistoryRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        $employeeId = (string) $this->route('id');
-        $user = AppUser::current($this);
-        if (! $user) {
-            return false;
-        }
+        $perm = $this->isMethod('POST') ? 'employees.create' : 'employees.update';
 
-        if (! $user->canAccessStaffType('academic')) {
-            return false;
-        }
-
-        if ($employeeId !== '' && Employee::where('employee_id', $employeeId)->exists()) {
-            return Employee::visibleTo($user)->where('employee_id', $employeeId)->exists();
-        }
-
-        return true;
+        return $this->authorizeEmployeeRequest($perm, checkEmployeeScope: true, requiredStaffType: 'academic');
     }
 
     public function rules(): array

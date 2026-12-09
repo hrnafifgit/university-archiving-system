@@ -4,9 +4,12 @@ namespace App\Services;
 
 use App\Models\AppUser;
 use App\Models\Employee;
+use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
+use App\Support\StaffConstants;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -30,7 +33,66 @@ class ArchiveComplianceService
      *   paginator: LengthAwarePaginator
      * }
      */
+    public function analyzeSingleEmployee(Employee $employee): array
+    {
+        $docs = $this->loadBatchedDocuments([(string) $employee->employee_id]);
+
+        return $this->evaluateEmployeeDocs($docs[(string) $employee->employee_id] ?? []);
+    }
+
     public function analyze(?AppUser $user, array $filters = [], int $perPage = 25, bool $paginate = true): array
+    {
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $cacheFilters = $filters;
+        unset($cacheFilters['page']);
+        $version = (int) Cache::get('uas_stats_version', 1);
+        $cacheKey = 'uas_v'.$version.'_archive_comp_'.md5(json_encode([
+            $user?->user_id,
+            $user?->scope_level,
+            $user?->scope_unit_id,
+            $user?->data_domain,
+            $user?->effectiveStaffTypes(),
+            $cacheFilters,
+        ]));
+
+        $computed = Cache::remember($cacheKey, 180, function () use ($user, $filters) {
+            return $this->computeComplianceDataset($user, $filters);
+        });
+
+        $allRows = $computed['all_rows'];
+        $allIds = array_column($allRows, 'employee_id');
+        if (! empty($allIds)) {
+            $staffLabels = $this->loadBatchedStaffTypeLabels($allIds);
+            foreach ($allRows as &$rowItem) {
+                $rowItem['staff_type_label'] = $staffLabels[$rowItem['employee_id']] ?? 'غير محدد';
+            }
+            unset($rowItem);
+        }
+
+        $offset = ($page - 1) * $perPage;
+        $items = $paginate ? array_slice($allRows, $offset, $perPage) : $allRows;
+
+        $paginator = new LengthAwarePaginator(
+            $items,
+            count($allRows),
+            $perPage,
+            $page,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
+
+        return [
+            'summary' => $computed['summary'],
+            'unit_breakdown' => $computed['unit_breakdown'],
+            'rows' => $allRows,
+            'paginator' => $paginator,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{summary: array<string, int>, unit_breakdown: array<int, array<string, mixed>>, all_rows: array<int, array<string, mixed>>}
+     */
+    private function computeComplianceDataset(?AppUser $user, array $filters): array
     {
         // تحميل كافة الوحدات التنظيمية (بغض النظر عن is_active للوحدات الوسيطة) لضمان تتبع الجذر التنظيمي
         $units = OrganizationalUnit::with('unitType:unit_type_id,type_code,type_name_ar')
@@ -42,27 +104,22 @@ class ArchiveComplianceService
             ])->keyBy('organizational_unit_id');
         $childrenMap = ReferenceCacheService::orgChildrenMap();
 
-        $baseQuery = Employee::visibleTo($user)
-            ->where('is_active_record', true);
+        $baseQuery = Employee::visibleTo($user)->approvedOnly();
 
         if (! empty($filters['search'])) {
             $baseQuery->search((string) $filters['search'], false);
         }
 
         if (! empty($filters['staff_type'])) {
-            match ($filters['staff_type']) {
-                'academic' => $baseQuery->whereHas('academicStaff'),
-                'administrative' => $baseQuery->whereHas('administrativeStaff'),
-                'contractor' => $baseQuery->whereHas('hourlyContractor'),
-                default => null,
-            };
+            $baseQuery->ofStaffTypeFilter((string) $filters['staff_type']);
         }
 
         if (! empty($filters['unit_id'])) {
             $descendantUnitIds = $this->collectDescendantUnitIds((string) $filters['unit_id'], $childrenMap);
             $baseQuery->whereHas('unitAssignments', function ($q) use ($descendantUnitIds) {
                 $q->whereIn('organizational_unit_id', $descendantUnitIds)
-                    ->where('is_primary_unit', true);
+                    ->where('is_primary_unit', true)
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('employee_organizational_units', 'employee_organizational_units.employee_id'));
             });
         }
 
@@ -190,35 +247,10 @@ class ArchiveComplianceService
             'paper_only_docs_count' => $totalPaperOnlyDocs,
         ];
 
-        $page = max(1, (int) ($filters['page'] ?? 1));
-        $offset = ($page - 1) * $perPage;
-        $items = $paginate ? array_slice($allRows, $offset, $perPage) : $allRows;
-
-        $targetIds = array_column($items, 'employee_id');
-        if (! empty($targetIds)) {
-            $staffLabels = $this->loadBatchedStaffTypeLabels($targetIds);
-            foreach ($items as &$item) {
-                $item['staff_type_label'] = $staffLabels[$item['employee_id']] ?? 'غير محدد';
-            }
-            unset($item);
-            if (! $paginate) {
-                $allRows = $items;
-            }
-        }
-
-        $paginator = new LengthAwarePaginator(
-            $items,
-            count($allRows),
-            $perPage,
-            $page,
-            ['path' => request()->url(), 'query' => request()->query()]
-        );
-
         return [
             'summary' => $summary,
             'unit_breakdown' => $unitBreakdown,
-            'rows' => $allRows,
-            'paginator' => $paginator,
+            'all_rows' => $allRows,
         ];
     }
 
@@ -233,7 +265,7 @@ class ArchiveComplianceService
         }
 
         $grouped = [];
-        foreach (array_chunk($employeeIds, 500) as $chunk) {
+        foreach (array_chunk($employeeIds, 2000) as $chunk) {
             $docs = DB::table('documents')
                 ->leftJoin('document_types', 'documents.document_type_id', '=', 'document_types.document_type_id')
                 ->leftJoin('document_versions', function ($join) {
@@ -272,7 +304,7 @@ class ArchiveComplianceService
         }
 
         $unitByEmployee = [];
-        foreach (array_chunk($employeeIds, 500) as $chunk) {
+        foreach (array_chunk($employeeIds, 2000) as $chunk) {
             $assignments = DB::table('employee_organizational_units')
                 ->whereIn('employee_id', $chunk)
                 ->where('is_primary_unit', true)
@@ -305,32 +337,28 @@ class ArchiveComplianceService
         $admin = [];
         $hourly = [];
 
-        foreach (array_chunk($employeeIds, 500) as $chunk) {
+        foreach (array_chunk($employeeIds, 2000) as $chunk) {
             foreach (DB::table('academic_staff')->whereIn('employee_id', $chunk)->pluck('employee_id') as $id) {
                 $academic[(string) $id] = true;
             }
             foreach (DB::table('administrative_staff')->whereIn('employee_id', $chunk)->pluck('employee_id') as $id) {
                 $admin[(string) $id] = true;
             }
-            foreach (DB::table('hourly_contractors')->whereIn('employee_id', $chunk)->pluck('employee_id') as $id) {
-                $hourly[(string) $id] = true;
+            foreach (DB::table('hourly_contractors')->whereIn('employee_id', $chunk)->pluck('job_classification', 'employee_id') as $id => $class) {
+                $hourly[(string) $id] = (string) ($class ?? 'administrative');
             }
         }
 
         $labels = [];
         foreach ($employeeIds as $empId) {
-            $hasAcademic = isset($academic[$empId]);
-            $hasAdmin = isset($admin[$empId]);
-            $hasHourly = isset($hourly[$empId]);
-
-            if ($hasAcademic && $hasAdmin) {
-                $labels[$empId] = 'أكاديمي وإداري';
-            } elseif ($hasAcademic) {
+            if (isset($academic[$empId])) {
                 $labels[$empId] = 'أكاديمي';
-            } elseif ($hasAdmin) {
+            } elseif (isset($admin[$empId])) {
                 $labels[$empId] = 'إداري';
-            } elseif ($hasHourly) {
-                $labels[$empId] = 'متعاقد بالساعة';
+            } elseif (isset($hourly[$empId])) {
+                $labels[$empId] = StaffConstants::normalizeHourlyClassification($hourly[$empId]) === 'academic'
+                    ? 'متعاقد أكاديمي'
+                    : 'متعاقد إداري';
             } else {
                 $labels[$empId] = 'غير محدد';
             }

@@ -13,8 +13,11 @@ class AcademicStaff extends Model
     use HasFactory;
 
     protected $table = 'academic_staff';
+
     protected $primaryKey = 'employee_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [

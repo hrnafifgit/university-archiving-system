@@ -4,26 +4,47 @@
 
 @section('content')
 @php
-    $isSuperArchive = session('logged_scope_level') === 'system' || session('logged_role_code') === 'SUPER_ADMIN';
-    $archivePerms = session('logged_permissions', []);
-    $canManageArchive = $isSuperArchive || in_array('archive.create', $archivePerms) || in_array('archive.update', $archivePerms);
-    $canDeleteArchive = $isSuperArchive || in_array('archive.delete', $archivePerms);
-    $canViewCompliance = $isSuperArchive || in_array('archive.view', $archivePerms) || in_array('reports.view', $archivePerms);
+    $canCreateArchive = \App\Models\AppUser::canCurrent('archive.create');
+    $canUpdateArchive = \App\Models\AppUser::canCurrent('archive.update');
+    $canManageArchive = $canCreateArchive || $canUpdateArchive;
+    $canManageConfidentialDocs = \App\Models\AppUser::current()?->canViewConfidentialDocuments() ?? false;
+    $canDeleteArchive = (\App\Models\AppUser::current()?->isSystemOwner() ?? false)
+        && \App\Models\AppUser::canCurrent('archive.delete');
 @endphp
-<div id="archive-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 transition-opacity duration-150">
+<div id="archive-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-12 lg:pb-0 transition-opacity duration-150">
 
     @include('archive.partials._tabs_bar', ['activeArchiveTab' => 'index', 'totalDocsCount' => $totalDocsCount, 'totalVersionsCount' => $totalVersionsCount, 'documentTypes' => $documentTypes, 'faculties' => $faculties, 'isGlobalPrivileged' => $isGlobalPrivileged])
 
-    <!-- 2. تقسيم ثلاثي مطابق لواجهة الهيكل: تصنيفات الأرشيف يميناً + جدول الوثائق وسطاً + ملخص وتقارير يساراً -->
-    <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-1.5 lg:overflow-hidden">
-        @include('archive.partials._sidebar')
+    <!-- مساحة العمل: شجرة الوحدات، قائمة الوثائق، وملخص قابل للطي -->
+    <div class="lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+        <div class="lg:flex-1 min-w-0 lg:min-h-0 w-full flex flex-col lg:flex-row gap-2 lg:gap-1.5 lg:h-full lg:overflow-hidden">
+            @include('archive.partials._folder_tree')
+            <div class="lg:flex-1 min-w-0 min-h-[280px] lg:min-h-0 bg-white border border-slate-200 flex flex-col rounded-lg overflow-hidden relative">
 
-        <div class="flex-1 min-w-0 min-h-0 w-full flex flex-col lg:flex-row gap-1.5 lg:h-full lg:overflow-hidden">
-            @if(! ($isListMode ?? false))
-                @include('archive.partials._folder_tree')
-            @else
-            <div class="flex-1 min-w-0 bg-white border border-slate-200 flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
+        <div id="archive-inline-preview" class="hidden flex-1 min-h-[260px] lg:min-h-0 flex-col relative bg-slate-800 p-3 sm:p-0">
+            <button type="button"
+                    onclick="closeArchiveDocumentInCenter()"
+                    class="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900/80 hover:bg-slate-900 text-white text-compact font-bold border border-white/15 shadow-sm cursor-pointer transition"
+                    title="إغلاق المعاينة">
+                <i class="fa-solid fa-xmark"></i>
+                <span>إغلاق</span>
+            </button>
+            <iframe id="archive-inline-preview-iframe" title="معاينة الملف" class="hidden h-full w-full flex-1 border-0 bg-white"></iframe>
+            <div id="archive-inline-preview-image-wrap" class="hidden h-full w-full flex-1 items-center justify-center overflow-auto">
+                <img id="archive-inline-preview-image" src="" alt="صورة الوثيقة" class="h-full w-full object-contain">
+            </div>
+            <div id="archive-inline-preview-placeholder" class="m-auto w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-center shadow-lg">
+                <i class="fa-solid fa-file-circle-question mb-3 text-2xl text-amber-600"></i>
+                <p id="archive-inline-preview-message" class="text-xs font-semibold leading-relaxed text-slate-700">اختر وثيقة من القائمة الجانبية لعرضها هنا.</p>
+                <a id="archive-inline-preview-download" href="#"
+                   class="hidden mt-3 items-center gap-1 rounded bg-primary px-2.5 py-1.5 text-compact font-bold text-white hover:bg-primary-dark">
+                    <i class="fa-solid fa-download"></i>
+                    تنزيل الملف
+                </a>
+            </div>
+        </div>
 
+        <div id="archive-document-list" class="flex flex-1 min-h-0 flex-col">
         <!-- بطاقات الهاتف لوثائق الأرشيف -->
         <div class="md:hidden divide-y divide-slate-200">
             @forelse($documents as $index => $doc)
@@ -38,7 +59,7 @@
                                 <i class="fa-regular fa-file-lines text-primary shrink-0"></i>
                                 <span class="truncate">{{ $doc->document_title }}</span>
                             </div>
-                            <div class="text-[11px] text-slate-500 mt-0.5">
+                            <div class="text-compact text-slate-500 mt-0.5">
                                 @if($doc->employee)
                                     <a href="{{ route('employees.show', $doc->employee->employee_id) }}" class="font-bold text-primary hover:underline">
                                         {{ $doc->employee->full_name_ar }}
@@ -49,12 +70,12 @@
                                 @endif
                             </div>
                         </div>
-                        <span class="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[10px] border border-slate-200 shrink-0 font-bold">
+                        <span class="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-2xs border border-slate-200 shrink-0 font-bold">
                             {{ $doc->documentType?->type_name_ar ?? 'عام' }}
                         </span>
                     </div>
 
-                    <div class="grid grid-cols-3 gap-1.5 text-[10.5px]">
+                    <div class="grid grid-cols-3 gap-1.5 text-2xs-plus">
                         <div class="bg-slate-50 rounded px-2 py-1"><span class="text-slate-400 block">القيد</span><strong class="font-mono">{{ $doc->auto_link_number ?? '—' }}</strong></div>
                         <div class="bg-slate-50 rounded px-2 py-1"><span class="text-slate-400 block">الحجم</span><strong class="font-mono">{{ $hasFile ? number_format($v->file_size_bytes / 1024, 0) . ' KB' : 'ورقي' }}</strong></div>
                         <div class="bg-slate-50 rounded px-2 py-1"><span class="text-slate-400 block">التاريخ</span><strong class="font-mono">{{ $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—') }}</strong></div>
@@ -62,24 +83,7 @@
 
                     <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
                         @if($v)
-                            @php
-                                $viewerData = [
-                                    'title' => $doc->document_title,
-                                    'typeName' => $doc->documentType?->type_name_ar ?? 'عام',
-                                    'autoLinkNumber' => $doc->auto_link_number,
-                                    'employeeName' => $doc->employee?->full_name_ar,
-                                    'employeeUrl' => $doc->employee ? route('employees.show', $doc->employee->employee_id, false) : null,
-                                    'versionId' => $v->document_version_id,
-                                    'versionNumber' => (int) $v->version_number,
-                                    'mimeType' => $v->mime_type,
-                                    'fileName' => $v->original_file_name,
-                                    'fileSizeBytes' => (int) $v->file_size_bytes,
-                                    'sha256' => $v->checksum_sha256,
-                                    'previewUrl' => route('archive.preview', $v->document_version_id, false),
-                                    'downloadUrl' => route('archive.download', $v->document_version_id, false),
-                                    'versionsUrl' => route('archive.viewer_meta', $doc->document_id, false),
-                                ];
-                            @endphp
+                            @php $viewerData = $doc->toViewerPayload($v); @endphp
                             <a href="{{ route('archive.preview', $v->document_version_id) }}"
                                data-doc-viewer="{{ json_encode($viewerData, JSON_UNESCAPED_UNICODE) }}"
                                class="flex-1 justify-center bg-primary-surface text-primary px-2.5 py-1.5 rounded font-bold inline-flex items-center gap-1">
@@ -91,34 +95,32 @@
                                 </a>
                             @endif
                         @endif
-                        @if($canManageArchive)
-                            <button type="button" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" data-doc='@json($doc)' onclick="openArchiveEditMetaModal(this)" class="px-2.5 py-1.5 bg-white text-slate-700 border border-slate-300 rounded font-bold inline-flex items-center gap-1 cursor-pointer" title="تعديل بيانات وربط الوثيقة">
-                                <i class="fa-solid fa-pen-to-square text-slate-600 text-[10px]"></i> تعديل
-                            </button>
-                            <button type="button" data-upgrade-url="{{ route('archive.versions.store', $doc->document_id) }}" data-doc='@json($doc)' onclick="upgradeDocVersion(this)" class="px-2.5 py-1.5 bg-white text-slate-700 border border-slate-300 rounded font-bold inline-flex items-center gap-1 cursor-pointer">
-                                <i class="fa-solid fa-cloud-arrow-up text-primary text-[10px]"></i> ترقية
-                            </button>
+                        @if($canUpdateArchive)
+                            <x-button type="button" variant="secondary" size="sm" class="rounded" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="openArchiveEditMetaModal(this)" title="تعديل بيانات وربط الوثيقة" icon="fa-solid fa-pen-to-square text-slate-600 text-2xs">
+                                تعديل
+                            </x-button>
                         @endif
-                        <button type="button" data-doc='@json($doc)' onclick="openVersionsModal(this)" class="px-2.5 py-1.5 bg-white text-slate-700 border border-slate-300 rounded font-bold font-mono inline-flex items-center gap-1 cursor-pointer">
-                            <i class="fa-solid fa-layer-group text-slate-500 text-[10px]"></i> v{{ $doc->versions_count ?? 0 }}
-                        </button>
+                        @if($canCreateArchive)
+                            <x-button type="button" variant="secondary" size="sm" class="rounded" data-upgrade-url="{{ route('archive.versions.store', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="upgradeDocVersion(this)" icon="fa-solid fa-cloud-arrow-up text-primary text-2xs">
+                                ترقية
+                            </x-button>
+                        @endif
+                        <x-button type="button" variant="secondary" size="sm" class="rounded font-mono" :data-doc="$doc->toJson()" onclick="openVersionsModal(this)" icon="fa-solid fa-layer-group text-slate-500 text-2xs">
+                            v{{ $doc->versions_count ?? 0 }}
+                        </x-button>
                         @if($canDeleteArchive)
-                            <form method="POST" action="{{ route('archive.destroy', $doc->document_id) }}" onsubmit="return confirm('تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟')" class="inline">
-                                @csrf @method('DELETE')
-                                <button type="submit" class="px-2.5 py-1.5 bg-rose-50 text-rose-600 border border-rose-200 rounded cursor-pointer"><i class="fa-solid fa-trash-can"></i></button>
-                            </form>
+                            <x-delete-button :action="route('archive.destroy', $doc->document_id)" confirm="تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟" btnClass="px-2.5 py-1.5 bg-rose-50 text-rose-600 border border-rose-200 rounded cursor-pointer">
+                                <input type="hidden" name="return_to" value="{{ route('archive.index', request()->query()) }}">
+                            </x-delete-button>
                         @endif
                     </div>
                 </div>
             @empty
-                <div class="py-10 text-center text-slate-400 font-medium px-4">
-                    <i class="fa-solid fa-inbox text-3xl text-slate-300 mb-2 block"></i>
-                    لا توجد وثائق مؤرشفة مطابقة للبحث أو التصفية.
-                </div>
+                <x-empty-state icon="fa-solid fa-inbox" title="لا توجد وثائق مؤرشفة مطابقة للبحث أو التصفية." />
             @endforelse
         </div>
 
-        <div id="archive-scroll-container" class="hidden md:block flex-1 overflow-x-auto overflow-y-auto min-h-0 relative">
+        <div id="archive-scroll-container" class="hidden md:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative">
             <table class="w-full min-w-[680px] table-fixed text-right text-xs border-collapse">
                 <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
                     <tr>
@@ -136,20 +138,27 @@
                         @php 
                             $v = $doc->currentVersion ?? $doc->versions->first(); 
                             $hasFile = $v && $v->file_size_bytes > 0;
+                            $viewerRowData = $v ? $doc->toViewerPayload($v) : null;
                         @endphp
-                        <tr class="hover:bg-slate-50/80 transition {{ $index % 2 == 0 ? 'bg-white' : 'bg-slate-50/30' }}">
+                        <tr class="archive-doc-row cursor-pointer select-none hover:bg-slate-50/80 transition {{ $index % 2 == 0 ? 'bg-white' : 'bg-slate-50/30' }}"
+                            onclick="selectArchiveRow(this, event)"
+                            ondblclick="previewSelectedArchiveRow(this, event)"
+                            data-preview-url="{{ $v ? route('archive.preview', $v->document_version_id) : '' }}"
+                            data-download-url="{{ $hasFile ? route('archive.download', $v->document_version_id) : '' }}"
+                            data-delete-url="{{ $canDeleteArchive ? route('archive.destroy', $doc->document_id) : '' }}"
+                            data-viewer='@json($viewerRowData, JSON_UNESCAPED_UNICODE)'>
                             <td class="py-2.5 px-2 text-center text-slate-400 font-mono text-xs">{{ $documents->firstItem() + $index }}</td>
                             <td class="py-2.5 px-2 min-w-0">
                                 <span class="font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
                                     <i class="fa-regular fa-file-lines text-slate-400 text-sm shrink-0"></i>
                                     <span class="truncate" title="{{ $doc->document_title }}">{{ $doc->document_title }}</span>
                                     @if($doc->is_confidential)
-                                        <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9.5px] font-bold shrink-0">سري</span>
+                                        <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-micro-plus font-bold shrink-0">سري</span>
                                     @endif
                                 </span>
                             </td>
                             <td class="py-2.5 px-2 text-slate-700 font-medium min-w-0">
-                                <span class="inline-block max-w-full truncate bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px] border border-slate-200" title="{{ $doc->documentType?->type_name_ar ?? 'عام' }}">
+                                <span class="inline-block max-w-full truncate bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-compact border border-slate-200" title="{{ $doc->documentType?->type_name_ar ?? 'عام' }}">
                                     {{ $doc->documentType?->type_name_ar ?? 'عام' }}
                                 </span>
                             </td>
@@ -157,7 +166,7 @@
                                 @if($doc->employee)
                                     <a href="{{ route('employees.show', $doc->employee->employee_id) }}" class="font-bold text-primary hover:underline flex items-center gap-1 min-w-0" title="{{ $doc->employee->full_name_ar }} ({{ $doc->employee->employee_number }})">
                                         <span class="truncate">{{ $doc->employee->full_name_ar }}</span>
-                                        <span class="text-[10.5px] text-slate-400 font-mono font-normal shrink-0">({{ $doc->employee->employee_number }})</span>
+                                        <span class="text-2xs-plus text-slate-400 font-mono font-normal shrink-0">({{ $doc->employee->employee_number }})</span>
                                     </a>
                                 @else
                                     <span class="text-slate-400 font-normal">سجل عام</span>
@@ -165,96 +174,64 @@
                             </td>
                             <td class="py-2.5 px-2 text-center min-w-0">
                                 @if($hasFile)
-                                    <span class="inline-flex items-center gap-1 max-w-full bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[11px] font-medium" title="بصمة التحقق الرقمية: {{ $v?->checksum_sha256 }}">
-                                        <i class="fa-solid fa-check text-slate-500 text-[10px] shrink-0"></i>
+                                    <span class="inline-flex items-center gap-1 max-w-full bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-compact font-medium" title="بصمة التحقق الرقمية: {{ $v?->checksum_sha256 }}">
+                                        <i class="fa-solid fa-check text-slate-500 text-2xs shrink-0"></i>
                                         <span class="truncate">مؤرشف ({{ number_format($v->file_size_bytes / 1024, 0) }} KB)</span>
                                     </span>
                                 @else
-                                    <span class="inline-flex items-center gap-1 bg-slate-50 text-slate-400 border border-slate-200 px-2 py-0.5 rounded text-[11px]">
+                                    <span class="inline-flex items-center gap-1 bg-slate-50 text-slate-400 border border-slate-200 px-2 py-0.5 rounded text-compact">
                                         <span>قيد ورقي</span>
                                     </span>
                                 @endif
                             </td>
-                            <td class="py-2.5 px-2 text-center font-mono text-slate-600 text-[11px] whitespace-nowrap">
+                            <td class="py-2.5 px-2 text-center font-mono text-slate-600 text-compact whitespace-nowrap">
                                 {{ $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—') }}
                             </td>
                             <td class="py-2.5 px-2 text-center">
                                 <div class="flex flex-nowrap items-center justify-center gap-1">
                                     @if($v)
-                                        @php
-                                            $viewerRowData = [
-                                                'title' => $doc->document_title,
-                                                'typeName' => $doc->documentType?->type_name_ar ?? 'عام',
-                                                'autoLinkNumber' => $doc->auto_link_number,
-                                                'employeeName' => $doc->employee?->full_name_ar,
-                                                'employeeUrl' => $doc->employee ? route('employees.show', $doc->employee->employee_id, false) : null,
-                                                'versionId' => $v->document_version_id,
-                                                'versionNumber' => (int) $v->version_number,
-                                                'mimeType' => $v->mime_type,
-                                                'fileName' => $v->original_file_name,
-                                                'fileSizeBytes' => (int) $v->file_size_bytes,
-                                                'sha256' => $v->checksum_sha256,
-                                                'previewUrl' => route('archive.preview', $v->document_version_id, false),
-                                                'downloadUrl' => route('archive.download', $v->document_version_id, false),
-                                                'versionsUrl' => route('archive.viewer_meta', $doc->document_id, false),
-                                            ];
-                                        @endphp
                                         <a href="{{ route('archive.preview', $v->document_version_id) }}"
                                            data-doc-viewer="{{ json_encode($viewerRowData, JSON_UNESCAPED_UNICODE) }}"
-                                           class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+                                           class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-compact inline-flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
                                            title="معاينة الوثيقة">
                                             <i class="fa-regular fa-eye"></i>
                                         </a>
                                         @if($hasFile)
                                             <a href="{{ route('archive.download', $v->document_version_id) }}"
-                                               class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+                                               class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-compact inline-flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
                                                title="تنزيل الملف">
                                                 <i class="fa-solid fa-download text-slate-500"></i>
                                             </a>
                                         @endif
                                     @endif
                                     @if($canManageArchive)
-                                        <button type="button" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" data-doc='@json($doc)' onclick="openArchiveEditMetaModal(this)"
-                                                class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
-                                                title="تعديل بيانات وربط الوثيقة">
-                                            <i class="fa-solid fa-pen-to-square text-slate-600"></i>
-                                        </button>
-                                        <button type="button" data-upgrade-url="{{ route('archive.versions.store', $doc->document_id) }}" data-doc='@json($doc)' onclick="upgradeDocVersion(this)"
-                                                class="w-6 h-6 bg-white hover:bg-slate-50 text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
-                                                title="تحديث أو ترقية إصدار الوثيقة">
-                                            <i class="fa-solid fa-cloud-arrow-up"></i>
-                                        </button>
+                                        <x-button data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="openArchiveEditMetaModal(this)"
+                                                  variant="secondary" size="icon-xs" class="w-6 h-6 p-0 text-compact shrink-0 shadow-2xs"
+                                                  icon="fa-solid fa-pen-to-square text-slate-600" title="تعديل بيانات وربط الوثيقة" />
+                                        <x-button data-upgrade-url="{{ route('archive.versions.store', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="upgradeDocVersion(this)"
+                                                  variant="secondary" size="icon-xs" class="w-6 h-6 p-0 text-primary text-compact shrink-0 shadow-2xs"
+                                                  icon="fa-solid fa-cloud-arrow-up" title="تحديث أو ترقية إصدار الوثيقة" />
                                     @endif
-                                    <button type="button" data-doc='@json($doc)' onclick="openVersionsModal(this)"
-                                            class="w-6 h-6 bg-white hover:bg-slate-50 text-slate-600 hover:text-primary rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
-                                            title="عرض وإدارة إصدارات الوثيقة ({{ $doc->versions_count ?? 0 }})">
-                                        <i class="fa-solid fa-layer-group"></i>
-                                    </button>
+                                    <x-button :data-doc="$doc->toJson()" onclick="openVersionsModal(this)"
+                                              variant="secondary" size="icon-xs" class="w-6 h-6 p-0 text-slate-600 hover:text-primary text-compact shrink-0 shadow-2xs"
+                                              icon="fa-solid fa-layer-group" title="عرض وإدارة إصدارات الوثيقة ({{ $doc->versions_count ?? 0 }})" />
                                     @if($canDeleteArchive)
-                                        <form method="POST" action="{{ route('archive.destroy', $doc->document_id) }}" onsubmit="return confirm('تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟')" class="inline-flex shrink-0">
-                                            @csrf @method('DELETE')
-                                            <button type="submit" class="w-6 h-6 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded border border-slate-300 transition text-[11px] inline-flex items-center justify-center cursor-pointer shadow-2xs" title="حذف الوثيقة">
-                                                <i class="fa-solid fa-trash-can"></i>
-                                            </button>
-                                        </form>
+                                        <x-delete-button :action="route('archive.destroy', $doc->document_id)" confirm="تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟" title="حذف الوثيقة" formClass="inline-flex shrink-0" btnClass="w-6 h-6 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded border border-slate-300 transition text-compact inline-flex items-center justify-center cursor-pointer shadow-2xs">
+                                            <input type="hidden" name="return_to" value="{{ route('archive.index', request()->query()) }}">
+                                        </x-delete-button>
                                     @endif
                                 </div>
                             </td>
                         </tr>
                     @empty
-                        <tr>
-                            <td colspan="7" class="py-12 text-center text-slate-400 font-medium bg-white">
-                                <i class="fa-solid fa-inbox text-3xl text-slate-300 mb-2 block"></i>
-                                لا توجد وثائق مؤرشفة مطابقة للبحث أو التصفية.
-                            </td>
-                        </tr>
+                        <x-empty-state colspan="7" icon="fa-solid fa-inbox" title="لا توجد وثائق مؤرشفة مطابقة للبحث أو التصفية." />
                     @endforelse
                 </tbody>
             </table>
         </div>
 
         @if($documents->hasPages())
-            <div class="px-3 py-1.5 border-t border-slate-100 bg-white flex items-center justify-between gap-2 text-[11px] shrink-0 select-none">
+            <div class="px-3 py-1.5 border-t border-slate-100 bg-white flex items-center justify-between gap-2 text-compact shrink-0 select-none">
                 <span class="text-slate-500 font-mono">
                     صفحة <strong class="text-slate-800">{{ $documents->currentPage() }}</strong> من <strong class="text-slate-800">{{ $documents->lastPage() }}</strong>
                 </span>
@@ -272,29 +249,25 @@
                 </div>
             </div>
         @endif
+        <x-browse-cap-banner
+            :capReached="$documentsCapReached ?? false"
+            :actualTotal="$documentsActualTotal ?? 0"
+            searchTarget="#archive-tree-search" />
             </div>
-            @endif
+        </div>
             @include('archive.partials._stats_panel')
         </div>
     </div>
 
 @if($canManageArchive)
-<!-- Modal أرشفة وثيقة مباشرة من المستودع -->
-<div id="directUploadModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 select-none">
-    <div class="bg-white border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl rounded-lg overflow-hidden">
-        <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
-            <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
-                <i class="fa-solid fa-cloud-arrow-up text-primary"></i> أرشفة وثيقة جديدة في المستودع
-            </span>
-            <button onclick="document.getElementById('directUploadModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer">&times;</button>
-        </div>
-        <form method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" onsubmit="return validateArchiveUploadEmp()" class="p-3.5 sm:p-4 text-xs space-y-2.5 overflow-y-auto flex-1">
+<x-modal id="directUploadModal" title="أرشفة وثيقة جديدة في المستودع" icon="fa-solid fa-cloud-arrow-up" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-lg">
+        <form method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" onsubmit="return validateArchiveUploadEmp()" class="p-3.5 sm:p-4 text-xs space-y-2.5">
             @csrf
             <div id="archive-upload-emp-picker">
                 <label class="block font-bold mb-1 text-slate-700">الكادر المعني بالوثيقة: <span class="text-rose-600">*</span></label>
                 <input type="hidden" name="employee_id" id="archive_upload_employee_id" value="">
                 <div class="relative">
-                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
                     <input type="search"
                            id="archive-emp-search-input"
                            value=""
@@ -304,10 +277,10 @@
                            oninput="debouncedArchiveEmpSearch(this)"
                            class="w-full bg-slate-50 border border-slate-300 pr-8 pl-2.5 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
                     <div id="archive-emp-search-results"
-                         class="hidden absolute right-0 left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto z-50 divide-y divide-slate-100">
+                         class="hidden absolute right-0 left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto no-scrollbar z-50 divide-y divide-slate-100">
                     </div>
                 </div>
-                <p id="archive-upload-emp-error" class="hidden mt-1 text-[11px] text-rose-600 font-semibold">يرجى البحث واختيار الكادر المعني من القائمة.</p>
+                <p id="archive-upload-emp-error" class="hidden mt-1 text-compact text-rose-600 font-semibold">يرجى البحث واختيار الكادر المعني من القائمة.</p>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
@@ -337,68 +310,41 @@
                     <input type="file" name="document_file" required accept="application/pdf,image/*" class="w-full bg-slate-50 border border-slate-300 p-1 text-xs file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded-md file:text-xs text-xs">
                 </div>
             </div>
-            <div class="flex items-center gap-2 pt-1">
-                <input type="checkbox" id="conf_check" name="is_confidential" value="1" class="rounded text-primary border-slate-300">
-                <label for="conf_check" class="text-slate-700 font-medium cursor-pointer">وثيقة سرية / محمية</label>
-            </div>
-            <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onclick="document.getElementById('directUploadModal').classList.add('hidden')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-md font-bold border border-slate-300 cursor-pointer">إلغاء</button>
-                <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-md font-bold flex items-center gap-1.5 cursor-pointer shadow-xs">
-                    <i class="fa-solid fa-cloud-arrow-up text-xs"></i> رفع وأرشفة
-                </button>
-            </div>
+            @if($canManageConfidentialDocs)
+                <div class="flex items-center gap-2 pt-1">
+                    <input type="checkbox" id="conf_check" name="is_confidential" value="1" class="rounded text-primary border-slate-300">
+                    <label for="conf_check" class="text-slate-700 font-medium cursor-pointer">وثيقة سرية / محمية</label>
+                </div>
+            @endif
+            <x-modal-footer closeId="directUploadModal" submitLabel="رفع وأرشفة" submitIcon="fa-solid fa-cloud-arrow-up text-xs" />
         </form>
-    </div>
-</div>
+</x-modal>
 
-<!-- Modal رفع إصدار أحدث v+ لوثيقة موجودة -->
-<div id="upgradeVersionModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 select-none">
-    <div class="bg-white border border-slate-200 w-full max-w-md flex flex-col shadow-2xl rounded-lg overflow-hidden">
-        <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
-            <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
-                <i class="fa-solid fa-code-branch text-primary"></i> ترقية إصدار الوثيقة الأرشيفية
-            </span>
-            <button onclick="document.getElementById('upgradeVersionModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer">&times;</button>
-        </div>
-        <form id="form-upgrade-version" method="POST" action="" enctype="multipart/form-data" class="p-4 text-xs space-y-3">
+<x-modal id="upgradeVersionModal" title="ترقية إصدار الوثيقة الأرشيفية" icon="fa-solid fa-code-branch" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-md">
+        <form id="form-upgrade-version" method="POST" action="" enctype="multipart/form-data" class="p-3.5 sm:p-4 text-xs space-y-3">
             @csrf
             <div class="bg-slate-50 border border-slate-200 rounded-md p-2.5 text-slate-800">
                 <div class="font-bold text-xs mb-0.5 text-primary" id="upgrade_doc_title"></div>
-                <div class="text-[11px] text-slate-600" id="upgrade_doc_meta"></div>
+                <div class="text-compact text-slate-600" id="upgrade_doc_meta"></div>
             </div>
             <div>
                 <label class="block font-bold mb-1 text-slate-700">الملف الإلكتروني المحدث (PDF أو صورة حتى 50MB): <span class="text-rose-600">*</span></label>
                 <input type="file" name="document_file" required accept="application/pdf,image/*" class="w-full bg-slate-50 border border-slate-300 p-1 text-xs file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded-md file:text-xs text-xs">
             </div>
-            <p class="text-[11px] text-slate-500 leading-relaxed">
+            <p class="text-compact text-slate-500 leading-relaxed">
                 <i class="fa-solid fa-shield-halved text-emerald-600"></i> سيتم أرشفة النسخة السابقة تلقائياً وتعيين الملف الجديد كإصدار حالي مع حساب بصمة رقمية SHA-256 جديدة.
             </p>
-            <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onclick="document.getElementById('upgradeVersionModal').classList.add('hidden')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-md font-bold border border-slate-300 cursor-pointer">إلغاء</button>
-                <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-md font-bold flex items-center gap-1.5 cursor-pointer shadow-xs">
-                    <i class="fa-solid fa-upload text-xs"></i> تأكيد الترقية
-                </button>
-            </div>
+            <x-modal-footer closeId="upgradeVersionModal" submitLabel="تأكيد الترقية" submitIcon="fa-solid fa-upload text-xs" />
         </form>
-    </div>
-</div>
+</x-modal>
 @endif
 
-<!-- Modal استعراض وإدارة كافة إصدارات الوثيقة -->
-<div id="manageVersionsModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 select-none">
-    <div class="bg-white border border-slate-200 w-full max-w-2xl flex flex-col shadow-2xl rounded-lg overflow-hidden max-h-[85vh]">
-        <div class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between shrink-0">
-            <span class="font-bold text-xs flex items-center gap-2">
-                <i class="fa-solid fa-layer-group text-gold"></i>
-                <span id="versions_modal_title">سجل إصدارات الوثيقة</span>
-            </span>
-            <button type="button" onclick="document.getElementById('manageVersionsModal').classList.add('hidden')" class="text-slate-400 hover:text-white font-bold text-base cursor-pointer">&times;</button>
-        </div>
-        <div class="p-4 overflow-y-auto space-y-3 text-xs">
+<x-modal id="manageVersionsModal" title="سجل إصدارات الوثيقة" titleId="versions_modal_title" icon="fa-solid fa-layer-group" iconClass="text-gold" headerClass="bg-slate-900 text-white" maxWidth="max-w-2xl">
+        <div class="p-4 space-y-3 text-xs">
             <div class="bg-slate-50 border border-slate-200 rounded p-2.5 text-slate-700 font-medium" id="versions_modal_meta"></div>
-            <div class="overflow-x-auto border border-slate-200 rounded">
+            <div class="overflow-x-auto no-scrollbar border border-slate-200 rounded">
                 <table class="w-full text-right text-xs">
-                    <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-[11px]">
+                    <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-compact">
                         <tr>
                             <th class="p-2 text-center">الإصدار</th>
                             <th class="p-2">اسم الملف</th>
@@ -412,20 +358,11 @@
                 </table>
             </div>
         </div>
-    </div>
-</div>
+</x-modal>
 
-@if($canManageArchive)
-<!-- Modal تعديل البيانات الوصفية والربط للوثيقة -->
-<div id="archiveEditMetaModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 select-none">
-    <div class="bg-white border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl rounded-lg overflow-hidden">
-        <div class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between shrink-0">
-            <span class="font-bold text-xs flex items-center gap-2">
-                <i class="fa-solid fa-pen-to-square text-gold"></i> تعديل البيانات الوصفية للوثيقة
-            </span>
-            <button type="button" onclick="document.getElementById('archiveEditMetaModal').classList.add('hidden')" class="text-slate-400 hover:text-white font-bold text-base cursor-pointer">&times;</button>
-        </div>
-        <form id="form-archive-edit-meta" method="POST" action="" class="p-4 text-xs space-y-3 overflow-y-auto flex-1">
+@if($canUpdateArchive)
+<x-modal id="archiveEditMetaModal" title="تعديل البيانات الوصفية للوثيقة" icon="fa-solid fa-pen-to-square" iconClass="text-gold" headerClass="bg-slate-900 text-white" maxWidth="max-w-md">
+        <form id="form-archive-edit-meta" method="POST" action="" class="p-4 text-xs space-y-3">
             @csrf
             @method('PUT')
             <div>
@@ -450,305 +387,17 @@
                     <input type="date" name="document_date" id="arch_meta_date" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs font-mono rounded-md">
                 </div>
             </div>
-            <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-                <input type="checkbox" name="is_confidential" id="arch_meta_confidential" value="1" class="rounded text-primary">
-                <span>وثيقة سرية / محمية</span>
-            </label>
-            <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onclick="document.getElementById('archiveEditMetaModal').classList.add('hidden')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-md font-bold border border-slate-300 cursor-pointer">إلغاء</button>
-                <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-md font-bold cursor-pointer">حفظ التعديلات</button>
-            </div>
+            @if($canManageConfidentialDocs)
+                <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="is_confidential" id="arch_meta_confidential" value="1" class="rounded text-primary">
+                    <span>وثيقة سرية / محمية</span>
+                </label>
+            @endif
+            <x-modal-footer closeId="archiveEditMetaModal" submitLabel="حفظ التعديلات" submitIcon="" />
         </form>
-    </div>
-</div>
+</x-modal>
 @endif
 
-<script nonce="{{ $cspNonce ?? '' }}">
-(function () {
-    const archiveCanManage = @json($canManageArchive);
-    const archiveCanDelete = @json($canDeleteArchive);
-    const archiveCsrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-
-    window.initArchiveScrollIndicator = function () {
-        const scrollContainer = document.getElementById('archive-scroll-container');
-        const scrollIndicator = document.getElementById('scroll-down-indicator');
-        if (!scrollIndicator || !scrollContainer) return;
-
-        const update = function () {
-            const canScroll = scrollContainer.scrollHeight > scrollContainer.clientHeight + 10;
-            const isNearBottom = (scrollContainer.scrollTop + scrollContainer.clientHeight) >= (scrollContainer.scrollHeight - 25);
-            scrollIndicator.classList.toggle('hidden', !(canScroll && !isNearBottom));
-        };
-
-        if (scrollContainer.dataset.scrollBound !== '1') {
-            scrollContainer.dataset.scrollBound = '1';
-            scrollContainer.addEventListener('scroll', update);
-        }
-        setTimeout(update, 150);
-    };
-
-    window.scrollArchiveDown = function () {
-        const scrollContainer = document.getElementById('archive-scroll-container');
-        if (!scrollContainer) return;
-        scrollContainer.scrollBy({ top: 220, behavior: 'smooth' });
-    };
-
-    window.openArchiveEditMetaModal = function (btn) {
-        const doc = JSON.parse(btn.getAttribute('data-doc') || '{}');
-        document.getElementById('form-archive-edit-meta').action = btn.getAttribute('data-update-url') || '';
-        document.getElementById('arch_meta_type_id').value = doc.document_type_id || '';
-        document.getElementById('arch_meta_title').value = doc.document_title || '';
-        document.getElementById('arch_meta_link_num').value = doc.auto_link_number || '';
-        document.getElementById('arch_meta_date').value = doc.document_date ? String(doc.document_date).substring(0, 10) : '';
-        document.getElementById('arch_meta_confidential').checked = Boolean(doc.is_confidential);
-        document.getElementById('archiveEditMetaModal').classList.remove('hidden');
-    };
-
-    window.upgradeDocVersion = function (btnOrDoc) {
-        const isEl = btnOrDoc instanceof HTMLElement;
-        const doc = isEl ? JSON.parse(btnOrDoc.getAttribute('data-doc') || '{}') : btnOrDoc;
-        const upgradeUrl = isEl ? btnOrDoc.getAttribute('data-upgrade-url') : '';
-        if (upgradeUrl) {
-            document.getElementById('form-upgrade-version').action = upgradeUrl;
-        }
-        document.getElementById('upgrade_doc_title').innerText = doc.document_title || 'وثيقة';
-        const empName = doc.employee ? doc.employee.full_name_ar : 'سجل عام';
-        document.getElementById('upgrade_doc_meta').innerText = 'الكادر: ' + empName + ' | عدد الإصدارات المسجلة: ' + (doc.versions ? doc.versions.length : 1);
-        document.getElementById('upgradeVersionModal').classList.remove('hidden');
-    };
-
-    window.openVersionsModal = function (btn) {
-        const doc = JSON.parse(btn.getAttribute('data-doc') || '{}');
-        const versions = Array.isArray(doc.versions) ? doc.versions : [];
-        const empName = doc.employee ? doc.employee.full_name_ar : 'سجل عام';
-
-        document.getElementById('versions_modal_title').textContent = 'سجل إصدارات: ' + (doc.document_title || 'وثيقة');
-        document.getElementById('versions_modal_meta').textContent = 'الكادر: ' + empName + ' | إجمالي الإصدارات: ' + versions.length;
-
-        const tbody = document.getElementById('versions_modal_tbody');
-        tbody.textContent = '';
-
-        versions.forEach(function (v) {
-            const tr = document.createElement('tr');
-            tr.className = 'hover:bg-slate-50';
-            const vid = String(v.document_version_id || '');
-            const docId = String(doc.document_id || '');
-            const sizeKb = v.file_size_bytes ? Math.max(1, Math.round(v.file_size_bytes / 1024)) + ' KB' : '—';
-            const uploadedAt = v.uploaded_at ? String(v.uploaded_at).substring(0, 10) : '—';
-
-            const tdVer = document.createElement('td');
-            tdVer.className = 'p-2 text-center font-mono font-bold text-primary';
-            tdVer.textContent = 'v' + (Number(v.version_number) || 1);
-
-            const tdFile = document.createElement('td');
-            tdFile.className = 'p-2 font-mono text-slate-700 max-w-[180px] truncate';
-            tdFile.textContent = v.original_file_name || '—';
-
-            const tdSize = document.createElement('td');
-            tdSize.className = 'p-2 text-center font-mono text-slate-600';
-            tdSize.textContent = sizeKb;
-
-            const tdDate = document.createElement('td');
-            tdDate.className = 'p-2 text-center font-mono text-slate-600';
-            tdDate.textContent = uploadedAt;
-
-            const tdState = document.createElement('td');
-            tdState.className = 'p-2 text-center';
-            const stateBadge = document.createElement('span');
-            stateBadge.className = v.is_current
-                ? 'px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold'
-                : 'px-2 py-0.5 rounded bg-slate-100 text-slate-600';
-            stateBadge.textContent = v.is_current ? 'الحالي' : 'سابق';
-            tdState.appendChild(stateBadge);
-
-            const tdActions = document.createElement('td');
-            tdActions.className = 'p-2 text-center whitespace-nowrap';
-
-            const previewLink = document.createElement('a');
-            previewLink.href = '/archive/preview/' + encodeURIComponent(vid);
-            previewLink.target = '_blank';
-            previewLink.className = 'px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 hover:text-primary font-bold ml-1';
-            previewLink.title = 'معاينة';
-            const eyeIcon = document.createElement('i');
-            eyeIcon.className = 'fa-regular fa-eye';
-            previewLink.appendChild(eyeIcon);
-            tdActions.appendChild(previewLink);
-
-            const downloadLink = document.createElement('a');
-            downloadLink.href = '/archive/download/' + encodeURIComponent(vid);
-            downloadLink.className = 'px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 hover:text-primary font-bold ml-1';
-            downloadLink.title = 'تنزيل';
-            const dlIcon = document.createElement('i');
-            dlIcon.className = 'fa-solid fa-download';
-            downloadLink.appendChild(dlIcon);
-            tdActions.appendChild(downloadLink);
-
-            if (archiveCanManage && !v.is_current) {
-                const actForm = document.createElement('form');
-                actForm.method = 'POST';
-                actForm.action = '/archive/' + encodeURIComponent(docId) + '/versions/' + encodeURIComponent(vid) + '/activate';
-                actForm.className = 'inline ml-1';
-
-                const csrfIn = document.createElement('input');
-                csrfIn.type = 'hidden';
-                csrfIn.name = '_token';
-                csrfIn.value = archiveCsrfToken;
-                actForm.appendChild(csrfIn);
-
-                const actBtn = document.createElement('button');
-                actBtn.type = 'submit';
-                actBtn.className = 'px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 font-bold cursor-pointer';
-                actBtn.textContent = 'اعتماد كحالي';
-                actForm.appendChild(actBtn);
-                tdActions.appendChild(actForm);
-            }
-
-            if (archiveCanDelete && versions.length > 1) {
-                const delForm = document.createElement('form');
-                delForm.method = 'POST';
-                delForm.action = '/archive/' + encodeURIComponent(docId) + '/versions/' + encodeURIComponent(vid);
-                delForm.className = 'inline';
-                delForm.setAttribute('data-confirm', 'حذف هذا الإصدار نهائياً؟');
-
-                const csrfDel = document.createElement('input');
-                csrfDel.type = 'hidden';
-                csrfDel.name = '_token';
-                csrfDel.value = archiveCsrfToken;
-                delForm.appendChild(csrfDel);
-
-                const methodDel = document.createElement('input');
-                methodDel.type = 'hidden';
-                methodDel.name = '_method';
-                methodDel.value = 'DELETE';
-                delForm.appendChild(methodDel);
-
-                const delBtn = document.createElement('button');
-                delBtn.type = 'submit';
-                delBtn.className = 'px-1.5 py-0.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer';
-                delBtn.title = 'حذف الإصدار';
-                const trashIcon = document.createElement('i');
-                trashIcon.className = 'fa-solid fa-trash-can';
-                delBtn.appendChild(trashIcon);
-                delForm.appendChild(delBtn);
-                tdActions.appendChild(delForm);
-            }
-
-            tr.appendChild(tdVer);
-            tr.appendChild(tdFile);
-            tr.appendChild(tdSize);
-            tr.appendChild(tdDate);
-            tr.appendChild(tdState);
-            tr.appendChild(tdActions);
-            tbody.appendChild(tr);
-        });
-
-        document.getElementById('manageVersionsModal').classList.remove('hidden');
-    };
-
-    if (!window.__archiveResizeBound) {
-        window.__archiveResizeBound = true;
-        window.addEventListener('resize', function () {
-            if (typeof window.initArchiveScrollIndicator === 'function') {
-                window.initArchiveScrollIndicator();
-            }
-        });
-        document.addEventListener('uas:page-load', function () {
-            if (typeof window.initArchiveScrollIndicator === 'function') {
-                window.initArchiveScrollIndicator();
-            }
-        });
-    }
-
-    window.initArchiveScrollIndicator();
-
-    let archiveEmpSearchTimer = null;
-    let archiveEmpSearchAbort = null;
-
-    window.debouncedArchiveEmpSearch = function (input) {
-        const hiddenId = document.getElementById('archive_upload_employee_id');
-        if (hiddenId) hiddenId.value = '';
-        clearTimeout(archiveEmpSearchTimer);
-        const q = (input?.value || '').trim();
-        const resultsEl = document.getElementById('archive-emp-search-results');
-        if (!resultsEl) return;
-        if (q === '') {
-            resultsEl.classList.add('hidden');
-            resultsEl.innerHTML = '';
-            return;
-        }
-        archiveEmpSearchTimer = setTimeout(async () => {
-            if (archiveEmpSearchAbort) archiveEmpSearchAbort.abort();
-            archiveEmpSearchAbort = new AbortController();
-            try {
-                const url = new URL(input.dataset.searchUrl, window.location.origin);
-                url.searchParams.set('q', q);
-                const res = await fetch(url.toString(), {
-                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-                    signal: archiveEmpSearchAbort.signal,
-                });
-                if (!res.ok) return;
-                const items = await res.json();
-                resultsEl.innerHTML = '';
-                if (!Array.isArray(items) || items.length === 0) {
-                    const empty = document.createElement('div');
-                    empty.className = 'px-3 py-2 text-xs text-slate-400 text-center';
-                    empty.textContent = 'لا توجد نتائج مطابقة';
-                    resultsEl.appendChild(empty);
-                } else {
-                    items.forEach(emp => {
-                        const btn = document.createElement('button');
-                        btn.type = 'button';
-                        btn.className = 'w-full text-right px-3 py-2 text-xs hover:bg-primary/5 transition flex items-center justify-between gap-2 cursor-pointer';
-                        const nameSpan = document.createElement('span');
-                        nameSpan.className = 'font-bold text-slate-800';
-                        nameSpan.textContent = emp.full_name_ar || '';
-                        const numSpan = document.createElement('span');
-                        numSpan.className = 'text-[10.5px] font-mono text-slate-400 shrink-0';
-                        numSpan.textContent = emp.employee_number || '';
-                        btn.appendChild(nameSpan);
-                        btn.appendChild(numSpan);
-                        btn.addEventListener('click', () => {
-                            if (hiddenId) hiddenId.value = emp.employee_id;
-                            input.value = emp.full_name_ar + (emp.employee_number ? ' (' + emp.employee_number + ')' : '');
-                            document.getElementById('archive-upload-emp-error')?.classList.add('hidden');
-                            resultsEl.classList.add('hidden');
-                        });
-                        resultsEl.appendChild(btn);
-                    });
-                }
-                resultsEl.classList.remove('hidden');
-            } catch (e) {
-                if (e.name !== 'AbortError') resultsEl.classList.add('hidden');
-            }
-        }, 200);
-    };
-
-    window.validateArchiveUploadEmp = function () {
-        const hiddenId = document.getElementById('archive_upload_employee_id');
-        const errEl = document.getElementById('archive-upload-emp-error');
-        if (!hiddenId || !hiddenId.value) {
-            if (errEl) errEl.classList.remove('hidden');
-            document.getElementById('archive-emp-search-input')?.focus();
-            return false;
-        }
-        return true;
-    };
-
-    if (!window.__archiveClickBound) {
-        window.__archiveClickBound = true;
-        document.addEventListener('click', (e) => {
-            const picker = document.getElementById('archive-upload-emp-picker');
-            const resultsEl = document.getElementById('archive-emp-search-results');
-            if (picker && resultsEl && !picker.contains(e.target)) {
-                resultsEl.classList.add('hidden');
-            }
-        });
-    }
-})();
-</script>
+<script type="application/json" id="archive-page-config">@json(['canManageArchive' => $canManageArchive, 'canDeleteArchive' => $canDeleteArchive])</script>
 </div>
-@endsection
-
-@section('scripts')
-@include('archive.partials._workspace_scripts')
 @endsection

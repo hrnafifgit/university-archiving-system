@@ -10,9 +10,15 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @property-read ?string $unit_type
+ * @property-read string $unit_type_name
+ * @property-read bool $is_top_branch
+ */
 class OrganizationalUnit extends Model
 {
     use HasFactory, HasUuids, InvalidatesReferenceCache;
@@ -174,9 +180,51 @@ class OrganizationalUnit extends Model
         return $this->hasMany(EmployeeUnitAssignment::class, 'organizational_unit_id', 'organizational_unit_id');
     }
 
+    public function scopeScopeEligible(Builder $query, bool $includeUniversity = true): Builder
+    {
+        $codes = UnitType::scopeEnabledUnitCodes($includeUniversity);
+        if (empty($codes)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->ofType($codes);
+    }
+
+    public function effectiveScopeLevel(): string
+    {
+        if ($this->relationLoaded('unitType') && ($rel = $this->getRelation('unitType'))) {
+            return $rel->effectiveScopeLevel();
+        }
+
+        $unitType = $this->unit_type_id
+            ? (ReferenceCacheService::unitTypes()->firstWhere('unit_type_id', (int) $this->unit_type_id) ?? UnitType::find((int) $this->unit_type_id))
+            : null;
+        if ($unitType) {
+            return $unitType->effectiveScopeLevel();
+        }
+
+        if ($this->parent_unit_id === null) {
+            return 'university';
+        }
+
+        return $this->depth() >= 3 ? 'department' : 'faculty';
+    }
+
+    public function isRootUniversity(): bool
+    {
+        return $this->parent_unit_id === null || $this->effectiveScopeLevel() === 'university';
+    }
+
     public function scopedUsers(): HasMany
     {
         return $this->hasMany(AppUser::class, 'scope_unit_id', 'organizational_unit_id');
+    }
+
+    public function activeManager(): HasOne
+    {
+        return $this->hasOne(AppUser::class, 'scope_unit_id', 'organizational_unit_id')
+            ->where('is_unit_manager', true)
+            ->where('is_active', true);
     }
 
     /**
@@ -186,22 +234,20 @@ class OrganizationalUnit extends Model
      */
     public static function selfAndDescendantIds(string $unitId): array
     {
+        $childrenMap = ReferenceCacheService::orgChildrenMap();
         $allIds = [$unitId];
-        $frontier = [$unitId];
+        $visited = [$unitId => true];
+        $queue = [$unitId];
 
-        while (! empty($frontier)) {
-            $children = static::whereIn('parent_unit_id', $frontier)
-                ->pluck('organizational_unit_id')
-                ->diff($allIds)
-                ->values()
-                ->all();
-
-            if (empty($children)) {
-                break;
+        while (! empty($queue)) {
+            $current = array_shift($queue);
+            foreach ($childrenMap[$current] ?? [] as $childId) {
+                if (! isset($visited[$childId])) {
+                    $visited[$childId] = true;
+                    $allIds[] = $childId;
+                    $queue[] = $childId;
+                }
             }
-
-            $allIds = array_merge($allIds, $children);
-            $frontier = $children;
         }
 
         return $allIds;
@@ -364,5 +410,117 @@ class OrganizationalUnit extends Model
         $walk('__ROOT__', null);
 
         return $options;
+    }
+
+    /**
+     * استرجاع الفروع التنظيمية العليا النشطة (كليات/مراكز/إدارات) المتاحة لنطاق المستخدم على أي عمق في الشجرة.
+     *
+     * @param  array<int, string>|null  $allowedUnitIds
+     * @return Collection<int, OrganizationalUnit>
+     */
+    public static function accessibleTopBranches(?array $allowedUnitIds = null, bool $withActiveChildren = false): Collection
+    {
+        if ($allowedUnitIds !== null && empty($allowedUnitIds)) {
+            return collect();
+        }
+
+        $activeUnits = ReferenceCacheService::activeUnits();
+        $allowedSet = $allowedUnitIds !== null ? array_flip($allowedUnitIds) : null;
+        $matchedBranchIds = null;
+
+        if ($allowedSet !== null) {
+            $byId = $activeUnits->keyBy('organizational_unit_id');
+            $matchedBranchIds = [];
+
+            foreach ($allowedUnitIds as $unitId) {
+                $cursor = $byId->get($unitId);
+                $visited = [];
+                while ($cursor !== null) {
+                    $cid = $cursor->organizational_unit_id;
+                    if (isset($visited[$cid])) {
+                        break;
+                    }
+                    $visited[$cid] = true;
+                    if ($cursor->is_top_branch) {
+                        $matchedBranchIds[$cid] = true;
+                    }
+                    $cursor = $cursor->parent_unit_id ? $byId->get($cursor->parent_unit_id) : null;
+                }
+            }
+        }
+
+        $branches = $activeUnits
+            ->filter(function (OrganizationalUnit $u) use ($matchedBranchIds): bool {
+                if (! $u->is_top_branch) {
+                    return false;
+                }
+
+                return $matchedBranchIds === null || isset($matchedBranchIds[$u->organizational_unit_id]);
+            })
+            ->sortBy('unit_name_ar')
+            ->values();
+
+        if (! $withActiveChildren) {
+            return $branches;
+        }
+
+        $scopedUnits = $allowedSet === null
+            ? $activeUnits
+            : $activeUnits->filter(fn (OrganizationalUnit $u) => isset($allowedSet[$u->organizational_unit_id]))->values();
+        $childrenByParent = $scopedUnits->sortBy('unit_name_ar')->groupBy('parent_unit_id');
+        $byIdAll = $activeUnits->keyBy('organizational_unit_id');
+
+        return $branches->map(function (OrganizationalUnit $branch) use ($childrenByParent, $scopedUnits, $byIdAll): OrganizationalUnit {
+            $copy = clone $branch;
+            $direct = $childrenByParent->get($branch->organizational_unit_id, collect());
+            if ($direct->isEmpty() && $scopedUnits->isNotEmpty()) {
+                $direct = $scopedUnits->filter(function (OrganizationalUnit $u) use ($branch, $byIdAll): bool {
+                    if ($u->organizational_unit_id === $branch->organizational_unit_id) {
+                        return false;
+                    }
+                    $cursor = $u->parent_unit_id ? $byIdAll->get($u->parent_unit_id) : null;
+                    $seen = [];
+                    while ($cursor !== null && ! isset($seen[$cursor->organizational_unit_id])) {
+                        $seen[$cursor->organizational_unit_id] = true;
+                        if ($cursor->organizational_unit_id === $branch->organizational_unit_id) {
+                            return true;
+                        }
+                        $cursor = $cursor->parent_unit_id ? $byIdAll->get($cursor->parent_unit_id) : null;
+                    }
+
+                    return false;
+                })->values();
+            }
+            $copy->setRelation('children', $direct->values());
+
+            return $copy;
+        })->values();
+    }
+
+    /**
+     * استرجاع الفرع التنظيمي الأعلى (الكلية/المركز/الإدارة العامة) الذي تنتمي إليه هذه الوحدة مهما كان عمقها.
+     */
+    public function rootBranchUnit(): ?self
+    {
+        $chain = $this->hierarchyChain();
+        foreach ($chain as $node) {
+            if ($node->is_top_branch) {
+                return $node;
+            }
+        }
+
+        return $chain->get(1) ?? $chain->first() ?? $this;
+    }
+
+    /**
+     * استرجاع الوحدة الفرعية/القسم إذا لم تكن الوحدة نفسها فرعاً أعلى أو جذراً.
+     */
+    public function subUnitOrDepartment(): ?self
+    {
+        if ($this->parent_unit_id === null || $this->is_top_branch) {
+            return null;
+        }
+
+        return $this;
     }
 }

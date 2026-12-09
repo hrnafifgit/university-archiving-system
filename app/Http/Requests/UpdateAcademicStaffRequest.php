@@ -2,13 +2,16 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateAcademicStaffRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        return true;
+        return $this->authorizeEmployeeRequest('employees.update', checkEmployeeScope: true, requiredStaffType: 'academic');
     }
 
     public function rules(): array

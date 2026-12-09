@@ -50,6 +50,9 @@ class AuditLog extends Model
         'UPDATE_APP_ROLE' => 'تعديل دور وظيفي',
         'UPDATE_ROLE_PERMISSIONS' => 'تحديث صلاحيات الدور',
         'UPDATE_USER_DIRECT_PERMISSIONS' => 'تحديث الصلاحيات الاستثنائية',
+        'CRITICAL_OWNER_ASSIGNED' => 'تعيين مسؤول النظام الحساس',
+        'CRITICAL_OWNER_TRANSFERRED' => 'نقل امتياز مسؤول النظام الحساس',
+        'CRITICAL_OWNER_RECOVERED' => 'استعادة تعيين مسؤول النظام الحساس',
         'API_TOKEN_CREATED' => 'إنشاء مفتاح API',
         'API_TOKEN_REVOKED' => 'إلغاء مفتاح API',
 
@@ -155,6 +158,7 @@ class AuditLog extends Model
         'app_roles' => 'الأدوار الوظيفية',
         'role_permissions' => 'صلاحيات الأدوار',
         'user_permissions' => 'الصلاحيات الاستثنائية',
+        'system_critical_owners' => 'امتياز مسؤول النظام الحساس',
         'api_tokens' => 'مفاتيح الربط والـ API',
         'system' => 'النظام العام',
     ];

@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Services\ReferenceCacheService;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -10,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -38,8 +38,9 @@ class AppUser extends Model
         'is_active',
         'scope_level', // self, department, faculty, university, system
         'scope_unit_id',
-        'data_domain', // all, self, academic, administrative, dispatched, legal
-        'allowed_staff_types', // ['academic', 'administrative', 'retired'] or ['all']
+        'is_unit_manager',
+        'data_domain', // all, self, academic, administrative
+        'allowed_staff_types', // ['academic', 'administrative'] or ['all']
         'last_login_at',
         'active_session_id',
         'last_login_ip',
@@ -48,9 +49,40 @@ class AppUser extends Model
 
     public const UNIVERSITY_ADMIN_ROLES = [
         'UNIVERSITY_ADMIN',
+        'UNIVERSITY_LEADERSHIP',
         'ADMIN_FINANCE_VP',
         'HR_DIRECTOR',
+        'HR_MANAGER',
+        'ACADEMIC_AFFAIRS_MANAGER',
+        'ARCHIVE_OFFICER',
+        'LEGAL_AFFAIRS',
     ];
+
+    /**
+     * مفاتيح حالة الجلسة المخزنة للمستخدم المصادق عليه.
+     *
+     * @var list<string>
+     */
+    public const SESSION_STATE_KEYS = [
+        'logged_user_id',
+        'logged_session_token',
+        'logged_session_issued_at',
+        'logged_username',
+        'logged_role_name',
+        'logged_role_code',
+        'logged_role_codes',
+        'logged_is_super_admin',
+        'logged_is_self',
+        'logged_scope_level',
+        'logged_scope_unit_id',
+        'logged_employee_id',
+        'logged_permissions',
+    ];
+
+    public static function clearSessionState(): void
+    {
+        Session::forget(self::SESSION_STATE_KEYS);
+    }
 
     protected $hidden = [
         'password_hash',
@@ -61,6 +93,7 @@ class AppUser extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'is_unit_manager' => 'boolean',
         'last_login_at' => 'datetime',
         'allowed_staff_types' => 'array',
     ];
@@ -88,6 +121,12 @@ class AppUser extends Model
         return $this->belongsToMany(AppPermission::class, 'user_permissions', 'user_id', 'permission_id');
     }
 
+    public function criticalOwnerAssignment(): HasOne
+    {
+        return $this->hasOne(SystemCriticalOwner::class, 'user_id', 'user_id')
+            ->where('owner_key', SystemCriticalOwner::PRIMARY_OWNER_KEY);
+    }
+
     public function changeRequestsCreated(): HasMany
     {
         return $this->hasMany(ChangeRequest::class, 'requested_by_user_id', 'user_id');
@@ -101,6 +140,13 @@ class AppUser extends Model
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class, 'user_id', 'user_id');
+    }
+
+    public function aiChatSessions(): HasMany
+    {
+        return $this->hasMany(AiChatSession::class, 'user_id', 'user_id')
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('updated_at');
     }
 
     protected ?array $cachedAccessibleUnitIds = null;
@@ -128,6 +174,7 @@ class AppUser extends Model
         if ($userId !== '') {
             Cache::forget(self::authCacheKey($userId));
         }
+        Cache::forget('uas_active_approver_candidate_ids_v3');
     }
 
     /**
@@ -367,19 +414,35 @@ class AppUser extends Model
         return false;
     }
 
+    /**
+     * التحقق الموحد من صلاحية المستخدم الحالي في القوالب والخدمات مع دعم fallback للجلسة.
+     */
+    public static function canCurrent(string $permissionCode): bool
+    {
+        $user = self::current();
+        if (! $user) {
+            return false;
+        }
+
+        return $user->hasPermission($permissionCode);
+    }
+
     public function isSuperAdmin(): bool
     {
         return $this->hasRole('SUPER_ADMIN');
     }
 
-    public function isUniversityAdmin(): bool
+    public function isSystemOwner(): bool
     {
-        if ($this->scope_level !== 'university') {
-            return false;
-        }
+        return (bool) $this->is_active
+            && $this->isSuperAdmin()
+            && $this->loadMissing('criticalOwnerAssignment')->criticalOwnerAssignment !== null;
+    }
 
-        foreach (self::UNIVERSITY_ADMIN_ROLES as $code) {
-            if ($this->hasRole($code)) {
+    public function hasAnyRole(array $roleCodes): bool
+    {
+        foreach ($roleCodes as $code) {
+            if ($this->hasRole((string) $code)) {
                 return true;
             }
         }
@@ -387,35 +450,82 @@ class AppUser extends Model
         return false;
     }
 
+    public function isUniversityScoped(): bool
+    {
+        if ($this->scope_level === 'university' || $this->scope_level === 'system') {
+            return true;
+        }
+
+        return ! empty($this->scope_unit_id) && $this->resolveAnchoredScopeLevel() === 'university';
+    }
+
+    public function isUniversityAdmin(): bool
+    {
+        return $this->isUniversityScoped() && $this->hasAnyRole(self::UNIVERSITY_ADMIN_ROLES);
+    }
+
+    public function resolveAnchoredScopeLevel(): string
+    {
+        if ($this->scope_level === 'self') {
+            return 'self';
+        }
+
+        if (! empty($this->scope_unit_id)) {
+            $unit = $this->relationLoaded('scopeUnit')
+                ? $this->scopeUnit
+                : OrganizationalUnit::find($this->scope_unit_id);
+            if ($unit) {
+                return $unit->effectiveScopeLevel();
+            }
+        }
+
+        if (! empty($this->scope_level)) {
+            return $this->scope_level === 'system' ? 'university' : $this->scope_level;
+        }
+
+        return 'self';
+    }
+
     public function isFacultyAdmin(): bool
     {
-        return $this->scope_level === 'faculty' || $this->hasRole('FACULTY_ADMIN') || $this->hasRole('COLLEGE_DATA_ENTRY');
+        return $this->resolveAnchoredScopeLevel() === 'faculty';
     }
 
     public function isDeptAdmin(): bool
     {
-        return $this->scope_level === 'department';
+        return $this->resolveAnchoredScopeLevel() === 'department';
+    }
+
+    public function isUnitAdmin(): bool
+    {
+        return $this->resolveAnchoredScopeLevel() === 'unit';
+    }
+
+    public function isUnitScoped(): bool
+    {
+        if ($this->scope_level === 'self') {
+            return false;
+        }
+
+        return in_array($this->scope_level, StaffConstants::UNIT_SCOPED_LEVELS, true)
+            || ! empty($this->scope_unit_id);
     }
 
     public function isSelfOnly(): bool
     {
-        if ($this->isSuperAdmin() || $this->isUniversityAdmin() || $this->isFacultyAdmin() || $this->isDeptAdmin()) {
+        if ($this->isSuperAdmin()) {
             return false;
         }
 
-        if ($this->scope_level === 'university') {
+        if ($this->scope_level === 'self') {
+            return true;
+        }
+
+        if ($this->isUniversityAdmin() || $this->isUnitScoped()) {
             return false;
         }
 
-        // الأدوار القيادية والرقابية الجامعية أو أي دور قياسي غير EMPLOYEE_SELF لا يُعد حساب خدمة ذاتية
-        $roleCodes = $this->relationLoaded('roles')
-            ? $this->roles->pluck('role_code')->all()
-            : $this->hydratedAuthPayload()['role_codes'];
-        if (! empty($roleCodes) && ! $this->hasRole('EMPLOYEE_SELF')) {
-            return false;
-        }
-
-        return $this->scope_level === 'self' || $this->hasRole('EMPLOYEE_SELF');
+        return $this->hasRole('EMPLOYEE_SELF');
     }
 
     public static function verifyPasswordHash(string $plain, ?string $hash): bool
@@ -540,35 +650,32 @@ class AppUser extends Model
      */
     public function accessibleUnitIds(): ?array
     {
-        if ($this->isSuperAdmin() || $this->isUniversityAdmin() || $this->scope_level === 'university') {
-            return null;
+        if ($this->isSelfOnly()) {
+            return [];
         }
 
         if ($this->cachedAccessibleUnitIds !== null) {
             return $this->cachedAccessibleUnitIds;
         }
 
-        if ($this->isSelfOnly() || empty($this->scope_unit_id)) {
-            return $this->cachedAccessibleUnitIds = [];
-        }
+        if (! empty($this->scope_unit_id)) {
+            $unit = $this->relationLoaded('scopeUnit')
+                ? $this->scopeUnit
+                : OrganizationalUnit::find($this->scope_unit_id);
 
-        if ($this->isFacultyAdmin() || $this->isDeptAdmin()) {
-            $childrenByParent = ReferenceCacheService::orgChildrenMap();
-
-            $ids = [];
-            $queue = [$this->scope_unit_id];
-            while (! empty($queue)) {
-                $currentId = array_shift($queue);
-                if (in_array($currentId, $ids, true)) {
-                    continue;
-                }
-                $ids[] = $currentId;
-                foreach ($childrenByParent[$currentId] ?? [] as $childId) {
-                    $queue[] = $childId;
-                }
+            if ($unit && $unit->isRootUniversity()) {
+                return null;
             }
 
-            return $this->cachedAccessibleUnitIds = $ids;
+            if (! $unit && ($this->isSuperAdmin() || $this->scope_level === 'university' || $this->scope_level === 'system')) {
+                return null;
+            }
+
+            return $this->cachedAccessibleUnitIds = OrganizationalUnit::selfAndDescendantIds($this->scope_unit_id);
+        }
+
+        if ($this->isSuperAdmin() || $this->isUniversityScoped()) {
+            return null;
         }
 
         return $this->cachedAccessibleUnitIds = [];
@@ -604,7 +711,7 @@ class AppUser extends Model
             return false;
         }
 
-        if ($this->isUniversityAdmin() || $this->scope_level === 'university') {
+        if ($this->isUniversityScoped() || $this->isUniversityAdmin() || $this->scope_level === 'university') {
             return true;
         }
 
@@ -626,11 +733,9 @@ class AppUser extends Model
                 );
             }
 
-            $latest = $employee->relationLoaded('latestUnitAssignment')
-                ? $employee->latestUnitAssignment
-                : $assignments->sortByDesc('start_date')->first();
-
-            return $latest !== null && in_array($latest->organizational_unit_id, $allowedUnits, true);
+            return $assignments
+                ->where('is_primary_unit', true)
+                ->contains(fn ($assignment): bool => in_array($assignment->organizational_unit_id, $allowedUnits, true));
         }
 
         $activeUnitIds = $employee->unitAssignments()->whereNull('end_date')->pluck('organizational_unit_id')->all();
@@ -638,11 +743,10 @@ class AppUser extends Model
             return ! empty(array_intersect($activeUnitIds, $allowedUnits));
         }
 
-        $latest = $employee->relationLoaded('latestUnitAssignment')
-            ? $employee->latestUnitAssignment
-            : $employee->latestUnitAssignment()->first();
-
-        return $latest !== null && in_array($latest->organizational_unit_id, $allowedUnits, true);
+        return $employee->unitAssignments()
+            ->where('is_primary_unit', true)
+            ->whereIn('organizational_unit_id', $allowedUnits)
+            ->exists();
     }
 
     public function hasUnrestrictedDomain(): bool
@@ -674,22 +778,6 @@ class AppUser extends Model
 
         return $this->isSuperAdmin()
             || (! empty($this->employee_id) && (string) $this->employee_id === (string) $document->employee_id);
-    }
-
-    /**
-     * التحقق من أهلية المستخدم لإصدار رمز API بصلاحية الكتابة (ممنوع على الحسابات الذاتية self).
-     */
-    public function canIssueWriteToken(): bool
-    {
-        if ($this->isSelfOnly()) {
-            return false;
-        }
-
-        return $this->isSuperAdmin()
-            || $this->hasPermission('employees.create|employees.update')
-            || $this->hasPermission('change_requests.create')
-            || $this->hasPermission('decisions.create|decisions.update')
-            || $this->hasPermission('archive.create|archive.update');
     }
 
     /**
@@ -767,14 +855,12 @@ class AppUser extends Model
         }
 
         $types = $this->effectiveStaffTypes();
-        if ($isRetired) {
-            return in_array('retired', $types, true);
-        }
 
         return match ($staffType) {
             'academic' => in_array('academic', $types, true),
-            'administrative', 'hourly' => in_array('administrative', $types, true),
-            'dual' => in_array('academic', $types, true) && in_array('administrative', $types, true),
+            'administrative' => in_array('administrative', $types, true),
+            'hourly' => in_array(StaffConstants::normalizeHourlyClassification($hourlyClassification), $types, true),
+            'dual' => in_array('academic', $types, true) || in_array('administrative', $types, true),
             default => false,
         };
     }
@@ -785,21 +871,8 @@ class AppUser extends Model
             return true;
         }
 
-        $domain = $this->data_domain ?? 'all';
-        if ($domain === 'self') {
+        if ($this->isSelfOnly() || ($this->data_domain ?? 'all') === 'self') {
             return ! empty($this->employee_id) && $this->employee_id === $employee->employee_id;
-        }
-        if ($domain === 'dispatched') {
-            if ($employee->relationLoaded('qualifications')) {
-                return $employee->qualifications->contains(
-                    fn ($qualification): bool => $qualification->dispatch_decision_id !== null
-                );
-            }
-
-            return $employee->qualifications()->whereNotNull('dispatch_decision_id')->exists();
-        }
-        if ($domain === 'contractor' && empty($this->allowed_staff_types)) {
-            return $employee->isHourly();
         }
 
         $types = $this->effectiveStaffTypes();
@@ -810,22 +883,22 @@ class AppUser extends Model
             return ! empty($this->employee_id) && $this->employee_id === $employee->employee_id;
         }
 
-        $isRetired = $employee->isRetired();
-
-        if (in_array('retired', $types, true) && $isRetired) {
-            return true;
+        if (in_array('academic', $types, true)) {
+            if ($employee->isAcademic()) {
+                return true;
+            }
+            if ($employee->isHourly() && StaffConstants::normalizeHourlyClassification($employee->hourlyContractor?->job_classification) === 'academic') {
+                return true;
+            }
         }
 
-        if ($isRetired) {
-            return false;
-        }
-
-        if (in_array('academic', $types, true) && $employee->isAcademic()) {
-            return true;
-        }
-
-        if (in_array('administrative', $types, true) && ($employee->isAdministrative() || $employee->isHourly())) {
-            return true;
+        if (in_array('administrative', $types, true)) {
+            if ($employee->isAdministrative()) {
+                return true;
+            }
+            if ($employee->isHourly() && StaffConstants::normalizeHourlyClassification($employee->hourlyContractor?->job_classification) === 'administrative') {
+                return true;
+            }
         }
 
         return false;

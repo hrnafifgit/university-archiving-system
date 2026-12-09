@@ -2,13 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Models\ApiToken;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\ChangeRequest;
 use App\Models\Employee;
 use App\Services\AuditLogService;
-use App\Services\DocumentStorageService;
 use App\Services\EncryptionAtRestService;
 use App\Services\StatisticsService;
 use App\Services\WorkflowService;
@@ -16,9 +14,7 @@ use App\Services\XlsxSpreadsheetService;
 use Database\Seeders\SystemAuthSeeder;
 use Database\Seeders\UasDemoDatasetSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -148,16 +144,9 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
 
         $this->assertSame(['academic'], $scopedUser->fresh()->allowed_staff_types);
 
-        // 4. تغيير كلمة المرور ذاتياً يدور الجلسة ويلغي كل رموز API القائمة
+        // 4. تغيير كلمة المرور ذاتياً يدور الجلسة النشطة
         $this->actingAsAppUser($delegatedManager);
         $oldHash = $delegatedManager->fresh()->active_session_id;
-        ApiToken::create([
-            'user_id' => $delegatedManager->user_id,
-            'token_name' => 'Old Session Token',
-            'token_hash' => hash_hmac('sha256', 'dummy-raw-token', (string) config('app.key')),
-            'abilities' => 'read,write',
-            'created_at' => now(),
-        ]);
 
         $this->post(route('account.password.update'), [
             'current_password' => 'secret123',
@@ -166,14 +155,20 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
         ])->assertRedirect(route('account.show'));
 
         $this->assertNotSame($oldHash, $delegatedManager->fresh()->active_session_id);
-        $this->assertSame(0, ApiToken::where('user_id', $delegatedManager->user_id)->count());
     }
 
     public function test_workflow_encrypts_pii_in_change_requests_and_updates_blind_indexes_on_apply(): void
     {
         $org = $this->createOrgHierarchy();
         $suffix = Str::upper(Str::random(5));
-        $requester = $this->createScopedUser('department', 'COLLEGE_DATA_ENTRY', $org['deptA1']->organizational_unit_id);
+        $requester = $this->createScopedUser(
+            'department',
+            'UNIVERSITY_LEADERSHIP',
+            $org['deptA1']->organizational_unit_id,
+            null,
+            'all',
+            ['change_requests.create']
+        );
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'national_id' => 'OLD-NAT-'.$suffix,
             'phone_number' => '771000111',
@@ -263,61 +258,6 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
         }
     }
 
-    public function test_api_read_token_cannot_revoke_other_tokens_and_invalid_abilities_rejected(): void
-    {
-        Storage::fake('local');
-
-        $org = $this->createOrgHierarchy();
-        $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
-
-        // صلاحية غير صالحة تُرفض بـ 422
-        $this->postJson('/api/v1/auth/token', [
-            'username' => $facultyAdmin->username,
-            'password' => 'secret123',
-            'abilities' => 'super_admin',
-        ])->assertStatus(422);
-
-        $readResp = $this->postJson('/api/v1/auth/token', [
-            'username' => $facultyAdmin->username,
-            'password' => 'secret123',
-            'token_name' => 'Read Only',
-            'abilities' => 'read',
-        ])->assertStatus(201);
-
-        $writeResp = $this->postJson('/api/v1/auth/token', [
-            'username' => $facultyAdmin->username,
-            'password' => 'secret123',
-            'token_name' => 'Full Write',
-            'abilities' => 'read,write',
-        ])->assertStatus(201);
-
-        $readToken = $readResp->json('token');
-        $writeTokenId = $writeResp->json('token_id');
-
-        // رمز read لا يستطيع إلغاء رمز آخر
-        $this->withHeader('Authorization', 'Bearer '.$readToken)
-            ->deleteJson('/api/v1/auth/tokens/'.$writeTokenId)
-            ->assertStatus(403);
-
-        $this->assertDatabaseHas('api_tokens', ['token_id' => $writeTokenId]);
-
-        // فك التشفير الصحيح لوثائق API وتنزيلها ببايتات PDF الأصلية
-        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
-        $this->actingAsSuperAdmin();
-        $pdfPayload = "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
-        $doc = DocumentStorageService::storeEmployeeDocument(
-            $emp,
-            UploadedFile::fake()->createWithContent('api_doc.pdf', $pdfPayload),
-            ['document_title' => 'وثيقة API مشفرة']
-        );
-
-        $version = $doc->currentVersion()->firstOrFail();
-        $dlResp = $this->withHeader('Authorization', 'Bearer '.$readToken)
-            ->get('/api/v1/documents/versions/'.$version->document_version_id.'/download');
-        $dlResp->assertStatus(200);
-        $this->assertStringStartsWith('%PDF-1.4', $dlResp->streamedContent());
-    }
-
     public function test_scoped_user_operations_queue_workflow_requests_instead_of_direct_db_writes(): void
     {
         $org = $this->createOrgHierarchy();
@@ -380,7 +320,6 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
         if ($adminUser) {
             DB::table('user_roles')->where('user_id', $adminUser->user_id)->delete();
             DB::table('user_permissions')->where('user_id', $adminUser->user_id)->delete();
-            DB::table('api_tokens')->where('user_id', $adminUser->user_id)->delete();
             DB::table('audit_logs')->where('user_id', $adminUser->user_id)->update(['user_id' => null]);
             DB::table('change_request_approvals')->where('approver_user_id', $adminUser->user_id)->delete();
             $requestedCrIds = DB::table('change_requests')

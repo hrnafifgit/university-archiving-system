@@ -12,9 +12,13 @@ class ChangeRequestApproval extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'change_request_approvals';
+
     protected $primaryKey = 'approval_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = [

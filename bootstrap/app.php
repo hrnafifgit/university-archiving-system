@@ -15,18 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $trustedProxiesEnv = env('TRUSTED_PROXIES');
-        if (is_string($trustedProxiesEnv) && trim($trustedProxiesEnv) !== '') {
-            $trusted = trim($trustedProxiesEnv) === '*'
-                ? '*'
-                : array_values(array_filter(array_map('trim', explode(',', $trustedProxiesEnv))));
-        } else {
-            $trusted = env('APP_ENV', 'production') === 'production'
-                ? []
-                : ['127.0.0.1', '::1'];
-        }
-
-        $middleware->trustProxies(at: $trusted);
+        // يُضبط TrustProxies في AppServiceProvider::boot() عبر config() ليعمل حتى مع config:cache
         $middleware->append(SecurityHeadersMiddleware::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

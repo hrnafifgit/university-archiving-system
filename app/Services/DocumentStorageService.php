@@ -16,16 +16,17 @@ use ZipArchive;
 
 class DocumentStorageService
 {
+    private const MAX_ARCHIVE_ZIP_FILES = 200;
+
+    private const MAX_ARCHIVE_ZIP_BYTES = 262144000; // 250 MB
+
     /**
      * التحقق من ارتباط القرار الإداري بكادر محدد سواءً مباشرة أو عبر جدول أعضاء القرارات (M:N).
      */
     public static function decisionBelongsToEmployee(string $decisionId, string $employeeId): bool
     {
         return EmployeeDecision::where('decision_id', $decisionId)
-            ->where(function ($q) use ($employeeId) {
-                $q->where('employee_id', $employeeId)
-                    ->orWhereHas('employees', fn ($eq) => $eq->where('employees.employee_id', $employeeId));
-            })
+            ->whereHas('employees', fn ($eq) => $eq->where('employees.employee_id', $employeeId))
             ->exists();
     }
 
@@ -173,8 +174,9 @@ class DocumentStorageService
 
         try {
             return DB::transaction(function () use ($decision, $docType, $storageKey, $file, $canonicalMime, $sha256) {
+                $primaryEmployeeId = $decision->employees()->orderByPivot('is_primary', 'desc')->value('employees.employee_id');
                 $document = Document::create([
-                    'employee_id' => $decision->employee_id,
+                    'employee_id' => $primaryEmployeeId,
                     'document_type_id' => $docType->document_type_id,
                     'decision_id' => $decision->decision_id,
                     'document_title' => 'وثيقة قرار إداري: '.$decision->decision_number,
@@ -222,9 +224,15 @@ class DocumentStorageService
 
         try {
             $version = DB::transaction(function () use ($document, $employee, $file, $uuid, $ext, $sha256, $canonicalMime, &$storedKey) {
-                DocumentVersion::where('document_id', $document->document_id)->update(['is_current' => false]);
+                // Serialize version creation for this document so concurrent uploads cannot choose the same number.
+                $lockedDocument = Document::query()
+                    ->whereKey($document->document_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-                $nextVersionNum = (DocumentVersion::where('document_id', $document->document_id)->max('version_number') ?? 0) + 1;
+                DocumentVersion::where('document_id', $lockedDocument->document_id)->update(['is_current' => false]);
+
+                $nextVersionNum = (DocumentVersion::where('document_id', $lockedDocument->document_id)->max('version_number') ?? 0) + 1;
                 $folder = 'archives/'.self::resolveEmployeeFolderSegment($employee);
                 $fileName = $uuid.'_v'.$nextVersionNum.'.'.$ext;
                 $storedKey = $folder.'/'.$fileName;
@@ -343,6 +351,7 @@ class DocumentStorageService
             });
 
         $filesToPack = [];
+        $totalPackedBytes = 0;
         $manifestLines = [
             'University Archiving System (UAS) — Employee Digital Archive Manifest',
             "Employee: {$employee->full_name_ar}",
@@ -363,6 +372,16 @@ class DocumentStorageService
                 continue;
             }
 
+            if (count($filesToPack) >= self::MAX_ARCHIVE_ZIP_FILES) {
+                throw new \RuntimeException('يتجاوز عدد الوثائق الحد الأقصى المسموح لضغط حزمة واحدة (200 ملف).');
+            }
+
+            $fileBytes = (int) ($version->file_size_bytes ?: (@filesize($physicalPath) ?: 0));
+            $totalPackedBytes += $fileBytes;
+            if ($totalPackedBytes > self::MAX_ARCHIVE_ZIP_BYTES) {
+                throw new \RuntimeException('يتجاوز الحجم الإجمالي للوثائق الحد الأقصى المسموح لتنزيل حزمة واحدة (250 MB).');
+            }
+
             $rawName = $version->original_file_name ?: basename($physicalPath);
             $safeName = preg_replace('/[^\p{L}\p{N}\-_\.\(\) ]/u', '_', $rawName) ?: ('document_'.$counter.'.bin');
             $entryName = sprintf('%02d_%s', $counter, $safeName);
@@ -370,6 +389,7 @@ class DocumentStorageService
             $filesToPack[] = [
                 'physical' => $physicalPath,
                 'entry' => $entryName,
+                'checksum' => $version->checksum_sha256,
             ];
 
             $manifestLines[] = sprintf(
@@ -398,7 +418,7 @@ class DocumentStorageService
 
         $tmpDir = storage_path('app/private/tmp');
         if (! is_dir($tmpDir)) {
-            mkdir($tmpDir, 0775, true);
+            mkdir($tmpDir, 0700, true);
         }
         EncryptionAtRestService::cleanupExpiredTempFiles();
 
@@ -408,12 +428,23 @@ class DocumentStorageService
             throw new \RuntimeException('تعذر إنشاء ملف الأرشيف المضغوط (ZIP).');
         }
 
-        foreach ($filesToPack as $item) {
-            $plainBytes = EncryptionAtRestService::decryptFileContents($item['physical'], 'document');
-            $zip->addFromString($item['entry'], $plainBytes);
+        $tempDecryptedFiles = [];
+        try {
+            foreach ($filesToPack as $item) {
+                $tempDecrypted = EncryptionAtRestService::decryptToTempFile($item['physical'], 'document', $item['checksum']);
+                $tempDecryptedFiles[] = $tempDecrypted;
+                $zip->addFile($tempDecrypted, $item['entry']);
+            }
+            $zip->addFromString('INDEX_MANIFEST.txt', implode("\r\n", $manifestLines)."\r\n");
+            $zip->close();
+            @chmod($zipPath, 0600);
+        } finally {
+            foreach ($tempDecryptedFiles as $tempFile) {
+                if (is_string($tempFile) && file_exists($tempFile)) {
+                    @unlink($tempFile);
+                }
+            }
         }
-        $zip->addFromString('INDEX_MANIFEST.txt', implode("\r\n", $manifestLines)."\r\n");
-        $zip->close();
 
         return [
             'path' => $zipPath,
@@ -455,7 +486,138 @@ class DocumentStorageService
         return 'general';
     }
 
-    private static function isSafeRelativeStorageKey(string $storageKey): bool
+    /**
+     * حفظ ملف وثيقة مؤقتاً في مسار انتظار سير العمل لحين الاعتماد النهائي.
+     *
+     * @return array{storage_key: string, original_file_name: string, mime_type: string, file_size_bytes: int, checksum_sha256: string}
+     */
+    public static function stagePendingWorkflowDocument(Employee $employee, UploadedFile $file): array
+    {
+        $canonicalMime = FileSignatureValidator::assertValidOrFail($file, ['pdf', 'jpg', 'jpeg', 'png'], 'document_file');
+
+        $uuid = (string) Str::uuid();
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'pdf');
+        $folder = 'pending_workflow_docs/'.self::resolveEmployeeFolderSegment($employee);
+        $storageKey = $folder.'/'.$uuid.'.'.$ext;
+        $sha256 = self::computeUploadedChecksum($file);
+
+        EncryptionAtRestService::encryptUploadedFileToDisk($file, 'local', $storageKey, 'document');
+
+        return [
+            'storage_key' => $storageKey,
+            'original_file_name' => $file->getClientOriginalName(),
+            'mime_type' => $canonicalMime,
+            'file_size_bytes' => (int) $file->getSize(),
+            'checksum_sha256' => $sha256,
+        ];
+    }
+
+    /**
+     * ترحيل وثيقة مرفوعة مؤقتاً إلى المستودع الرقمي الرسمي بعد اعتماد طلب الأرشفة.
+     *
+     * @param  array<string, mixed>  $stagedMeta
+     * @param  array<string, mixed>  $docFields
+     */
+    public static function promoteStagedDocument(Employee $employee, array $stagedMeta, array $docFields): Document
+    {
+        $stagedKey = (string) ($stagedMeta['storage_key'] ?? '');
+        if (! self::isSafeRelativeStorageKey($stagedKey) || ! str_starts_with($stagedKey, 'pending_workflow_docs/') || ! Storage::disk('local')->exists($stagedKey)) {
+            throw new \RuntimeException('تعذر العثور على الملف المؤقت للوثيقة المطلوب أرشفتها.');
+        }
+
+        $ext = strtolower(pathinfo($stagedKey, PATHINFO_EXTENSION) ?: 'pdf');
+        $targetKey = 'archives/'.self::resolveEmployeeFolderSegment($employee).'/'.Str::uuid().'.'.$ext;
+
+        $docTypeId = $docFields['document_type_id']
+            ?? DocumentType::first()?->document_type_id
+            ?? DocumentType::firstOrCreate(
+                ['type_code' => 'OTHER'],
+                ['type_name_ar' => 'وثيقة رسمية عامة', 'applies_to' => 'employee', 'is_active' => true]
+            )->document_type_id;
+
+        Storage::disk('local')->move($stagedKey, $targetKey);
+
+        try {
+            $document = DB::transaction(function () use ($employee, $docTypeId, $docFields, $targetKey, $stagedMeta) {
+                $document = Document::create([
+                    'employee_id' => $employee->employee_id,
+                    'document_type_id' => $docTypeId,
+                    'qualification_id' => ! empty($docFields['qualification_id']) ? $docFields['qualification_id'] : null,
+                    'decision_id' => ! empty($docFields['decision_id']) ? $docFields['decision_id'] : null,
+                    'contract_id' => ! empty($docFields['contract_id']) ? $docFields['contract_id'] : null,
+                    'document_title' => $docFields['document_title'] ?? 'وثيقة رسمية مؤرشفة',
+                    'auto_link_number' => $docFields['auto_link_number'] ?? null,
+                    'document_date' => $docFields['document_date'] ?? now()->toDateString(),
+                    'is_confidential' => ! empty($docFields['is_confidential']),
+                ]);
+
+                DocumentVersion::create([
+                    'document_id' => $document->document_id,
+                    'version_number' => 1,
+                    'storage_key' => $targetKey,
+                    'original_file_name' => (string) ($stagedMeta['original_file_name'] ?? basename($targetKey)),
+                    'mime_type' => (string) ($stagedMeta['mime_type'] ?? 'application/pdf'),
+                    'file_size_bytes' => (int) ($stagedMeta['file_size_bytes'] ?? 0),
+                    'checksum_sha256' => (string) ($stagedMeta['checksum_sha256'] ?? ''),
+                    'uploaded_at' => now(),
+                    'is_current' => true,
+                ]);
+
+                return $document;
+            });
+        } catch (\Throwable $e) {
+            Storage::disk('local')->move($targetKey, $stagedKey);
+            throw $e;
+        }
+
+        AuditLogService::log('DOCUMENT_UPLOAD', 'documents', $document->document_id, null, [
+            'document_title' => $document->document_title,
+            'auto_link_number' => $document->auto_link_number,
+            'employee_id' => $employee->employee_id,
+        ]);
+
+        return $document;
+    }
+
+    public static function deleteStagedWorkflowDocument(?array $stagedMeta): void
+    {
+        $stagedKey = (string) ($stagedMeta['storage_key'] ?? '');
+        if ($stagedKey !== '' && self::isSafeRelativeStorageKey($stagedKey) && str_starts_with($stagedKey, 'pending_workflow_docs/')) {
+            Storage::disk('local')->delete($stagedKey);
+        }
+    }
+
+    /**
+     * فك تشفير وقراءة ملف وثيقة مؤقتة أثناء مراجعته في دورة الاعتماد.
+     *
+     * @param  array<string, mixed>  $stagedMeta
+     * @return array{bytes: string, mime: string, file_name: string}|null
+     */
+    public static function decryptStagedWorkflowDocument(array $stagedMeta): ?array
+    {
+        $stagedKey = (string) ($stagedMeta['storage_key'] ?? '');
+        if ($stagedKey === '' || ! self::isSafeRelativeStorageKey($stagedKey) || ! str_starts_with($stagedKey, 'pending_workflow_docs/')) {
+            return null;
+        }
+        if (! Storage::disk('local')->exists($stagedKey)) {
+            return null;
+        }
+
+        $path = Storage::disk('local')->path($stagedKey);
+        $bytes = EncryptionAtRestService::decryptFileContents(
+            $path,
+            'document',
+            isset($stagedMeta['checksum_sha256']) ? (string) $stagedMeta['checksum_sha256'] : null
+        );
+
+        return [
+            'bytes' => $bytes,
+            'mime' => (string) ($stagedMeta['mime_type'] ?? 'application/pdf'),
+            'file_name' => (string) ($stagedMeta['original_file_name'] ?? basename($stagedKey)),
+        ];
+    }
+
+    public static function isSafeRelativeStorageKey(string $storageKey): bool
     {
         if ($storageKey === '' || str_contains($storageKey, "\0") || str_contains($storageKey, '\\')) {
             return false;

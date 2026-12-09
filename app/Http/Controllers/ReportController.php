@@ -5,20 +5,19 @@ namespace App\Http\Controllers;
 use App\Models\AppUser;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
+use App\Services\BrowseLimitService;
+use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
 use App\Services\ReportMatrixService;
-use App\Services\StatisticsService;
 use App\Services\XlsxSpreadsheetService;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 
 class ReportController extends Controller
 {
     public function __construct(
         private readonly ReportMatrixService $matrixService,
-        private readonly StatisticsService $statisticsService,
         private readonly XlsxSpreadsheetService $spreadsheet
     ) {}
 
@@ -40,7 +39,7 @@ class ReportController extends Controller
         if ($reportType === 'individual' && $request->input('partial') === 'preview') {
             $targetEmpId = $request->input('employee_id');
             $employee = $targetEmpId
-                ? Employee::visibleTo($user)->where('employee_id', $targetEmpId)->with($this->reportRelations())->first()
+                ? Employee::visibleTo($user)->where('employee_id', $targetEmpId)->with($this->reportRelations($user))->first()
                 : null;
             $qualificationsByLevel = $employee
                 ? $this->extractQualificationsByLevel($employee)
@@ -66,22 +65,25 @@ class ReportController extends Controller
                 $empListQuery->search($s, false);
             }
 
-            $sidebarPage = max(1, (int) $request->input('sidebar_page', 1));
-            $paginator = $empListQuery->paginate(20, ['*'], 'sidebar_page', $sidebarPage);
-            $employeeList = $paginator->getCollection();
+            $pagedSidebar = BrowseLimitService::paginate($empListQuery, $request, 30, 'sidebar_page');
+            $employeeList = $pagedSidebar['paginator']->getCollection();
             $activeEmpId = $request->input('employee_id');
             $employee = $activeEmpId ? (object) ['employee_id' => $activeEmpId] : null;
 
+            $isEmptySidebarAppend = $employeeList->isEmpty() && $pagedSidebar['paginator']->currentPage() > 1;
+
             return response()->json([
-                'count' => $paginator->total(),
-                'has_more' => $paginator->hasMorePages(),
-                'next_page' => $paginator->currentPage() + 1,
-                'html' => view('reports.partials._individual_sidebar_list', compact('employeeList', 'employee'))->render(),
+                'count' => $pagedSidebar['actualTotal'],
+                'has_more' => $pagedSidebar['hasMore'],
+                'next_page' => $pagedSidebar['paginator']->currentPage() + 1,
+                'browse_cap_reached' => $pagedSidebar['capReached'],
+                'browse_cap_message' => $pagedSidebar['capReached']
+                    ? BrowseLimitService::capNoticeMessage($pagedSidebar['actualTotal'], $pagedSidebar['cap'])
+                    : null,
+                'html' => $isEmptySidebarAppend ? '' : view('reports.partials._individual_sidebar_list', compact('employeeList', 'employee'))->render(),
             ]);
         }
-        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
-            ? $user->accessibleUnitIds()
-            : null;
+        $scopeUnitIds = $user?->accessibleUnitIds();
 
         $matrixCode = $request->input('matrix', 'eh2');
         $needsFilterLookups = in_array($reportType, ['roster_19', 'custom_builder'], true);
@@ -96,63 +98,69 @@ class ReportController extends Controller
         $distinctPayrollStatuses = collect();
 
         if ($needsFilterLookups) {
-            $faculties = OrganizationalUnit::topBranch()
-                ->where('is_active', true)
-                ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
-                    if (empty($scopeUnitIds)) {
-                        $q->whereRaw('1 = 0');
-                    } else {
-                        $q->where(function (Builder $sub) use ($scopeUnitIds) {
-                            $sub->whereIn('organizational_unit_id', $scopeUnitIds)
-                                ->orWhereHas('children', fn (Builder $c) => $c->whereIn('organizational_unit_id', $scopeUnitIds));
-                        });
-                    }
-                })
-                ->orderBy('unit_name_ar')
-                ->get();
+            $faculties = OrganizationalUnit::accessibleTopBranches($scopeUnitIds);
 
-            $departmentsQuery = OrganizationalUnit::whereHas('unitType', fn (Builder $q) => $q->where('type_code', '!=', 'university')->where('is_top_branch', false))
-                ->where('is_active', true)
-                ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
-                    if (empty($scopeUnitIds)) {
-                        $q->whereRaw('1 = 0');
-                    } else {
-                        $q->whereIn('organizational_unit_id', $scopeUnitIds);
-                    }
-                });
+            if ($reportType === 'roster_19') {
+                $departmentsQuery = OrganizationalUnit::whereHas('unitType', fn (Builder $q) => $q->where('type_code', '!=', 'university')->where('is_top_branch', false))
+                    ->where('is_active', true)
+                    ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
+                        if (empty($scopeUnitIds)) {
+                            $q->whereRaw('1 = 0');
+                        } else {
+                            $q->whereIn('organizational_unit_id', $scopeUnitIds);
+                        }
+                    });
 
-            if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
-                $departmentsQuery->where('parent_unit_id', $request->input('faculty_id'));
+                if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
+                    $branchDescendantIds = array_values(array_diff(
+                        OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id')),
+                        [(string) $request->input('faculty_id')]
+                    ));
+                    if (empty($branchDescendantIds)) {
+                        $departmentsQuery->whereRaw('1 = 0');
+                    } else {
+                        $departmentsQuery->whereIn('organizational_unit_id', $branchDescendantIds);
+                    }
+                }
+                $departments = $departmentsQuery->orderBy('unit_name_ar')->get();
+
+                $ranks = ReferenceCacheService::academicRanks();
+                $statuses = ReferenceCacheService::employmentStatuses();
+                $positions = ReferenceCacheService::jobPositions();
+                $payrollStatuses = ReferenceCacheService::payrollStatuses();
+
+                $distinctAppointmentBases = $positions->pluck('position_name_ar')->filter()->unique()->values();
+                $distinctPayrollStatuses = $payrollStatuses->pluck('status_name_ar')->filter()->unique()->values();
             }
-            $departments = $departmentsQuery->orderBy('unit_name_ar')->get();
-
-            $ranks = ReferenceCacheService::academicRanks();
-            $statuses = ReferenceCacheService::employmentStatuses();
-            $positions = ReferenceCacheService::jobPositions();
-            $payrollStatuses = ReferenceCacheService::payrollStatuses();
-
-            $distinctAppointmentBases = $positions->pluck('position_name_ar')->filter()->unique()->values();
-            $distinctPayrollStatuses = $payrollStatuses->pluck('status_name_ar')->filter()->unique()->values();
         }
 
         // متغيرات افتراضية لجميع التبويبات
         $employeeList = collect();
         $sidebarHasMore = false;
         $sidebarTotal = 0;
+        $sidebarCapReached = false;
         $employee = null;
         $qualificationsByLevel = ['bachelor' => null, 'master' => null, 'phd' => null];
         $latestDecision = null;
         $rosterEmployees = collect();
+        $rosterHasMore = false;
+        $rosterCapReached = false;
+        $rosterActualTotal = 0;
         $appliedFilters = [];
         $availableColumns = $reportType === 'custom_builder' ? $this->availableCustomColumns() : [];
         $selectedColumns = $reportType === 'custom_builder' ? $this->resolveSelectedColumns($request, $availableColumns) : [];
         $customReportData = [];
         $customPaginator = null;
+        $customHasMore = false;
+        $customCapReached = false;
         $customTotalCount = 0;
         $selectedFacultyName = 'كافة الكليات والمراكز';
         $matrixData = [];
         $matrixChartLabels = [];
         $matrixChartDatasets = [];
+        $activeEmployeeId = null;
+        $deferIndividualPreview = false;
+        $sidebarEmployee = null;
 
         if ($reportType === 'individual') {
             $empListQuery = Employee::visibleTo($user)
@@ -164,16 +172,21 @@ class ReportController extends Controller
                 $empListQuery->search($s, false);
             }
 
-            $paginator = $empListQuery->paginate(20, ['*'], 'sidebar_page', 1);
-            $employeeList = $paginator->getCollection();
-            $sidebarHasMore = $paginator->hasMorePages();
-            $sidebarTotal = $paginator->total();
+            $pagedSidebar = BrowseLimitService::paginate($empListQuery, $request, 30, 'sidebar_page');
+            $employeeList = $pagedSidebar['paginator']->getCollection();
+            $sidebarHasMore = $pagedSidebar['hasMore'];
+            $sidebarTotal = $pagedSidebar['actualTotal'];
+            $sidebarCapReached = $pagedSidebar['capReached'];
 
             $targetEmpId = $request->input('employee_id') ?? $employeeList->first()?->employee_id;
-            if ($targetEmpId) {
+            $activeEmployeeId = $targetEmpId;
+            $sidebarEmployee = $targetEmpId ? (object) ['employee_id' => $targetEmpId] : null;
+            $deferIndividualPreview = (bool) $targetEmpId && ! $request->boolean('print');
+
+            if ($targetEmpId && ! $deferIndividualPreview) {
                 $employee = Employee::visibleTo($user)
                     ->where('employee_id', $targetEmpId)
-                    ->with($this->reportRelations())
+                    ->with($this->reportRelations($user))
                     ->first();
             }
 
@@ -183,11 +196,33 @@ class ReportController extends Controller
             }
         } elseif ($reportType === 'roster_19') {
             $rosterQuery = $this->buildFilteredRosterQuery($request, $user)
-                ->with($this->reportRelations())
+                ->with($this->reportRelations($user))
                 ->orderBy('full_name_ar');
-            $rosterEmployees = $request->boolean('print')
-                ? $rosterQuery->get()
-                : $rosterQuery->paginate(50)->withQueryString();
+            if ($request->boolean('print')) {
+                $rosterEmployees = $rosterQuery->get();
+                $rosterActualTotal = $rosterEmployees->count();
+                $rosterHasMore = false;
+                $rosterCapReached = false;
+                $pagedRoster = null;
+            } else {
+                $pagedRoster = BrowseLimitService::paginate($rosterQuery, $request, 10);
+                $rosterEmployees = $pagedRoster['paginator'];
+                $rosterActualTotal = $pagedRoster['actualTotal'];
+                $rosterHasMore = $pagedRoster['hasMore'];
+                $rosterCapReached = $pagedRoster['capReached'];
+            }
+
+            $isInfiniteAjax = $request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax'));
+            if ($isInfiniteAjax && $pagedRoster !== null) {
+                $page = $rosterEmployees->currentPage();
+                $startIndex = $pagedRoster['startIndex'];
+                $isEmptyAppendPage = $rosterEmployees->isEmpty() && $page > 1;
+
+                return response()->json(array_merge([
+                    'html' => $isEmptyAppendPage ? '' : view('reports.partials._roster_19_rows', ['rosterEmployees' => $rosterEmployees, 'startIndex' => $startIndex, 'isAppend' => $page > 1])->render(),
+                    'mobile_html' => $isEmptyAppendPage ? '' : view('reports.partials._roster_19_mobile_cards', ['rosterEmployees' => $rosterEmployees, 'startIndex' => $startIndex, 'isAppend' => $page > 1])->render(),
+                ], BrowseLimitService::jsonPaginationMeta($pagedRoster)));
+            }
 
             $appliedFilters = [
                 'الجهة / الكلية' => ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
@@ -209,9 +244,9 @@ class ReportController extends Controller
                     ? ($statuses->firstWhere('employment_status_id', $request->input('status_id'))?->status_name_ar ?? 'الكل')
                     : 'الكل',
                 'فئة الكادر' => match ($request->input('staff_type')) {
-                    'academic' => 'أكاديمي',
-                    'administrative' => 'إداري',
-                    'dual' => 'مزدوج',
+                    'academic' => 'أكاديمي (شامل المتعاقدين)',
+                    'administrative' => 'إداري (شامل المتعاقدين)',
+                    'dual' => 'ذوو المهام المزدوجة (ملاحظة)',
                     'hourly' => 'متعاقد',
                     default => 'الكل',
                 },
@@ -222,22 +257,43 @@ class ReportController extends Controller
             ];
         } elseif ($reportType === 'custom_builder') {
             $customQuery = $this->buildFilteredRosterQuery($request, $user)
-                ->with($this->reportRelations())
+                ->with($this->reportRelations($user))
                 ->orderBy('full_name_ar');
-            $emps = $request->boolean('print')
-                ? $customQuery->get()
-                : $customQuery->paginate(50)->withQueryString();
-
-            $customPaginator = $emps instanceof LengthAwarePaginator ? $emps : null;
-            $customTotalCount = $customPaginator ? $customPaginator->total() : $emps->count();
-            $startOffset = ($customPaginator && $customPaginator->firstItem()) ? ($customPaginator->firstItem() - 1) : 0;
+            if ($request->boolean('print')) {
+                $emps = $customQuery->get();
+                $pagedCustom = null;
+                $customPaginator = null;
+                $customTotalCount = $emps->count();
+                $customHasMore = false;
+                $customCapReached = false;
+                $startOffset = 0;
+            } else {
+                $pagedCustom = BrowseLimitService::paginate($customQuery, $request, 10);
+                $emps = $pagedCustom['paginator'];
+                $customPaginator = $emps;
+                $customTotalCount = $pagedCustom['actualTotal'];
+                $customHasMore = $pagedCustom['hasMore'];
+                $customCapReached = $pagedCustom['capReached'];
+                $startOffset = $pagedCustom['startIndex'];
+            }
 
             if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
                 $selectedFacultyName = $faculties->firstWhere('organizational_unit_id', $request->input('faculty_id'))?->unit_name_ar ?? 'كافة الكليات والمراكز';
             }
 
             foreach ($emps as $idx => $emp) {
-                $customReportData[] = $this->formatCustomReportRow($startOffset + $idx, $emp);
+                $customReportData[] = $this->formatCustomReportRow($startOffset + $idx, $emp, $user);
+            }
+
+            $isInfiniteAjax = $request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax'));
+            if ($isInfiniteAjax && $pagedCustom !== null) {
+                $page = $customPaginator->currentPage();
+                $isEmptyAppendPage = empty($customReportData) && $page > 1;
+
+                return response()->json(array_merge([
+                    'html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_rows', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'isAppend' => $page > 1])->render(),
+                    'mobile_html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_mobile_cards', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'availableColumns' => $availableColumns, 'isAppend' => $page > 1])->render(),
+                ], BrowseLimitService::jsonPaginationMeta($pagedCustom)));
             }
         } elseif ($reportType === 'matrices') {
             $collegeId = ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
@@ -279,34 +335,41 @@ class ReportController extends Controller
             'employeeList',
             'sidebarHasMore',
             'sidebarTotal',
+            'sidebarCapReached',
             'employee',
             'qualificationsByLevel',
             'latestDecision',
             'rosterEmployees',
+            'rosterHasMore',
+            'rosterCapReached',
+            'rosterActualTotal',
             'appliedFilters',
             'availableColumns',
             'selectedColumns',
             'customReportData',
             'customPaginator',
+            'customHasMore',
+            'customCapReached',
             'customTotalCount',
             'selectedFacultyName',
             'matrixData',
             'matrixChartLabels',
-            'matrixChartDatasets'
+            'matrixChartDatasets',
+            'activeEmployeeId',
+            'deferIndividualPreview',
+            'sidebarEmployee'
         ));
     }
 
     /**
-     * تصدير الكشف الشامل أو التقرير المخصص إلى Excel (.xlsx) أو CSV UTF-8
+     * تصدير كشف الكادر إلى CSV UTF-8.
      */
     public function export(Request $request)
     {
-        $user = $this->currentUser();
-        $employees = $this->buildFilteredRosterQuery($request, $user)
-            ->with($this->reportRelations())
-            ->orderBy('full_name_ar')
-            ->get();
+        abort_unless($request->input('type') === 'roster_19', 404);
+        abort_unless(strtolower((string) $request->input('format')) === 'csv', 404);
 
+        $user = $this->currentUser();
         $availableColumns = $this->availableCustomColumns();
         $selectedColumns = $request->has('columns')
             ? $this->resolveSelectedColumns($request, $availableColumns)
@@ -317,80 +380,27 @@ class ReportController extends Controller
             $headerRow[] = $availableColumns[$colKey] ?? $colKey;
         }
 
-        $rows = [];
-        foreach ($employees as $idx => $emp) {
-            $row = $this->formatCustomReportRow($idx, $emp);
-            $outRow = [];
-            foreach ($selectedColumns as $colKey) {
-                $outRow[] = $row[$colKey] ?? '';
-            }
-            $rows[] = $outRow;
-        }
+        $idx = 0;
+        $rows = $this->buildFilteredRosterQuery($request, $user)
+            ->with($this->reportRelations($user))
+            ->orderBy('full_name_ar')
+            ->orderBy('employee_id')
+            ->lazy(250)
+            ->map(function ($emp) use (&$idx, $selectedColumns, $user) {
+                $row = $this->formatCustomReportRow($idx, $emp, $user);
+                $outRow = [];
+                foreach ($selectedColumns as $colKey) {
+                    $outRow[] = $row[$colKey] ?? '';
+                }
+
+                $idx++;
+
+                return $outRow;
+            });
 
         $stamp = now()->format('Ymd_His');
-        if (strtolower((string) $request->input('format', 'csv')) === 'xlsx') {
-            return $this->spreadsheet->downloadXlsx("uas_report_{$stamp}.xlsx", $headerRow, $rows, 'تقرير الكادر');
-        }
 
         return $this->spreadsheet->streamCsv("uas_report_{$stamp}.csv", $headerRow, $rows);
-    }
-
-    /**
-     * تصدير إحدى المصفوفات الإحصائية الثمانية (eh1..eh8) إلى Excel (.xlsx) أو CSV UTF-8
-     */
-    public function exportMatrix(Request $request, string $matrix)
-    {
-        $user = $this->currentUser();
-        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
-            ? $user->accessibleUnitIds()
-            : null;
-        $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
-        $dataDomain = ($user && ! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
-
-        $matrixData = match ($matrix) {
-            'eh1' => $this->matrixService->getMatrixEh1($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh2' => $this->matrixService->getMatrixEh2($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh3' => $this->matrixService->getMatrixEh3($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh4' => $this->matrixService->getMatrixEh4($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh5' => $this->matrixService->getMatrixEh5($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh6' => $this->matrixService->getMatrixEh6($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
-            default => abort(404, 'المصفوفة المطلوبة غير موجودة.'),
-        };
-
-        $header = array_merge([$matrixData['rowHeader'] ?? 'الجهة / الكلية'], $matrixData['columns'], ['الإجمالي']);
-        $rows = [];
-
-        foreach ($matrixData['faculties'] as $fac) {
-            $facName = is_object($fac) ? $fac->unit_name_ar : (string) $fac;
-            $row = [$facName];
-            foreach ($matrixData['columns'] as $col) {
-                $row[] = $matrixData['matrix'][$facName][$col] ?? 0;
-            }
-            $row[] = $matrixData['rowTotals'][$facName] ?? 0;
-            $rows[] = $row;
-        }
-
-        $totalsRow = ['الإجمالي العام'];
-        foreach ($matrixData['columns'] as $col) {
-            $totalsRow[] = $matrixData['colTotals'][$col] ?? 0;
-        }
-        $totalsRow[] = $matrixData['grandTotal'] ?? array_sum($matrixData['colTotals'] ?? []);
-
-        $stamp = now()->format('Ymd_His');
-        if (strtolower((string) $request->input('format', 'csv')) === 'xlsx') {
-            return $this->spreadsheet->downloadXlsx(
-                "matrix_{$matrix}_{$stamp}.xlsx",
-                $header,
-                $rows,
-                strtoupper($matrix),
-                $totalsRow
-            );
-        }
-
-        return $this->spreadsheet->streamCsv("matrix_{$matrix}_{$stamp}.csv", $header, $rows, $totalsRow);
     }
 
     /**
@@ -473,20 +483,16 @@ class ReportController extends Controller
         }
 
         if ($request->filled('staff_type') && $request->input('staff_type') !== 'all') {
-            $type = $request->input('staff_type');
-            if ($type === 'academic') {
-                $query->whereHas('academicStaff');
-            } elseif ($type === 'administrative') {
-                $query->whereHas('administrativeStaff');
-            } elseif ($type === 'dual') {
-                $query->whereHas('academicStaff')->whereHas('administrativeStaff');
-            } elseif ($type === 'hourly') {
-                $query->whereHas('hourlyContractor');
-            }
+            $query->ofStaffTypeFilter((string) $request->input('staff_type'));
         }
 
-        if ($request->filled('approval_status') && $request->input('approval_status') !== 'all') {
-            $query->where('approval_status', $request->input('approval_status'));
+        $canViewUnapproved = $user && ($user->isSuperAdmin() || $user->hasPermission('employees.update|change_requests.approve'));
+        if ($canViewUnapproved && $request->filled('approval_status')) {
+            if ($request->input('approval_status') !== 'all') {
+                $query->where('approval_status', $request->input('approval_status'));
+            }
+        } else {
+            $query->approvedOnly();
         }
 
         if ($request->filled('contract_status') && $request->input('contract_status') !== 'all') {
@@ -507,8 +513,20 @@ class ReportController extends Controller
         return $query;
     }
 
-    private function reportRelations(): array
+    private function reportRelations(?AppUser $user = null): array
     {
+        $canViewConfidential = $user?->canViewConfidentialDocuments() ?? false;
+        $visibleDocsScope = function ($q) use ($canViewConfidential, $user): void {
+            if (! $canViewConfidential) {
+                $q->where(function ($sub) use ($user): void {
+                    $sub->where('is_confidential', false);
+                    if ($user?->employee_id) {
+                        $sub->orWhere('employee_id', $user->employee_id);
+                    }
+                });
+            }
+        };
+
         return [
             'currentUnitAssignment.organizationalUnit.parent',
             'latestUnitAssignment.organizationalUnit.parent',
@@ -534,9 +552,8 @@ class ReportController extends Controller
             'qualifications.university',
             'qualifications.country',
             'decisions.type',
-            'documents.versions',
-            'documents.documentType',
-            'photoDocument.currentVersion',
+            'documents' => fn ($q) => tap($q, $visibleDocsScope)->with(['versions', 'documentType']),
+            'photoDocument' => fn ($q) => tap($q, $visibleDocsScope)->with('currentVersion'),
         ];
     }
 
@@ -618,7 +635,7 @@ class ReportController extends Controller
     {
         $requested = $request->input('columns');
         if (is_array($requested) && ! empty($requested)) {
-            $filtered = array_values(array_intersect($requested, array_keys($available)));
+            $filtered = array_values(array_intersect(array_keys($available), $requested));
             if (! empty($filtered)) {
                 return $filtered;
             }
@@ -626,19 +643,19 @@ class ReportController extends Controller
 
         return [
             'serial',
+            'employee_number',
             'full_name_ar',
             'gender',
-            'employee_number',
             'appointment_basis',
+            'payroll_status',
             'faculty',
             'dept',
             'academic_rank',
             'academic_status',
-            'payroll_status',
         ];
     }
 
-    private function formatCustomReportRow(int $idx, Employee $emp): array
+    private function formatCustomReportRow(int $idx, Employee $emp, ?AppUser $user = null): array
     {
         $empRec = $emp->active_employment;
         $ou = $emp->current_unit;
@@ -663,15 +680,21 @@ class ReportController extends Controller
             ?? $bachelor?->specialization?->specialization_name_ar
             ?? 'غير محدد';
 
+        $canViewSensitivePii = $user && $user->hasPermission('employees.view');
+
         return [
             'serial' => $idx + 1,
             'employee_number' => $emp->employee_number ?? '—',
-            'national_id' => $emp->national_id ?? '—',
+            'national_id' => $canViewSensitivePii
+                ? ($emp->national_id ?? '—')
+                : (EncryptionAtRestService::maskIdentifier($emp->national_id) ?? '—'),
             'full_name_ar' => $emp->full_name_ar,
             'gender' => $emp->gender_label,
             'date_of_birth' => $emp->date_of_birth ? $emp->date_of_birth->format('Y-m-d') : '—',
             'place_of_birth' => $emp->place_of_birth ?? '—',
-            'phone_number' => $emp->phone_number ?? '—',
+            'phone_number' => $canViewSensitivePii
+                ? ($emp->phone_number ?? '—')
+                : (EncryptionAtRestService::maskIdentifier($emp->phone_number) ?? '—'),
             'appointment_basis' => $empRec?->jobPosition?->position_name_ar ?? 'غير محدد',
             'payroll_status' => $payroll?->payrollStatus?->status_name_ar ?? 'غير محدد',
             'payroll_job_title' => $payroll?->jobTitle?->title_name_ar ?? $empRec?->jobTitle?->title_name_ar ?? 'غير محدد',
@@ -699,7 +722,7 @@ class ReportController extends Controller
             'doc_name' => $firstDoc?->auto_link_number ?? $firstDoc?->document_title ?? '',
             'doc_link' => $firstDoc?->auto_link_number ?? $firstDoc?->document_title ?? '—',
             'staff_type' => $emp->staff_type_label,
-            'contractor_classification' => $hourly?->job_classification ?? '—',
+            'contractor_classification' => $hourly ? $hourly->classification_label : '—',
             'first_contract_date' => $hourly?->first_contract_date?->format('Y-m-d') ?? '—',
             'contract_number' => $latestContract?->contract_number ?? '—',
             'wage_system' => $latestContract?->wage_system_label ?? '—',

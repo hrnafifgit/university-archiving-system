@@ -77,7 +77,7 @@ final class ArabicSearchService
     {
         $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
 
-        return '%' . $escaped . '%';
+        return '%'.$escaped.'%';
     }
 
     /**
@@ -132,5 +132,24 @@ final class ArabicSearchService
         $method = $boolean === 'or' ? 'orWhere' : 'where';
 
         $query->{$method}($column, $op, $pattern);
+    }
+
+    /**
+     * إزالة الألقاب العلمية أو الوظيفية البادئة للاسم لتسهيل المطابقة مع أسماء الموظفين في القاعدة.
+     */
+    public static function stripPersonTitle(?string $term): string
+    {
+        $clean = trim((string) $term);
+        if ($clean === '') {
+            return '';
+        }
+
+        $stripped = preg_replace(
+            '/^(?:أ\.?\s*د\.?|ا\.?\s*د\.?|الدكتور|الدكترور|دكتور|د\.|الأستاذ|الاستاذ|أستاذ|استاذ|أ\.|ا\.|المهندس|مهندس|م\.|الموظف|الموظفة)\s+/u',
+            '',
+            $clean
+        ) ?? $clean;
+
+        return trim($stripped) !== '' ? trim($stripped) : $clean;
     }
 }

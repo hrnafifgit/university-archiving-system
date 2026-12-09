@@ -12,9 +12,13 @@ class AppPermission extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'app_permissions';
+
     protected $primaryKey = 'permission_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = [

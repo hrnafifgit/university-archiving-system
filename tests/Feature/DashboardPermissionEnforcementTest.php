@@ -123,6 +123,27 @@ class DashboardPermissionEnforcementTest extends TestCase
         $response->assertDontSee('لوحة التحكم والمؤشرات');
     }
 
+    public function test_self_only_user_with_dashboard_view_still_sees_only_self_portal(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $employee = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
+        $user = $this->createScopedUser(
+            'self',
+            'EMPLOYEE_SELF',
+            $org['deptA1']->organizational_unit_id,
+            $employee,
+            'self',
+            ['dashboard.view']
+        );
+
+        $this->actingAsAppUser($user);
+        $response = $this->get(route('dashboard'));
+
+        $response->assertOk();
+        $response->assertSee('بوابة الكادر الذاتية');
+        $response->assertDontSee('dashboard-summary-grid');
+    }
+
     public function test_login_redirects_user_without_dashboard_view_directly_to_their_authorized_screen(): void
     {
         $role = AppRole::create([

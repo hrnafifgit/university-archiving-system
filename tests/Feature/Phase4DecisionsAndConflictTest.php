@@ -48,9 +48,12 @@ class Phase4DecisionsAndConflictTest extends TestCase
         $this->assertCount(2, $dec->employees);
 
         // التحقق من فلتر السنة والبحث بالبيان في سجل القرارات
-        $this->get(route('decisions.index', ['decision_year' => 2026, 'search' => 'مراجعة السجلات']))
+        $decisionsHtml = $this->get(route('decisions.index', ['decision_year' => 2026, 'search' => 'مراجعة السجلات']))
             ->assertStatus(200)
-            ->assertSee('قرار جماعي (2 كوادر)');
+            ->assertSee('قرار جماعي (2 كوادر)')
+            ->getContent();
+        $this->assertStringContainsString('data-dec="{&quot;', $decisionsHtml);
+        $this->assertStringNotContainsString('@json($dec)', $decisionsHtml);
 
         // 3. رصد تضارب المسار (إداري + دكتوراه) وربط المؤهل بقرار إيفاد خارجي
         $phdLevel = QualificationLevel::whereIn('level_code', ['DOCTORATE', 'PHD'])->firstOrFail();
@@ -75,31 +78,5 @@ class Phase4DecisionsAndConflictTest extends TestCase
             ->assertStatus(200)
             ->assertSee('د. أول تضارب')
             ->assertSee('تضارب مسار');
-
-        // 4. API v1 للقرارات الجماعية والترقيم السنوي
-        $facUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
-        $token = $this->postJson('/api/v1/auth/token', [
-            'username' => $facUser->username,
-            'password' => 'secret123',
-            'abilities' => 'read,write',
-        ])->assertStatus(201)->json('token');
-
-        $this->withToken($token)
-            ->postJson('/api/v1/decisions', [
-                'employee_ids' => [$emp1->employee_id, $emp2->employee_id],
-                'decision_type_id' => $decType->decision_type_id,
-                'decision_number' => 'API-GRP-'.Str::random(4),
-                'annual_number' => '77',
-                'decision_year' => 2026,
-                'issue_date' => '2026-11-28',
-                'effective_start_date' => '2026-11-28',
-                'effective_end_date' => '2026-12-31',
-                'statement' => 'قرار لجنة عبر API',
-            ])
-            ->assertStatus(201)
-            ->assertJsonPath('data.annual_number', '77')
-            ->assertJsonPath('data.decision_year', 2026)
-            ->assertJsonPath('data.statement', 'قرار لجنة عبر API')
-            ->assertJsonCount(2, 'data.members');
     }
 }

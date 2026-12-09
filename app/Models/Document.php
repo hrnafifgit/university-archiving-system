@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,11 +15,15 @@ class Document extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'documents';
+
     protected $primaryKey = 'document_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     const CREATED_AT = 'created_at';
+
     const UPDATED_AT = 'updated_at';
 
     protected $fillable = [
@@ -73,9 +78,9 @@ class Document extends Model
         return $this->hasOne(DocumentVersion::class, 'document_id', 'document_id')->where('is_current', true);
     }
 
-    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, ?AppUser $user): \Illuminate\Database\Eloquent\Builder
+    public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
-        if (!$user) {
+        if (! $user) {
             return $query->whereRaw('1 = 0');
         }
 
@@ -84,5 +89,51 @@ class Document extends Model
         }
 
         return $query->whereHas('employee', fn ($q) => $q->visibleTo($user));
+    }
+
+    /**
+     * حجب الوثائق السرية عن غير المخوّلين (متاح فقط لمدير النظام أو صاحب الوثيقة نفسه).
+     */
+    public function scopeRespectingConfidentiality(Builder $query, ?AppUser $user): Builder
+    {
+        if ($user && $user->canViewConfidentialDocuments()) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $sub) use ($user): void {
+            $sub->where('documents.is_confidential', false);
+            if ($user?->employee_id) {
+                $sub->orWhere('documents.employee_id', $user->employee_id);
+            }
+        });
+    }
+
+    /**
+     * Build the standardized payload consumed by the document viewer modal.
+     */
+    public function toViewerPayload(
+        ?DocumentVersion $version = null,
+        ?string $typeName = null,
+        ?string $autoLinkNumber = null
+    ): ?array {
+        $ver = $version ?? $this->currentVersion;
+        if (! $ver) {
+            return null;
+        }
+
+        return [
+            'title' => $this->document_title,
+            'typeName' => $typeName ?? $this->documentType?->type_name_ar ?? 'وثيقة',
+            'autoLinkNumber' => $autoLinkNumber ?? $this->auto_link_number,
+            'versionId' => $ver->document_version_id,
+            'versionNumber' => (int) $ver->version_number,
+            'mimeType' => $ver->mime_type,
+            'fileName' => $ver->original_file_name,
+            'fileSizeBytes' => (int) $ver->file_size_bytes,
+            'sha256' => $ver->checksum_sha256,
+            'previewUrl' => route('archive.preview', $ver->document_version_id, false),
+            'downloadUrl' => route('archive.download', $ver->document_version_id, false),
+            'versionsUrl' => route('archive.viewer_meta', $this->document_id, false),
+        ];
     }
 }

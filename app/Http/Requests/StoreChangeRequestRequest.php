@@ -2,16 +2,20 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use App\Models\AppUser;
+use App\Rules\ValidFileSignature;
 use App\Support\StaffConstants;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreChangeRequestRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        return true;
+        return $this->authorizeEmployeeRequest('change_requests.create', checkEmployeeScope: $this->filled('employee_id'));
     }
 
     protected function prepareForValidation(): void
@@ -21,12 +25,18 @@ class StoreChangeRequestRequest extends FormRequest
         if (is_string($this->input('requested_values'))) {
             $decoded = json_decode($this->input('requested_values'), true);
             if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                unset($decoded['_staged_file']);
                 $merge['requested_values'] = $decoded;
             }
+        } elseif (is_array($this->input('requested_values'))) {
+            $rv = $this->input('requested_values');
+            unset($rv['_staged_file']);
+            $merge['requested_values'] = $rv;
         } elseif ($this->filled('proposed_changes_raw')) {
             $raw = trim((string) $this->input('proposed_changes_raw'));
             $decoded = json_decode($raw, true);
             if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                unset($decoded['_staged_file']);
                 $merge['requested_values'] = $decoded;
             } else {
                 $merge['requested_values'] = $raw;
@@ -42,9 +52,11 @@ class StoreChangeRequestRequest extends FormRequest
                 'contractor_contracts' => 'hourly_data',
                 'employee_organizational_units' => 'unit_data',
                 'academic_rank_histories' => 'rank_data',
+                'administrative_grade_histories' => 'admin_data',
                 'employment_records' => 'employment_data',
                 'payroll_records' => 'payroll_data',
                 'employee_qualifications' => 'qualification',
+                'documents' => 'document_upload',
             ];
             $merge['change_category'] = $categoryMap[$this->input('target_table')] ?? 'personal_data';
         }
@@ -83,8 +95,8 @@ class StoreChangeRequestRequest extends FormRequest
             'target_table' => 'nullable|string|in:'.$tables,
             'target_record_id' => 'nullable|uuid',
             'requested_values' => 'required|array|min:1',
-            'old_values' => 'nullable|array',
             'notes' => 'nullable|string|max:1000',
+            'document_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
         ];
     }
 

@@ -1,86 +1,45 @@
-<!-- نافذة تعديل بيانات المتعاقد الأساسية والعقد الحالي (hourly_contractors + contractor_contracts) -->
-<div id="modal-edit-hourly" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 backdrop-blur-xs">
-    <div class="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
-        <div class="bg-amber-800 text-white p-3 px-4 flex justify-between items-center border-b border-amber-900 shrink-0">
-            <span class="font-bold text-xs sm:text-sm flex items-center gap-2">
-                <i class="fa-solid fa-file-signature text-amber-300"></i> {{ $employee->isHourly() ? 'تعديل بيانات المتعاقد والعقد' : 'تفعيل صفة المتعاقد' }}
-            </span>
-            <button type="button" onclick="closeModal('modal-edit-hourly')" class="text-white/80 hover:text-white text-base font-bold cursor-pointer">✕</button>
-        </div>
+<x-modal id="modal-edit-hourly" :title="$employee->isHourly() ? 'تعديل بيانات المتعاقد والعقد' : 'تفعيل صفة المتعاقد'" icon="fa-solid fa-file-signature" iconClass="text-amber-300" headerClass="bg-amber-800 text-white border-b border-amber-900" maxWidth="max-w-lg">
         @php
             $latestC = $employee->hourlyContractor?->latestContract;
         @endphp
-        <form method="POST" action="{{ route('employees.update.hourly', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs overflow-y-auto flex-1">
+        <form method="POST" action="{{ route('employees.update.hourly', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">تاريخ التعاقد الأول</label>
-                    <input type="date" name="first_contract_date" value="{{ $employee->hourlyContractor?->first_contract_date ? \Carbon\Carbon::parse($employee->hourlyContractor->first_contract_date)->format('Y-m-d') : '' }}" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input type="date" name="first_contract_date" label="تاريخ التعاقد الأول" :value="$employee->hourlyContractor?->first_contract_date ? \Carbon\Carbon::parse($employee->hourlyContractor->first_contract_date)->format('Y-m-d') : ''" class="font-mono" />
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">تصنيف الوظيفة</label>
-                    <select name="job_classification" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:bg-white focus:border-primary">
-                        <option value="">-- اختر التصنيف --</option>
-                        @foreach(['أكاديمي', 'إداري', 'فني'] as $cls)
-                            <option value="{{ $cls }}" {{ $employee->hourlyContractor?->job_classification === $cls ? 'selected' : '' }}>{{ $cls }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                @php
+                    $currentClass = $employee->hourlyContractor?->normalizedClassification() ?? 'administrative';
+                @endphp
+                <x-form.select name="job_classification" label="تصنيف المتعاقد" class="font-bold">
+                    @foreach(\App\Support\StaffConstants::HOURLY_CLASSIFICATIONS as $clsKey => $clsLabel)
+                        <option value="{{ $clsKey }}" {{ $currentClass === $clsKey ? 'selected' : '' }}>{{ $clsLabel }}</option>
+                    @endforeach
+                </x-form.select>
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">رقم العقد</label>
-                    <input type="text" name="contract_number" value="{{ $latestC?->contract_number ?? '' }}" placeholder="مثال: CNT-2026-01" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input name="contract_number" label="رقم العقد" :value="$latestC?->contract_number ?? ''" placeholder="مثال: CNT-2026-01" class="font-mono" />
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">نظام الأجر</label>
-                    <select name="wage_system" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:bg-white focus:border-primary">
-                        <option value="hourly" {{ ($latestC?->wage_system ?? 'hourly') === 'hourly' ? 'selected' : '' }}>بالساعة</option>
-                        <option value="monthly" {{ ($latestC?->wage_system ?? '') === 'monthly' ? 'selected' : '' }}>شهري</option>
-                    </select>
-                </div>
+                <x-form.select name="wage_system" label="نظام الأجر" class="font-bold">
+                    <option value="hourly" {{ ($latestC?->wage_system ?? 'hourly') === 'hourly' ? 'selected' : '' }}>بالساعة</option>
+                    <option value="monthly" {{ ($latestC?->wage_system ?? '') === 'monthly' ? 'selected' : '' }}>شهري</option>
+                </x-form.select>
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">الأجر المعتمد (بالساعة أو الشهري)</label>
-                    <input type="number" step="0.01" min="0" name="approved_wage" value="{{ $latestC?->approved_wage ?? '' }}" placeholder="0.00" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input type="number" step="0.01" min="0" name="approved_wage" label="الأجر المعتمد (بالساعة أو الشهري)" :value="$latestC?->approved_wage ?? ''" placeholder="0.00" class="font-mono" />
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">الساعات الأسبوعية</label>
-                    <input type="number" min="1" max="168" name="weekly_hours" value="{{ $latestC?->weekly_hours ?? $employee->hourlyContractor?->weekly_hours ?? 6 }}" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input type="number" min="1" max="168" name="weekly_hours" label="الساعات الأسبوعية" :value="$latestC?->weekly_hours ?? $employee->hourlyContractor?->weekly_hours ?? 6" class="font-mono font-bold" />
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">تاريخ بدء العقد <span class="text-rose-600">*</span></label>
-                    <input type="date" name="contract_start_date" required value="{{ ($latestC?->contract_start_date ?? $employee->hourlyContractor?->contract_start_date) ? \Carbon\Carbon::parse($latestC?->contract_start_date ?? $employee->hourlyContractor->contract_start_date)->format('Y-m-d') : date('Y-m-d') }}" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input type="date" name="contract_start_date" label="تاريخ بدء العقد" required :value="($latestC?->contract_start_date ?? $employee->hourlyContractor?->contract_start_date) ? \Carbon\Carbon::parse($latestC?->contract_start_date ?? $employee->hourlyContractor->contract_start_date)->format('Y-m-d') : date('Y-m-d')" class="font-mono" />
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">تاريخ انتهاء العقد</label>
-                    <input type="date" name="contract_end_date" value="{{ ($latestC?->contract_end_date ?? $employee->hourlyContractor?->contract_end_date) ? \Carbon\Carbon::parse($latestC?->contract_end_date ?? $employee->hourlyContractor->contract_end_date)->format('Y-m-d') : '' }}" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input type="date" name="contract_end_date" label="تاريخ انتهاء العقد" :value="($latestC?->contract_end_date ?? $employee->hourlyContractor?->contract_end_date) ? \Carbon\Carbon::parse($latestC?->contract_end_date ?? $employee->hourlyContractor->contract_end_date)->format('Y-m-d') : ''" class="font-mono" />
 
-                <div class="sm:col-span-2">
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">ملاحظات العقد</label>
-                    <textarea name="notes" rows="2" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 focus:bg-white focus:border-primary">{{ $latestC?->notes ?? '' }}</textarea>
-                </div>
+                <x-form.textarea name="notes" label="ملاحظات العقد" :value="$latestC?->notes ?? ''" rows="2" wrapperClass="sm:col-span-2" class="px-2.5 py-1.5" />
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-200">
-                @if($employee->isHourly() && ($employee->isAcademic() || $employee->isAdministrative()))
-                    <button type="submit" name="remove_subtype" value="1" onclick="return confirm('تأكيد إزالة صفة التعاقد؟')" class="text-rose-600 hover:underline font-bold text-[11px] cursor-pointer">
-                        إزالة صفة التعاقد
-                    </button>
-                @else
-                    <span></span>
-                @endif
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200">
                 <div class="flex gap-2">
-                    <button type="button" onclick="closeModal('modal-edit-hourly')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-1.5 rounded text-xs font-medium cursor-pointer">إلغاء</button>
-                    <button type="submit" class="bg-amber-800 hover:bg-amber-900 text-white font-bold px-5 py-1.5 rounded text-xs shadow-xs cursor-pointer">حفظ بيانات المتعاقد</button>
+                    <x-button variant="subtle" size="sm" class="px-4 rounded" onclick="closeModal('modal-edit-hourly')">إلغاء</x-button>
+                    <x-button type="submit" variant="primary" size="sm" class="bg-amber-800 hover:bg-amber-900 px-5 rounded shadow-xs">حفظ بيانات المتعاقد</x-button>
                 </div>
             </div>
         </form>
-    </div>
-</div>
+</x-modal>

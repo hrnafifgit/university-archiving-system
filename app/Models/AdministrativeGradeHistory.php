@@ -12,8 +12,11 @@ class AdministrativeGradeHistory extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'administrative_grade_histories';
+
     protected $primaryKey = 'admin_grade_history_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [

@@ -25,6 +25,7 @@ use App\Models\PayrollRecord;
 use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
+use App\Models\SystemCriticalOwner;
 use App\Models\UnitType;
 use App\Support\StaffConstants;
 use Database\Seeders\DatabaseSeeder;
@@ -68,12 +69,27 @@ abstract class TestCase extends BaseTestCase
 
     protected function actingAsSuperAdmin(): AppUser
     {
+        return $this->actingAsSystemOwner();
+    }
+
+    protected function actingAsSystemOwner(): AppUser
+    {
         $this->seed(SystemAuthSeeder::class);
 
         $admin = AppUser::where('username', 'admin')->first();
         if (! $admin) {
             $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
         }
+
+        SystemCriticalOwner::query()->updateOrCreate(
+            ['owner_key' => SystemCriticalOwner::PRIMARY_OWNER_KEY],
+            [
+                'user_id' => $admin->user_id,
+                'assigned_by_user_id' => null,
+                'reason' => 'Automated test fixture owner assignment.',
+                'assigned_at' => now(),
+            ]
+        );
 
         return $this->actingAsAppUser($admin);
     }
@@ -116,12 +132,17 @@ abstract class TestCase extends BaseTestCase
         $role = AppRole::where('role_code', $roleCode)->firstOrFail();
         $profile = StaffConstants::ROLE_PROFILES[$roleCode] ?? null;
         $resolvedDomain = $dataDomain !== 'all' ? $dataDomain : ($profile['data_domain'] ?? 'all');
+        $resolvedScope = $scopeLevel === 'system' ? 'university' : $scopeLevel;
+        $resolvedUnitId = $scopeUnitId;
+        if ($resolvedScope === 'university' && empty($resolvedUnitId)) {
+            $resolvedUnitId = OrganizationalUnit::rootUnitId();
+        }
 
         $user = AppUser::create([
             'username' => strtolower($roleCode).'_'.Str::lower(Str::random(6)),
             'password_hash' => Hash::make('secret123'),
-            'scope_level' => $scopeLevel,
-            'scope_unit_id' => $scopeUnitId,
+            'scope_level' => $resolvedScope,
+            'scope_unit_id' => $resolvedUnitId,
             'data_domain' => $resolvedDomain,
             'employee_id' => $employee?->employee_id,
             'is_active' => true,
@@ -283,6 +304,12 @@ abstract class TestCase extends BaseTestCase
     protected function createEmployeeInUnit(string $unitId, array $overrides = [], string $subtype = 'academic'): Employee
     {
         $lookups = $this->ensureLookupFixtures();
+        $hourlyClass = $overrides['job_classification'] ?? 'administrative';
+        unset($overrides['job_classification']);
+
+        if ($subtype === 'dual') {
+            $overrides['notes'] = Employee::appendDualNoteText($overrides['notes'] ?? null);
+        }
 
         $employee = Employee::create(array_merge([
             'employee_number' => 'EMP'.random_int(10000, 99999).Str::upper(Str::random(2)),
@@ -310,19 +337,16 @@ abstract class TestCase extends BaseTestCase
                 'start_date' => '2024-01-01',
                 'is_current' => true,
             ]);
-        }
-
-        if (in_array($subtype, ['administrative', 'dual'], true)) {
+        } elseif ($subtype === 'administrative') {
             AdministrativeStaff::create([
                 'employee_id' => $employee->employee_id,
                 'admin_appointment_date' => '2024-01-01',
                 'contract_type' => 'تعيين ثابت',
             ]);
-        }
-
-        if ($subtype === 'hourly') {
+        } elseif ($subtype === 'hourly') {
             HourlyContractor::create([
                 'employee_id' => $employee->employee_id,
+                'job_classification' => StaffConstants::normalizeHourlyClassification($hourlyClass),
                 'contract_start_date' => '2024-01-01',
                 'weekly_hours' => 8,
             ]);
@@ -344,7 +368,7 @@ abstract class TestCase extends BaseTestCase
             'is_primary' => true,
         ]);
 
-        if (in_array($subtype, ['administrative', 'dual'], true)) {
+        if ($subtype === 'administrative') {
             AdministrativeGradeHistory::create([
                 'employee_id' => $employee->employee_id,
                 'job_grade_id' => $lookups['jobGrade']->job_grade_id,

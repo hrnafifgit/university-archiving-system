@@ -15,19 +15,58 @@ class RolePermissionsMatrixTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function test_users_matrix_tab_renders_roles_and_users_modes(): void
+    public function test_users_and_matrix_tabs_render_only_the_active_panel(): void
     {
         $admin = $this->actingAsSuperAdmin();
 
-        $this->get(route('users.index', ['tab' => 'matrix', 'mode' => 'roles']))
+        $usersHtml = $this->get(route('users.index'))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('id="panel-users"', $usersHtml);
+        $this->assertStringNotContainsString('id="panel-matrix"', $usersHtml);
+
+        $matrixHtml = $this->get(route('users.index', ['tab' => 'matrix']))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('id="panel-matrix"', $matrixHtml);
+        $this->assertStringNotContainsString('id="panel-users"', $matrixHtml);
+        $panelPosition = strpos($matrixHtml, 'id="panel-matrix"');
+        $modeSwitchPosition = strpos($matrixHtml, 'aria-label="نوع مصفوفة الصلاحيات"');
+        $this->assertNotFalse($panelPosition);
+        $this->assertNotFalse($modeSwitchPosition);
+        $this->assertGreaterThan($panelPosition, $modeSwitchPosition);
+        $this->assertStringNotContainsString('id="matrix-user-search-box"', $matrixHtml);
+
+        $matrixUsersHtml = $this->get(route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $admin->user_id]))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('id="matrix-user-search-box"', $matrixUsersHtml);
+        $this->assertStringContainsString('id="toolbar-matrix-controls" class="order-first', $matrixUsersHtml);
+        $searchPosition = strpos($matrixUsersHtml, 'id="matrix-user-search-box"');
+        $matrixPanelPosition = strpos($matrixUsersHtml, 'id="panel-matrix"');
+        $this->assertNotFalse($searchPosition);
+        $this->assertNotFalse($matrixPanelPosition);
+        $this->assertLessThan($matrixPanelPosition, $searchPosition);
+    }
+
+    public function test_users_matrix_tab_renders_roles_and_users_modes(): void
+    {
+        $admin = $this->actingAsSuperAdmin();
+        $superRole = AppRole::where('role_code', 'SUPER_ADMIN')->firstOrFail();
+
+        $this->get(route('users.index', [
+            'tab' => 'matrix',
+            'mode' => 'roles',
+            'role_id' => $superRole->role_id,
+        ]))
             ->assertOk()
             ->assertSee('مصفوفة الصلاحيات')
             ->assertSee('إضافة دور')
-            ->assertSee('الشاشة الرئيسية')
-            ->assertSee('شاشة الكادر')
-            ->assertDontSee('شاشة المستخدمين —')
-            ->assertDontSee('شاشة الصلاحيات —')
-            ->assertDontSee('سجل التدقيق والصيانة —')
+            ->assertSee('الرئيسية')
+            ->assertSee('الكادر')
+            ->assertSee('الصلاحيات')
+            ->assertDontSee('شاشة الكادر')
+            ->assertSee('roles.delete')
             ->assertSee('تحديد الكل')
             ->assertSee('employees.view');
 
@@ -116,6 +155,69 @@ class RolePermissionsMatrixTest extends TestCase
         $this->assertDatabaseHas('app_roles', ['role_id' => $superRole->role_id]);
     }
 
+    public function test_roles_matrix_is_super_admin_only_and_roles_permissions_cannot_be_removed_from_super_admin(): void
+    {
+        $admin = $this->actingAsSuperAdmin();
+        $superRole = AppRole::where('role_code', 'SUPER_ADMIN')->firstOrFail();
+        $rolesPermissionIds = AppPermission::where('screen_key', 'roles')
+            ->orWhere('permission_code', 'like', 'roles.%')
+            ->pluck('permission_id')
+            ->all();
+
+        $this->assertNotEmpty($rolesPermissionIds);
+
+        $matrixHtml = $this->get(route('users.index', [
+            'tab' => 'matrix',
+            'mode' => 'roles',
+            'role_id' => $superRole->role_id,
+        ]))->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/data-perm-code="roles\.view"[^>]*disabled/', $matrixHtml);
+
+        $this->post(route('users.role_permissions.update'), [
+            'role_id' => $superRole->role_id,
+            'permissions' => [],
+        ])->assertRedirect();
+
+        $this->assertEqualsCanonicalizing(
+            $rolesPermissionIds,
+            $superRole->fresh()->permissions()
+                ->whereIn('app_permissions.permission_id', $rolesPermissionIds)
+                ->pluck('app_permissions.permission_id')
+                ->all()
+        );
+
+        $nonAdmin = $this->createScopedUser(
+            'university',
+            'UNIVERSITY_LEADERSHIP',
+            null,
+            null,
+            'all',
+            ['users.view', 'roles.view', 'roles.update']
+        );
+        $this->actingAsAppUser($nonAdmin);
+        $this->get(route('users.index'))->assertOk()->assertDontSee('id="tab-btn-matrix"', false);
+        $this->get(route('users.index', ['tab' => 'matrix', 'mode' => 'roles']))->assertForbidden();
+        $this->post(route('users.role_permissions.update'), [
+            'role_id' => $superRole->role_id,
+            'permissions' => [],
+        ])->assertForbidden();
+
+        $this->actingAsSuperAdmin();
+        $customRole = AppRole::create([
+            'role_name' => 'دور اختبار شاشة الصلاحيات',
+            'role_code' => 'TEST_ROLES_SCREEN',
+            'description' => 'اختبار عدم منح صلاحيات شاشة الصلاحيات لدور آخر',
+        ]);
+        $this->post(route('users.role_permissions.update'), [
+            'role_id' => $customRole->role_id,
+            'permissions' => $rolesPermissionIds,
+        ])->assertRedirect();
+
+        $this->assertDatabaseMissing('role_permissions', [
+            'role_id' => $customRole->role_id,
+        ]);
+    }
+
     public function test_user_direct_permissions_redirect_back_to_matrix_when_requested(): void
     {
         $this->actingAsSuperAdmin();
@@ -201,24 +303,6 @@ class RolePermissionsMatrixTest extends TestCase
         $this->get(route('decisions.index'))->assertOk();
         $this->postJson(route('decisions.store'), [])->assertStatus(403);
         $this->deleteJson(route('decisions.destroy', Str::uuid()->toString()))->assertStatus(403);
-
-        // API: مسموح بـ GET /api/v1/decisions وممنوع من POST /api/v1/decisions و GET /api/v1/employees
-        $token = $this->postJson('/api/v1/auth/token', [
-            'username' => $user->username,
-            'password' => 'Pass12345',
-        ])->assertStatus(201)->json('token');
-
-        $this->withHeaders(['Authorization' => 'Bearer '.$token])
-            ->getJson('/api/v1/decisions')
-            ->assertStatus(200);
-
-        $this->withHeaders(['Authorization' => 'Bearer '.$token])
-            ->postJson('/api/v1/decisions', [])
-            ->assertStatus(403);
-
-        $this->withHeaders(['Authorization' => 'Bearer '.$token])
-            ->getJson('/api/v1/employees')
-            ->assertStatus(403);
     }
 
     public function test_role_with_zero_permissions_grants_no_default_permissions(): void

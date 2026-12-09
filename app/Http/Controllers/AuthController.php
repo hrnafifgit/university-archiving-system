@@ -65,6 +65,8 @@ class AuthController extends Controller
             'username' => 'required|string|min:3|max:50|alpha_dash|unique:app_users,username',
             'password' => ['required', 'string', Password::min(8)->letters()->mixedCase()->numbers(), 'confirmed'],
             'staff_type' => 'nullable|in:academic,administrative,dual,hourly',
+            'is_dual_role' => 'nullable|boolean',
+            'job_classification' => 'nullable|in:academic,administrative,أكاديمي,إداري',
             'national_id' => 'nullable|string|max:50',
             'employee_number' => 'nullable|string|max:50',
             'phone_number' => 'nullable|string|max:40',
@@ -116,6 +118,7 @@ class AuthController extends Controller
         DB::beginTransaction();
         try {
             $staffType = $validated['staff_type'] ?? 'academic';
+            $isDual = $staffType === 'dual' || $request->boolean('is_dual_role');
             $today = now()->toDateString();
 
             $employee = Employee::create([
@@ -124,28 +127,28 @@ class AuthController extends Controller
                 'national_id' => $natId,
                 'gender' => StaffConstants::normalizeGender($validated['gender']) ?? StaffConstants::GENDER_MALE,
                 'phone_number' => ! empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
+                'notes' => $isDual ? Employee::appendDualNoteText(null) : null,
                 'approval_status' => 'pending',
                 'is_active_record' => false,
             ]);
 
-            // تطبيق Total ISA الإلزامي عند إنشاء الكادر
+            // تطبيق Disjoint + Total ISA الإلزامي عند إنشاء الكادر
             if (in_array($staffType, ['academic', 'dual'], true)) {
                 AcademicStaff::create([
                     'employee_id' => $employee->employee_id,
                     'academic_appointment_date' => $today,
                     'is_department_head' => false,
                 ]);
-            }
-            if (in_array($staffType, ['administrative', 'dual'], true)) {
+            } elseif ($staffType === 'administrative') {
                 AdministrativeStaff::create([
                     'employee_id' => $employee->employee_id,
                     'admin_appointment_date' => $today,
                     'contract_type' => 'دائم',
                 ]);
-            }
-            if ($staffType === 'hourly') {
+            } elseif ($staffType === 'hourly') {
                 HourlyContractor::create([
                     'employee_id' => $employee->employee_id,
+                    'job_classification' => StaffConstants::normalizeHourlyClassification($validated['job_classification'] ?? null),
                     'first_contract_date' => $today,
                     'contract_start_date' => $today,
                 ]);
@@ -192,9 +195,12 @@ class AuthController extends Controller
                 $user->roles()->attach($selfRole->role_id);
             }
 
-            $authority = $staffType === 'hourly'
-                ? 'hr'
-                : (in_array($staffType, ['academic', 'dual'], true) ? 'academic_affairs' : 'hr');
+            $hourlyClassification = $staffType === 'hourly'
+                ? StaffConstants::normalizeHourlyClassification($validated['job_classification'] ?? null)
+                : null;
+            $authority = ($staffType === 'hourly' ? $hourlyClassification === 'academic' : in_array($staffType, ['academic', 'dual'], true))
+                ? 'academic_affairs'
+                : 'hr';
 
             WorkflowService::submitChangeRequest(
                 $user,
@@ -239,18 +245,10 @@ class AuthController extends Controller
         $loginIdentifier = trim($request->username);
         $identifierHash = EncryptionAtRestService::blindIndex($loginIdentifier, 'pii');
 
+        // الأولوية للمطابقة الحتمية باسم المستخدم الفريد، ثم للبحث عبر معرفات الموظف مع التحقق من كل مرشح عند التصادم
         $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
-            ->leftJoin('employees', 'app_users.employee_id', '=', 'employees.employee_id')
-            ->where('app_users.is_active', true)
-            ->where(function ($query) use ($loginIdentifier, $identifierHash) {
-                $query->whereRaw('LOWER(app_users.username) = LOWER(?)', [$loginIdentifier])
-                    ->orWhere('employees.employee_number', $loginIdentifier);
-                if ($identifierHash) {
-                    $query->orWhere('employees.national_id_hash', $identifierHash)
-                        ->orWhere('employees.phone_number_hash', $identifierHash);
-                }
-            })
-            ->select('app_users.*')
+            ->where('is_active', true)
+            ->whereRaw('LOWER(username) = LOWER(?)', [$loginIdentifier])
             ->first();
 
         if ($user && AppUser::verifyPasswordHash($request->password, $user->password_hash)) {
@@ -261,6 +259,35 @@ class AuthController extends Controller
             $this->establishUserSession($request, $user, 'LOGIN');
 
             return $this->redirectToLanding($user)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+        }
+
+        if (! $user) {
+            $candidates = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
+                ->join('employees', 'app_users.employee_id', '=', 'employees.employee_id')
+                ->where('app_users.is_active', true)
+                ->where(function ($query) use ($loginIdentifier, $identifierHash) {
+                    $query->where('employees.employee_number', $loginIdentifier);
+                    if ($identifierHash) {
+                        $query->orWhere('employees.national_id_hash', $identifierHash)
+                            ->orWhere('employees.phone_number_hash', $identifierHash);
+                    }
+                })
+                ->select('app_users.*')
+                ->orderBy('app_users.user_id')
+                ->limit(10)
+                ->get();
+
+            foreach ($candidates as $candidate) {
+                if (AppUser::verifyPasswordHash($request->password, $candidate->password_hash)) {
+                    if (Hash::needsRehash($candidate->password_hash)) {
+                        $candidate->forceFill(['password_hash' => Hash::make($request->password)])->save();
+                    }
+
+                    $this->establishUserSession($request, $candidate, 'LOGIN');
+
+                    return $this->redirectToLanding($candidate)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+                }
+            }
         }
 
         AuditLogService::log('LOGIN_FAILED', 'app_users', null, null, [
@@ -375,6 +402,7 @@ class AuthController extends Controller
         Session::put([
             'logged_user_id' => $user->user_id,
             'logged_session_token' => $enforceSingleSession ? $sessionToken : null,
+            'logged_session_issued_at' => (int) round(microtime(true) * 1000),
             'logged_username' => $user->username,
             'logged_role_name' => $primaryRole?->role_name ?? 'مستخدم نظام',
             'logged_role_code' => $primaryRole?->role_code ?? 'EMPLOYEE_SELF',
@@ -523,19 +551,7 @@ class AuthController extends Controller
             // ignore
         }
 
-        Session::forget([
-            'logged_user_id',
-            'logged_username',
-            'logged_role_name',
-            'logged_role_code',
-            'logged_role_codes',
-            'logged_is_super_admin',
-            'logged_is_self',
-            'logged_scope_level',
-            'logged_scope_unit_id',
-            'logged_employee_id',
-            'logged_permissions',
-        ]);
+        AppUser::clearSessionState();
         Session::flush();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

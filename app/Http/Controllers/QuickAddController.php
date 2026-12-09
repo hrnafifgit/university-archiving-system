@@ -5,12 +5,38 @@ namespace App\Http\Controllers;
 use App\Services\ReferenceCacheService;
 use App\Services\ReferenceLookupService;
 use App\Support\StaffConstants;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class QuickAddController extends Controller
 {
     public function __construct(private readonly ReferenceLookupService $lookups) {}
+
+    public function callAction($method, $parameters)
+    {
+        $user = $this->currentUser();
+        if (! $user || ! $user->isSuperAdmin()) {
+            abort(403, 'الإضافة السريعة للبيانات المرجعية محصورة بمدير النظام فقط.');
+        }
+
+        return $this->{$method}(...array_values($parameters));
+    }
+
+    private function jsonLookupCreated(Model $item, string $pkField, string $nameField, bool $clearRefCache = false): JsonResponse
+    {
+        if ($clearRefCache) {
+            ReferenceCacheService::clearCache();
+        }
+        StaffConstants::clearStatsCache();
+
+        return response()->json([
+            'success' => true,
+            'item' => $item,
+            'id' => $item->{$pkField},
+            'name' => $item->{$nameField},
+        ]);
+    }
 
     public function storeUnit(Request $request): JsonResponse
     {
@@ -27,10 +53,11 @@ class QuickAddController extends Controller
             'parent_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
         ]);
 
-        $unit = $this->lookups->createUnit($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $unit, 'id' => $unit->organizational_unit_id, 'name' => $unit->unit_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createUnit($validated, isQuickAdd: true),
+            'organizational_unit_id',
+            'unit_name_ar'
+        );
     }
 
     public function storeRank(Request $request): JsonResponse
@@ -46,10 +73,11 @@ class QuickAddController extends Controller
             return response()->json(['error' => $error], 422);
         }
 
-        $rank = $this->lookups->createRank($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $rank, 'id' => $rank->academic_rank_id, 'name' => $rank->rank_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createRank($validated, isQuickAdd: true),
+            'academic_rank_id',
+            'rank_name_ar'
+        );
     }
 
     public function storeGrade(Request $request): JsonResponse
@@ -60,10 +88,11 @@ class QuickAddController extends Controller
             'grade_code' => 'nullable|string|max:50|unique:job_grades,grade_code',
         ]);
 
-        $grade = $this->lookups->createGrade($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $grade, 'id' => $grade->job_grade_id, 'name' => $grade->grade_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createGrade($validated, isQuickAdd: true),
+            'job_grade_id',
+            'grade_name_ar'
+        );
     }
 
     public function storeStatus(Request $request): JsonResponse
@@ -76,10 +105,12 @@ class QuickAddController extends Controller
         ]);
 
         $isActive = $request->has('is_active_status') ? $request->boolean('is_active_status') : true;
-        $status = $this->lookups->createStatus($validated, isQuickAdd: true, isActiveStatus: $isActive);
-        StaffConstants::clearStatsCache();
 
-        return response()->json(['success' => true, 'item' => $status, 'id' => $status->employment_status_id, 'name' => $status->status_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createStatus($validated, isQuickAdd: true, isActiveStatus: $isActive),
+            'employment_status_id',
+            'status_name_ar'
+        );
     }
 
     public function storeJobPosition(Request $request): JsonResponse
@@ -90,10 +121,11 @@ class QuickAddController extends Controller
             'position_code' => 'nullable|string|max:40|unique:job_positions,position_code',
         ]);
 
-        $pos = $this->lookups->createJobPosition($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $pos, 'id' => $pos->job_position_id, 'name' => $pos->position_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createJobPosition($validated, isQuickAdd: true),
+            'job_position_id',
+            'position_name_ar'
+        );
     }
 
     public function storePayrollStatus(Request $request): JsonResponse
@@ -105,10 +137,11 @@ class QuickAddController extends Controller
             'scope' => 'nullable|in:all,academic,administrative',
         ]);
 
-        $ps = $this->lookups->createPayrollStatus($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $ps, 'id' => $ps->payroll_status_id, 'name' => $ps->status_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createPayrollStatus($validated, isQuickAdd: true),
+            'payroll_status_id',
+            'status_name_ar'
+        );
     }
 
     public function storeDocType(Request $request): JsonResponse
@@ -120,10 +153,11 @@ class QuickAddController extends Controller
             'applies_to' => 'nullable|in:employee,qualification,decision,employment,general',
         ]);
 
-        $dt = $this->lookups->createDocType($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $dt, 'id' => $dt->document_type_id, 'name' => $dt->type_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createDocType($validated, isQuickAdd: true),
+            'document_type_id',
+            'type_name_ar'
+        );
     }
 
     public function storeQualificationLevel(Request $request): JsonResponse
@@ -135,10 +169,11 @@ class QuickAddController extends Controller
             'level_order' => 'nullable|integer|min:1|max:50|unique:qualification_levels,level_order',
         ]);
 
-        $ql = $this->lookups->createQualificationLevel($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $ql, 'id' => $ql->qualification_level_id, 'name' => $ql->level_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createQualificationLevel($validated, isQuickAdd: true),
+            'qualification_level_id',
+            'level_name_ar'
+        );
     }
 
     public function storeSpecialization(Request $request): JsonResponse
@@ -149,10 +184,11 @@ class QuickAddController extends Controller
             'parent_specialization_id' => 'nullable|exists:specializations,specialization_id',
         ]);
 
-        $spec = $this->lookups->createSpecialization($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $spec, 'id' => $spec->specialization_id, 'name' => $spec->specialization_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createSpecialization($validated, isQuickAdd: true),
+            'specialization_id',
+            'specialization_name_ar'
+        );
     }
 
     public function storeJobTitle(Request $request): JsonResponse
@@ -162,10 +198,11 @@ class QuickAddController extends Controller
             'title_name_en' => 'nullable|string|max:180',
         ]);
 
-        $jt = $this->lookups->createJobTitle($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $jt, 'id' => $jt->job_title_id, 'name' => $jt->title_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createJobTitle($validated, isQuickAdd: true),
+            'job_title_id',
+            'title_name_ar'
+        );
     }
 
     public function storeUniversity(Request $request): JsonResponse
@@ -175,10 +212,11 @@ class QuickAddController extends Controller
             'country_id' => 'nullable|exists:countries,country_id',
         ]);
 
-        $u = $this->lookups->createUniversity($validated, isQuickAdd: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $u, 'id' => $u->university_id, 'name' => $u->university_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createUniversity($validated, isQuickAdd: true),
+            'university_id',
+            'university_name_ar'
+        );
     }
 
     public function storeDecisionType(Request $request): JsonResponse
@@ -190,10 +228,11 @@ class QuickAddController extends Controller
             'requires_end_date' => 'nullable|boolean',
         ]);
 
-        $dt = $this->lookups->createDecisionType($validated, isQuickAdd: true, requiresEndDate: $request->boolean('requires_end_date'));
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $dt, 'id' => $dt->decision_type_id, 'name' => $dt->type_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createDecisionType($validated, isQuickAdd: true, requiresEndDate: $request->boolean('requires_end_date')),
+            'decision_type_id',
+            'type_name_ar'
+        );
     }
 
     public function storeUnitType(Request $request): JsonResponse
@@ -207,10 +246,11 @@ class QuickAddController extends Controller
             'sort_order' => 'nullable|integer|min:1|max:500',
         ]);
 
-        $unitType = $this->lookups->createUnitType($validated, isActive: true);
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $unitType, 'id' => $unitType->unit_type_id, 'name' => $unitType->type_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createUnitType($validated, isActive: true),
+            'unit_type_id',
+            'type_name_ar'
+        );
     }
 
     public function storeCountry(Request $request): JsonResponse
@@ -221,10 +261,11 @@ class QuickAddController extends Controller
             'iso_code' => 'nullable|string|size:2|unique:countries,iso_code',
         ]);
 
-        $country = $this->lookups->createCountry($validated);
-        ReferenceCacheService::clearCache();
-        StaffConstants::clearStatsCache();
-
-        return response()->json(['success' => true, 'item' => $country, 'id' => $country->country_id, 'name' => $country->country_name_ar]);
+        return $this->jsonLookupCreated(
+            $this->lookups->createCountry($validated),
+            'country_id',
+            'country_name_ar',
+            clearRefCache: true
+        );
     }
 }

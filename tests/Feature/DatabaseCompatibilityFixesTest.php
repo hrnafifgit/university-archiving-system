@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\AcademicRank;
 use App\Models\AdministrativeStaff;
-use App\Models\ChangeRequestApproval;
 use App\Models\DecisionType;
 use App\Models\DocumentType;
 use App\Models\EmployeeDecision;

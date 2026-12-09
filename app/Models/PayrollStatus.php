@@ -11,7 +11,9 @@ class PayrollStatus extends Model
     use InvalidatesReferenceCache;
 
     protected $table = 'payroll_statuses';
+
     protected $primaryKey = 'payroll_status_id';
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -19,10 +21,12 @@ class PayrollStatus extends Model
         'status_name_ar',
         'scope',
         'is_active',
+        'is_active_disbursement',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'is_active_disbursement' => 'boolean',
     ];
 
     public function payrollRecords(): HasMany

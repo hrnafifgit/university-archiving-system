@@ -12,11 +12,15 @@ class EmploymentRecord extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'employment_records';
+
     protected $primaryKey = 'employment_record_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     const CREATED_AT = 'created_at';
+
     const UPDATED_AT = 'updated_at';
 
     protected $fillable = [

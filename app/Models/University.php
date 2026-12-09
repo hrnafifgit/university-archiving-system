@@ -12,9 +12,13 @@ class University extends Model
     use HasUuids, InvalidatesReferenceCache;
 
     protected $table = 'universities';
+
     protected $primaryKey = 'university_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = ['university_name_ar', 'university_name_en', 'country_id', 'is_active'];

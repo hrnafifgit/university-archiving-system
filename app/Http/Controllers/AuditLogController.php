@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Services\ArabicSearchService;
+use App\Services\BrowseLimitService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ class AuditLogController extends Controller
      */
     public function index(Request $request): View|JsonResponse
     {
+        $this->authorizeSystemOwner();
         $query = AuditLog::with('user.employee');
 
         if ($request->filled('action_code')) {
@@ -73,23 +75,24 @@ class AuditLogController extends Controller
             });
         }
 
-        $logs = $query->latest('occurred_at')->paginate(25)->withQueryString();
+        $paged = BrowseLimitService::paginate($query->latest('occurred_at'), $request, 25);
+        $logs = $paged['paginator'];
+        $auditHasMore = $paged['hasMore'];
+        $auditCapReached = $paged['capReached'];
+        $auditActualTotal = $paged['actualTotal'];
         $logs->getCollection()->transform(function (AuditLog $log): AuditLog {
             return $log->redactPayloads();
         });
 
         if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
-            $html = view('audit_logs._rows', compact('logs'))->render();
-            $mobileHtml = view('audit_logs._mobile_cards', compact('logs'))->render();
+            $isEmptyAppendPage = $logs->isEmpty() && $logs->currentPage() > 1;
+            $html = $isEmptyAppendPage ? '' : view('audit_logs._rows', compact('logs'))->render();
+            $mobileHtml = $isEmptyAppendPage ? '' : view('audit_logs._mobile_cards', compact('logs'))->render();
 
-            return response()->json([
+            return response()->json(array_merge([
                 'html' => $html,
                 'mobile_html' => $mobileHtml,
-                'hasMore' => $logs->hasMorePages(),
-                'nextPage' => $logs->currentPage() + 1,
-                'loadedCount' => min($logs->currentPage() * $logs->perPage(), $logs->total()),
-                'total' => $logs->total(),
-            ]);
+            ], BrowseLimitService::jsonPaginationMeta($paged)));
         }
 
         $actionCodes = collect(Cache::remember('audit_logs_distinct_action_codes', 60, static function (): array {
@@ -112,6 +115,33 @@ class AuditLogController extends Controller
                 ->all();
         }));
 
-        return view('audit_logs.index', compact('logs', 'actionCodes', 'entityNames'));
+        $auditStats = Cache::remember('audit_logs_summary_stats', 60, static function (): array {
+            $todayStart = now()->startOfDay();
+            $summary = DB::table('audit_logs')
+                ->selectRaw("
+                    COUNT(*) as total_logs,
+                    SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
+                    SUM(CASE WHEN UPPER(action_code) LIKE '%CREATE%' OR UPPER(action_code) LIKE '%INSERT%' OR UPPER(action_code) LIKE '%STORE%' OR UPPER(action_code) LIKE '%UPDATE%' OR UPPER(action_code) LIKE '%UPLOAD%' OR UPPER(action_code) LIKE '%APPROVE%' THEN 1 ELSE 0 END) as mutation_logs,
+                    SUM(CASE WHEN UPPER(action_code) LIKE '%DELETE%' OR UPPER(action_code) LIKE '%DESTROY%' OR UPPER(action_code) LIKE '%REVOKE%' OR UPPER(action_code) LIKE '%REJECT%' OR UPPER(action_code) LIKE '%FAILED%' THEN 1 ELSE 0 END) as critical_logs
+                ", [$todayStart])
+                ->first();
+
+            return [
+                'total' => (int) ($summary->total_logs ?? 0),
+                'today' => (int) ($summary->today_logs ?? 0),
+                'mutations' => (int) ($summary->mutation_logs ?? 0),
+                'critical' => (int) ($summary->critical_logs ?? 0),
+            ];
+        });
+
+        return view('audit_logs.index', compact(
+            'logs',
+            'auditHasMore',
+            'auditCapReached',
+            'auditActualTotal',
+            'actionCodes',
+            'entityNames',
+            'auditStats'
+        ));
     }
 }

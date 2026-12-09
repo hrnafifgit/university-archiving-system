@@ -1,0 +1,175 @@
+        {{-- 4. السجل والتدرج الوظيفي --}}
+        <section id="content-tab-history" class="p-5 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">السجل والتدرج الوظيفي</h2>
+                @if($canManage)
+                    <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
+                        <x-button type="button" variant="link-primary" size="inline" onclick="openUnitModal()">+ وحدة</x-button>
+                        <x-button type="button" variant="link-primary" size="inline" onclick="openModal('modal-new-assignment')">+ حركة وظيفية</x-button>
+                        @if($employee->isAcademic())
+                            <x-button type="button" variant="link-primary" size="inline" onclick="openRankModal()">+ رتبة علمية</x-button>
+                        @endif
+                        @if($employee->isHourly())
+                            <x-button type="button" variant="link-primary" size="inline" onclick="openContractModal()">+ عقد</x-button>
+                        @endif
+                    </div>
+                @endif
+            </div>
+
+            @if($employee->unitAssignments->count() > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">الكلية / الوحدة</th>
+                                <th class="p-2.5 border-l border-slate-200">القسم</th>
+                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                <th class="p-2.5 border-l border-slate-200">الصفة</th>
+                                @if($canUpdateEmp || $canDeleteEmp)<th class="p-2.5 text-center w-20">إجراء</th>@endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->unitAssignments as $ua)
+                                @php
+                                    $uaUnit = $ua->organizationalUnit;
+                                    $uaBranch = $uaUnit?->rootBranchUnit();
+                                    $uaDept = $uaUnit?->subUnitOrDepartment();
+                                @endphp
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $uaBranch?->unit_name_ar ?? $uaUnit?->unit_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $uaDept?->unit_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $ua->start_date ? $ua->start_date->format('Y-m-d') : '—' }} ← {{ $ua->end_date ? $ua->end_date->format('Y-m-d') : 'مستمر' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $ua->is_primary_unit ? 'أساسية' : 'فرعية' }}</td>
+                                    @if($canUpdateEmp || $canDeleteEmp)
+                                        <td class="p-2.5 text-center whitespace-nowrap">
+                                            @if($canUpdateEmp)
+                                                <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $ua->unit_assignment_id]) }}" :data-unit="$ua->toJson()" onclick="openUnitModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            @endif
+                                            @if($canDeleteEmp && $employee->unitAssignments->count() > 1)
+                                                <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                                    @csrf @method('DELETE')
+                                                    <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
+                                                </form>
+                                            @endif
+                                        </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if($employee->isAcademic() && ($employee->academicStaff?->rankHistories?->count() ?? 0) > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">الرتبة العلمية</th>
+                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->academicStaff->rankHistories as $rh)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $rh->academicRank?->rank_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $rh->start_date ? $rh->start_date->format('Y-m-d') : '—' }} ← {{ $rh->end_date ? $rh->end_date->format('Y-m-d') : 'مستمر' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-700">{{ $rh->is_current ? 'حالية' : 'سابقة' }}</td>
+                                    @if($canManage)
+                                        <td class="p-2.5 text-center whitespace-nowrap">
+                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rh->rank_history_id]) }}" :data-rank="$rh->toJson()" onclick="openRankModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                                @csrf @method('DELETE')
+                                                <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
+                                            </form>
+                                        </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if($employee->employmentRecords->count() > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">المسمى الوظيفي</th>
+                                <th class="p-2.5 border-l border-slate-200">الموقف</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة الوظيفية</th>
+                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->employmentRecords->sortByDesc('start_date') as $hist)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $hist->jobTitle?->title_name_ar ?: '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $hist->jobPosition?->position_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $hist->employmentStatus?->status_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $hist->start_date ? $hist->start_date->format('Y-m-d') : '—' }} ← {{ $hist->end_date ? $hist->end_date->format('Y-m-d') : 'مستمر' }}</td>
+                                    @if($canManage)
+                                        <td class="p-2.5 text-center whitespace-nowrap">
+                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.assignments.update', [$employee->employee_id, $hist->employment_record_id]) }}" :data-hist="$hist->toJson()" onclick="editAssignment(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            @if($employee->employmentRecords->count() > 1)
+                                                <form method="POST" action="{{ route('employees.assignments.destroy', [$employee->employee_id, $hist->employment_record_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                                    @csrf @method('DELETE')
+                                                    <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
+                                                </form>
+                                            @endif
+                                        </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if($employee->isHourly() && ($employee->hourlyContractor?->contracts?->count() ?? 0) > 0)
+                <div class="overflow-x-auto border border-slate-300 rounded">
+                    <table class="w-full text-right text-xs border-collapse">
+                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                            <tr>
+                                <th class="p-2.5 border-l border-slate-200">رقم العقد</th>
+                                <th class="p-2.5 border-l border-slate-200">نظام الأجر</th>
+                                <th class="p-2.5 border-l border-slate-200">الأجر</th>
+                                <th class="p-2.5 border-l border-slate-200">الساعات</th>
+                                <th class="p-2.5 border-l border-slate-200">المدة</th>
+                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                <th class="p-2.5 text-center w-24">إجراء</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach($employee->hourlyContractor->contracts as $cnt)
+                                <tr>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $cnt->contract_number ?: '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $cnt->wage_system === 'monthly' ? 'شهري' : 'بالساعة' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-800">{{ $cnt->approved_wage !== null ? number_format((float) $cnt->approved_wage, 2) : '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $cnt->weekly_hours ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $cnt->contract_start_date?->format('Y-m-d') }} — {{ $cnt->contract_end_date?->format('Y-m-d') ?? 'مفتوح' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-bold {{ $cnt->isActive() ? 'text-primary' : 'text-rose-700' }}">{{ $cnt->isActive() ? 'سارٍ' : 'منتهٍ' }}</td>
+                                    <td class="p-2.5 text-center whitespace-nowrap">
+                                        <a href="{{ route('employees.contracts.print', [$employee->employee_id, $cnt->contract_id]) }}" target="_blank" class="text-primary hover:underline" title="طباعة"><i class="fa-solid fa-print"></i></a>
+                                        @if($canUpdateEmp)
+                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.contracts.update', [$employee->employee_id, $cnt->contract_id]) }}" :data-contract="$cnt->toJson()" onclick="openContractModal(this)" class="mr-1" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                        @endif
+                                        @if($canDeleteEmp)
+                                            <form method="POST" action="{{ route('employees.contracts.destroy', [$employee->employee_id, $cnt->contract_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                                @csrf @method('DELETE')
+                                                <x-button type="submit" variant="icon-danger" size="inline" class="mr-1" title="حذف"><i class="fa-solid fa-trash-can"></i></x-button>
+                                            </form>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </section>
+

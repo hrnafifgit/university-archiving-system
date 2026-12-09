@@ -11,7 +11,9 @@ class JobPosition extends Model
     use InvalidatesReferenceCache;
 
     protected $table = 'job_positions';
+
     protected $primaryKey = 'job_position_id';
+
     public $timestamps = false;
 
     protected $fillable = [

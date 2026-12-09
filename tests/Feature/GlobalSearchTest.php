@@ -31,8 +31,7 @@ class GlobalSearchTest extends TestCase
             ['type_code' => 'APPOINTMENT'],
             ['type_name_ar' => 'تعيين', 'is_active' => true]
         );
-        EmployeeDecision::create([
-            'employee_id' => $empA->employee_id,
+        $decA = EmployeeDecision::create([
             'decision_type_id' => $decType->decision_type_id,
             'decision_number' => 'DEC-'.$marker,
             'issue_date' => now()->toDateString(),
@@ -41,8 +40,9 @@ class GlobalSearchTest extends TestCase
             'notes' => 'قرار اختبار '.$marker,
             'created_at' => now(),
         ]);
-        EmployeeDecision::create([
-            'employee_id' => $empB->employee_id,
+        $decA->employees()->attach($empA->employee_id, ['is_primary' => true]);
+
+        $decB = EmployeeDecision::create([
             'decision_type_id' => $decType->decision_type_id,
             'decision_number' => 'DEC-B-'.$marker,
             'issue_date' => now()->toDateString(),
@@ -51,6 +51,7 @@ class GlobalSearchTest extends TestCase
             'notes' => 'قرار كلية أخرى '.$marker,
             'created_at' => now(),
         ]);
+        $decB->employees()->attach($empB->employee_id, ['is_primary' => true]);
 
         $docType = DocumentType::firstOrCreate(
             ['type_code' => 'PERSONAL_ID'],

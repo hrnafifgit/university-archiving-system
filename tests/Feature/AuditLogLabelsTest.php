@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AppUser;
 use App\Models\AuditLog;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;

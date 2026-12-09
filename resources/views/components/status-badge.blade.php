@@ -20,7 +20,7 @@
     };
 @endphp
 
-<span {{ $attributes->merge(['class' => "inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border {$classes}"]) }}>
+<span {{ $attributes->merge(['class' => "inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-compact font-medium border {$classes}"]) }}>
     <span class="w-1.5 h-1.5 rounded-full {{ $dot }}"></span>
     {{ $label }}
 </span>

@@ -16,11 +16,33 @@ class EnsureHasPermission
     {
         $user = AppUser::current($request);
 
+        if ($user && str_starts_with($permission, 'master_data.') && ! $user->isSuperAdmin()) {
+            if ($permission !== 'master_data.view') {
+                $message = 'عذراً! تعديل وإدارة البيانات المرجعية والهيكل التنظيمي محصور بمدير النظام فقط.';
+
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $message], 403);
+                }
+
+                return redirect()->route('dashboard')->with('error', $message);
+            }
+
+            if (! $user->isUniversityScoped()) {
+                $message = 'عذراً! تبويب الهيكل التنظيمي متاح فقط لحسابات النطاق المكاني: الجامعة ككل.';
+
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $message], 403);
+                }
+
+                return redirect()->route('dashboard')->with('error', $message);
+            }
+        }
+
         if ($user && $user->hasPermission($permission)) {
             return $next($request);
         }
 
-        $message = 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: ' . $permission . ').';
+        $message = 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: '.$permission.').';
 
         if ($request->expectsJson()) {
             return response()->json(['message' => $message], 403);

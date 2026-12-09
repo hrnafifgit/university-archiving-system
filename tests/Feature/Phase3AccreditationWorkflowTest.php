@@ -83,28 +83,5 @@ class Phase3AccreditationWorkflowTest extends TestCase
             ->assertStatus(200)
             ->assertSee('طلب اعتماد كادر جديد')
             ->assertSee('الشؤون الأكاديمية');
-
-        // 4. التحقق من واجهة API v1 للطلبات بالحقول الجديدة
-        $token = $this->postJson('/api/v1/auth/token', [
-            'username' => $collegeEntryUser->username,
-            'password' => 'secret123',
-            'abilities' => 'read,write',
-        ])->assertStatus(201)->json('token');
-
-        $this->withToken($token)
-            ->postJson('/api/v1/change-requests', [
-                'employee_id' => $employee->employee_id,
-                'request_type' => 'modification',
-                'change_category' => 'personal_data',
-                'competent_authority' => 'academic_affairs',
-                'request_channel' => 'phone',
-                'target_table' => 'employees',
-                'requested_values' => ['phone_number' => '777888999'],
-                'notes' => 'تحديث رقم الهاتف بناء على اتصال هاتفي',
-            ])
-            ->assertStatus(201)
-            ->assertJsonPath('data.request_type', 'modification')
-            ->assertJsonPath('data.competent_authority', 'academic_affairs')
-            ->assertJsonPath('data.request_channel', 'phone');
     }
 }

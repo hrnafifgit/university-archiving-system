@@ -171,8 +171,8 @@ return new class extends Migration
         });
         DB::statement("CREATE UNIQUE INDEX uq_employees_emp_num ON employees(employee_number) WHERE employee_number IS NOT NULL AND btrim(employee_number) <> '';");
         DB::statement("CREATE UNIQUE INDEX uq_employees_nat_id ON employees(national_id) WHERE national_id IS NOT NULL AND btrim(national_id) <> '';");
-        DB::statement("CREATE INDEX ix_employees_name_ar ON employees (full_name_ar);");
-        DB::statement("CREATE INDEX ix_employees_phone ON employees (phone_number);");
+        DB::statement('CREATE INDEX ix_employees_name_ar ON employees (full_name_ar);');
+        DB::statement('CREATE INDEX ix_employees_phone ON employees (phone_number);');
 
         // 15. academic_staff (أكاديمي — Total Overlapping ISA 1)
         Schema::create('academic_staff', function (Blueprint $table) {
@@ -222,9 +222,9 @@ return new class extends Migration
             $table->foreign('employee_id')->references('employee_id')->on('employees')->cascadeOnDelete();
             $table->foreign('organizational_unit_id')->references('organizational_unit_id')->on('organizational_units')->restrictOnDelete();
         });
-        DB::statement("CREATE INDEX ix_emp_org_unit_emp ON employee_organizational_units(employee_id, start_date DESC);");
-        DB::statement("CREATE INDEX ix_emp_org_unit_org ON employee_organizational_units(organizational_unit_id);");
-        DB::statement("CREATE UNIQUE INDEX uq_current_primary_unit ON employee_organizational_units(employee_id) WHERE is_primary_unit = TRUE AND end_date IS NULL;");
+        DB::statement('CREATE INDEX ix_emp_org_unit_emp ON employee_organizational_units(employee_id, start_date DESC);');
+        DB::statement('CREATE INDEX ix_emp_org_unit_org ON employee_organizational_units(organizational_unit_id);');
+        DB::statement('CREATE UNIQUE INDEX uq_current_primary_unit ON employee_organizational_units(employee_id) WHERE is_primary_unit = TRUE AND end_date IS NULL;');
 
         // 19. academic_rank_histories (يتدرج_برتبة: N:M بين أكاديمي ورتبة علمية مع التواريخ)
         Schema::create('academic_rank_histories', function (Blueprint $table) {
@@ -240,8 +240,8 @@ return new class extends Migration
             $table->foreign('employee_id')->references('employee_id')->on('academic_staff')->cascadeOnDelete();
             $table->foreign('academic_rank_id')->references('academic_rank_id')->on('academic_ranks')->restrictOnDelete();
         });
-        DB::statement("CREATE INDEX ix_rank_hist_emp ON academic_rank_histories(employee_id, start_date DESC);");
-        DB::statement("CREATE UNIQUE INDEX uq_current_academic_rank ON academic_rank_histories(employee_id) WHERE is_current = TRUE AND end_date IS NULL;");
+        DB::statement('CREATE INDEX ix_rank_hist_emp ON academic_rank_histories(employee_id, start_date DESC);');
+        DB::statement('CREATE UNIQUE INDEX uq_current_academic_rank ON academic_rank_histories(employee_id) WHERE is_current = TRUE AND end_date IS NULL;');
 
         // 20. employment_records (سجل وظيفي — كيان ضعيف يربط الحالة والموقف والمسمى والدرجة)
         Schema::create('employment_records', function (Blueprint $table) {
@@ -264,8 +264,8 @@ return new class extends Migration
             $table->foreign('job_title_id')->references('job_title_id')->on('job_titles')->nullOnDelete();
             $table->foreign('job_grade_id')->references('job_grade_id')->on('job_grades')->nullOnDelete();
         });
-        DB::statement("CREATE INDEX ix_employment_rec_emp ON employment_records(employee_id, start_date DESC);");
-        DB::statement("CREATE UNIQUE INDEX uq_current_primary_employment ON employment_records(employee_id) WHERE is_primary = TRUE AND end_date IS NULL;");
+        DB::statement('CREATE INDEX ix_employment_rec_emp ON employment_records(employee_id, start_date DESC);');
+        DB::statement('CREATE UNIQUE INDEX uq_current_primary_employment ON employment_records(employee_id) WHERE is_primary = TRUE AND end_date IS NULL;');
 
         // 21. payroll_records (كشف راتب — كيان ضعيف مستقل تابع للكادر)
         Schema::create('payroll_records', function (Blueprint $table) {
@@ -284,7 +284,7 @@ return new class extends Migration
             $table->foreign('job_title_id')->references('job_title_id')->on('job_titles')->nullOnDelete();
             $table->foreign('job_grade_id')->references('job_grade_id')->on('job_grades')->nullOnDelete();
         });
-        DB::statement("CREATE INDEX ix_payroll_emp_month ON payroll_records(employee_id, payroll_month DESC, created_at DESC);");
+        DB::statement('CREATE INDEX ix_payroll_emp_month ON payroll_records(employee_id, payroll_month DESC, created_at DESC);');
 
         // 22. employee_qualifications (مؤهل علمي)
         Schema::create('employee_qualifications', function (Blueprint $table) {
@@ -309,8 +309,8 @@ return new class extends Migration
             $table->foreign('university_id')->references('university_id')->on('universities')->nullOnDelete();
             $table->foreign('country_id')->references('country_id')->on('countries')->nullOnDelete();
         });
-        DB::statement("CREATE INDEX ix_qual_emp ON employee_qualifications(employee_id);");
-        DB::statement("CREATE INDEX ix_qual_level ON employee_qualifications(qualification_level_id);");
+        DB::statement('CREATE INDEX ix_qual_emp ON employee_qualifications(employee_id);');
+        DB::statement('CREATE INDEX ix_qual_level ON employee_qualifications(qualification_level_id);');
 
         // 23. employee_decisions (قرار إداري — مبسط بصفة ساري 0/1)
         Schema::create('employee_decisions', function (Blueprint $table) {
@@ -328,8 +328,8 @@ return new class extends Migration
             $table->foreign('employee_id')->references('employee_id')->on('employees')->restrictOnDelete();
             $table->foreign('decision_type_id')->references('decision_type_id')->on('decision_types');
         });
-        DB::statement("CREATE INDEX ix_decisions_emp ON employee_decisions(employee_id);");
-        DB::statement("CREATE INDEX ix_decisions_num ON employee_decisions(decision_number);");
+        DB::statement('CREATE INDEX ix_decisions_emp ON employee_decisions(employee_id);');
+        DB::statement('CREATE INDEX ix_decisions_num ON employee_decisions(decision_number);');
 
         // 24. documents (وثيقة)
         Schema::create('documents', function (Blueprint $table) {
@@ -350,9 +350,9 @@ return new class extends Migration
             $table->foreign('qualification_id')->references('qualification_id')->on('employee_qualifications')->nullOnDelete();
             $table->foreign('decision_id')->references('decision_id')->on('employee_decisions')->nullOnDelete();
         });
-        DB::statement("CREATE INDEX ix_docs_emp ON documents(employee_id);");
-        DB::statement("CREATE INDEX ix_docs_type ON documents(document_type_id);");
-        DB::statement("CREATE INDEX ix_docs_autolink ON documents(auto_link_number);");
+        DB::statement('CREATE INDEX ix_docs_emp ON documents(employee_id);');
+        DB::statement('CREATE INDEX ix_docs_type ON documents(document_type_id);');
+        DB::statement('CREATE INDEX ix_docs_autolink ON documents(auto_link_number);');
 
         // 25. document_versions (إصدار وثيقة — كيان ضعيف)
         Schema::create('document_versions', function (Blueprint $table) {
@@ -370,7 +370,7 @@ return new class extends Migration
             $table->foreign('document_id')->references('document_id')->on('documents')->restrictOnDelete();
             $table->unique(['document_id', 'version_number']);
         });
-        DB::statement("CREATE UNIQUE INDEX uq_doc_one_current_version ON document_versions(document_id) WHERE is_current = TRUE;");
+        DB::statement('CREATE UNIQUE INDEX uq_doc_one_current_version ON document_versions(document_id) WHERE is_current = TRUE;');
 
         // 26. app_users (مستخدم النظام — له حساب 1:1 مع كادر، نطاقه N:1 مع وحدة تنظيمية)
         Schema::create('app_users', function (Blueprint $table) {
@@ -388,7 +388,7 @@ return new class extends Migration
             $table->foreign('employee_id')->references('employee_id')->on('employees')->nullOnDelete();
             $table->foreign('scope_unit_id')->references('organizational_unit_id')->on('organizational_units')->nullOnDelete();
         });
-        DB::statement("CREATE UNIQUE INDEX uq_app_users_employee ON app_users(employee_id) WHERE employee_id IS NOT NULL;");
+        DB::statement('CREATE UNIQUE INDEX uq_app_users_employee ON app_users(employee_id) WHERE employee_id IS NOT NULL;');
 
         // 27. app_roles (دور)
         Schema::create('app_roles', function (Blueprint $table) {
@@ -456,8 +456,8 @@ return new class extends Migration
             $table->foreign('employee_id')->references('employee_id')->on('employees')->restrictOnDelete();
             $table->foreign('requested_by_user_id')->references('user_id')->on('app_users')->restrictOnDelete();
         });
-        DB::statement("CREATE INDEX ix_change_requests_status ON change_requests(status);");
-        DB::statement("CREATE INDEX ix_change_requests_emp ON change_requests(employee_id);");
+        DB::statement('CREATE INDEX ix_change_requests_status ON change_requests(status);');
+        DB::statement('CREATE INDEX ix_change_requests_emp ON change_requests(employee_id);');
 
         // 33. change_request_approvals (موافقة — كيان ضعيف)
         Schema::create('change_request_approvals', function (Blueprint $table) {
@@ -473,7 +473,7 @@ return new class extends Migration
             $table->foreign('request_id')->references('request_id')->on('change_requests')->cascadeOnDelete();
             $table->foreign('approver_user_id')->references('user_id')->on('app_users')->restrictOnDelete();
         });
-        DB::statement("CREATE INDEX ix_approvals_request ON change_request_approvals(request_id);");
+        DB::statement('CREATE INDEX ix_approvals_request ON change_request_approvals(request_id);');
 
         // 34. audit_logs (الجدول التقني للرقابة والتدقيق وفق البند 7 من المخطط)
         Schema::create('audit_logs', function (Blueprint $table) {
@@ -489,8 +489,8 @@ return new class extends Migration
 
             $table->foreign('user_id')->references('user_id')->on('app_users')->nullOnDelete();
         });
-        DB::statement("CREATE INDEX ix_audit_entity ON audit_logs(entity_name, entity_id);");
-        DB::statement("CREATE INDEX ix_audit_date ON audit_logs(occurred_at DESC);");
+        DB::statement('CREATE INDEX ix_audit_entity ON audit_logs(entity_name, entity_id);');
+        DB::statement('CREATE INDEX ix_audit_date ON audit_logs(occurred_at DESC);');
 
         // 35. دوال ومشغلات PostgreSQL للتحقق من Total Overlapping ISA والتدقيق الآلي
         DB::statement("
@@ -514,12 +514,12 @@ return new class extends Migration
             \$\$ LANGUAGE plpgsql;
         ");
 
-        DB::statement("
+        DB::statement('
             CREATE CONSTRAINT TRIGGER trg_employees_total_isa
             AFTER INSERT OR UPDATE ON employees
             DEFERRABLE INITIALLY DEFERRED
             FOR EACH ROW EXECUTE FUNCTION fn_enforce_total_isa_employee();
-        ");
+        ');
 
         foreach (['academic_staff', 'administrative_staff', 'hourly_contractors'] as $subTable) {
             DB::statement("

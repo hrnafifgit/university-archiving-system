@@ -2,26 +2,19 @@
 
 namespace App\Http\Requests;
 
-use App\Models\AppUser;
-use App\Models\Employee;
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class SavePayrollRecordRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        $user = AppUser::current($this);
-        if (! $user) {
-            return false;
-        }
+        $perm = $this->isMethod('POST') ? 'employees.create' : 'employees.update';
 
-        $employeeId = (string) $this->route('id');
-        if ($employeeId !== '' && Employee::where('employee_id', $employeeId)->exists()) {
-            return Employee::visibleTo($user)->where('employee_id', $employeeId)->exists();
-        }
-
-        return true;
+        return $this->authorizeEmployeeRequest($perm, checkEmployeeScope: true);
     }
 
     public function rules(): array

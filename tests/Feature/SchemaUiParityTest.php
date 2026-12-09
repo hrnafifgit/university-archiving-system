@@ -364,8 +364,7 @@ class SchemaUiParityTest extends TestCase
         $this->get(route('users.index', ['status' => 'active']))
             ->assertStatus(200)
             ->assertSee('الحسابات النشطة')
-            ->assertSee(route('maintenance.system.index'))
-            ->assertSee(route('developer.api_docs'));
+            ->assertSee(route('maintenance.system.index'));
 
         $this->get(route('audit_logs.index'))
             ->assertStatus(200)

@@ -6,17 +6,27 @@ use App\Http\Requests\ProcessChangeRequestRequest;
 use App\Http\Requests\StoreChangeRequestRequest;
 use App\Models\AppUser;
 use App\Models\ChangeRequest;
+use App\Models\Document;
 use App\Models\Employee;
+use App\Rules\ValidFileSignature;
+use App\Services\BrowseLimitService;
+use App\Services\ChangeRequestSchemaService;
+use App\Services\DocumentStorageService;
+use App\Services\EncryptionAtRestService;
 use App\Services\WorkflowService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class ChangeRequestController extends Controller
 {
+    public function __construct(private readonly ChangeRequestSchemaService $schemaService) {}
+
     /**
      * قائمة طلبات التعديل والموافقات الرقمية المفلترة بحسب النطاق.
      */
     public function index(Request $request)
     {
+        $startedAt = hrtime(true);
         $user = AppUser::current($request);
         if (! $user) {
             return redirect()->route('login');
@@ -25,7 +35,9 @@ class ChangeRequestController extends Controller
         $baseQuery = WorkflowService::getScopedQuery($user);
         $approverCandidates = WorkflowService::activeApproverCandidates();
 
-        $openItems = (clone $baseQuery)->whereIn('status', ['pending', 'in_review'])->get();
+        $openItems = (clone $baseQuery)
+            ->whereIn('status', ['pending', 'in_review'])
+            ->get();
         $stageByRequestId = [];
         $resolveStage = static function (ChangeRequest $cr) use (&$stageByRequestId, $approverCandidates): ?string {
             if (! array_key_exists($cr->request_id, $stageByRequestId)) {
@@ -163,16 +175,276 @@ class ChangeRequestController extends Controller
             });
         }
 
-        $requests = $query->orderBy('submitted_at', 'desc')->paginate(15)->withQueryString();
+        $pagedRequests = BrowseLimitService::paginate($query->orderBy('submitted_at', 'desc'), $request, 15);
+        $requests = $pagedRequests['paginator'];
+        $requestsActualTotal = $pagedRequests['actualTotal'];
+        $requestsCapReached = $pagedRequests['capReached'];
+        foreach ($requests as $requestRow) {
+            if (! array_key_exists($requestRow->request_id, $stageByRequestId)) {
+                $stageByRequestId[$requestRow->request_id] = WorkflowService::currentStage($requestRow, $approverCandidates);
+            }
+        }
 
-        return view('change_requests.index', compact(
+        $durationMs = round((hrtime(true) - $startedAt) / 1_000_000, 2);
+
+        return response()->view('change_requests.index', compact(
             'requests',
+            'requestsActualTotal',
+            'requestsCapReached',
             'stats',
             'user',
             'approverCandidates',
             'senders',
-            'myTurnIds'
-        ));
+            'myTurnIds',
+            'stageByRequestId',
+        ))->header('Server-Timing', 'change_requests;dur='.$durationMs);
+    }
+
+    public function details(Request $request, string $id)
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['ok' => false, 'error' => 'انتهت الجلسة.'], 401);
+        }
+
+        $changeRequest = WorkflowService::getScopedQuery($user)
+            ->with([
+                'employee.currentUnitAssignment.organizationalUnit.parent',
+                'employee.latestUnitAssignment.organizationalUnit.parent',
+                'employee.currentEmployment.jobTitle',
+                'employee.latestEmployment.jobTitle',
+                'requestedBy.roles',
+                'requestedBy.scopeUnit',
+                'requestedBy.employee.currentUnitAssignment.organizationalUnit',
+                'requestedBy.employee.latestUnitAssignment.organizationalUnit',
+                'requestedBy.employee.currentEmployment.jobTitle',
+                'requestedBy.employee.latestEmployment.jobTitle',
+                'approvals.approver',
+            ])
+            ->where('request_id', $id)
+            ->first();
+
+        if (! $changeRequest || ($changeRequest->employee && ! $user->canAccessEmployee($changeRequest->employee))) {
+            return response()->json(['ok' => false, 'error' => 'الطلب غير موجود أو خارج نطاق صلاحيتك.'], 404);
+        }
+
+        $employee = $changeRequest->employee;
+        $currentUnit = $employee?->current_unit;
+        $targetBranch = $currentUnit?->rootBranchUnit();
+        $targetUnitLabel = ($targetBranch && $currentUnit && $targetBranch->organizational_unit_id !== $currentUnit->organizational_unit_id
+            ? $targetBranch->unit_name_ar.' — '
+            : '').($currentUnit?->unit_name_ar ?? 'غير محدد');
+
+        $reqUser = $changeRequest->requestedBy;
+        $reqEmp = $reqUser?->employee;
+        $reqUnit = $reqUser?->scopeUnit ?? $reqEmp?->current_unit;
+        $reqBranch = $reqUnit?->rootBranchUnit();
+        $reqUnitLabel = $reqUnit
+            ? (($reqBranch && $reqBranch->organizational_unit_id !== $reqUnit->organizational_unit_id
+                ? $reqBranch->unit_name_ar.' — '
+                : '').$reqUnit->unit_name_ar)
+            : 'إدارة النظام';
+        $reqRoleLabel = $reqUser?->roles?->pluck('role_name')->filter()->implode('، ')
+            ?: ($reqEmp?->active_employment?->jobTitle?->title_name_ar ?: 'مستخدم نظام');
+        if ($reqEmp?->active_employment?->jobTitle?->title_name_ar && ! str_contains($reqRoleLabel, $reqEmp->active_employment->jobTitle->title_name_ar)) {
+            $reqRoleLabel .= ' ('.$reqEmp->active_employment->jobTitle->title_name_ar.')';
+        }
+        $isOnBehalf = ! $reqUser?->employee_id || (string) $reqUser->employee_id !== (string) $changeRequest->employee_id;
+
+        $reqValues = (array) ($changeRequest->requested_values ?? []);
+        $attachment = null;
+        if (! empty($reqValues['_staged_file']) && is_array($reqValues['_staged_file'])) {
+            $attachment = [
+                'available' => true,
+                'file_name' => (string) ($reqValues['_staged_file']['original_file_name'] ?? 'وثيقة مرفقة'),
+                'mime_type' => (string) ($reqValues['_staged_file']['mime_type'] ?? 'application/pdf'),
+                'is_staged' => true,
+                'url' => route('change_requests.attachment', $changeRequest->request_id),
+            ];
+        } elseif ($changeRequest->target_table === 'documents' && ! empty($changeRequest->target_record_id)) {
+            $linkedDoc = Document::with('currentVersion')
+                ->where('document_id', $changeRequest->target_record_id)
+                ->first();
+            if ($linkedDoc && $linkedDoc->currentVersion && $user->canAccessConfidentialDocument($linkedDoc)) {
+                $attachment = [
+                    'available' => true,
+                    'file_name' => (string) ($linkedDoc->currentVersion->original_file_name ?: $linkedDoc->document_title),
+                    'mime_type' => (string) ($linkedDoc->currentVersion->mime_type ?? 'application/pdf'),
+                    'is_staged' => false,
+                    'url' => route('change_requests.attachment', $changeRequest->request_id),
+                ];
+            }
+        }
+
+        $changes = $changeRequest->formatted_changes;
+        $approvals = $changeRequest->approvals->map(fn ($approval) => [
+            'level' => WorkflowService::levelLabel($approval->approval_level, $changeRequest->competent_authority),
+            'approver' => $approval->approver?->display_name ?? $approval->approver?->username ?? '—',
+            'action' => $approval->action === 'approved'
+                ? 'موافقة'
+                : ($approval->action === 'rejected' ? 'رفض' : ($approval->action === 'revision_requested' ? 'إعادة للتعديل' : $approval->action)),
+            'notes' => $approval->notes ?? '',
+            'acted_at' => $approval->acted_at ? $approval->acted_at->format('Y-m-d H:i') : '',
+        ])->values()->all();
+
+        $editableValues = [];
+        foreach ($reqValues as $k => $v) {
+            if ($k === '_staged_file') {
+                if (is_array($v) && ! empty($v['original_file_name'])) {
+                    $editableValues['_staged_file_name'] = (string) $v['original_file_name'];
+                }
+
+                continue;
+            }
+            if (in_array($k, ['national_id', 'phone_number'], true) && is_string($v) && $v !== '') {
+                try {
+                    $v = EncryptionAtRestService::decryptString($v, 'pii') ?? $v;
+                } catch (\Throwable) {
+                    // keep encrypted placeholder if unreadable
+                }
+            }
+            $editableValues[$k] = $v;
+        }
+
+        return response()->json([
+            'ok' => true,
+            'data' => [
+                'reference' => $changeRequest->reference_code,
+                'employee_name' => $employee?->full_name_ar ?? 'غير محدد',
+                'employee_number' => $employee?->employee_number ?? 'بدون رقم',
+                'staff_type' => $employee?->staff_type_label ?? '—',
+                'unit_name' => $targetUnitLabel,
+                'request_type' => $changeRequest->request_type_label,
+                'raw_request_type' => $changeRequest->request_type,
+                'target_table' => $changeRequest->target_table ?? '',
+                'target_record_id' => $changeRequest->target_record_id ?? '',
+                'change_category' => $changeRequest->change_category,
+                'category' => $changeRequest->category_label,
+                'competent_authority' => $changeRequest->competent_authority_label,
+                'requester' => $reqUser?->display_name ?? $reqUser?->username ?? '—',
+                'is_on_behalf' => $isOnBehalf,
+                'requester_info' => [
+                    'name' => $reqUser?->display_name ?? $reqUser?->username ?? '—',
+                    'role' => $reqRoleLabel,
+                    'unit' => $reqUnitLabel,
+                    'address' => trim((string) ($reqEmp?->address ?? '')),
+                ],
+                'target_info' => [
+                    'name' => $employee?->full_name_ar ?? 'غير محدد',
+                    'employee_number' => $employee?->employee_number ?? 'بدون رقم',
+                    'staff_type' => $employee?->staff_type_label ?? '—',
+                    'unit' => $targetUnitLabel,
+                ],
+                'submitted_at' => $changeRequest->submitted_at?->format('Y-m-d H:i') ?? '—',
+                'summary' => $changeRequest->action_summary,
+                'notes' => $changeRequest->notes ?? '',
+                'changes' => $changes,
+                'approvals' => $approvals,
+                'attachment' => $attachment,
+                'editable_values' => $editableValues,
+                'fields_schema' => $this->schemaService->buildResubmitFieldSchema($changeRequest, $user),
+            ],
+        ]);
+    }
+
+    /**
+     * معاينة الملف أو الوثيقة المرتبطة بطلب التعديل/الأرشفة للمراجع المعتمد.
+     */
+    public function previewAttachment(Request $request, string $id)
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return redirect()->route('login');
+        }
+
+        $changeRequest = WorkflowService::getScopedQuery($user)
+            ->where('request_id', $id)
+            ->first();
+
+        if (! $changeRequest || ($changeRequest->employee && ! $user->canAccessEmployee($changeRequest->employee))) {
+            abort(403, 'غير مصرح لك بمعاينة مرفق هذا الطلب.');
+        }
+
+        $reqValues = (array) ($changeRequest->requested_values ?? []);
+        if (! empty($reqValues['_staged_file']) && is_array($reqValues['_staged_file'])) {
+            $decoded = DocumentStorageService::decryptStagedWorkflowDocument($reqValues['_staged_file']);
+            if (! $decoded) {
+                abort(404, 'تعذر العثور على الملف المؤقت المرفق.');
+            }
+            $mime = in_array($decoded['mime'], ['application/pdf', 'image/jpeg', 'image/png'], true)
+                ? $decoded['mime']
+                : 'application/octet-stream';
+            $disposition = str_starts_with($mime, 'application/pdf') || str_starts_with($mime, 'image/') ? 'inline' : 'attachment';
+            $safeName = rawurlencode(preg_replace('/[\r\n\x00"]/', '_', basename($decoded['file_name'])) ?: 'attachment');
+
+            return response($decoded['bytes'], 200, [
+                'Content-Type' => $mime,
+                'Content-Length' => (string) strlen($decoded['bytes']),
+                'Content-Disposition' => "{$disposition}; filename*=UTF-8''{$safeName}",
+                'X-Frame-Options' => 'SAMEORIGIN',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            ]);
+        }
+
+        if ($changeRequest->target_table === 'documents' && ! empty($changeRequest->target_record_id)) {
+            $doc = Document::with('currentVersion')
+                ->where('document_id', $changeRequest->target_record_id)
+                ->firstOrFail();
+            if (! $user->canAccessConfidentialDocument($doc)) {
+                abort(403, 'هذه الوثيقة سرية ولا تملك صلاحية الاطلاع عليها.');
+            }
+            if ($doc->currentVersion) {
+                return app(ArchiveController::class)->preview($request, $doc->currentVersion->document_version_id);
+            }
+        }
+
+        abort(404, 'لا توجد وثيقة مرفقة بهذا الطلب.');
+    }
+
+    /**
+     * معاينة مسار الاعتماد التلقائي والمرشحين الفعليين قبل إرسال الطلب.
+     */
+    public function previewRoute(Request $request)
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['ok' => false, 'error' => 'انتهت الجلسة.'], 401);
+        }
+
+        $validated = $request->validate([
+            'employee_id' => 'required|uuid|exists:employees,employee_id',
+            'target_table' => 'nullable|string|max:100',
+            'change_category' => 'nullable|string|max:50',
+            'request_type' => 'nullable|string|max:50',
+        ]);
+
+        $employee = Employee::findOrFail($validated['employee_id']);
+        if (! $user->canAccessEmployee($employee)) {
+            return response()->json(['ok' => false, 'error' => 'خارج نطاق الصلاحية.'], 403);
+        }
+
+        $targetTable = $validated['target_table'] ?? 'employees';
+        $category = $validated['change_category'] ?? match ($targetTable) {
+            'academic_staff' => 'academic_data',
+            'administrative_staff', 'administrative_grade_histories' => 'admin_data',
+            'hourly_contractors', 'contractor_contracts' => 'hourly_data',
+            'employee_organizational_units' => 'unit_data',
+            'academic_rank_histories' => 'rank_data',
+            'employment_records' => 'employment_data',
+            'payroll_records' => 'payroll_data',
+            'employee_qualifications' => 'qualification',
+            'documents' => 'document_upload',
+            default => 'personal_data',
+        };
+        $requestType = $validated['request_type'] ?? ($targetTable === 'documents' ? 'document_attachment' : 'modification');
+
+        $routeInfo = WorkflowService::previewApprovalRoute($user, $employee, $category, $targetTable, $requestType);
+
+        return response()->json([
+            'ok' => true,
+            'data' => $routeInfo,
+        ]);
     }
 
     /**
@@ -192,32 +464,66 @@ class ChangeRequestController extends Controller
             return back()->with('error', 'غير مصرح لك بتقديم طلب تعديل على ملف خارج نطاق صلاحيتك الإدارية.');
         }
 
+        $targetTable = $validated['target_table'] ?? null;
+        $targetRecordId = $validated['target_record_id'] ?? null;
+        $requestedValues = $validated['requested_values'];
+        unset($requestedValues['_staged_file']);
+
+        if ($rejection = $this->authorizeChangeRequestMutation(
+            $user,
+            $targetTable,
+            $requestedValues,
+            $validated['change_category'],
+            $employee
+        )) {
+            return $rejection;
+        }
+
+        if ($targetTable === 'documents' && empty($targetRecordId) && ! $request->hasFile('document_file')) {
+            return back()->withErrors([
+                'document_file' => 'يجب إرفاق ملف الوثيقة الرقمي (PDF أو صورة) عند طلب أرشفة وثيقة جديدة.',
+            ])->withInput();
+        }
+
         $payloadErrors = WorkflowService::validateChangeRequestPayload(
             $employee,
-            $validated['target_table'] ?? null,
-            $validated['target_record_id'] ?? null,
-            $validated['requested_values'],
+            $targetTable,
+            $targetRecordId,
+            $requestedValues,
             $validated['change_category']
         );
         if (! empty($payloadErrors)) {
             return back()->withErrors($payloadErrors)->withInput();
         }
 
+        if ($request->hasFile('document_file')) {
+            $requestedValues['_staged_file'] = DocumentStorageService::stagePendingWorkflowDocument(
+                $employee,
+                $request->file('document_file')
+            );
+        }
+
+        $oldValues = $this->schemaService->resolveCurrentRecordSnapshot($employee, $targetTable, $targetRecordId, array_keys($requestedValues));
+        $resolvedRequestType = $validated['request_type']
+            ?? ($targetTable === 'documents' && empty($targetRecordId) ? 'document_attachment' : 'modification');
+        $resolvedChannel = $validated['request_channel']
+            ?? (($user->isFacultyAdmin() || $user->isDeptAdmin() || $user->isUnitAdmin()) ? 'college_office' : 'web_portal');
+
         WorkflowService::submitChangeRequest(
             $user,
             $employee,
             $validated['change_category'],
-            $validated['requested_values'],
-            $validated['target_table'] ?? null,
-            $validated['target_record_id'] ?? null,
-            $validated['old_values'] ?? null,
+            $requestedValues,
+            $targetTable,
+            $targetRecordId,
+            $oldValues,
             $validated['notes'] ?? null,
-            $validated['request_type'] ?? 'modification',
+            $resolvedRequestType,
             $validated['competent_authority'] ?? null,
-            $validated['request_channel'] ?? 'web_portal'
+            $resolvedChannel
         );
 
-        return back()->with('success', 'تم تقديم طلب التعديل بنجاح، وتم إدراجه في مسار التدقيق والمراجعة.');
+        return back()->with('success', 'تم تقديم الطلب وتوجيهه تلقائياً حسب السلم الإداري والاختصاص بنجاح.');
     }
 
     /**
@@ -238,14 +544,14 @@ class ChangeRequestController extends Controller
             abort(404, 'ملف الكادر المرتبط بالطلب غير موجود.');
         }
 
-        // عزل النطاق المكاني
+        // عزل النطاق المكاني وفق الوحدة الفعلية الحالية؛ بينما يُحال عدم تطابق الجهة المختصة أو الفئة الوظيفية إلى محرك الاعتماد لإرجاع رسالة خطأ واضحة
         if ($user->isSelfOnly()) {
             if ($changeRequest->employee_id !== $user->employee_id) {
                 abort(403, 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.');
             }
         } elseif (! $user->isSuperAdmin() && $user->accessibleUnitIds() !== null) {
-            $unitIds = $changeRequest->employee->unitAssignments->pluck('organizational_unit_id')->all();
-            if (empty(array_intersect($unitIds, $user->accessibleUnitIds() ?? []))) {
+            $activeUnitId = $changeRequest->employee->active_unit_assignment?->organizational_unit_id;
+            if (! $activeUnitId || ! in_array($activeUnitId, $user->accessibleUnitIds() ?? [], true)) {
                 abort(403, 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.');
             }
         }
@@ -303,6 +609,7 @@ class ChangeRequestController extends Controller
             'requested_values' => 'nullable|array|min:1',
             'proposed_changes_raw' => 'nullable|string',
             'notes' => 'nullable|string|max:1000',
+            'document_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
         ]);
 
         $requestedValues = $validated['requested_values'] ?? null;
@@ -317,6 +624,17 @@ class ChangeRequestController extends Controller
             return back()->with('error', 'يجب إدخال القيم المعدلة بشكل صحيح قبل إعادة الإرسال.');
         }
 
+        unset($requestedValues['_staged_file']);
+        if ($rejection = $this->authorizeChangeRequestMutation(
+            $user,
+            $changeRequest->target_table,
+            $requestedValues,
+            $changeRequest->change_category,
+            $changeRequest->employee
+        )) {
+            return $rejection;
+        }
+
         $payloadErrors = WorkflowService::validateChangeRequestPayload(
             $changeRequest->employee,
             $changeRequest->target_table,
@@ -328,6 +646,16 @@ class ChangeRequestController extends Controller
             return back()->withErrors($payloadErrors)->withInput();
         }
 
+        $existingStaged = is_array($changeRequest->requested_values) ? ($changeRequest->requested_values['_staged_file'] ?? null) : null;
+        if ($request->hasFile('document_file')) {
+            $requestedValues['_staged_file'] = DocumentStorageService::stagePendingWorkflowDocument(
+                $changeRequest->employee,
+                $request->file('document_file')
+            );
+        } elseif ($existingStaged) {
+            $requestedValues['_staged_file'] = $existingStaged;
+        }
+
         try {
             WorkflowService::resubmitChangeRequest(
                 $changeRequest,
@@ -335,7 +663,14 @@ class ChangeRequestController extends Controller
                 $requestedValues,
                 $validated['notes'] ?? null
             );
+            if ($request->hasFile('document_file') && is_array($existingStaged)) {
+                DocumentStorageService::deleteStagedWorkflowDocument($existingStaged);
+            }
         } catch (\RuntimeException $e) {
+            if ($request->hasFile('document_file') && ! empty($requestedValues['_staged_file'])) {
+                DocumentStorageService::deleteStagedWorkflowDocument($requestedValues['_staged_file']);
+            }
+
             return back()->with('error', $e->getMessage());
         }
 
@@ -443,5 +778,62 @@ class ChangeRequestController extends Controller
         $suffix = $failedCount > 0 ? " (تعذر تطبيق {$failedCount} طلب لتعارض قيود البيانات)" : '';
 
         return back()->with('success', "تم {$verb} ({$processedCount}) طلب تعديل بنجاح.{$suffix}");
+    }
+
+    /**
+     * التحقق من نطاق الوحدة والفئة الوظيفية والحقول الحساسة عند تقديم أو إعادة تقديم طلب التعديل.
+     *
+     * @param  array<string, mixed>  $requestedValues
+     */
+    private function authorizeChangeRequestMutation(
+        AppUser $user,
+        ?string $targetTable,
+        array $requestedValues,
+        ?string $category,
+        ?Employee $employee = null
+    ): ?RedirectResponse {
+        if ($targetTable === 'employee_organizational_units' && ! empty($requestedValues['organizational_unit_id'])) {
+            if (! $user->canAccessUnit((string) $requestedValues['organizational_unit_id'])) {
+                abort(403, 'لا تملك صلاحية طلب نقل أو تكليف كادر لوحدة تنظيمية خارج نطاقك الإداري.');
+            }
+        }
+
+        $requiredStaffType = match (true) {
+            in_array($targetTable, ['academic_staff', 'academic_rank_histories'], true) || in_array($category, ['academic_data', 'rank_data'], true) => 'academic',
+            in_array($targetTable, ['administrative_staff', 'administrative_grade_histories'], true) || $category === 'admin_data' => 'administrative',
+            in_array($targetTable, ['hourly_contractors', 'contractor_contracts'], true) || $category === 'hourly_data' => 'hourly',
+            default => null,
+        };
+
+        $hourlyClassification = null;
+        if ($requiredStaffType === 'hourly') {
+            $rawClass = $requestedValues['job_classification']
+                ?? $employee?->hourlyContractor?->job_classification
+                ?? null;
+            $hourlyClassification = is_scalar($rawClass) ? (string) $rawClass : null;
+        }
+
+        if ($requiredStaffType !== null && ! $user->isSuperAdmin() && ! $user->isSelfOnly()) {
+            if (! $user->canAccessStaffType($requiredStaffType, $hourlyClassification)) {
+                abort(403, 'لا تملك صلاحية تقديم طلب تعديل لهذه الفئة الوظيفية خارج نطاقك النوعي.');
+            }
+        }
+
+        if (($targetTable === 'employees' || $targetTable === null || $targetTable === '')
+            && array_key_exists('approval_status', $requestedValues)
+            && ! $user->isSuperAdmin()) {
+            return back()->withErrors([
+                'requested_values' => 'لا تملك صلاحية طلب تعديل حالة الاعتماد (approval_status) مباشرة من هذا المسار.',
+            ])->withInput();
+        }
+
+        if ($targetTable === 'documents'
+            && array_key_exists('is_confidential', $requestedValues)
+            && ! empty($requestedValues['is_confidential'])
+            && ! $user->canViewConfidentialDocuments()) {
+            abort(403, 'لا تملك صلاحية تصنيف الوثائق كوثائق سرية.');
+        }
+
+        return null;
     }
 }

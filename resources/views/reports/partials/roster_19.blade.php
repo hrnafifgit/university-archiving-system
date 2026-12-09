@@ -4,40 +4,18 @@
                 ->filter(fn ($k) => request()->filled($k))
                 ->count();
             $hasRosterFilters = $activeSecondaryRosterCount > 0 || request()->filled('staff_type') || request()->filled('search');
-            $staffTypePills = [
+            $rosterUser = \App\Models\AppUser::current();
+            $canRosterAcad = $rosterUser?->canAccessStaffType('academic') ?? true;
+            $canRosterAdmin = $rosterUser?->canAccessStaffType('administrative') ?? true;
+            $staffTypePills = array_filter([
                 '' => 'الكل',
-                'academic' => 'أكاديمي',
-                'administrative' => 'إداري',
-                'dual' => 'مزدوج',
-                'hourly' => 'متعاقد',
-            ];
+                'academic' => $canRosterAcad ? 'أكاديمي' : null,
+                'administrative' => $canRosterAdmin ? 'إداري' : null,
+                'hourly' => ($canRosterAcad || $canRosterAdmin) ? 'متعاقد' : null,
+                'dual' => ($canRosterAcad && $canRosterAdmin) ? 'مزدوج المهام (ملاحظة)' : null,
+            ], static fn ($label) => $label !== null);
             $currentStaffType = (string) request('staff_type', '');
         @endphp
-        <style>
-            @page { size: A4 landscape; margin: 5mm 6mm; }
-            @media print {
-                #roster-19-wrapper,
-                #roster-19-wrapper .overflow-x-auto,
-                #roster-19-wrapper .overflow-y-auto {
-                    overflow: visible !important;
-                    height: auto !important;
-                    max-height: none !important;
-                    width: 100% !important;
-                }
-                #roster-19-wrapper table {
-                    width: 100% !important;
-                    font-size: 8px !important;
-                    white-space: normal !important;
-                    border-collapse: collapse !important;
-                }
-                #roster-19-wrapper th,
-                #roster-19-wrapper td {
-                    padding: 2px 3px !important;
-                    font-size: 8px !important;
-                    line-height: 1.2 !important;
-                }
-            }
-        </style>
         <div id="roster-19-wrapper" class="flex-1 bg-white flex flex-col lg:min-h-0 w-full max-w-full overflow-hidden">
             
             <!-- شريط التصفية المدمج (سطر واحد + لوحة فلاتر متقدمة قابلة للطي) -->
@@ -47,12 +25,12 @@
 
                 <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
-                        <div class="relative w-full sm:w-56">
-                            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter placeholder="بحث بالاسم أو الرقم..."
-                                   class="w-full bg-white border border-slate-300 pr-7 pl-2 py-1 rounded-md text-slate-700 focus:outline-none focus:border-primary">
-                            <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+                        <div class="relative w-44 sm:w-48 shrink-0">
+                            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                                   placeholder="بحث بالاسم أو الرقم..."
+                                   class="w-full bg-white border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary font-medium rounded-md">
+                            <i class="fa-solid fa-magnifying-glass absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
                         </div>
-
                         <div class="inline-flex flex-wrap items-center justify-between sm:justify-start bg-white border border-slate-200 rounded-md p-0.5 gap-0.5 w-full sm:w-auto">
                             @foreach($staffTypePills as $stVal => $stLabel)
                                 @php
@@ -62,7 +40,7 @@
                                     }
                                 @endphp
                                 <a href="{{ route('reports.index', $pillQuery) }}"
-                                   class="flex-1 sm:flex-initial text-center px-2 py-0.5 rounded font-bold transition text-[11px] whitespace-nowrap {{ $currentStaffType === $stVal ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-slate-50' }}">
+                                   class="flex-1 sm:flex-initial text-center px-2 py-0.5 rounded font-bold transition text-compact whitespace-nowrap {{ $currentStaffType === $stVal ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-slate-50' }}">
                                     {{ $stLabel }}
                                 </a>
                             @endforeach
@@ -70,30 +48,30 @@
 
                         <div class="flex items-center gap-1.5 w-full sm:w-auto justify-between sm:justify-start">
                             <div class="flex items-center gap-1.5">
-                                <button type="button"
+                                <x-button type="button"
+                                        :variant="$activeSecondaryRosterCount > 0 ? 'primary-soft' : 'secondary'"
+                                        size="xs"
                                         onclick="document.getElementById('roster-adv-filters').classList.toggle('hidden')"
-                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-bold cursor-pointer transition {{ $activeSecondaryRosterCount > 0 ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' }}">
-                                    <i class="fa-solid fa-sliders text-[11px]"></i>
+                                        class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeSecondaryRosterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
+                                    <i class="fa-solid fa-sliders text-compact"></i>
                                     <span>تصفية</span>
                                     @if($activeSecondaryRosterCount > 0)
-                                        <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-[10px]">{{ $activeSecondaryRosterCount }}</span>
+                                        <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeSecondaryRosterCount }}</span>
                                     @endif
-                                </button>
+                                </x-button>
 
                                 @if($hasRosterFilters)
-                                    <a href="{{ route('reports.index', ['type' => 'roster_19']) }}" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-600 rounded-md border border-slate-300 font-bold" title="إعادة ضبط التصفية">
-                                        <i class="fa-solid fa-rotate-left"></i>
-                                    </a>
+                                    <x-button :href="route('reports.index', ['type' => 'roster_19'])" variant="secondary" size="xs" class="rounded-md text-slate-600 hover:bg-slate-100" title="إعادة ضبط التصفية" icon="fa-solid fa-rotate-left" />
                                 @endif
                             </div>
 
-                            <span class="sm:hidden text-[11px] font-mono bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold shrink-0">
+                            <span class="sm:hidden text-compact font-mono bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold shrink-0">
                                 النتائج: <strong class="text-primary">{{ method_exists($rosterEmployees, 'total') ? $rosterEmployees->total() : $rosterEmployees->count() }}</strong>
                             </span>
                         </div>
                     </div>
 
-                    <span class="hidden sm:inline-flex text-[11px] font-mono bg-white border border-slate-200 text-slate-700 px-2.5 py-1 rounded font-bold shrink-0">
+                    <span class="hidden sm:inline-flex text-compact font-mono bg-white border border-slate-200 text-slate-700 px-2.5 py-1 rounded font-bold shrink-0">
                         النتائج: <strong class="text-primary mr-1">{{ method_exists($rosterEmployees, 'total') ? $rosterEmployees->total() : $rosterEmployees->count() }}</strong>
                     </span>
                 </div>
@@ -101,7 +79,7 @@
                 <!-- لوحة التصفية المتقدمة القابلة للطي -->
                 <div id="roster-adv-filters" class="{{ $activeSecondaryRosterCount > 0 ? '' : 'hidden ' }}pt-2 mt-1.5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الكلية / المركز</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الكلية / المركز</label>
                         <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- كافة الكليات --</option>
                             @foreach($faculties as $f)
@@ -111,7 +89,7 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">القسم العلمي</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">القسم العلمي</label>
                         <select name="department_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- كافة الأقسام --</option>
                             @foreach($departments as $d)
@@ -121,7 +99,7 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الدرجة الحالية (الرتبة)</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الدرجة الحالية (الرتبة)</label>
                         <select name="rank_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- كافة الرتب --</option>
                             @foreach($ranks as $r)
@@ -131,7 +109,7 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الموقف الوظيفي</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الموقف الوظيفي</label>
                         <select name="appointment_basis" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- كافة المواقف --</option>
                             @foreach($distinctAppointmentBases as $b)
@@ -141,7 +119,7 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الحالة بكشف الراتب</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الحالة بكشف الراتب</label>
                         <select name="payroll_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- الكل --</option>
                             @foreach($distinctPayrollStatuses as $ps)
@@ -151,7 +129,7 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الوضع الحالي</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الوضع الحالي</label>
                         <select name="status_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- كافة الحالات --</option>
                             @foreach($statuses as $st)
@@ -161,7 +139,7 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">حالة الاعتماد</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">حالة الاعتماد</label>
                         <select name="approval_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- الكل --</option>
                             <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد ومدرج رسمياً</option>
@@ -171,7 +149,7 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-[10.5px] font-bold text-slate-500 mb-1 truncate">الجنس</label>
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الجنس</label>
                         <select name="gender" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- الكل --</option>
                             <option value="male" {{ in_array(request('gender'), ['M', 'male'], true) ? 'selected' : '' }}>ذكور</option>
@@ -182,27 +160,37 @@
             </form>
 
             <!-- محتوى الكشف المطبوع بـ 19 عموداً (Landscape A4) -->
-            <div class="flex-1 overflow-auto p-2 sm:p-3 print:p-0">
+            <div id="roster-scroll-container"
+                 data-infinite-scroll
+                 data-url="{{ route('reports.index') }}"
+                 data-has-more="{{ ($rosterHasMore ?? false) ? '1' : '0' }}"
+                 data-form-id="roster-filter-form"
+                 data-tbody-id="roster-19-tbody"
+                 data-mobile-list-id="roster-19-mobile-list"
+                 data-spinner-id="roster-scroll-spinner"
+                 data-count-id="roster-loaded-count"
+                 data-cap-banner-id="roster-scroll-container-cap-banner"
+                 class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 pb-12 md:pb-3 print:p-0">
                 <div class="bg-white print:p-0">
                     
                     <!-- ترويسة الكشف الرسمية + بطاقة الفلاتر العلوية (مطابقة لـ Sheet2 Row 1-4) -->
-                    <div class="border-b-2 border-primary pb-2 mb-2">
-                        <div class="flex justify-between items-center mb-1.5">
+                    <div class="border-b-2 border-primary pb-2 mb-2 print:pb-1 print:mb-1">
+                        <div class="flex justify-between items-center mb-1.5 print:mb-1">
                             <div class="text-right">
-                                <h4 class="text-[10px] font-bold text-slate-600">جامعة إب | الشؤون الأكاديمية</h4>
-                                <h2 class="text-sm font-black text-primary">كشف بيانات الكادر التدريسي في الجامعة</h2>
+                                <h4 class="text-2xs font-bold text-slate-600 print:text-[8px]">جامعة إب | الشؤون الأكاديمية</h4>
+                                <h2 class="text-sm font-black text-primary print:text-xs">كشف بيانات الكادر التدريسي في الجامعة</h2>
                             </div>
                             <div class="flex items-center gap-2">
-                                <x-university-logo class="w-10 h-10" />
+                                <x-university-logo class="w-10 h-10 print:w-8 print:h-8" />
                             </div>
-                            <div class="text-left font-mono text-[10px] text-slate-600">
+                            <div class="text-left font-mono text-2xs text-slate-600 print:text-[8px]">
                                 <div>التاريخ: <strong>{{ date('Y-m-d') }}م</strong></div>
-                                <div>إجمالي السجلات: <strong class="text-primary text-xs">{{ $rosterEmployees->count() }}</strong></div>
+                                <div>إجمالي السجلات: <strong class="text-primary text-xs print:text-[8px]"><span id="roster-loaded-count" data-count-mode="number">{{ $rosterEmployees->count() }}</span> / {{ $rosterActualTotal ?? (method_exists($rosterEmployees, 'total') ? $rosterEmployees->total() : $rosterEmployees->count()) }}</strong></div>
                             </div>
                         </div>
 
                         <!-- بطاقة محددات التصفية المطبقة (مطابقة لترويسة Sheet2) -->
-                        <div class="bg-slate-100 border border-slate-300 p-1.5 rounded text-[10px] flex flex-wrap gap-x-4 gap-y-1">
+                        <div class="bg-slate-100 border border-slate-300 p-1.5 rounded text-2xs flex flex-wrap gap-x-4 gap-y-1 print:p-1 print:text-[7px] print:gap-x-2.5 print:gap-y-0.5">
                             <div>الجهة: <strong class="text-primary">{{ $appliedFilters['الجهة / الكلية'] ?? 'كافة الكليات' }}</strong></div>
                             <div>القسم: <strong class="text-primary">{{ $appliedFilters['القسم'] ?? 'كافة الأقسام' }}</strong></div>
                             <div>الرتبة: <strong class="text-primary">{{ $appliedFilters['الدرجة الحالية'] ?? 'الكل' }}</strong></div>
@@ -217,67 +205,13 @@
                     </div>
 
                     <!-- هيكلية الهاتف: بطاقات كشف الكادر الشامل بدلاً من تمرير 19 عموداً -->
-                    <div class="md:hidden print:hidden space-y-2.5">
-                        @forelse($rosterEmployees as $idx => $emp)
-                            @php
-                                $empRec = $emp->active_employment;
-                                $ou = $emp->current_unit;
-                                $faculty = $ou?->parent ?? $ou;
-                                $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
-                                $payroll = $emp->latestPayroll;
-                                $earliestRankHistory = $emp->academicStaff?->rankHistories->sortBy('start_date')->first();
-                                $firstAppDate = $emp->first_appointment_date
-                                    ?? $emp->academicStaff?->academic_appointment_date
-                                    ?? $emp->administrativeStaff?->admin_appointment_date
-                                    ?? $empRec?->start_date;
-                            @endphp
-                            <div class="border border-slate-200 rounded-lg bg-white p-2.5 shadow-2xs text-xs space-y-2">
-                                <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-1.5">
-                                    <div class="min-w-0 flex-1">
-                                        <div class="flex items-center gap-1.5">
-                                            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-bold">#{{ (method_exists($rosterEmployees, 'firstItem') && $rosterEmployees->firstItem()) ? ($rosterEmployees->firstItem() + $idx) : ($idx + 1) }}</span>
-                                            <a href="{{ route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id]) }}" class="font-extrabold text-primary hover:underline truncate">
-                                                {{ $emp->full_name_ar }}
-                                            </a>
-                                        </div>
-                                        <div class="text-[11px] text-slate-500 mt-0.5 truncate">
-                                            {{ $faculty?->unit_name_ar ?? 'غير محدد' }}{{ $dept ? ' — ' . $dept->unit_name_ar : '' }}
-                                        </div>
-                                    </div>
-                                    <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold shrink-0">
-                                        {{ $empRec?->employmentStatus?->status_name_ar ?? 'غير محدد' }}
-                                    </span>
-                                </div>
-
-                                <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-                                    <div class="bg-slate-50 rounded px-2 py-1"><span class="text-slate-400 block text-[10px]">الدرجة الحالية</span><strong class="text-primary">{{ $emp->current_academic_rank?->rank_name_ar ?? ($empRec?->jobTitle?->title_name_ar ?? '-') }}</strong></div>
-                                    <div class="bg-slate-50 rounded px-2 py-1"><span class="text-slate-400 block text-[10px]">الموقف الوظيفي</span><strong>{{ $empRec?->jobPosition?->position_name_ar ?? 'غير محدد' }}</strong></div>
-                                    <div class="bg-slate-50 rounded px-2 py-1"><span class="text-slate-400 block text-[10px]">الرقم الوظيفي / الوطني</span><strong class="font-mono">{{ $emp->employee_number ?? '-' }} / {{ $emp->national_id ?? '-' }}</strong></div>
-                                    <div class="bg-slate-50 rounded px-2 py-1"><span class="text-slate-400 block text-[10px]">الحالة بالراتب</span><strong class="text-slate-800">{{ $payroll?->payrollStatus?->status_name_ar ?? 'غير محدد' }}</strong></div>
-                                </div>
-
-                                <details class="text-[11px]">
-                                    <summary class="text-primary font-bold cursor-pointer select-none">تفاصيل التعيين والراتب والميلاد</summary>
-                                    <div class="mt-1.5 pt-1.5 border-t border-slate-100 grid grid-cols-2 gap-1.5 text-slate-700">
-                                        <div><span class="text-slate-400">الجنس / الميلاد:</span> <strong>{{ \App\Support\StaffConstants::genderLabel($emp->gender) }} ({{ $emp->date_of_birth ? $emp->date_of_birth->format('Y') : '-' }})</strong></div>
-                                        <div><span class="text-slate-400">أول تعيين:</span> <strong class="font-mono">{{ $firstAppDate ? $firstAppDate->format('Y-m-d') : '-' }}</strong></div>
-                                        <div><span class="text-slate-400">الوظيفة بالراتب:</span> <strong>{{ $payroll?->jobTitle?->title_name_ar ?? $empRec?->jobTitle?->title_name_ar ?? '-' }}</strong></div>
-                                        <div><span class="text-slate-400">الدرجة بالراتب:</span> <strong>{{ $payroll?->jobGrade?->grade_name_ar ?? $emp->current_job_grade?->grade_name_ar ?? '-' }}</strong></div>
-                                        <div><span class="text-slate-400">مؤهل التعيين:</span> <strong>{{ $emp->appointmentQualLevel?->level_name_ar ?? '-' }}</strong></div>
-                                        <div><span class="text-slate-400">الرتبة المعين بها:</span> <strong>{{ $earliestRankHistory?->academicRank?->rank_name_ar ?? '-' }}</strong></div>
-                                    </div>
-                                </details>
-                            </div>
-                        @empty
-                            <div class="p-6 text-center text-slate-400 font-bold border border-slate-200 rounded-lg bg-white">
-                                لا توجد سجلات مطابقة للفلترة الحالية.
-                            </div>
-                        @endforelse
+                    <div id="roster-19-mobile-list" class="md:hidden print:hidden space-y-2.5">
+                        @include('reports.partials._roster_19_mobile_cards', ['rosterEmployees' => $rosterEmployees, 'startIndex' => 0])
                     </div>
 
                     <!-- جدول الـ 19 عموداً الرسمي للديسكتوب والطباعة فقط -->
-                    <div class="hidden md:block print:block overflow-x-auto w-full border border-slate-300 rounded-xs">
-                        <table class="w-full text-right text-[10px] border-collapse whitespace-nowrap">
+                    <div class="hidden md:block print:block overflow-x-auto no-scrollbar w-full border border-slate-300 rounded-xs">
+                        <table class="w-full text-right text-2xs border-collapse whitespace-nowrap">
                             <thead class="bg-primary text-white font-bold sticky top-0 select-none">
                                 <tr>
                                     <th class="p-1 border border-primary-dark text-center w-6">م</th>
@@ -301,69 +235,26 @@
                                     <th class="p-1 border border-primary-dark text-center">الوضع الحالي</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-200">
-                                @forelse($rosterEmployees as $idx => $emp)
-                                    @php
-                                        $rowSerial = (method_exists($rosterEmployees, 'firstItem') && $rosterEmployees->firstItem())
-                                            ? ($rosterEmployees->firstItem() + $idx)
-                                            : ($idx + 1);
-                                        $empRec = $emp->active_employment;
-                                        $ou = $emp->current_unit;
-                                        $faculty = $ou?->parent ?? $ou;
-                                        $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
-                                        $payroll = $emp->latestPayroll;
-                                        $earliestRankHistory = $emp->academicStaff?->rankHistories->sortBy('start_date')->first();
-                                        $firstAppDate = $emp->first_appointment_date
-                                            ?? $emp->academicStaff?->academic_appointment_date
-                                            ?? $emp->administrativeStaff?->admin_appointment_date
-                                            ?? $empRec?->start_date;
-                                    @endphp
-                                    <tr class="hover:bg-slate-50 {{ $idx % 2 == 1 ? 'bg-slate-50/60' : '' }}">
-                                        <td class="p-1 border border-slate-300 text-center font-mono font-bold">{{ $rowSerial }}</td>
-                                        <td class="p-1 border border-slate-300 font-bold text-primary">
-                                            <a href="{{ route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id]) }}" class="hover:underline">
-                                                {{ $emp->full_name_ar }}
-                                            </a>
-                                        </td>
-                                        <td class="p-1 border border-slate-300 text-center">{{ \App\Support\StaffConstants::genderLabel($emp->gender) }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-mono">{{ $emp->date_of_birth ? $emp->date_of_birth->format('Y') : '-' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-semibold">{{ $empRec?->jobPosition?->position_name_ar ?? 'غير محدد' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-mono">{{ $emp->national_id ?? '-' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-mono font-bold">{{ $emp->employee_number ?? '-' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-bold text-primary">{{ $payroll?->payrollStatus?->status_name_ar ?? 'غير محدد' }}</td>
-                                        <td class="p-1 border border-slate-300">{{ $payroll?->jobTitle?->title_name_ar ?? $empRec?->jobTitle?->title_name_ar ?? 'غير محدد' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center">{{ $payroll?->jobGrade?->grade_name_ar ?? $emp->current_job_grade?->grade_name_ar ?? 'غير محدد' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-mono">{{ $firstAppDate ? $firstAppDate->format('Y-m-d') : '-' }}</td>
-                                        <td class="p-1 border border-slate-300 text-slate-600">{{ $emp->initial_appointing_entity ?? ($faculty?->unit_name_ar ?? '-') }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-mono">{{ $emp->academicStaff?->academic_appointment_date ? $emp->academicStaff->academic_appointment_date->format('Y-m-d') : '-' }}</td>
-                                        <td class="p-1 border border-slate-300 font-medium">{{ $emp->appointmentQualLevel?->level_name_ar ?? 'غير محدد' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center">{{ $earliestRankHistory?->academicRank?->rank_name_ar ?? '-' }}</td>
-                                        <td class="p-1 border border-slate-300 font-bold">{{ $faculty?->unit_name_ar ?? 'غير محدد' }}</td>
-                                        <td class="p-1 border border-slate-300">{{ $dept?->unit_name_ar ?? '-' }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-bold text-primary">{{ $emp->current_academic_rank?->rank_name_ar ?? ($empRec?->jobTitle?->title_name_ar ?? '-') }}</td>
-                                        <td class="p-1 border border-slate-300 text-center font-bold text-emerald-800">{{ $empRec?->employmentStatus?->status_name_ar ?? 'غير محدد' }}</td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="19" class="p-8 text-center text-slate-400 font-bold">
-                                            لا توجد سجلات مطابقة للفلترة الحالية.
-                                        </td>
-                                    </tr>
-                                @endforelse
+                            <tbody id="roster-19-tbody" class="divide-y divide-slate-200">
+                                @include('reports.partials._roster_19_rows', ['rosterEmployees' => $rosterEmployees, 'startIndex' => 0])
                             </tbody>
                         </table>
                     </div>
 
-                    @if(method_exists($rosterEmployees, 'hasPages') && $rosterEmployees->hasPages())
-                        <div class="mt-3 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
-                            <div class="text-slate-500 font-mono">
-                                عرض {{ $rosterEmployees->firstItem() }}–{{ $rosterEmployees->lastItem() }} من أصل {{ $rosterEmployees->total() }}
-                            </div>
-                            <div>
-                                {{ $rosterEmployees->links() }}
-                            </div>
-                        </div>
-                    @endif
+                    <div id="roster-scroll-spinner" class="hidden py-1.5 text-center print:hidden">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-primary/25 shadow-xs text-2xs font-extrabold text-primary">
+                            <span class="w-3 h-3 rounded-full border-2 border-primary/25 border-t-primary animate-spin"></span>
+                            <span class="tracking-wide">UAS</span>
+                        </span>
+                    </div>
+
+                    <div class="print:hidden mt-2">
+                        <x-browse-cap-banner
+                            bannerId="roster-scroll-container-cap-banner"
+                            :capReached="$rosterCapReached ?? false"
+                            :actualTotal="$rosterActualTotal ?? 0"
+                            searchTarget="#roster-filter-form input[name='search']" />
+                    </div>
 
                 </div>
             </div>

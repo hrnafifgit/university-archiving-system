@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5JlUbrKcnkMuMgykdJ3uQAySDM3xf2KYi9mqIncpqitxJPtl6jcXCvbj79Upzy0
+\restrict mkI5mla4LQxJbjSyR6fHmj5nhIpunbFmOFgIlbdCdBGxbBO68QmNRZYtH9KTkcC
 
 -- Dumped from database version 18.7
 -- Dumped by pg_dump version 18.7
@@ -18,20 +18,6 @@ SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
-
---
--- Name: public; Type: SCHEMA; Schema: -; Owner: -
---
-
--- *not* creating schema, since initdb creates it
-
-
---
--- Name: SCHEMA public; Type: COMMENT; Schema: -; Owner: -
---
-
-COMMENT ON SCHEMA public IS '';
-
 
 --
 -- Name: pg_trgm; Type: EXTENSION; Schema: -; Owner: -
@@ -70,14 +56,20 @@ CREATE FUNCTION public.fn_enforce_total_isa_employee() RETURNS trigger
     AS $$
             DECLARE
                 v_emp_id uuid;
+                v_sub_count int := 0;
             BEGIN
                 v_emp_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.employee_id ELSE NEW.employee_id END;
 
                 IF EXISTS (SELECT 1 FROM employees WHERE employee_id = v_emp_id) THEN
-                    IF NOT EXISTS (SELECT 1 FROM academic_staff WHERE employee_id = v_emp_id)
-                       AND NOT EXISTS (SELECT 1 FROM administrative_staff WHERE employee_id = v_emp_id)
-                       AND NOT EXISTS (SELECT 1 FROM hourly_contractors WHERE employee_id = v_emp_id) THEN
-                        RAISE EXCEPTION 'Total ISA violation: employee (%) must belong to at least one subtype (academic_staff, administrative_staff, or hourly_contractors).', v_emp_id;
+                    v_sub_count :=
+                        (CASE WHEN EXISTS (SELECT 1 FROM academic_staff WHERE employee_id = v_emp_id) THEN 1 ELSE 0 END) +
+                        (CASE WHEN EXISTS (SELECT 1 FROM administrative_staff WHERE employee_id = v_emp_id) THEN 1 ELSE 0 END) +
+                        (CASE WHEN EXISTS (SELECT 1 FROM hourly_contractors WHERE employee_id = v_emp_id) THEN 1 ELSE 0 END);
+
+                    IF v_sub_count = 0 THEN
+                        RAISE EXCEPTION 'Total ISA violation: employee (%) must belong to one subtype (academic_staff, administrative_staff, or hourly_contractors).', v_emp_id;
+                    ELSIF v_sub_count > 1 THEN
+                        RAISE EXCEPTION 'Disjoint ISA violation: employee (%) cannot belong to multiple subtype tables simultaneously; record one primary category and document dual roles in notes.', v_emp_id;
                     END IF;
                 END IF;
 
@@ -87,35 +79,495 @@ CREATE FUNCTION public.fn_enforce_total_isa_employee() RETURNS trigger
 
 
 --
--- Name: fn_sync_hourly_contractor_to_contracts(); Type: FUNCTION; Schema: public; Owner: -
+-- Name: fn_trg_prevent_org_unit_cycle(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.fn_sync_hourly_contractor_to_contracts() RETURNS trigger
+CREATE FUNCTION public.fn_trg_prevent_org_unit_cycle() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_has_cycle BOOLEAN;
+    BEGIN
+        IF NEW.parent_unit_id IS NULL THEN
+            RETURN NEW;
+        END IF;
+
+        IF NEW.parent_unit_id = NEW.organizational_unit_id THEN
+            RAISE EXCEPTION 'لا يمكن جعل الوحدة التنظيمية أباً لنفسها.';
+        END IF;
+
+        WITH RECURSIVE ancestors AS (
+            SELECT organizational_unit_id, parent_unit_id
+            FROM organizational_units
+            WHERE organizational_unit_id = NEW.parent_unit_id
+            UNION ALL
+            SELECT ou.organizational_unit_id, ou.parent_unit_id
+            FROM organizational_units ou
+            JOIN ancestors a ON a.parent_unit_id = ou.organizational_unit_id
+        )
+        SELECT EXISTS (
+            SELECT 1 FROM ancestors WHERE organizational_unit_id = NEW.organizational_unit_id
+        ) INTO v_has_cycle;
+
+        IF v_has_cycle THEN
+            RAISE EXCEPTION 'لا يمكن ربط الوحدة التنظيمية بفرع تابع لها (تعارض حلقة دائرية في الشجرة).';
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_sync_employee_active_status(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_sync_employee_active_status() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_is_active BOOLEAN;
+    BEGIN
+        IF NEW.is_primary = TRUE AND NEW.end_date IS NULL AND NEW.employment_status_id IS NOT NULL THEN
+            SELECT is_active_status INTO v_is_active
+            FROM employment_statuses
+            WHERE employment_status_id = NEW.employment_status_id;
+
+            IF v_is_active IS NOT NULL THEN
+                UPDATE employees
+                SET is_active_record = v_is_active
+                WHERE employee_id = NEW.employee_id
+                  AND COALESCE(approval_status, 'approved') NOT IN ('pending', 'rejected')
+                  AND is_active_record IS DISTINCT FROM v_is_active;
+            END IF;
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_validate_academic_rank_history(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_academic_rank_history() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_rank RECORD;
+        v_min_qual RECORD;
+        v_max_emp_qual INT;
+    BEGIN
+        SELECT academic_rank_id, rank_name_ar, rank_order, min_qualification_level_id
+        INTO v_rank
+        FROM academic_ranks
+        WHERE academic_rank_id = NEW.academic_rank_id;
+
+        IF NOT FOUND THEN
+            RETURN NEW;
+        END IF;
+
+        IF EXISTS (
+            SELECT 1 FROM academic_rank_histories
+            WHERE employee_id = NEW.employee_id
+              AND academic_rank_id = NEW.academic_rank_id
+              AND rank_history_id <> NEW.rank_history_id
+        ) THEN
+            RAISE EXCEPTION 'الموظف حاصل على رتبة (%) مسبقاً ولا يمكن تكرارها.', v_rank.rank_name_ar;
+        END IF;
+
+        IF v_rank.min_qualification_level_id IS NOT NULL THEN
+            SELECT level_name_ar, level_order INTO v_min_qual
+            FROM qualification_levels WHERE qualification_level_id = v_rank.min_qualification_level_id;
+
+            SELECT COALESCE(MAX(ql.level_order), 0) INTO v_max_emp_qual
+            FROM employee_qualifications eq
+            JOIN qualification_levels ql ON ql.qualification_level_id = eq.qualification_level_id
+            WHERE eq.employee_id = NEW.employee_id;
+
+            IF v_max_emp_qual > 0 AND v_max_emp_qual < v_min_qual.level_order THEN
+                RAISE EXCEPTION 'رتبة (%) تشترط مؤهل (%) على الأقل.', v_rank.rank_name_ar, v_min_qual.level_name_ar;
+            END IF;
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_validate_admin_grade_history(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_admin_grade_history() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $_$
+    DECLARE
+        v_grade RECORD;
+        v_curr_grade RECORD;
+        v_new_num INT;
+        v_curr_num INT;
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM administrative_staff WHERE employee_id = NEW.employee_id) THEN
+            RAISE EXCEPTION 'سجل الدرجات الإدارية يقتصر على الكادر الإداري المسجل في administrative_staff.';
+        END IF;
+
+        SELECT job_grade_id, grade_code, grade_name_ar
+        INTO v_grade
+        FROM job_grades
+        WHERE job_grade_id = NEW.job_grade_id;
+
+        IF NOT FOUND THEN
+            RETURN NEW;
+        END IF;
+
+        IF EXISTS (
+            SELECT 1 FROM administrative_grade_histories
+            WHERE employee_id = NEW.employee_id
+              AND job_grade_id = NEW.job_grade_id
+              AND admin_grade_history_id <> NEW.admin_grade_history_id
+        ) THEN
+            RAISE EXCEPTION 'الدرجة الإدارية (%) مسجلة للموظف مسبقاً ولا يمكن تكرارها.', v_grade.grade_name_ar;
+        END IF;
+
+        IF NEW.is_current = TRUE AND NEW.end_date IS NULL THEN
+            SELECT jg.grade_code, jg.grade_name_ar, agh.start_date
+            INTO v_curr_grade
+            FROM administrative_grade_histories agh
+            JOIN job_grades jg ON jg.job_grade_id = agh.job_grade_id
+            WHERE agh.employee_id = NEW.employee_id
+              AND agh.admin_grade_history_id <> NEW.admin_grade_history_id
+              AND agh.is_current = TRUE
+              AND agh.end_date IS NULL
+            LIMIT 1;
+
+            IF v_curr_grade.grade_code IS NOT NULL THEN
+                IF v_grade.grade_code ~ '^G[0-9]+$' AND v_curr_grade.grade_code ~ '^G[0-9]+$' THEN
+                    v_new_num := substring(v_grade.grade_code FROM 2)::int;
+                    v_curr_num := substring(v_curr_grade.grade_code FROM 2)::int;
+                    IF v_new_num >= v_curr_num THEN
+                        RAISE EXCEPTION 'لا يمكن خفض الدرجة الإدارية من (%) إلى (%).', v_curr_grade.grade_name_ar, v_grade.grade_name_ar;
+                    END IF;
+                END IF;
+
+                IF v_curr_grade.start_date IS NOT NULL AND NEW.start_date < v_curr_grade.start_date THEN
+                    RAISE EXCEPTION 'تاريخ بدء الدرجة الجديدة لا يمكن أن يسبق تاريخ بدء الدرجة الحالية (%).', v_curr_grade.start_date;
+                END IF;
+            END IF;
+        END IF;
+
+        RETURN NEW;
+    END;
+    $_$;
+
+
+--
+-- Name: fn_trg_validate_contractor_contract_overlap(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_contractor_contract_overlap() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
     BEGIN
-        IF NEW.contract_start_date IS NOT NULL THEN
-            IF EXISTS (
-                SELECT 1 FROM contractor_contracts
-                WHERE employee_id = NEW.employee_id
-                  AND contract_start_date = NEW.contract_start_date
-            ) THEN
-                UPDATE contractor_contracts
-                SET contract_end_date = NEW.contract_end_date,
-                    weekly_hours = NEW.weekly_hours,
-                    updated_at = NOW()
-                WHERE employee_id = NEW.employee_id
-                  AND contract_start_date = NEW.contract_start_date;
-            ELSE
-                INSERT INTO contractor_contracts (
-                    contract_id, employee_id, wage_system, weekly_hours,
-                    contract_start_date, contract_end_date, created_at, updated_at
-                ) VALUES (
-                    gen_random_uuid(), NEW.employee_id, 'hourly', NEW.weekly_hours,
-                    NEW.contract_start_date, NEW.contract_end_date, NOW(), NOW()
-                );
+        IF EXISTS (
+            SELECT 1 FROM contractor_contracts c
+            WHERE c.employee_id = NEW.employee_id
+              AND c.contract_id <> NEW.contract_id
+              AND (
+                  NEW.contract_start_date <= COALESCE(c.contract_end_date, '9999-12-31'::date)
+                  AND COALESCE(NEW.contract_end_date, '9999-12-31'::date) >= c.contract_start_date
+              )
+        ) THEN
+            RAISE EXCEPTION 'تداخل زمني في فترة عقد المتعاقد مع عقد آخر قائم.';
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_validate_employee_dates(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_employee_dates() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        IF NEW.date_of_birth IS NOT NULL AND NEW.date_of_birth > CURRENT_DATE THEN
+            RAISE EXCEPTION 'تاريخ الميلاد لا يمكن أن يكون في المستقبل.';
+        END IF;
+        IF NEW.date_of_birth IS NOT NULL AND NEW.first_appointment_date IS NOT NULL
+           AND NEW.first_appointment_date < (NEW.date_of_birth + interval '18 years')::date THEN
+            RAISE EXCEPTION 'لا يمكن أن يقل عمر الموظف عند تاريخ أول تعيين عن 18 سنة.';
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_validate_employee_qualification(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_employee_qualification() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_lvl RECORD;
+        v_prereq_name TEXT;
+        v_dob DATE;
+        v_age INT;
+        v_conflict_lvl TEXT;
+    BEGIN
+        SELECT qualification_level_id, level_name_ar, level_order, prerequisite_level_id, min_graduation_age
+        INTO v_lvl
+        FROM qualification_levels
+        WHERE qualification_level_id = NEW.qualification_level_id;
+
+        IF NOT FOUND THEN
+            RETURN NEW;
+        END IF;
+
+        IF NEW.award_date IS NOT NULL AND NEW.graduation_date IS NOT NULL AND NEW.award_date < NEW.graduation_date THEN
+            RAISE EXCEPTION 'تاريخ منح الشهادة لا يمكن أن يسبق تاريخ التخرج.';
+        END IF;
+
+        SELECT date_of_birth INTO v_dob FROM employees WHERE employee_id = NEW.employee_id;
+        IF v_dob IS NOT NULL AND NEW.graduation_date IS NOT NULL THEN
+            v_age := EXTRACT(YEAR FROM age(NEW.graduation_date, v_dob))::int;
+            IF v_age < COALESCE(v_lvl.min_graduation_age, 15) THEN
+                RAISE EXCEPTION 'عمر الموظف عند التخرج (% سنة) أقل من الحد الأدنى المسموح لمستوى (%).', v_age, v_lvl.level_name_ar;
             END IF;
         END IF;
+
+        IF v_lvl.prerequisite_level_id IS NOT NULL THEN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM employee_qualifications eq
+                JOIN qualification_levels ql ON ql.qualification_level_id = eq.qualification_level_id
+                JOIN qualification_levels pre ON pre.qualification_level_id = v_lvl.prerequisite_level_id
+                WHERE eq.employee_id = NEW.employee_id
+                  AND eq.qualification_id <> NEW.qualification_id
+                  AND ql.level_order >= pre.level_order
+                  AND ql.level_order < v_lvl.level_order
+            ) THEN
+                SELECT level_name_ar INTO v_prereq_name FROM qualification_levels WHERE qualification_level_id = v_lvl.prerequisite_level_id;
+                RAISE EXCEPTION 'لا يمكن منح مؤهل (%) قبل تسجيل المؤهل المتطلب له (% على الأقل).', v_lvl.level_name_ar, v_prereq_name;
+            END IF;
+        END IF;
+
+        IF NEW.graduation_date IS NOT NULL THEN
+            SELECT ql.level_name_ar INTO v_conflict_lvl
+            FROM employee_qualifications eq
+            JOIN qualification_levels ql ON ql.qualification_level_id = eq.qualification_level_id
+            WHERE eq.employee_id = NEW.employee_id
+              AND eq.qualification_id <> NEW.qualification_id
+              AND eq.graduation_date IS NOT NULL
+              AND (
+                  (ql.level_order < v_lvl.level_order AND NEW.graduation_date < eq.graduation_date)
+                  OR
+                  (ql.level_order > v_lvl.level_order AND NEW.graduation_date > eq.graduation_date)
+              )
+            LIMIT 1;
+
+            IF v_conflict_lvl IS NOT NULL THEN
+                RAISE EXCEPTION 'تاريخ التخرج لمؤهل (%) يتعارض زمنياً مع مؤهل (%) المسجل للموظف.', v_lvl.level_name_ar, v_conflict_lvl;
+            END IF;
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_validate_leadership_employment(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_leadership_employment() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_title RECORD;
+        v_unit RECORD;
+        v_conflict_name TEXT;
+    BEGIN
+        IF NEW.job_title_id IS NULL OR NEW.is_primary = FALSE OR NEW.end_date IS NOT NULL THEN
+            RETURN NEW;
+        END IF;
+
+        SELECT title_name_ar, is_unique_per_unit, allowed_unit_type_codes
+        INTO v_title
+        FROM job_titles
+        WHERE job_title_id = NEW.job_title_id;
+
+        IF NOT FOUND THEN
+            RETURN NEW;
+        END IF;
+
+        SELECT eou.organizational_unit_id, ou.unit_name_ar, ut.type_code
+        INTO v_unit
+        FROM employee_organizational_units eou
+        JOIN organizational_units ou ON ou.organizational_unit_id = eou.organizational_unit_id
+        LEFT JOIN unit_types ut ON ut.unit_type_id = ou.unit_type_id
+        WHERE eou.employee_id = NEW.employee_id
+          AND eou.is_primary_unit = TRUE
+          AND eou.end_date IS NULL
+        LIMIT 1;
+
+        IF v_unit.organizational_unit_id IS NULL THEN
+            RETURN NEW;
+        END IF;
+
+        IF v_title.allowed_unit_type_codes IS NOT NULL
+           AND jsonb_typeof(v_title.allowed_unit_type_codes) = 'array'
+           AND jsonb_array_length(v_title.allowed_unit_type_codes) > 0
+           AND v_unit.type_code IS NOT NULL
+           AND NOT (v_title.allowed_unit_type_codes ? v_unit.type_code) THEN
+            RAISE EXCEPTION 'المسمى الوظيفي (%) لا يتوافق مع مستوى الوحدة التنظيمية (%).', v_title.title_name_ar, v_unit.unit_name_ar;
+        END IF;
+
+        IF v_title.is_unique_per_unit = TRUE THEN
+            SELECT e.full_name_ar INTO v_conflict_name
+            FROM employment_records er
+            JOIN employees e ON e.employee_id = er.employee_id
+            JOIN employee_organizational_units eou ON eou.employee_id = er.employee_id
+            WHERE er.job_title_id = NEW.job_title_id
+              AND er.is_primary = TRUE
+              AND er.end_date IS NULL
+              AND er.employee_id <> NEW.employee_id
+              AND eou.organizational_unit_id = v_unit.organizational_unit_id
+              AND eou.is_primary_unit = TRUE
+              AND eou.end_date IS NULL
+            LIMIT 1;
+
+            IF v_conflict_name IS NOT NULL THEN
+                RAISE EXCEPTION 'يوجد حالياً شاغل نشط لمنصب (%) في (%) وهو (%)؛ يرجى إنهاء تكليفه أولاً.',
+                    v_title.title_name_ar, v_unit.unit_name_ar, v_conflict_name;
+            END IF;
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_validate_leadership_unit(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_leadership_unit() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_emp_rec RECORD;
+        v_title RECORD;
+        v_unit RECORD;
+        v_conflict_name TEXT;
+    BEGIN
+        IF NEW.is_primary_unit = FALSE OR NEW.end_date IS NOT NULL THEN
+            RETURN NEW;
+        END IF;
+
+        SELECT er.job_title_id INTO v_emp_rec
+        FROM employment_records er
+        WHERE er.employee_id = NEW.employee_id
+          AND er.is_primary = TRUE
+          AND er.end_date IS NULL
+        LIMIT 1;
+
+        IF v_emp_rec.job_title_id IS NULL THEN
+            RETURN NEW;
+        END IF;
+
+        SELECT title_name_ar, is_unique_per_unit, allowed_unit_type_codes
+        INTO v_title
+        FROM job_titles
+        WHERE job_title_id = v_emp_rec.job_title_id;
+
+        SELECT ou.unit_name_ar, ut.type_code
+        INTO v_unit
+        FROM organizational_units ou
+        LEFT JOIN unit_types ut ON ut.unit_type_id = ou.unit_type_id
+        WHERE ou.organizational_unit_id = NEW.organizational_unit_id;
+
+        IF v_title.allowed_unit_type_codes IS NOT NULL
+           AND jsonb_typeof(v_title.allowed_unit_type_codes) = 'array'
+           AND jsonb_array_length(v_title.allowed_unit_type_codes) > 0
+           AND v_unit.type_code IS NOT NULL
+           AND NOT (v_title.allowed_unit_type_codes ? v_unit.type_code) THEN
+            RAISE EXCEPTION 'لا يمكن نقل شاغل منصب (%) إلى وحدة (%) غير متوافقة.', v_title.title_name_ar, v_unit.unit_name_ar;
+        END IF;
+
+        IF v_title.is_unique_per_unit = TRUE THEN
+            SELECT e.full_name_ar INTO v_conflict_name
+            FROM employment_records er
+            JOIN employees e ON e.employee_id = er.employee_id
+            JOIN employee_organizational_units eou ON eou.employee_id = er.employee_id
+            WHERE er.job_title_id = v_emp_rec.job_title_id
+              AND er.is_primary = TRUE
+              AND er.end_date IS NULL
+              AND er.employee_id <> NEW.employee_id
+              AND eou.organizational_unit_id = NEW.organizational_unit_id
+              AND eou.is_primary_unit = TRUE
+              AND eou.end_date IS NULL
+            LIMIT 1;
+
+            IF v_conflict_name IS NOT NULL THEN
+                RAISE EXCEPTION 'يوجد حالياً شاغل نشط لمنصب (%) في (%) وهو (%).',
+                    v_title.title_name_ar, v_unit.unit_name_ar, v_conflict_name;
+            END IF;
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_trg_validate_payroll_record(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_trg_validate_payroll_record() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_is_active_pay BOOLEAN;
+        v_emp_allows_pay BOOLEAN;
+        v_emp_status_name TEXT;
+        v_admin_grade_id UUID;
+    BEGIN
+        IF NEW.payroll_status_id IS NOT NULL THEN
+            SELECT is_active_disbursement INTO v_is_active_pay
+            FROM payroll_statuses WHERE payroll_status_id = NEW.payroll_status_id;
+
+            IF v_is_active_pay = TRUE THEN
+                SELECT es.allows_active_payroll, es.status_name_ar
+                INTO v_emp_allows_pay, v_emp_status_name
+                FROM employment_records er
+                JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id
+                WHERE er.employee_id = NEW.employee_id
+                  AND er.is_primary = TRUE
+                  AND er.end_date IS NULL
+                LIMIT 1;
+
+                IF v_emp_allows_pay = FALSE THEN
+                    RAISE EXCEPTION 'لا يمكن تسجيل صرف راتب مستمر لموظف حالته الوظيفية (%).', v_emp_status_name;
+                END IF;
+            END IF;
+        END IF;
+
+        IF NEW.job_grade_id IS NOT NULL THEN
+            SELECT job_grade_id INTO v_admin_grade_id
+            FROM administrative_grade_histories
+            WHERE employee_id = NEW.employee_id AND is_current = TRUE AND end_date IS NULL
+            LIMIT 1;
+
+            IF v_admin_grade_id IS NOT NULL AND v_admin_grade_id <> NEW.job_grade_id THEN
+                RAISE EXCEPTION 'درجة كشف الراتب لا تطابق الدرجة الإدارية الحالية للموظف.';
+            END IF;
+        END IF;
+
         RETURN NEW;
     END;
     $$;
@@ -128,50 +580,236 @@ CREATE FUNCTION public.fn_sync_hourly_contractor_to_contracts() RETURNS trigger
 CREATE FUNCTION public.fn_uas_audit_trigger() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
-            DECLARE
-                v_pk_col text := COALESCE(TG_ARGV[0], '');
-                v_entity_id uuid := NULL;
-                v_user_id uuid := NULL;
-                v_row jsonb;
-                v_old jsonb := NULL;
-                v_new jsonb := NULL;
+    DECLARE
+        v_pk_col text := COALESCE(TG_ARGV[0], '');
+        v_entity_id uuid := NULL;
+        v_user_id uuid := NULL;
+        v_row jsonb;
+        v_old jsonb := NULL;
+        v_new jsonb := NULL;
+        v_strip_keys text[] := ARRAY[
+            'password_hash',
+            'active_session_id',
+            'national_id_hash',
+            'phone_number_hash',
+            'token_hash',
+            'remember_token',
+            'password',
+            'token',
+            'secret',
+            'app_key'
+        ];
+    BEGIN
+        BEGIN
+            v_user_id := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
+        EXCEPTION WHEN others THEN
+            v_user_id := NULL;
+        END;
+
+        IF v_user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app_users WHERE user_id = v_user_id) THEN
+            v_user_id := NULL;
+        END IF;
+
+        IF TG_OP = 'INSERT' THEN
+            v_new := to_jsonb(NEW);
+            v_row := v_new;
+        ELSIF TG_OP = 'UPDATE' THEN
+            v_old := to_jsonb(OLD);
+            v_new := to_jsonb(NEW);
+            v_row := v_new;
+        ELSE
+            v_old := to_jsonb(OLD);
+            v_row := v_old;
+        END IF;
+
+        IF v_pk_col <> '' AND jsonb_exists(v_row, v_pk_col) THEN
             BEGIN
-                BEGIN
-                    v_user_id := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
-                EXCEPTION WHEN others THEN
-                    v_user_id := NULL;
-                END;
-
-                IF v_user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app_users WHERE user_id = v_user_id) THEN
-                    v_user_id := NULL;
-                END IF;
-
-                IF TG_OP = 'INSERT' THEN
-                    v_new := to_jsonb(NEW);
-                    v_row := v_new;
-                ELSIF TG_OP = 'UPDATE' THEN
-                    v_old := to_jsonb(OLD);
-                    v_new := to_jsonb(NEW);
-                    v_row := v_new;
-                ELSE
-                    v_old := to_jsonb(OLD);
-                    v_row := v_old;
-                END IF;
-
-                IF v_pk_col <> '' AND (v_row ? v_pk_col) THEN
-                    BEGIN
-                        v_entity_id := NULLIF(v_row ->> v_pk_col, '')::uuid;
-                    EXCEPTION WHEN others THEN
-                        v_entity_id := NULL;
-                    END;
-                END IF;
-
-                INSERT INTO audit_logs (user_id, action_code, entity_name, entity_id, occurred_at, old_values, new_values)
-                VALUES (v_user_id, 'DB_' || TG_OP, TG_TABLE_NAME, v_entity_id, now(), v_old, v_new);
-
-                RETURN NULL;
+                v_entity_id := NULLIF(v_row ->> v_pk_col, '')::uuid;
+            EXCEPTION WHEN others THEN
+                v_entity_id := NULL;
             END;
-            $$;
+        END IF;
+
+        IF v_old IS NOT NULL THEN
+            v_old := v_old - v_strip_keys;
+        END IF;
+
+        IF v_new IS NOT NULL THEN
+            v_new := v_new - v_strip_keys;
+        END IF;
+
+        IF TG_TABLE_NAME = 'employees' THEN
+            IF v_old IS NOT NULL THEN
+                IF jsonb_exists(v_old, 'national_id')
+                   AND jsonb_typeof(v_old -> 'national_id') = 'string'
+                   AND btrim(v_old ->> 'national_id') <> ''
+                   AND LEFT(v_old ->> 'national_id', 7) <> 'enc:v1:'
+                   AND (v_old ->> 'national_id') <> '[REDACTED]' THEN
+                    v_old := jsonb_set(v_old, ARRAY['national_id'], '"[REDACTED]"'::jsonb, false);
+                END IF;
+
+                IF jsonb_exists(v_old, 'phone_number')
+                   AND jsonb_typeof(v_old -> 'phone_number') = 'string'
+                   AND btrim(v_old ->> 'phone_number') <> ''
+                   AND LEFT(v_old ->> 'phone_number', 7) <> 'enc:v1:'
+                   AND (v_old ->> 'phone_number') <> '[REDACTED]' THEN
+                    v_old := jsonb_set(v_old, ARRAY['phone_number'], '"[REDACTED]"'::jsonb, false);
+                END IF;
+            END IF;
+
+            IF v_new IS NOT NULL THEN
+                IF jsonb_exists(v_new, 'national_id')
+                   AND jsonb_typeof(v_new -> 'national_id') = 'string'
+                   AND btrim(v_new ->> 'national_id') <> ''
+                   AND LEFT(v_new ->> 'national_id', 7) <> 'enc:v1:'
+                   AND (v_new ->> 'national_id') <> '[REDACTED]' THEN
+                    v_new := jsonb_set(v_new, ARRAY['national_id'], '"[REDACTED]"'::jsonb, false);
+                END IF;
+
+                IF jsonb_exists(v_new, 'phone_number')
+                   AND jsonb_typeof(v_new -> 'phone_number') = 'string'
+                   AND btrim(v_new ->> 'phone_number') <> ''
+                   AND LEFT(v_new ->> 'phone_number', 7) <> 'enc:v1:'
+                   AND (v_new ->> 'phone_number') <> '[REDACTED]' THEN
+                    v_new := jsonb_set(v_new, ARRAY['phone_number'], '"[REDACTED]"'::jsonb, false);
+                END IF;
+            END IF;
+        END IF;
+
+        IF TG_TABLE_NAME = 'change_requests' THEN
+            IF v_old IS NOT NULL THEN
+                IF jsonb_exists(v_old, 'requested_values') AND jsonb_typeof(v_old -> 'requested_values') <> 'null' THEN
+                    v_old := jsonb_set(v_old, ARRAY['requested_values'], fn_uas_scrub_audit_payload(v_old -> 'requested_values'), false);
+                END IF;
+
+                IF jsonb_exists(v_old, 'old_values') AND jsonb_typeof(v_old -> 'old_values') <> 'null' THEN
+                    v_old := jsonb_set(v_old, ARRAY['old_values'], fn_uas_scrub_audit_payload(v_old -> 'old_values'), false);
+                END IF;
+            END IF;
+
+            IF v_new IS NOT NULL THEN
+                IF jsonb_exists(v_new, 'requested_values') AND jsonb_typeof(v_new -> 'requested_values') <> 'null' THEN
+                    v_new := jsonb_set(v_new, ARRAY['requested_values'], fn_uas_scrub_audit_payload(v_new -> 'requested_values'), false);
+                END IF;
+
+                IF jsonb_exists(v_new, 'old_values') AND jsonb_typeof(v_new -> 'old_values') <> 'null' THEN
+                    v_new := jsonb_set(v_new, ARRAY['old_values'], fn_uas_scrub_audit_payload(v_new -> 'old_values'), false);
+                END IF;
+            END IF;
+        END IF;
+
+        INSERT INTO audit_logs (user_id, action_code, entity_name, entity_id, occurred_at, old_values, new_values)
+        VALUES (v_user_id, 'DB_' || TG_OP, TG_TABLE_NAME, v_entity_id, now(), v_old, v_new);
+
+        RETURN NULL;
+    END;
+    $$;
+
+
+--
+-- Name: fn_uas_prevent_audit_log_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_uas_prevent_audit_log_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        IF TG_OP = 'DELETE' THEN
+            RAISE EXCEPTION 'سجل التدقيق محمي ضد الحذف (Append-Only Audit Log).';
+        END IF;
+
+        IF TG_OP = 'UPDATE' THEN
+            IF OLD.user_id IS NOT NULL
+               AND NEW.user_id IS NULL
+               AND NEW.audit_log_id IS NOT DISTINCT FROM OLD.audit_log_id
+               AND NEW.action_code IS NOT DISTINCT FROM OLD.action_code
+               AND NEW.entity_name IS NOT DISTINCT FROM OLD.entity_name
+               AND NEW.entity_id IS NOT DISTINCT FROM OLD.entity_id
+               AND NEW.occurred_at IS NOT DISTINCT FROM OLD.occurred_at
+               AND NEW.ip_address IS NOT DISTINCT FROM OLD.ip_address
+               AND NEW.old_values IS NOT DISTINCT FROM OLD.old_values
+               AND NEW.new_values IS NOT DISTINCT FROM OLD.new_values THEN
+                RETURN NEW;
+            END IF;
+
+            RAISE EXCEPTION 'سجل التدقيق محمي ضد التعديل (Append-Only Audit Log).';
+        END IF;
+
+        RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: fn_uas_scrub_audit_payload(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fn_uas_scrub_audit_payload(p_val jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $$
+    DECLARE
+        v_result jsonb;
+        v_key text;
+        v_item jsonb;
+        v_lower text;
+        v_arr jsonb := '[]'::jsonb;
+    BEGIN
+        IF p_val IS NULL OR jsonb_typeof(p_val) = 'null' THEN
+            RETURN p_val;
+        END IF;
+
+        IF jsonb_typeof(p_val) = 'object' THEN
+            v_result := '{}'::jsonb;
+            FOR v_key, v_item IN SELECT key, value FROM jsonb_each(p_val) LOOP
+                v_lower := lower(replace(regexp_replace(v_key, '([a-z0-9])([A-Z])', '\1_\2', 'g'), '-', '_'));
+
+                IF v_lower IN ('national_id_hash', 'phone_number_hash') THEN
+                    v_result := v_result || jsonb_build_object(v_key, '"[HASHED]"'::jsonb);
+                ELSIF v_lower IN (
+                    'password',
+                    'password_hash',
+                    'current_password',
+                    'password_confirmation',
+                    'new_password',
+                    'active_session_id',
+                    'remember_token',
+                    'token',
+                    'token_hash',
+                    'raw_token',
+                    'plain_api_token',
+                    'api_token',
+                    'access_token',
+                    'refresh_token',
+                    'secret',
+                    'app_key',
+                    'app_secret',
+                    'client_secret'
+                ) THEN
+                    v_result := v_result || jsonb_build_object(v_key, '"[REDACTED]"'::jsonb);
+                ELSIF v_lower IN ('national_id', 'phone_number') THEN
+                    IF jsonb_typeof(v_item) = 'null'
+                       OR (jsonb_typeof(v_item) = 'string' AND btrim(v_item #>> '{}') = '') THEN
+                        v_result := v_result || jsonb_build_object(v_key, 'null'::jsonb);
+                    ELSE
+                        v_result := v_result || jsonb_build_object(v_key, '"[REDACTED]"'::jsonb);
+                    END IF;
+                ELSE
+                    v_result := v_result || jsonb_build_object(v_key, fn_uas_scrub_audit_payload(v_item));
+                END IF;
+            END LOOP;
+
+            RETURN v_result;
+        ELSIF jsonb_typeof(p_val) = 'array' THEN
+            FOR v_item IN SELECT value FROM jsonb_array_elements(p_val) LOOP
+                v_arr := v_arr || jsonb_build_array(fn_uas_scrub_audit_payload(v_item));
+            END LOOP;
+
+            RETURN v_arr;
+        END IF;
+
+        RETURN p_val;
+    END;
+    $$;
 
 
 --
@@ -217,7 +855,8 @@ CREATE TABLE public.academic_rank_histories (
     end_date date,
     is_current boolean DEFAULT true NOT NULL,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_rank_hist_dates CHECK (((end_date IS NULL) OR (end_date >= start_date)))
 );
 
 
@@ -230,7 +869,9 @@ CREATE TABLE public.academic_ranks (
     rank_code character varying(50) NOT NULL,
     rank_name_ar character varying(120) NOT NULL,
     rank_name_en character varying(120),
-    rank_order smallint
+    rank_order smallint,
+    min_qualification_level_id smallint,
+    is_entry_rank boolean DEFAULT false NOT NULL
 );
 
 
@@ -259,7 +900,8 @@ CREATE TABLE public.administrative_grade_histories (
     end_date date,
     is_current boolean DEFAULT true NOT NULL,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_admin_grade_dates CHECK (((end_date IS NULL) OR (end_date >= start_date)))
 );
 
 
@@ -277,17 +919,29 @@ CREATE TABLE public.administrative_staff (
 
 
 --
--- Name: api_tokens; Type: TABLE; Schema: public; Owner: -
+-- Name: ai_chat_messages; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.api_tokens (
-    token_id uuid DEFAULT '244de9c2-f7e6-4462-980c-77e77016af37'::uuid NOT NULL,
+CREATE TABLE public.ai_chat_messages (
+    message_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    role character varying(20) NOT NULL,
+    content text NOT NULL,
+    metadata json,
+    created_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: ai_chat_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ai_chat_sessions (
+    session_id uuid NOT NULL,
     user_id uuid NOT NULL,
-    token_hash character varying(64) NOT NULL,
-    token_name character varying(100),
-    abilities character varying(500) DEFAULT 'read'::character varying NOT NULL,
-    expires_at timestamp(0) without time zone,
-    last_used_at timestamp(0) without time zone,
+    title character varying(255),
+    model character varying(80) DEFAULT 'qwen3:1.7b'::character varying NOT NULL,
+    last_message_at timestamp(0) without time zone,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone
 );
@@ -318,8 +972,10 @@ CREATE TABLE public.app_roles (
     role_code character varying(50) NOT NULL,
     role_name character varying(100) NOT NULL,
     description text,
+    data_domain character varying(30) DEFAULT 'all'::character varying NOT NULL,
     default_scope_level character varying(20),
-    allowed_staff_types json
+    allowed_staff_types json,
+    default_scope_unit_id uuid
 );
 
 
@@ -339,7 +995,11 @@ CREATE TABLE public.app_users (
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
     updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
     data_domain character varying(30) DEFAULT 'all'::character varying NOT NULL,
-    allowed_staff_types json
+    allowed_staff_types json,
+    active_session_id character varying(255),
+    last_login_ip character varying(45),
+    last_user_agent character varying(512),
+    is_unit_manager boolean DEFAULT false NOT NULL
 );
 
 
@@ -456,7 +1116,8 @@ CREATE TABLE public.contractor_contracts (
     contract_end_date date,
     notes text,
     created_at timestamp(0) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT chk_contractor_contract_dates CHECK (((contract_end_date IS NULL) OR (contract_end_date >= contract_start_date)))
 );
 
 
@@ -584,7 +1245,8 @@ CREATE TABLE public.documents (
 
 CREATE TABLE public.employee_decision_members (
     employee_id uuid NOT NULL,
-    decision_id uuid NOT NULL
+    decision_id uuid NOT NULL,
+    is_primary boolean DEFAULT false NOT NULL
 );
 
 
@@ -594,7 +1256,6 @@ CREATE TABLE public.employee_decision_members (
 
 CREATE TABLE public.employee_decisions (
     decision_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    employee_id uuid,
     decision_type_id smallint NOT NULL,
     decision_number character varying(100),
     issue_date date,
@@ -605,7 +1266,8 @@ CREATE TABLE public.employee_decisions (
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
     annual_number character varying(60),
     decision_year smallint,
-    statement text
+    statement text,
+    CONSTRAINT chk_emp_decision_dates CHECK (((effective_end_date IS NULL) OR (effective_start_date IS NULL) OR (effective_end_date >= effective_start_date)))
 );
 
 
@@ -621,7 +1283,8 @@ CREATE TABLE public.employee_organizational_units (
     end_date date,
     is_primary_unit boolean DEFAULT true NOT NULL,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_emp_org_unit_dates CHECK (((end_date IS NULL) OR (end_date >= start_date)))
 );
 
 
@@ -656,12 +1319,12 @@ CREATE TABLE public.employee_qualifications (
 CREATE TABLE public.employees (
     employee_id uuid DEFAULT gen_random_uuid() NOT NULL,
     employee_number character varying(50),
-    national_id character varying(50),
+    national_id text,
     full_name_ar character varying(250) NOT NULL,
     gender character varying(20),
     date_of_birth date,
     place_of_birth character varying(180),
-    phone_number character varying(40),
+    phone_number text,
     first_appointment_date date,
     initial_appointing_entity character varying(220),
     exact_specialization_id uuid,
@@ -672,7 +1335,9 @@ CREATE TABLE public.employees (
     updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
     address character varying(255),
     email character varying(180),
-    approval_status character varying(30) DEFAULT 'approved'::character varying NOT NULL
+    approval_status character varying(30) DEFAULT 'approved'::character varying NOT NULL,
+    national_id_hash character varying(64),
+    phone_number_hash character varying(64)
 );
 
 
@@ -691,7 +1356,8 @@ CREATE TABLE public.employment_records (
     is_primary boolean DEFAULT true NOT NULL,
     notes text,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_emp_rec_dates CHECK (((end_date IS NULL) OR (end_date >= start_date)))
 );
 
 
@@ -704,7 +1370,8 @@ CREATE TABLE public.employment_statuses (
     status_code character varying(40) NOT NULL,
     status_name_ar character varying(120) NOT NULL,
     status_name_en character varying(120),
-    is_active_status boolean DEFAULT true NOT NULL
+    is_active_status boolean DEFAULT true NOT NULL,
+    allows_active_payroll boolean DEFAULT true NOT NULL
 );
 
 
@@ -768,13 +1435,11 @@ ALTER SEQUENCE public.failed_jobs_id_seq OWNED BY public.failed_jobs.id;
 
 CREATE TABLE public.hourly_contractors (
     employee_id uuid NOT NULL,
-    contract_start_date date,
-    contract_end_date date,
-    weekly_hours smallint,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
     updated_at timestamp(0) with time zone DEFAULT now() NOT NULL,
     first_contract_date date,
-    job_classification character varying(30)
+    job_classification character varying(30) DEFAULT 'administrative'::character varying NOT NULL,
+    CONSTRAINT chk_hourly_contractors_job_classification CHECK (((job_classification)::text = ANY ((ARRAY['academic'::character varying, 'administrative'::character varying])::text[])))
 );
 
 
@@ -850,7 +1515,9 @@ CREATE TABLE public.job_titles (
     job_title_id uuid DEFAULT gen_random_uuid() NOT NULL,
     title_name_ar character varying(180) NOT NULL,
     title_name_en character varying(180),
-    is_active boolean DEFAULT true NOT NULL
+    is_active boolean DEFAULT true NOT NULL,
+    is_unique_per_unit boolean DEFAULT false NOT NULL,
+    allowed_unit_type_codes jsonb
 );
 
 
@@ -929,21 +1596,10 @@ CREATE TABLE public.organizational_units (
     unit_code character varying(50),
     unit_name_ar character varying(200) NOT NULL,
     unit_name_en character varying(200),
-    unit_type character varying(30) NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp(0) with time zone DEFAULT now() NOT NULL,
+    unit_type_id smallint NOT NULL,
     CONSTRAINT chk_parent_not_self CHECK (((parent_unit_id IS NULL) OR (parent_unit_id <> organizational_unit_id)))
-);
-
-
---
--- Name: password_reset_tokens; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.password_reset_tokens (
-    email character varying(255) NOT NULL,
-    token character varying(255) NOT NULL,
-    created_at timestamp(0) without time zone
 );
 
 
@@ -973,7 +1629,8 @@ CREATE TABLE public.payroll_statuses (
     status_code character varying(40) NOT NULL,
     status_name_ar character varying(120) NOT NULL,
     scope character varying(60) DEFAULT 'all'::character varying NOT NULL,
-    is_active boolean DEFAULT true NOT NULL
+    is_active boolean DEFAULT true NOT NULL,
+    is_active_disbursement boolean DEFAULT false NOT NULL
 );
 
 
@@ -1006,7 +1663,9 @@ CREATE TABLE public.qualification_levels (
     level_code character varying(40) NOT NULL,
     level_name_ar character varying(120) NOT NULL,
     level_name_en character varying(120),
-    level_order smallint
+    level_order smallint,
+    prerequisite_level_id smallint,
+    min_graduation_age smallint DEFAULT '15'::smallint NOT NULL
 );
 
 
@@ -1070,6 +1729,56 @@ CREATE TABLE public.specializations (
 
 
 --
+-- Name: system_critical_owners; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.system_critical_owners (
+    owner_key character varying(32) NOT NULL,
+    user_id uuid NOT NULL,
+    assigned_by_user_id uuid,
+    reason character varying(500) NOT NULL,
+    assigned_at timestamp(0) with time zone NOT NULL
+);
+
+
+--
+-- Name: unit_types; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.unit_types (
+    unit_type_id smallint NOT NULL,
+    type_code character varying(30) NOT NULL,
+    type_name_ar character varying(100) NOT NULL,
+    type_name_en character varying(100),
+    is_top_branch boolean DEFAULT false NOT NULL,
+    sort_order smallint DEFAULT '0'::smallint NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    is_scope_enabled boolean DEFAULT false NOT NULL,
+    scope_level character varying(30)
+);
+
+
+--
+-- Name: unit_types_unit_type_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.unit_types_unit_type_id_seq
+    AS smallint
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: unit_types_unit_type_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.unit_types_unit_type_id_seq OWNED BY public.unit_types.unit_type_id;
+
+
+--
 -- Name: universities; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1103,38 +1812,171 @@ CREATE TABLE public.user_roles (
 
 
 --
--- Name: users; Type: TABLE; Schema: public; Owner: -
+-- Name: v_ai_contracts; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE TABLE public.users (
-    id bigint NOT NULL,
-    name character varying(255) NOT NULL,
-    email character varying(255) NOT NULL,
-    email_verified_at timestamp(0) without time zone,
-    password character varying(255) NOT NULL,
-    remember_token character varying(100),
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-
---
--- Name: users_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.users_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
+CREATE VIEW public.v_ai_contracts AS
+ SELECT cc.contract_id,
+    cc.employee_id,
+    e.full_name_ar,
+    e.employee_number,
+    hc.job_classification,
+    cc.contract_number,
+    cc.wage_system,
+    cc.approved_wage,
+    cc.weekly_hours,
+    cc.contract_start_date,
+    cc.contract_end_date,
+    hc.first_contract_date
+   FROM ((public.contractor_contracts cc
+     JOIN public.employees e ON (((e.employee_id = cc.employee_id) AND (e.is_active_record = true))))
+     LEFT JOIN public.hourly_contractors hc ON ((hc.employee_id = cc.employee_id)));
 
 
 --
--- Name: users_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+-- Name: v_ai_decisions; Type: VIEW; Schema: public; Owner: -
 --
 
-ALTER SEQUENCE public.users_id_seq OWNED BY public.users.id;
+CREATE VIEW public.v_ai_decisions AS
+ SELECT d.decision_id,
+    d.decision_number,
+    d.annual_number,
+    COALESCE((d.decision_year)::integer, (EXTRACT(year FROM d.issue_date))::integer) AS decision_year,
+    dt.type_name_ar AS decision_type_ar,
+    d.issue_date,
+    d.effective_start_date,
+    d.effective_end_date,
+    d.is_valid,
+    d.statement,
+    edm.employee_id,
+    e.full_name_ar,
+    e.employee_number,
+    edm.is_primary AS is_primary_member
+   FROM (((public.employee_decisions d
+     LEFT JOIN public.decision_types dt ON ((dt.decision_type_id = d.decision_type_id)))
+     LEFT JOIN public.employee_decision_members edm ON ((edm.decision_id = d.decision_id)))
+     LEFT JOIN public.employees e ON ((e.employee_id = edm.employee_id)));
+
+
+--
+-- Name: v_ai_employees; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_ai_employees AS
+ SELECT e.employee_id,
+    e.employee_number,
+    e.full_name_ar,
+        CASE
+            WHEN (lower((COALESCE(e.gender, ''::character varying))::text) = ANY (ARRAY['f'::text, 'female'::text, 'أنثى'::text, 'انثى'::text])) THEN 'أنثى'::text
+            WHEN (lower((COALESCE(e.gender, ''::character varying))::text) = ANY (ARRAY['m'::text, 'male'::text, 'ذكر'::text])) THEN 'ذكر'::text
+            ELSE 'غير محدد'::text
+        END AS gender_ar,
+    e.date_of_birth,
+        CASE
+            WHEN (e.date_of_birth IS NOT NULL) THEN (EXTRACT(year FROM age((CURRENT_DATE)::timestamp with time zone, (e.date_of_birth)::timestamp with time zone)))::integer
+            ELSE NULL::integer
+        END AS age_years,
+    e.first_appointment_date,
+        CASE
+            WHEN (ac.employee_id IS NOT NULL) THEN 'academic'::text
+            WHEN (ad.employee_id IS NOT NULL) THEN 'administrative'::text
+            WHEN (hc.employee_id IS NOT NULL) THEN 'hourly'::text
+            ELSE 'other'::text
+        END AS staff_category,
+        CASE
+            WHEN (ac.employee_id IS NOT NULL) THEN 'أكاديمي'::text
+            WHEN (ad.employee_id IS NOT NULL) THEN 'إداري'::text
+            WHEN (hc.employee_id IS NOT NULL) THEN 'متعاقد بالساعات'::text
+            ELSE 'أخرى'::text
+        END AS staff_category_ar,
+    ou.organizational_unit_id AS unit_id,
+    ou.unit_name_ar,
+    ut.type_code AS unit_type_code,
+    COALESCE(
+        CASE
+            WHEN ((ut.type_code)::text = 'department'::text) THEN parent_ou.unit_name_ar
+            ELSE ou.unit_name_ar
+        END, ou.unit_name_ar) AS faculty_or_branch_name_ar,
+    aql.level_name_ar AS appointment_qualification,
+    sp.specialization_name_ar AS exact_specialization,
+    ar.rank_name_ar AS academic_rank,
+    jg.grade_name_ar AS job_grade,
+    es.status_name_ar AS employment_status,
+    jt.title_name_ar AS job_title,
+    jp.position_name_ar AS job_position
+   FROM (((((((((((((((((public.employees e
+     LEFT JOIN public.academic_staff ac ON ((ac.employee_id = e.employee_id)))
+     LEFT JOIN public.administrative_staff ad ON ((ad.employee_id = e.employee_id)))
+     LEFT JOIN public.hourly_contractors hc ON ((hc.employee_id = e.employee_id)))
+     LEFT JOIN public.employee_organizational_units eou ON (((eou.employee_id = e.employee_id) AND (eou.is_primary_unit = true) AND (eou.end_date IS NULL))))
+     LEFT JOIN public.organizational_units ou ON ((ou.organizational_unit_id = eou.organizational_unit_id)))
+     LEFT JOIN public.unit_types ut ON ((ut.unit_type_id = ou.unit_type_id)))
+     LEFT JOIN public.organizational_units parent_ou ON ((parent_ou.organizational_unit_id = ou.parent_unit_id)))
+     LEFT JOIN public.qualification_levels aql ON ((aql.qualification_level_id = e.appointment_qual_level_id)))
+     LEFT JOIN public.specializations sp ON ((sp.specialization_id = e.exact_specialization_id)))
+     LEFT JOIN public.academic_rank_histories arh ON (((arh.employee_id = e.employee_id) AND (arh.is_current = true))))
+     LEFT JOIN public.academic_ranks ar ON ((ar.academic_rank_id = arh.academic_rank_id)))
+     LEFT JOIN public.administrative_grade_histories agh ON (((agh.employee_id = e.employee_id) AND (agh.is_current = true))))
+     LEFT JOIN public.job_grades jg ON ((jg.job_grade_id = agh.job_grade_id)))
+     LEFT JOIN LATERAL ( SELECT er.employment_status_id,
+            er.job_title_id,
+            er.job_position_id
+           FROM public.employment_records er
+          WHERE ((er.employee_id = e.employee_id) AND (er.end_date IS NULL))
+          ORDER BY er.is_primary DESC, er.start_date DESC
+         LIMIT 1) cur_emp ON (true))
+     LEFT JOIN public.employment_statuses es ON ((es.employment_status_id = cur_emp.employment_status_id)))
+     LEFT JOIN public.job_titles jt ON ((jt.job_title_id = cur_emp.job_title_id)))
+     LEFT JOIN public.job_positions jp ON ((jp.job_position_id = cur_emp.job_position_id)))
+  WHERE (e.is_active_record = true);
+
+
+--
+-- Name: v_ai_qualifications; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_ai_qualifications AS
+ SELECT eq.qualification_id,
+    eq.employee_id,
+    e.full_name_ar,
+    e.employee_number,
+    ql.level_name_ar AS qualification_level,
+    eq.degree_title,
+    sp.specialization_name_ar,
+    u.university_name_ar,
+    c.country_name_ar,
+    eq.graduation_date,
+    eq.award_date,
+    eq.is_highest_qualification,
+    eq.study_mode
+   FROM (((((public.employee_qualifications eq
+     JOIN public.employees e ON (((e.employee_id = eq.employee_id) AND (e.is_active_record = true))))
+     LEFT JOIN public.qualification_levels ql ON ((ql.qualification_level_id = eq.qualification_level_id)))
+     LEFT JOIN public.specializations sp ON ((sp.specialization_id = eq.specialization_id)))
+     LEFT JOIN public.universities u ON ((u.university_id = eq.university_id)))
+     LEFT JOIN public.countries c ON ((c.country_id = eq.country_id)));
+
+
+--
+-- Name: v_ai_units; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_ai_units AS
+ SELECT ou.organizational_unit_id,
+    ou.unit_code,
+    ou.unit_name_ar,
+    ut.type_code,
+    ut.type_name_ar AS unit_type_ar,
+    ut.scope_level,
+    parent_ou.unit_name_ar AS parent_unit_name_ar,
+    count(DISTINCT eou.employee_id) AS active_employees_count
+   FROM ((((public.organizational_units ou
+     LEFT JOIN public.unit_types ut ON ((ut.unit_type_id = ou.unit_type_id)))
+     LEFT JOIN public.organizational_units parent_ou ON ((parent_ou.organizational_unit_id = ou.parent_unit_id)))
+     LEFT JOIN public.employee_organizational_units eou ON (((eou.organizational_unit_id = ou.organizational_unit_id) AND (eou.is_primary_unit = true) AND (eou.end_date IS NULL))))
+     LEFT JOIN public.employees e ON (((e.employee_id = eou.employee_id) AND (e.is_active_record = true))))
+  WHERE (ou.is_active = true)
+  GROUP BY ou.organizational_unit_id, ou.unit_code, ou.unit_name_ar, ut.type_code, ut.type_name_ar, ut.scope_level, parent_ou.unit_name_ar;
 
 
 --
@@ -1150,7 +1992,7 @@ CREATE VIEW public.v_employee_current_primary_employment AS
     er.start_date AS employment_start_date,
     eou.organizational_unit_id,
     ou.unit_name_ar,
-    ou.unit_type,
+    ut.type_code AS unit_type,
     es.status_name_ar,
     jp.position_name_ar,
     ar.rank_name_ar,
@@ -1158,15 +2000,16 @@ CREATE VIEW public.v_employee_current_primary_employment AS
     jg.grade_name_ar,
     ps.status_name_ar AS payroll_status_name,
         CASE
-            WHEN ((acs.employee_id IS NOT NULL) AND (adm.employee_id IS NOT NULL)) THEN 'أكاديمي وإداري'::text
             WHEN (acs.employee_id IS NOT NULL) THEN 'أكاديمي'::text
             WHEN (adm.employee_id IS NOT NULL) THEN 'إداري'::text
-            WHEN (hrc.employee_id IS NOT NULL) THEN 'متعاقد بالساعة'::text
+            WHEN ((hrc.employee_id IS NOT NULL) AND ((hrc.job_classification)::text = 'academic'::text)) THEN 'متعاقد أكاديمي'::text
+            WHEN (hrc.employee_id IS NOT NULL) THEN 'متعاقد إداري'::text
             ELSE 'غير محدد'::text
         END AS computed_staff_type
-   FROM (((((((((((((((public.employees e
+   FROM ((((((((((((((((public.employees e
      LEFT JOIN public.employee_organizational_units eou ON (((eou.employee_id = e.employee_id) AND (eou.is_primary_unit = true) AND (eou.end_date IS NULL))))
      LEFT JOIN public.organizational_units ou ON ((ou.organizational_unit_id = eou.organizational_unit_id)))
+     LEFT JOIN public.unit_types ut ON ((ut.unit_type_id = ou.unit_type_id)))
      LEFT JOIN public.employment_records er ON (((er.employee_id = e.employee_id) AND (er.is_primary = true) AND (er.end_date IS NULL))))
      LEFT JOIN public.employment_statuses es ON ((es.employment_status_id = er.employment_status_id)))
      LEFT JOIN public.job_positions jp ON ((jp.job_position_id = er.job_position_id)))
@@ -1265,10 +2108,10 @@ ALTER TABLE ONLY public.qualification_levels ALTER COLUMN qualification_level_id
 
 
 --
--- Name: users id; Type: DEFAULT; Schema: public; Owner: -
+-- Name: unit_types unit_type_id; Type: DEFAULT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
+ALTER TABLE ONLY public.unit_types ALTER COLUMN unit_type_id SET DEFAULT nextval('public.unit_types_unit_type_id_seq'::regclass);
 
 
 --
@@ -1328,19 +2171,19 @@ ALTER TABLE ONLY public.administrative_staff
 
 
 --
--- Name: api_tokens api_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_chat_messages ai_chat_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.api_tokens
-    ADD CONSTRAINT api_tokens_pkey PRIMARY KEY (token_id);
+ALTER TABLE ONLY public.ai_chat_messages
+    ADD CONSTRAINT ai_chat_messages_pkey PRIMARY KEY (message_id);
 
 
 --
--- Name: api_tokens api_tokens_token_hash_unique; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_chat_sessions ai_chat_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.api_tokens
-    ADD CONSTRAINT api_tokens_token_hash_unique UNIQUE (token_hash);
+ALTER TABLE ONLY public.ai_chat_sessions
+    ADD CONSTRAINT ai_chat_sessions_pkey PRIMARY KEY (session_id);
 
 
 --
@@ -1744,14 +2587,6 @@ ALTER TABLE ONLY public.organizational_units
 
 
 --
--- Name: password_reset_tokens password_reset_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.password_reset_tokens
-    ADD CONSTRAINT password_reset_tokens_pkey PRIMARY KEY (email);
-
-
---
 -- Name: payroll_records payroll_records_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1840,6 +2675,46 @@ ALTER TABLE ONLY public.specializations
 
 
 --
+-- Name: system_critical_owners system_critical_owners_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_critical_owners
+    ADD CONSTRAINT system_critical_owners_pkey PRIMARY KEY (owner_key);
+
+
+--
+-- Name: system_critical_owners system_critical_owners_user_id_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_critical_owners
+    ADD CONSTRAINT system_critical_owners_user_id_unique UNIQUE (user_id);
+
+
+--
+-- Name: unit_types unit_types_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.unit_types
+    ADD CONSTRAINT unit_types_pkey PRIMARY KEY (unit_type_id);
+
+
+--
+-- Name: unit_types unit_types_type_code_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.unit_types
+    ADD CONSTRAINT unit_types_type_code_unique UNIQUE (type_code);
+
+
+--
+-- Name: unit_types unit_types_type_name_ar_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.unit_types
+    ADD CONSTRAINT unit_types_type_name_ar_unique UNIQUE (type_name_ar);
+
+
+--
 -- Name: universities universities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1872,33 +2747,17 @@ ALTER TABLE ONLY public.user_roles
 
 
 --
--- Name: users users_email_unique; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_chat_messages_session_id_created_at_index; Type: INDEX; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_email_unique UNIQUE (email);
-
-
---
--- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+CREATE INDEX ai_chat_messages_session_id_created_at_index ON public.ai_chat_messages USING btree (session_id, created_at);
 
 
 --
--- Name: api_tokens_expires_at_index; Type: INDEX; Schema: public; Owner: -
+-- Name: ai_chat_sessions_user_id_last_message_at_index; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX api_tokens_expires_at_index ON public.api_tokens USING btree (expires_at);
-
-
---
--- Name: api_tokens_user_id_index; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX api_tokens_user_id_index ON public.api_tokens USING btree (user_id);
+CREATE INDEX ai_chat_sessions_user_id_last_message_at_index ON public.ai_chat_sessions USING btree (user_id, last_message_at);
 
 
 --
@@ -1913,6 +2772,20 @@ CREATE INDEX app_permissions_action_key_index ON public.app_permissions USING bt
 --
 
 CREATE INDEX app_permissions_screen_key_index ON public.app_permissions USING btree (screen_key);
+
+
+--
+-- Name: app_users_active_session_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX app_users_active_session_id_index ON public.app_users USING btree (active_session_id);
+
+
+--
+-- Name: app_users_employee_id_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX app_users_employee_id_unique ON public.app_users USING btree (employee_id) WHERE (employee_id IS NOT NULL);
 
 
 --
@@ -1986,24 +2859,10 @@ CREATE INDEX idx_employees_name_trgm ON public.employees USING gin (full_name_ar
 
 
 --
--- Name: idx_employees_national_id_trgm; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_employees_national_id_trgm ON public.employees USING gin (national_id public.gin_trgm_ops);
-
-
---
 -- Name: idx_employees_number_trgm; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_employees_number_trgm ON public.employees USING gin (employee_number public.gin_trgm_ops);
-
-
---
--- Name: idx_employees_phone_trgm; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_employees_phone_trgm ON public.employees USING gin (phone_number public.gin_trgm_ops);
 
 
 --
@@ -2021,10 +2880,24 @@ CREATE INDEX ix_admin_grade_hist_emp ON public.administrative_grade_histories US
 
 
 --
+-- Name: ix_app_users_username_lower; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_app_users_username_lower ON public.app_users USING btree (lower((username)::text));
+
+
+--
 -- Name: ix_approvals_request; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_approvals_request ON public.change_request_approvals USING btree (request_id);
+
+
+--
+-- Name: ix_audit_action_code; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_action_code ON public.audit_logs USING btree (action_code);
 
 
 --
@@ -2042,6 +2915,13 @@ CREATE INDEX ix_audit_entity ON public.audit_logs USING btree (entity_name, enti
 
 
 --
+-- Name: ix_audit_occurred_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_occurred_at ON public.audit_logs USING btree (occurred_at DESC);
+
+
+--
 -- Name: ix_change_requests_emp; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2049,10 +2929,24 @@ CREATE INDEX ix_change_requests_emp ON public.change_requests USING btree (emplo
 
 
 --
+-- Name: ix_change_requests_requested_by; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_change_requests_requested_by ON public.change_requests USING btree (requested_by_user_id);
+
+
+--
 -- Name: ix_change_requests_status; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_change_requests_status ON public.change_requests USING btree (status);
+
+
+--
+-- Name: ix_change_requests_submitted_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_change_requests_submitted_at ON public.change_requests USING btree (submitted_at);
 
 
 --
@@ -2077,10 +2971,38 @@ CREATE INDEX ix_contractor_contracts_end_date ON public.contractor_contracts USI
 
 
 --
--- Name: ix_decisions_emp; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_contracts_emp_start_end; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_decisions_emp ON public.employee_decisions USING btree (employee_id);
+CREATE INDEX ix_contracts_emp_start_end ON public.contractor_contracts USING btree (employee_id, contract_start_date DESC, contract_end_date);
+
+
+--
+-- Name: ix_cr_status_submitted; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cr_status_submitted ON public.change_requests USING btree (status, submitted_at);
+
+
+--
+-- Name: ix_decisions_eff_end_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_decisions_eff_end_date ON public.employee_decisions USING btree (effective_end_date);
+
+
+--
+-- Name: ix_decisions_is_valid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_decisions_is_valid ON public.employee_decisions USING btree (is_valid);
+
+
+--
+-- Name: ix_decisions_issue_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_decisions_issue_date ON public.employee_decisions USING btree (issue_date);
 
 
 --
@@ -2091,6 +3013,20 @@ CREATE INDEX ix_decisions_num ON public.employee_decisions USING btree (decision
 
 
 --
+-- Name: ix_decisions_year; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_decisions_year ON public.employee_decisions USING btree (decision_year);
+
+
+--
+-- Name: ix_doc_ver_doc_current; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_doc_ver_doc_current ON public.document_versions USING btree (document_id, is_current);
+
+
+--
 -- Name: ix_docs_autolink; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2098,10 +3034,31 @@ CREATE INDEX ix_docs_autolink ON public.documents USING btree (auto_link_number)
 
 
 --
+-- Name: ix_docs_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_docs_created_at ON public.documents USING btree (created_at);
+
+
+--
+-- Name: ix_docs_decision; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_docs_decision ON public.documents USING btree (decision_id);
+
+
+--
 -- Name: ix_docs_emp; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_docs_emp ON public.documents USING btree (employee_id);
+
+
+--
+-- Name: ix_docs_qualification; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_docs_qualification ON public.documents USING btree (qualification_id);
 
 
 --
@@ -2119,10 +3076,24 @@ CREATE INDEX ix_documents_contract ON public.documents USING btree (contract_id)
 
 
 --
+-- Name: ix_emp_org_primary_end; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_emp_org_primary_end ON public.employee_organizational_units USING btree (employee_id, is_primary_unit, end_date);
+
+
+--
 -- Name: ix_emp_org_unit_emp; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_emp_org_unit_emp ON public.employee_organizational_units USING btree (employee_id, start_date DESC);
+
+
+--
+-- Name: ix_emp_org_unit_end; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_emp_org_unit_end ON public.employee_organizational_units USING btree (organizational_unit_id, end_date);
 
 
 --
@@ -2133,6 +3104,41 @@ CREATE INDEX ix_emp_org_unit_org ON public.employee_organizational_units USING b
 
 
 --
+-- Name: ix_emp_qual_dispatch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_emp_qual_dispatch ON public.employee_qualifications USING btree (employee_id, dispatch_decision_id);
+
+
+--
+-- Name: ix_emp_qual_highest_grad; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_emp_qual_highest_grad ON public.employee_qualifications USING btree (employee_id, is_highest_qualification DESC, graduation_date DESC);
+
+
+--
+-- Name: ix_emp_rec_emp_primary_end; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_emp_rec_emp_primary_end ON public.employment_records USING btree (employee_id, is_primary, end_date);
+
+
+--
+-- Name: ix_employees_active_record; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_employees_active_record ON public.employees USING btree (is_active_record);
+
+
+--
+-- Name: ix_employees_exact_spec; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_employees_exact_spec ON public.employees USING btree (exact_specialization_id);
+
+
+--
 -- Name: ix_employees_name_ar; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2140,10 +3146,10 @@ CREATE INDEX ix_employees_name_ar ON public.employees USING btree (full_name_ar)
 
 
 --
--- Name: ix_employees_phone; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_employees_phone_hash; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_employees_phone ON public.employees USING btree (phone_number);
+CREATE INDEX ix_employees_phone_hash ON public.employees USING btree (phone_number_hash);
 
 
 --
@@ -2154,10 +3160,45 @@ CREATE INDEX ix_employment_rec_emp ON public.employment_records USING btree (emp
 
 
 --
+-- Name: ix_employment_rec_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_employment_rec_position ON public.employment_records USING btree (job_position_id);
+
+
+--
+-- Name: ix_employment_rec_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_employment_rec_status ON public.employment_records USING btree (employment_status_id);
+
+
+--
+-- Name: ix_employment_rec_title; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_employment_rec_title ON public.employment_records USING btree (job_title_id);
+
+
+--
+-- Name: ix_org_units_unit_type_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_org_units_unit_type_id ON public.organizational_units USING btree (unit_type_id);
+
+
+--
 -- Name: ix_payroll_emp_month; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_payroll_emp_month ON public.payroll_records USING btree (employee_id, payroll_month DESC, created_at DESC);
+
+
+--
+-- Name: ix_payroll_emp_month_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payroll_emp_month_created ON public.payroll_records USING btree (employee_id, payroll_month DESC NULLS LAST, created_at DESC);
 
 
 --
@@ -2175,6 +3216,13 @@ CREATE INDEX ix_qual_level ON public.employee_qualifications USING btree (qualif
 
 
 --
+-- Name: ix_rank_emp_current_end; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_rank_emp_current_end ON public.academic_rank_histories USING btree (employee_id, is_current, end_date);
+
+
+--
 -- Name: ix_rank_hist_emp; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2182,10 +3230,24 @@ CREATE INDEX ix_rank_hist_emp ON public.academic_rank_histories USING btree (emp
 
 
 --
+-- Name: ix_rank_hist_rank_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_rank_hist_rank_id ON public.academic_rank_histories USING btree (academic_rank_id);
+
+
+--
 -- Name: jobs_queue_index; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX jobs_queue_index ON public.jobs USING btree (queue);
+
+
+--
+-- Name: org_units_single_root_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX org_units_single_root_unique ON public.organizational_units USING btree ((1)) WHERE (parent_unit_id IS NULL);
 
 
 --
@@ -2200,6 +3262,13 @@ CREATE INDEX sessions_last_activity_index ON public.sessions USING btree (last_a
 --
 
 CREATE INDEX sessions_user_id_index ON public.sessions USING btree (user_id);
+
+
+--
+-- Name: uq_active_unit_manager; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_active_unit_manager ON public.app_users USING btree (scope_unit_id) WHERE ((is_unit_manager = true) AND (is_active = true) AND (scope_unit_id IS NOT NULL));
 
 
 --
@@ -2245,6 +3314,13 @@ CREATE UNIQUE INDEX uq_doc_one_current_version ON public.document_versions USING
 
 
 --
+-- Name: uq_doc_ver_single_current; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_doc_ver_single_current ON public.document_versions USING btree (document_id) WHERE (is_current = true);
+
+
+--
 -- Name: uq_employees_emp_num; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2252,24 +3328,24 @@ CREATE UNIQUE INDEX uq_employees_emp_num ON public.employees USING btree (employ
 
 
 --
--- Name: uq_employees_nat_id; Type: INDEX; Schema: public; Owner: -
+-- Name: uq_employees_nat_id_hash; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_employees_nat_id ON public.employees USING btree (national_id) WHERE ((national_id IS NOT NULL) AND (btrim((national_id)::text) <> ''::text));
+CREATE UNIQUE INDEX uq_employees_nat_id_hash ON public.employees USING btree (national_id_hash) WHERE (national_id_hash IS NOT NULL);
 
 
 --
 -- Name: academic_staff trg_academic_staff_total_isa; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE CONSTRAINT TRIGGER trg_academic_staff_total_isa AFTER DELETE ON public.academic_staff DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_total_isa_employee();
+CREATE CONSTRAINT TRIGGER trg_academic_staff_total_isa AFTER INSERT OR DELETE ON public.academic_staff DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_total_isa_employee();
 
 
 --
 -- Name: administrative_staff trg_administrative_staff_total_isa; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE CONSTRAINT TRIGGER trg_administrative_staff_total_isa AFTER DELETE ON public.administrative_staff DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_total_isa_employee();
+CREATE CONSTRAINT TRIGGER trg_administrative_staff_total_isa AFTER INSERT OR DELETE ON public.administrative_staff DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_total_isa_employee();
 
 
 --
@@ -2374,14 +3450,84 @@ CREATE CONSTRAINT TRIGGER trg_employees_total_isa AFTER INSERT OR UPDATE ON publ
 -- Name: hourly_contractors trg_hourly_contractors_total_isa; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE CONSTRAINT TRIGGER trg_hourly_contractors_total_isa AFTER DELETE ON public.hourly_contractors DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_total_isa_employee();
+CREATE CONSTRAINT TRIGGER trg_hourly_contractors_total_isa AFTER INSERT OR DELETE ON public.hourly_contractors DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_total_isa_employee();
 
 
 --
--- Name: hourly_contractors trg_sync_hourly_contractor_to_contracts; Type: TRIGGER; Schema: public; Owner: -
+-- Name: organizational_units trg_prevent_org_unit_cycle; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_sync_hourly_contractor_to_contracts AFTER INSERT OR UPDATE OF contract_start_date, contract_end_date, weekly_hours ON public.hourly_contractors FOR EACH ROW EXECUTE FUNCTION public.fn_sync_hourly_contractor_to_contracts();
+CREATE TRIGGER trg_prevent_org_unit_cycle BEFORE INSERT OR UPDATE OF parent_unit_id ON public.organizational_units FOR EACH ROW EXECUTE FUNCTION public.fn_trg_prevent_org_unit_cycle();
+
+
+--
+-- Name: employment_records trg_sync_employee_active_status; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_sync_employee_active_status AFTER INSERT OR UPDATE OF employment_status_id, is_primary, end_date ON public.employment_records FOR EACH ROW EXECUTE FUNCTION public.fn_trg_sync_employee_active_status();
+
+
+--
+-- Name: audit_logs trg_uas_audit_logs_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_uas_audit_logs_immutable BEFORE DELETE OR UPDATE ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION public.fn_uas_prevent_audit_log_mutation();
+
+
+--
+-- Name: academic_rank_histories trg_validate_academic_rank_history; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_academic_rank_history BEFORE INSERT OR UPDATE ON public.academic_rank_histories FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_academic_rank_history();
+
+
+--
+-- Name: administrative_grade_histories trg_validate_admin_grade_history; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_admin_grade_history BEFORE INSERT OR UPDATE ON public.administrative_grade_histories FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_admin_grade_history();
+
+
+--
+-- Name: contractor_contracts trg_validate_contractor_contract_overlap; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_contractor_contract_overlap BEFORE INSERT OR UPDATE ON public.contractor_contracts FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_contractor_contract_overlap();
+
+
+--
+-- Name: employees trg_validate_employee_dates; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_employee_dates BEFORE INSERT OR UPDATE OF date_of_birth, first_appointment_date ON public.employees FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_employee_dates();
+
+
+--
+-- Name: employee_qualifications trg_validate_employee_qualification; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_employee_qualification BEFORE INSERT OR UPDATE ON public.employee_qualifications FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_employee_qualification();
+
+
+--
+-- Name: employment_records trg_validate_leadership_employment; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_leadership_employment BEFORE INSERT OR UPDATE OF job_title_id, is_primary, end_date ON public.employment_records FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_leadership_employment();
+
+
+--
+-- Name: employee_organizational_units trg_validate_leadership_unit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_leadership_unit BEFORE INSERT OR UPDATE OF organizational_unit_id, is_primary_unit, end_date ON public.employee_organizational_units FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_leadership_unit();
+
+
+--
+-- Name: payroll_records trg_validate_payroll_record; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_payroll_record BEFORE INSERT OR UPDATE ON public.payroll_records FOR EACH ROW EXECUTE FUNCTION public.fn_trg_validate_payroll_record();
 
 
 --
@@ -2398,6 +3544,14 @@ ALTER TABLE ONLY public.academic_rank_histories
 
 ALTER TABLE ONLY public.academic_rank_histories
     ADD CONSTRAINT academic_rank_histories_employee_id_foreign FOREIGN KEY (employee_id) REFERENCES public.academic_staff(employee_id) ON DELETE CASCADE;
+
+
+--
+-- Name: academic_ranks academic_ranks_min_qualification_level_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.academic_ranks
+    ADD CONSTRAINT academic_ranks_min_qualification_level_id_foreign FOREIGN KEY (min_qualification_level_id) REFERENCES public.qualification_levels(qualification_level_id) ON DELETE SET NULL;
 
 
 --
@@ -2433,11 +3587,27 @@ ALTER TABLE ONLY public.administrative_staff
 
 
 --
--- Name: api_tokens api_tokens_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_chat_messages ai_chat_messages_session_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.api_tokens
-    ADD CONSTRAINT api_tokens_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.app_users(user_id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.ai_chat_messages
+    ADD CONSTRAINT ai_chat_messages_session_id_foreign FOREIGN KEY (session_id) REFERENCES public.ai_chat_sessions(session_id) ON DELETE CASCADE;
+
+
+--
+-- Name: ai_chat_sessions ai_chat_sessions_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_chat_sessions
+    ADD CONSTRAINT ai_chat_sessions_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.app_users(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: app_roles app_roles_default_scope_unit_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.app_roles
+    ADD CONSTRAINT app_roles_default_scope_unit_id_foreign FOREIGN KEY (default_scope_unit_id) REFERENCES public.organizational_units(organizational_unit_id) ON DELETE SET NULL;
 
 
 --
@@ -2577,14 +3747,6 @@ ALTER TABLE ONLY public.employee_decisions
 
 
 --
--- Name: employee_decisions employee_decisions_employee_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.employee_decisions
-    ADD CONSTRAINT employee_decisions_employee_id_foreign FOREIGN KEY (employee_id) REFERENCES public.employees(employee_id) ON DELETE RESTRICT;
-
-
---
 -- Name: employee_organizational_units employee_organizational_units_employee_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2697,6 +3859,14 @@ ALTER TABLE ONLY public.employment_records
 
 
 --
+-- Name: organizational_units fk_organizational_units_unit_type; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.organizational_units
+    ADD CONSTRAINT fk_organizational_units_unit_type FOREIGN KEY (unit_type_id) REFERENCES public.unit_types(unit_type_id) ON DELETE RESTRICT;
+
+
+--
 -- Name: specializations fk_parent_specialization; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2753,6 +3923,14 @@ ALTER TABLE ONLY public.payroll_records
 
 
 --
+-- Name: qualification_levels qualification_levels_prerequisite_level_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.qualification_levels
+    ADD CONSTRAINT qualification_levels_prerequisite_level_id_foreign FOREIGN KEY (prerequisite_level_id) REFERENCES public.qualification_levels(qualification_level_id) ON DELETE SET NULL;
+
+
+--
 -- Name: role_permissions role_permissions_permission_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2766,6 +3944,22 @@ ALTER TABLE ONLY public.role_permissions
 
 ALTER TABLE ONLY public.role_permissions
     ADD CONSTRAINT role_permissions_role_id_foreign FOREIGN KEY (role_id) REFERENCES public.app_roles(role_id) ON DELETE CASCADE;
+
+
+--
+-- Name: system_critical_owners system_critical_owners_assigned_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_critical_owners
+    ADD CONSTRAINT system_critical_owners_assigned_by_user_id_foreign FOREIGN KEY (assigned_by_user_id) REFERENCES public.app_users(user_id) ON DELETE SET NULL;
+
+
+--
+-- Name: system_critical_owners system_critical_owners_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_critical_owners
+    ADD CONSTRAINT system_critical_owners_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.app_users(user_id) ON DELETE RESTRICT;
 
 
 --
@@ -2812,5 +4006,5 @@ ALTER TABLE ONLY public.user_roles
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5JlUbrKcnkMuMgykdJ3uQAySDM3xf2KYi9mqIncpqitxJPtl6jcXCvbj79Upzy0
+\unrestrict mkI5mla4LQxJbjSyR6fHmj5nhIpunbFmOFgIlbdCdBGxbBO68QmNRZYtH9KTkcC
 

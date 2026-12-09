@@ -13,11 +13,15 @@ class EmployeeQualification extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'employee_qualifications';
+
     protected $primaryKey = 'qualification_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     const CREATED_AT = 'created_at';
+
     const UPDATED_AT = 'updated_at';
 
     protected $fillable = [

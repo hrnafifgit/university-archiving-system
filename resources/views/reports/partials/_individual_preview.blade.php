@@ -3,13 +3,13 @@
 
     <div class="flex items-center gap-1.5 min-w-0">
         <!-- زر السهم الجانبي لفتح قائمة الكادر واختيار موظف على شاشات الهاتف -->
-        <button type="button" onclick="toggleEmpDrawer()" id="btn-toggle-emp-drawer"
-                class="md:hidden bg-primary hover:bg-primary-dark text-white font-bold px-2.5 py-1 rounded text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer border border-primary-dark shrink-0"
+        <x-button type="button" variant="primary" size="xs" onclick="toggleEmpDrawer()" id="btn-toggle-emp-drawer"
+                class="md:hidden px-2.5 text-xs gap-1.5 rounded shadow-2xs border-primary-dark shrink-0"
                 title="فتح / طي قائمة الكادر">
             <i class="fa-solid fa-users text-gold text-[10px]"></i>
             <span class="text-xs">الكادر</span>
             <i id="emp-drawer-icon" class="fa-solid fa-chevron-left text-[10px] text-emerald-200"></i>
-        </button>
+        </x-button>
 
         <span class="text-xs font-bold text-dark flex items-center gap-1 min-w-0 truncate">
             <i class="fa-solid fa-file-contract text-primary shrink-0 hidden sm:inline"></i>
@@ -20,47 +20,47 @@
     @if($employee)
         <!-- مبدل وضع العرض للهاتف فقط: بطاقة واضحة للقراءة مقابل ورقة A4 التفاعلية -->
         <div class="md:hidden inline-flex items-center bg-slate-100 border border-slate-300 rounded p-0.5 text-[11px]">
-            <button type="button" id="ind-mode-cards-btn" onclick="switchIndividualMode('cards')" class="px-2 py-0.5 rounded font-bold bg-primary text-white cursor-pointer transition">
+            <x-button type="button" variant="plain" size="none" id="ind-mode-cards-btn" onclick="switchIndividualMode('cards')" class="px-2 py-0.5 rounded bg-primary text-white">
                 بطاقات
-            </button>
-            <button type="button" id="ind-mode-a4-btn" onclick="switchIndividualMode('a4')" class="px-2 py-0.5 rounded font-bold text-slate-600 cursor-pointer transition">
+            </x-button>
+            <x-button type="button" variant="plain" size="none" id="ind-mode-a4-btn" onclick="switchIndividualMode('a4')" class="px-2 py-0.5 rounded text-slate-600">
                 ورقة A4
-            </button>
+            </x-button>
         </div>
     @endif
 
     <!-- أزرار التقريب والتبعيد والقرص باللمس (تظهر على الديسكتوب أو عند اختيار A4 في الهاتف) -->
     <div id="ind-zoom-controls" class="hidden md:flex items-center gap-1 text-xs shrink-0">
-        <button type="button" onclick="fitToPage()"
-                class="bg-primary-surface hover:bg-primary text-primary hover:text-white font-bold px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs transition border border-primary/30 flex items-center gap-1 cursor-pointer shadow-2xs"
+        <x-button type="button" variant="primary-soft" size="none" onclick="fitToPage()"
+                class="bg-primary-surface border-primary/30 px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs gap-1 shadow-2xs"
                 title="توسيط الشاشة وملاءمة أبعاد الوثيقة">
             <i class="fa-solid fa-expand text-gold text-[10px]"></i>
             <span class="hidden sm:inline">توسيط</span>
-        </button>
+        </x-button>
 
         <div class="h-4 w-px bg-slate-300 mx-0.5"></div>
 
-        <button type="button" onclick="zoomStep(-0.05)"
-                class="bg-slate-100 hover:bg-slate-200 text-dark font-bold w-6 h-6 rounded flex items-center justify-center transition border border-slate-300 cursor-pointer shadow-2xs"
+        <x-button type="button" variant="subtle" size="none" onclick="zoomStep(-0.05)"
+                class="text-dark w-6 h-6 rounded shadow-2xs"
                 title="تصغير (تبعيد الزوم)">
             <i class="fa-solid fa-minus text-[10px]"></i>
-        </button>
+        </x-button>
 
         <span id="zoom-percentage-badge" class="font-mono font-bold text-[11px] sm:text-xs bg-slate-50 border border-slate-300 px-1 sm:px-2 py-0.5 rounded text-primary min-w-[42px] sm:min-w-[50px] text-center shadow-2xs">
             100%
         </span>
 
-        <button type="button" onclick="zoomStep(0.05)"
-                class="bg-slate-100 hover:bg-slate-200 text-dark font-bold w-6 h-6 rounded flex items-center justify-center transition border border-slate-300 cursor-pointer shadow-2xs"
+        <x-button type="button" variant="subtle" size="none" onclick="zoomStep(0.05)"
+                class="text-dark w-6 h-6 rounded shadow-2xs"
                 title="تكبير (تقريب الزوم)">
             <i class="fa-solid fa-plus text-[10px]"></i>
-        </button>
+        </x-button>
 
-        <button type="button" onclick="setZoom(1.0)"
-                class="bg-slate-100 hover:bg-slate-200 text-dark font-bold px-1.5 py-0.5 rounded text-[10.5px] sm:text-[11px] transition border border-slate-300 cursor-pointer hidden xs:inline-block"
+        <x-button type="button" variant="subtle" size="none" onclick="setZoom(1.0)"
+                class="text-dark px-1.5 py-0.5 rounded text-[10.5px] sm:text-[11px] hidden xs:inline-block"
                 title="الحجم الأصلي الطبيعي 100%">
             100%
-        </button>
+        </x-button>
     </div>
 
 </div>
@@ -69,8 +69,8 @@
     @php
         $mPrimaryRec = $employee->active_employment;
         $mOu = $employee->current_unit;
-        $mFaculty = $mOu?->parent ?? $mOu;
-        $mDept = ($mOu && $mOu->parent_unit_id) ? $mOu : null;
+        $mFaculty = $mOu?->rootBranchUnit() ?? $mOu;
+        $mDept = $mOu?->subUnitOrDepartment();
         $mPayroll = $employee->latestPayroll;
         $mEarliestRankHistory = $employee->academicStaff?->rankHistories->sortBy('start_date')->first();
         $mBachelor = $qualificationsByLevel['bachelor'];
@@ -92,7 +92,7 @@
     @endphp
 
     <!-- هيكلية الهاتف المخصصة: بطاقات بيان الحالة القابلة للقراءة الواضحة بدون تصغير 40% -->
-    <div id="individual-mobile-summary" class="md:hidden print:hidden p-2.5 space-y-2.5 bg-slate-100 overflow-y-auto">
+    <div id="individual-mobile-summary" class="md:hidden print:hidden p-2.5 pb-12 space-y-2.5 bg-slate-100 overflow-y-auto no-scrollbar">
         <div class="bg-white border border-slate-200 rounded-lg p-3 shadow-2xs">
             <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2 mb-2">
                 <div class="min-w-0">
@@ -151,7 +151,7 @@
             <div class="bg-white border border-amber-200 rounded-lg p-3 shadow-2xs text-xs space-y-1.5">
                 <h4 class="font-black text-amber-900 border-b border-amber-100 pb-1">بيانات التعاقد والعقد الحالي</h4>
                 <div class="grid grid-cols-2 gap-2 text-[11px]">
-                    <div><span class="text-slate-500 block">تصنيف الوظيفة:</span> <strong>{{ $mHourly?->job_classification ?? 'غير محدد' }}</strong></div>
+                    <div><span class="text-slate-500 block">تصنيف الوظيفة:</span> <strong>{{ $mHourly ? \App\Support\StaffConstants::hourlyClassificationLabel($mHourly->job_classification) : 'غير محدد' }}</strong></div>
                     <div><span class="text-slate-500 block">أول تعاقد:</span> <strong class="font-mono">{{ $mHourly?->first_contract_date?->format('Y/m/d') ?? '—' }}</strong></div>
                     <div><span class="text-slate-500 block">رقم العقد:</span> <strong class="font-mono">{{ $mLatestContract?->contract_number ?? '—' }}</strong></div>
                     <div><span class="text-slate-500 block">نظام الأجر / المعتمد:</span> <strong>{{ $mLatestContract?->wage_system_label ?? '—' }} ({{ $mLatestContract?->approved_wage !== null ? number_format((float) $mLatestContract->approved_wage, 2) : '—' }})</strong></div>
@@ -182,50 +182,23 @@
 @endif
 
 <!-- مساحة المعاينة الحاوية القابلة للتمرير والقرص باللمس (مخفية افتراضياً على الهاتف حتى يضغط المستخدم ورقة A4، ودائمة الظهور في الطباعة والديسكتوب) -->
-<style>
-    @page { size: A4 portrait; margin: 5mm 7mm; }
-    @media print {
-        #a4-paper {
-            width: 100% !important;
-            min-width: 0 !important;
-            max-width: 100% !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            border: none !important;
-            box-shadow: none !important;
-            font-size: 10px !important;
-            line-height: 1.25 !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-        }
-        #a4-paper > * + * {
-            margin-top: 4px !important;
-        }
-        #a4-paper td,
-        #a4-paper th {
-            padding: 1.5px 3px !important;
-            font-size: 9.5px !important;
-            line-height: 1.2 !important;
-        }
-    }
-</style>
-<div id="report-preview-container" class="allow-zoom {{ $employee ? 'hidden md:flex' : 'flex' }} print:!flex flex-1 overflow-auto p-2 justify-center items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
+<div id="report-preview-container" data-employee-id="{{ $employee?->employee_id }}" class="allow-zoom {{ $employee ? 'hidden md:flex' : 'flex' }} print:!flex flex-1 overflow-auto no-scrollbar p-2 pb-12 md:pb-2 justify-center items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
     @if(!$employee)
         <div class="bg-white p-6 text-center rounded border border-slate-300 my-auto text-xs shadow-md max-w-sm mx-auto">
             <i class="fa-solid fa-user-tie text-3xl text-slate-300 mb-2 block"></i>
             <p class="font-bold text-slate-600 mb-3">اختر أحد أعضاء الكادر من القائمة لعرض بيان حالته الرسمي.</p>
-            <button type="button" onclick="openEmpDrawer()" class="md:hidden bg-primary hover:bg-primary-dark text-white font-bold px-3 py-1.5 rounded text-xs transition inline-flex items-center gap-2 shadow cursor-pointer">
+            <x-button type="button" variant="primary" size="sm" onclick="openEmpDrawer()" class="md:hidden px-3 rounded gap-2 shadow">
                 <i class="fa-solid fa-users text-gold"></i>
                 <span>فتح قائمة الكادر للاختيار</span>
                 <i class="fa-solid fa-chevron-left text-xs"></i>
-            </button>
+            </x-button>
         </div>
     @else
         @php
             $primaryRec = $employee->active_employment;
             $ou = $employee->current_unit;
-            $faculty = $ou?->parent ?? $ou;
-            $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
+            $faculty = $ou?->rootBranchUnit() ?? $ou;
+            $dept = $ou?->subUnitOrDepartment();
             $payroll = $employee->latestPayroll;
             $earliestRankHistory = $employee->academicStaff?->rankHistories->sortBy('start_date')->first();
 
@@ -262,7 +235,7 @@
             <!-- 1. الترويسة المعتمدة -->
             <div class="flex justify-between items-start select-none pt-1">
                 <div class="w-36 text-right">
-                    <img src="{{ asset('images/logo.png') }}" alt="جامعة إب" class="h-[88px] w-auto object-contain inline-block drop-shadow-xs" onerror="this.onerror=null; this.src='/images/logo.png'">
+                    <x-university-logo class="h-[88px] w-auto justify-start inline-flex" imgClass="h-full w-auto object-contain drop-shadow-xs" fallbackSize="text-2xl text-primary" />
                 </div>
 
                 <div class="flex-1 flex flex-col items-center justify-center text-center px-2">
@@ -592,7 +565,7 @@
                     </tr>
                     <tr>
                         <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">تصنيف الوظيفة</td>
-                        <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">{{ $a4Hourly?->job_classification ?? 'غير محدد' }}</td>
+                        <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">{{ $a4Hourly ? \App\Support\StaffConstants::hourlyClassificationLabel($a4Hourly->job_classification) : 'غير محدد' }}</td>
                         <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">تاريخ التعاقد الأول</td>
                         <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px; font-family: monospace;">{{ $a4Hourly?->first_contract_date?->format('Y/m/d') ?? '—' }}</td>
                         <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">رقم العقد</td>

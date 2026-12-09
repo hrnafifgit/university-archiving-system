@@ -6,13 +6,8 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex, nofollow">
     <title>إنشاء حساب — جامعة إب</title>
-
+    <link rel="preload" href="{{ asset('vendor/fonts/cairo/cairo-font-1.woff2') }}" as="font" type="font/woff2" crossorigin>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <style>
-        *, *::before, *::after { box-sizing: border-box; }
-        html { font-size: 15px; }
-        body { font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif; }
-    </style>
 </head>
 <body class="bg-slate-50 min-h-screen flex items-center justify-center p-4">
 
@@ -53,7 +48,7 @@
                     <label for="full_name_ar" class="{{ $labelCls }}">الاسم الكامل <span class="text-rose-600">*</span></label>
                     <input type="text" id="full_name_ar" name="full_name_ar" required maxlength="200" autocomplete="name" value="{{ old('full_name_ar') }}" placeholder="الاسم الرباعي واللقب"
                            @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('full_name_ar')])>
-                    @error('full_name_ar')<p class="text-[11px] text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
+                    @error('full_name_ar')<p class="text-compact text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
                 </div>
 
                 <div>
@@ -61,9 +56,22 @@
                     <select id="staff_type" name="staff_type" required @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('staff_type')])>
                         <option value="academic" @selected(old('staff_type', 'academic') === 'academic')>أكاديمي</option>
                         <option value="administrative" @selected(old('staff_type') === 'administrative')>إداري</option>
-                        <option value="dual" @selected(old('staff_type') === 'dual')>مزدوج</option>
                         <option value="hourly" @selected(old('staff_type') === 'hourly')>متعاقد</option>
                     </select>
+                </div>
+
+                <div>
+                    <label for="job_classification" class="{{ $labelCls }}">تصنيف المتعاقد / ملاحظة الازدواجية</label>
+                    <div class="flex flex-col gap-1.5">
+                        <select id="job_classification" name="job_classification" @class([$inputCls])>
+                            <option value="academic" @selected(old('job_classification', 'academic') === 'academic')>متعاقد أكاديمي (عند اختيار متعاقد)</option>
+                            <option value="administrative" @selected(old('job_classification') === 'administrative')>متعاقد إداري (عند اختيار متعاقد)</option>
+                        </select>
+                        <label class="inline-flex items-center gap-1.5 text-2xs font-bold text-slate-600 cursor-pointer">
+                            <input type="checkbox" name="is_dual_role" value="1" @checked(old('is_dual_role')) class="rounded text-primary">
+                            <span>مزدوج المهام (يُسجّل في التصنيف الأساسي مع تدوين ملاحظة الازدواجية)</span>
+                        </label>
+                    </div>
                 </div>
 
                 <div>
@@ -110,14 +118,14 @@
                     <label for="username" class="{{ $labelCls }}">اسم المستخدم <span class="text-rose-600">*</span></label>
                     <input type="text" id="username" name="username" required minlength="3" maxlength="50" dir="ltr" autocomplete="username" spellcheck="false" value="{{ old('username') }}"
                            @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('username')])>
-                    @error('username')<p class="text-[11px] text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
+                    @error('username')<p class="text-compact text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
                 </div>
 
                 <div>
                     <label for="password" class="{{ $labelCls }}">كلمة المرور <span class="text-rose-600">*</span></label>
                     <input type="password" id="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password"
                            @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('password')])>
-                    @error('password')<p class="text-[11px] text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
+                    @error('password')<p class="text-compact text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
                 </div>
 
                 <div>
@@ -128,12 +136,14 @@
             </div>
 
             <div class="pt-2 flex justify-end">
-                <button type="submit"
+                <x-button type="submit"
                         id="register-submit-btn"
-                        class="w-full sm:w-auto bg-primary hover:bg-primary-dark text-white font-bold px-6 py-2.5 rounded-lg text-sm cursor-pointer transition flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-user-plus text-gold text-xs"></i>
-                    <span>إنشاء الحساب</span>
-                </button>
+                        variant="primary"
+                        size="lg"
+                        class="w-full sm:w-auto px-6 py-2.5"
+                        icon="fa-solid fa-user-plus text-gold text-xs">
+                    إنشاء الحساب
+                </x-button>
             </div>
         </form>
     </div>

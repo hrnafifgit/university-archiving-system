@@ -9,10 +9,7 @@ use App\Models\AuditLog;
 use App\Models\ChangeRequest;
 use App\Models\Document;
 use App\Models\DocumentType;
-use App\Models\Employee;
-use App\Services\EmployeeImportService;
 use App\Services\EncryptionAtRestService;
-use App\Services\XlsxSpreadsheetService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -78,7 +75,6 @@ class RbacSecurityOverhaulTest extends TestCase
         $org = $this->createOrgHierarchy();
 
         $facultyRole = AppRole::where('role_code', 'FACULTY_ADMIN')->firstOrFail();
-        $entryRole = AppRole::where('role_code', 'COLLEGE_DATA_ENTRY')->firstOrFail();
 
         $empViewPerm = AppPermission::where('permission_code', 'employees.view')->firstOrFail();
         $usersViewPerm = AppPermission::where('permission_code', 'users.view')->firstOrFail();
@@ -103,8 +99,8 @@ class RbacSecurityOverhaulTest extends TestCase
             'username' => 'safe_dept_'.$suffix,
             'password' => 'Pass12345',
             'role_ids' => [$facultyRole->role_id],
-            'scope_level' => 'department',
-            'scope_unit_id' => $org['deptA1']->organizational_unit_id,
+            'scope_level' => 'faculty',
+            'scope_unit_id' => $org['facultyA']->organizational_unit_id,
             'allowed_staff_types' => ['academic'],
             'direct_permission_ids' => [
                 $empViewPerm->permission_id,
@@ -131,8 +127,8 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->put(route('users.update', $createdUser->user_id), [
             'username' => $createdUser->username,
             'role_ids' => [$facultyRole->role_id],
-            'scope_level' => 'department',
-            'scope_unit_id' => $org['deptA1']->organizational_unit_id,
+            'scope_level' => 'faculty',
+            'scope_unit_id' => $org['facultyA']->organizational_unit_id,
             'allowed_staff_types' => ['academic'],
             'sync_direct_permissions' => 1,
             'direct_permission_ids' => [$empViewPerm->permission_id, $usersViewPerm->permission_id],
@@ -153,113 +149,28 @@ class RbacSecurityOverhaulTest extends TestCase
             'role_id' => $facultyRole->role_id,
             'permissions' => $facultyRole->permissions()->pluck('app_permissions.permission_id')->all(),
             'scope_configured' => 1,
-            'default_scope_level' => 'faculty',
+            'default_scope_level' => 'university',
             'allowed_staff_types' => ['all'],
         ])->assertSessionHas('success');
 
-        $this->assertSame('department', $createdUser->fresh()->scope_level);
-        $this->assertSame($org['deptA1']->organizational_unit_id, $createdUser->fresh()->scope_unit_id);
+        $this->assertSame('faculty', $createdUser->fresh()->scope_level);
+        $this->assertSame($org['facultyA']->organizational_unit_id, $createdUser->fresh()->scope_unit_id);
 
-        // 5. حماية الأدوار القياسية الـ 9 من الحذف حتى لو كان عدد المستخدمين المرتبطين بها صفراً
-        $tempEntryUser = $entryRole->users()->pluck('app_users.user_id')->all();
-        $entryRole->users()->detach();
-        $this->delete(route('users.roles.destroy', $entryRole->role_id))
+        // 5. حماية الأدوار القياسية من الحذف حتى لو كان عدد المستخدمين المرتبطين بها صفراً
+        $tempFacultyUser = $facultyRole->users()->pluck('app_users.user_id')->all();
+        $facultyRole->users()->detach();
+        $this->delete(route('users.roles.destroy', $facultyRole->role_id))
             ->assertRedirect()
             ->assertSessionHas('error');
-        $this->assertDatabaseHas('app_roles', ['role_id' => $entryRole->role_id]);
-        if (! empty($tempEntryUser)) {
-            $entryRole->users()->sync($tempEntryUser);
+        $this->assertDatabaseHas('app_roles', ['role_id' => $facultyRole->role_id]);
+        if (! empty($tempFacultyUser)) {
+            $facultyRole->users()->sync($tempFacultyUser);
         }
     }
 
-    public function test_college_data_entry_locked_to_entry_only_and_import_enforces_pending_accreditation(): void
+    public function test_college_data_entry_role_is_not_seeded(): void
     {
-        $org = $this->createOrgHierarchy();
-        $entryRole = AppRole::where('role_code', 'COLLEGE_DATA_ENTRY')->firstOrFail();
-        $entryPerms = $entryRole->permissions()->pluck('permission_code')->all();
-        $this->assertNotContains('employees.update', $entryPerms);
-        $this->assertNotContains('archive.update', $entryPerms);
-
-        $entryUser = $this->createScopedUser('faculty', 'COLLEGE_DATA_ENTRY', $org['facultyA']->organizational_unit_id);
-        $existingEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'employee_number' => 'LOCK-'.Str::upper(Str::random(4)),
-            'full_name_ar' => 'كادر قائم مقفل التعديل',
-        ], 'academic');
-
-        $docType = DocumentType::firstOrCreate(
-            ['type_code' => 'PERSONAL_ID'],
-            ['type_name_ar' => 'الهوية', 'applies_to' => 'employee', 'is_required_by_default' => true, 'is_active' => true]
-        );
-        $doc = Document::create([
-            'employee_id' => $existingEmp->employee_id,
-            'document_type_id' => $docType->document_type_id,
-            'document_title' => 'وثيقة غير قابلة للتعديل من المدخل',
-            'is_confidential' => false,
-        ]);
-
-        $this->actingAsAppUser($entryUser);
-
-        // 1. المنع من التعديل المباشر والنقل الجماعي وتحديث الأرشيف
-        $this->postJson(route('employees.bulk_transfer'), [
-            'employee_ids' => [$existingEmp->employee_id],
-            'target_unit_id' => $org['deptA2']->organizational_unit_id,
-            'start_date' => '2026-09-01',
-        ])->assertStatus(403);
-
-        $this->putJson(route('employees.update.basic', $existingEmp->employee_id), [
-            'full_name_ar' => 'محاولة تعديل مباشر',
-            'gender' => 'male',
-        ])->assertStatus(403);
-
-        $this->putJson(route('archive.update_metadata', $doc->document_id), [
-            'document_title' => 'تعديل غير مصرح',
-        ])->assertStatus(403);
-
-        // 2. إنشاء متعاقد عبر مدخل بيانات الكلية يدخل بحالة pending وطلب اعتماد لـ hr
-        $suffix = Str::upper(Str::random(4));
-        $this->post(route('employees.store'), [
-            'full_name_ar' => 'متعاقد مدخل بيانات '.$suffix,
-            'gender' => 'male',
-            'staff_type' => 'hourly',
-            'approval_status' => 'approved',
-            'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
-        ])->assertRedirect();
-
-        $createdHourly = Employee::where('full_name_ar', 'متعاقد مدخل بيانات '.$suffix)->firstOrFail();
-        $this->assertSame('pending', $createdHourly->approval_status);
-        $cr = $createdHourly->changeRequests()->where('request_type', 'accreditation')->firstOrFail();
-        $this->assertSame('hr', $cr->competent_authority);
-
-        // 3. استيراد Excel: صف جديد يُعتمد مبدئياً pending + CR لـ academic_affairs، وصف التحديث يُرفض دون employees.update
-        $xlsxService = app(XlsxSpreadsheetService::class);
-        $importPath = $xlsxService->generateXlsx(
-            ['الرقم الوظيفي', 'الاسم الكامل', 'الرقم الوطني', 'الجنس', 'تصنيف الكادر', 'الكلية / الجهة', 'القسم / الإدارة'],
-            [
-                ['IMP-NEW-'.$suffix, 'د. وارد استيراد '.$suffix, 'NAT-NEW-'.$suffix, 'ذكر', 'أكاديمي', $org['facultyA']->unit_name_ar, $org['deptA1']->unit_name_ar],
-                [$existingEmp->employee_number, 'اسم محدث غير مصرح', 'NAT-UPD-'.$suffix, 'ذكر', 'أكاديمي', $org['facultyA']->unit_name_ar, $org['deptA1']->unit_name_ar],
-            ]
-        );
-
-        try {
-            $importService = app(EmployeeImportService::class);
-            $preview = $importService->analyze($importPath, 'xlsx', $entryUser, 'update_existing');
-
-            $this->assertSame(1, $preview['stats']['valid_create']);
-            $this->assertSame(0, $preview['stats']['valid_update']);
-            $this->assertSame(1, $preview['stats']['errors']);
-
-            $result = $importService->commit($preview['token'], $entryUser);
-            $this->assertSame(1, $result['created']);
-            $this->assertSame(0, $result['updated']);
-
-            $imported = Employee::where('employee_number', 'IMP-NEW-'.$suffix)->firstOrFail();
-            $this->assertSame('pending', $imported->approval_status);
-            $impCr = $imported->changeRequests()->where('request_type', 'accreditation')->firstOrFail();
-            $this->assertSame('academic_affairs', $impCr->competent_authority);
-            $this->assertSame('كادر قائم مقفل التعديل', $existingEmp->fresh()->full_name_ar);
-        } finally {
-            @unlink($importPath);
-        }
+        $this->assertDatabaseMissing('app_roles', ['role_code' => 'COLLEGE_DATA_ENTRY']);
     }
 
     public function test_employee_self_approval_blocked_and_revision_requested_resubmit_flow(): void
@@ -268,9 +179,16 @@ class RbacSecurityOverhaulTest extends TestCase
         $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['phone_number' => '771111111'], 'administrative');
 
         $hrSelf = $this->createScopedUser('university', 'HR_MANAGER', null, $empA, 'administrative');
-        $entryUser = $this->createScopedUser('faculty', 'COLLEGE_DATA_ENTRY', $org['facultyA']->organizational_unit_id);
+        $entryUser = $this->createScopedUser(
+            'faculty',
+            'UNIVERSITY_LEADERSHIP',
+            $org['facultyA']->organizational_unit_id,
+            null,
+            'all',
+            ['change_requests.create']
+        );
 
-        // 1. مدخل الكلية يرفع طلب تعديل على بيانات الموظف A
+        // 1. مسؤول الكلية يرفع طلب تعديل على بيانات الموظف A
         $this->actingAsAppUser($entryUser);
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
@@ -429,7 +347,7 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->assertNotContains('dashboard.view', $remainingDirect);
         $this->assertContains('employees.view', $remainingDirect);
 
-        // 4. الموظف بحالة pending لا يظهر في دليل الكوادر ولا في إحصائيات لوحة التحكم ولا في API قبل الاعتماد النهائي
+        // 4. الموظف بحالة pending لا يظهر في دليل الكوادر قبل الاعتماد النهائي
         $pendingEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'د. كادر غير معتمد '.$suffix,
             'approval_status' => 'pending',
@@ -438,16 +356,5 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->get(route('employees.index', ['search' => $suffix]))
             ->assertOk()
             ->assertDontSee($pendingEmp->full_name_ar);
-
-        $apiUser = $this->createScopedUser('system', 'SUPER_ADMIN');
-        $token = $this->postJson('/api/v1/auth/token', [
-            'username' => $apiUser->username,
-            'password' => 'secret123',
-            'abilities' => 'read,write',
-        ])->assertStatus(201)->json('token');
-
-        $this->withToken($token)
-            ->getJson("/api/v1/employees/{$pendingEmp->employee_id}")
-            ->assertStatus(404);
     }
 }

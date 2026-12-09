@@ -7,8 +7,8 @@
         @page { size: A4; margin: 16mm; }
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; color: #0f172a; margin: 0; padding: 24px; background: #f8fafc; line-height: 1.7; font-size: 13px; }
         .sheet { max-width: 800px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 28px 34px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
-        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0a6168; padding-bottom: 14px; margin-bottom: 18px; }
-        .header h1 { margin: 0; font-size: 18px; color: #0a6168; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #14532d; padding-bottom: 14px; margin-bottom: 18px; }
+        .header h1 { margin: 0; font-size: 18px; color: #14532d; }
         .header .sub { font-size: 12px; color: #475569; }
         .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 11px; }
         .badge-active { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
@@ -17,11 +17,11 @@
         th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: right; }
         th { background: #f1f5f9; width: 32%; color: #334155; font-weight: 700; }
         .clauses { margin-top: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 16px; }
-        .clauses h3 { margin: 0 0 6px; font-size: 13px; color: #0a6168; }
+        .clauses h3 { margin: 0 0 6px; font-size: 13px; color: #14532d; }
         .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 34px; text-align: center; font-weight: 700; }
         .signs .line { margin-top: 42px; border-top: 1px dashed #94a3b8; padding-top: 6px; font-weight: 400; color: #475569; font-size: 11px; }
         .actions { max-width: 800px; margin: 0 auto 12px; display: flex; justify-content: space-between; }
-        .btn { background: #0a6168; color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; font-weight: 700; cursor: pointer; text-decoration: none; font-size: 12px; }
+        .btn { background: #14532d; color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; font-weight: 700; cursor: pointer; text-decoration: none; font-size: 12px; }
         .btn-sec { background: #e2e8f0; color: #1e293b; }
         @media print {
             body { background: #fff; padding: 0; }
@@ -38,7 +38,7 @@
 
     @php
         $unit = $employee->current_unit;
-        $parentUnit = $unit?->parent?->unit_name_ar;
+        $parentUnit = $unit?->hierarchyPath();
         $wageSystemLabel = $contract->normalized_wage_system === 'monthly' ? 'أجر شهري مقطوع' : 'أجر بالساعة التدريسية/العملية';
         $estimatedMonthlyDue = $contract->estimated_monthly_due;
     @endphp
@@ -77,11 +77,11 @@
             </tr>
             <tr>
                 <th>الجهة / الكلية والقسم</th>
-                <td>{{ $parentUnit ? $parentUnit . ' / ' : '' }}{{ $unit?->unit_name_ar ?? 'جامعة إب' }}</td>
+                <td>{{ $parentUnit ?: 'جامعة إب' }}</td>
             </tr>
             <tr>
                 <th>تصنيف الوظيفة / التخصص</th>
-                <td>{{ $employee->hourlyContractor?->job_classification ?? 'غير محدد' }}{{ $employee->exactSpecialization ? ' — ' . $employee->exactSpecialization->specialization_name_ar : '' }}</td>
+                <td>{{ $employee->hourlyContractor ? \App\Support\StaffConstants::hourlyClassificationLabel($employee->hourlyContractor->job_classification) : 'غير محدد' }}{{ $employee->exactSpecialization ? ' — ' . $employee->exactSpecialization->specialization_name_ar : '' }}</td>
             </tr>
             <tr>
                 <th>تاريخ التعاقد الأول مع الجامعة</th>

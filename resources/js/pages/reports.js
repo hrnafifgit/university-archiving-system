@@ -1,0 +1,738 @@
+/**
+ * Reports workspace: A4 preview zoom/pinch, individual sidebar drawer & AJAX navigation,
+ * custom column builder state, and Chart.js matrices renderer.
+ */
+let activeIndividualEmpId = null;
+let activeIndividualFetchController = null;
+let activeSidebarSearchController = null;
+let individualMobileMode = window.__individualMobileMode || 'cards';
+let sidebarPage = 1;
+let sidebarHasMore = false;
+let sidebarLoadingMore = false;
+let matrixChartAttempts = 0;
+
+window.__reportCurrentZoom = window.__reportCurrentZoom || 1.0;
+window.__reportZoomBoundEl = window.__reportZoomBoundEl || null;
+
+function readJsonEl(id) {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    try {
+        return JSON.parse(el.textContent || '{}');
+    } catch (_) {
+        return null;
+    }
+}
+
+/* ======================================================
+   A4 Zoom & Pinch Controls
+====================================================== */
+window.applyZoom = function (zoom) {
+    const paper = document.getElementById('a4-paper');
+    const zoomBadge = document.getElementById('zoom-percentage-badge');
+    window.__reportCurrentZoom = Math.max(0.35, Math.min(zoom, 2.0));
+    if (paper) {
+        if ('zoom' in paper.style) {
+            paper.style.zoom = window.__reportCurrentZoom;
+            paper.style.transform = '';
+        } else {
+            paper.style.transform = `scale(${window.__reportCurrentZoom})`;
+            paper.style.transformOrigin = 'top center';
+        }
+    }
+    if (zoomBadge) {
+        zoomBadge.textContent = `${Math.round(window.__reportCurrentZoom * 100)}%`;
+    }
+};
+
+window.zoomStep = function (delta) {
+    window.applyZoom(window.__reportCurrentZoom + delta);
+};
+
+window.setZoom = function (val) {
+    window.applyZoom(val);
+};
+
+window.fitToPage = function () {
+    const previewContainer = document.getElementById('report-preview-container');
+    if (previewContainer && previewContainer.clientWidth < 820 && previewContainer.clientWidth > 0) {
+        const containerWidth = previewContainer.clientWidth - 16;
+        const optimalZoom = Math.max(0.35, Math.min(0.95, containerWidth / 800));
+        window.applyZoom(optimalZoom);
+    } else {
+        window.applyZoom(1.0);
+    }
+    if (previewContainer) {
+        previewContainer.scrollTo({
+            top: 0,
+            left: Math.max(0, (previewContainer.scrollWidth - previewContainer.clientWidth) / 2),
+            behavior: 'smooth',
+        });
+    }
+};
+
+window.initReportPreviewZoom = function (preserveZoom = false) {
+    const previewContainer = document.getElementById('report-preview-container');
+    const paper = document.getElementById('a4-paper');
+    if (!previewContainer || !paper) return;
+
+    if (preserveZoom) {
+        window.applyZoom(window.__reportCurrentZoom || 1.0);
+    } else {
+        setTimeout(() => {
+            if (previewContainer.clientWidth < 820 && previewContainer.clientWidth > 0) {
+                window.fitToPage();
+            } else {
+                window.applyZoom(1.0);
+            }
+        }, 50);
+    }
+
+    if (window.__reportZoomBoundEl === previewContainer) return;
+    window.__reportZoomBoundEl = previewContainer;
+
+    let initialTouchDist = null;
+    let pinchStartZoom = window.__reportCurrentZoom;
+
+    previewContainer.addEventListener(
+        'touchstart',
+        (e) => {
+            if (e.touches.length === 2) {
+                initialTouchDist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY,
+                );
+                pinchStartZoom = window.__reportCurrentZoom;
+            }
+        },
+        { passive: true },
+    );
+
+    previewContainer.addEventListener(
+        'touchmove',
+        (e) => {
+            if (e.touches.length === 2 && initialTouchDist) {
+                e.preventDefault();
+                e.stopPropagation();
+                const currentDist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY,
+                );
+                window.applyZoom(pinchStartZoom * (currentDist / initialTouchDist));
+            }
+        },
+        { passive: false },
+    );
+
+    previewContainer.addEventListener(
+        'touchend',
+        (e) => {
+            if (e.touches.length < 2) initialTouchDist = null;
+        },
+        { passive: true },
+    );
+
+    previewContainer.addEventListener(
+        'wheel',
+        (e) => {
+            if (e.ctrlKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                const delta = e.deltaY < 0 ? 0.05 : -0.05;
+                window.applyZoom(window.__reportCurrentZoom + delta);
+            }
+        },
+        { passive: false },
+    );
+};
+
+window.toggleReportForm =
+    window.toggleReportForm ||
+    function () {
+        document.getElementById('reportform-window')?.classList.toggle('hidden');
+    };
+
+function prepareChartsForPrint() {
+    const root = document.getElementById('reports-workspace') || document.getElementById('star1-container');
+    if (!root) return;
+    cleanupPrintCharts();
+
+    root.querySelectorAll('canvas').forEach((canvas) => {
+        if (!canvas.width || !canvas.height) return;
+        try {
+            const dataUrl = canvas.toDataURL('image/png', 1.0);
+            if (!dataUrl || dataUrl === 'data:,') return;
+            const img = document.createElement('img');
+            img.src = dataUrl;
+            img.alt = '';
+            img.className = 'print-chart-img hidden print:block w-full h-full object-contain';
+            canvas.classList.add('print:hidden');
+            canvas.parentNode?.insertBefore(img, canvas.nextSibling);
+        } catch (_) {}
+    });
+}
+
+function cleanupPrintCharts() {
+    document.querySelectorAll('.print-chart-img').forEach((img) => img.remove());
+    document.querySelectorAll('canvas.print\\:hidden').forEach((canvas) => {
+        canvas.classList.remove('print:hidden');
+    });
+}
+
+function checkAutoPrintReport() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('print') === '1' && params.get('autoprint') === '1') {
+        params.delete('autoprint');
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.search = params.toString();
+        window.history.replaceState({}, '', cleanUrl.toString());
+
+        const triggerPrint = () => {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    prepareChartsForPrint();
+                    window.print();
+                });
+            });
+        };
+
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(triggerPrint).catch(triggerPrint);
+        } else {
+            setTimeout(triggerPrint, 200);
+        }
+    }
+}
+
+/* ======================================================
+   Individual Report Sidebar & Mode Switcher
+====================================================== */
+window.openEmpDrawer = function () {
+    const sb = document.getElementById('emp-sidebar');
+    const bd = document.getElementById('emp-drawer-backdrop');
+    const icon = document.getElementById('emp-drawer-icon');
+    if (sb) {
+        sb.classList.remove('translate-x-full');
+        sb.classList.add('translate-x-0');
+    }
+    if (bd) bd.classList.remove('hidden');
+    if (icon) icon.className = 'fa-solid fa-chevron-right text-2xs text-gold';
+};
+
+window.closeEmpDrawer = function () {
+    const sb = document.getElementById('emp-sidebar');
+    const bd = document.getElementById('emp-drawer-backdrop');
+    const icon = document.getElementById('emp-drawer-icon');
+    if (sb) {
+        sb.classList.add('translate-x-full');
+        sb.classList.remove('translate-x-0');
+    }
+    if (bd) bd.classList.add('hidden');
+    if (icon) icon.className = 'fa-solid fa-chevron-left text-2xs text-emerald-200';
+};
+
+window.toggleEmpDrawer = function () {
+    const sb = document.getElementById('emp-sidebar');
+    if (!sb) return;
+    if (sb.classList.contains('translate-x-full')) window.openEmpDrawer();
+    else window.closeEmpDrawer();
+};
+
+function highlightSidebarEmployee(empId) {
+    activeIndividualEmpId = empId || null;
+    document.querySelectorAll('#emp-sidebar-list a[data-emp-link]').forEach((link) => {
+        const isSelected = Boolean(empId) && link.getAttribute('data-emp-id') === empId;
+        link.classList.toggle('bg-primary-surface', isSelected);
+        link.classList.toggle('border-r-3', isSelected);
+        link.classList.toggle('border-primary', isSelected);
+        link.classList.toggle('font-bold', isSelected);
+        const badge = link.querySelector('[data-emp-active-badge]');
+        if (badge) badge.classList.toggle('hidden', !isSelected);
+    });
+}
+
+window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = true) {
+    const pane = document.getElementById('individual-preview-pane');
+    if (!pane) {
+        window.location.href = targetUrl;
+        return;
+    }
+
+    highlightSidebarEmployee(empId);
+    window.closeEmpDrawer();
+
+    if (activeIndividualFetchController) activeIndividualFetchController.abort();
+    activeIndividualFetchController = new AbortController();
+
+    const fetchUrl = new URL(targetUrl, window.location.origin);
+    fetchUrl.searchParams.set('type', 'individual');
+    fetchUrl.searchParams.set('partial', 'preview');
+    if (empId) fetchUrl.searchParams.set('employee_id', empId);
+
+    pane.classList.add('opacity-60');
+
+    try {
+        const response = await fetch(fetchUrl.toString(), {
+            method: 'GET',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html' },
+            signal: activeIndividualFetchController.signal,
+        });
+
+        if (!response.ok) {
+            window.location.href = targetUrl;
+            return;
+        }
+
+        pane.innerHTML = await response.text();
+        pane.classList.remove('opacity-60');
+
+        if (typeof window.switchIndividualMode === 'function' && individualMobileMode === 'a4') {
+            window.switchIndividualMode('a4');
+        }
+        window.initReportPreviewZoom(true);
+
+        if (pushHistory && window.history && typeof window.history.pushState === 'function') {
+            window.history.pushState({ employeeId: empId }, '', targetUrl);
+        }
+    } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        pane.classList.remove('opacity-60');
+        window.location.href = targetUrl;
+    }
+};
+
+async function refreshSidebarList(searchTerm, append = false) {
+    const listEl = document.getElementById('emp-sidebar-list');
+    const countEl = document.getElementById('emp-sidebar-count');
+    const cfg = readJsonEl('individual-report-config');
+    if (!listEl || !cfg?.reportsIndexUrl) return;
+
+    if (!append) {
+        sidebarPage = 1;
+        if (activeSidebarSearchController) activeSidebarSearchController.abort();
+        activeSidebarSearchController = new AbortController();
+    }
+
+    const url = new URL(cfg.reportsIndexUrl, window.location.origin);
+    url.searchParams.set('type', 'individual');
+    url.searchParams.set('partial', 'sidebar');
+    url.searchParams.set('sidebar_page', String(sidebarPage));
+    if (searchTerm.trim() !== '') url.searchParams.set('search_emp', searchTerm.trim());
+    if (activeIndividualEmpId) url.searchParams.set('employee_id', activeIndividualEmpId);
+
+    try {
+        const res = await fetch(url.toString(), {
+            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+            signal: activeSidebarSearchController ? activeSidebarSearchController.signal : undefined,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (append) {
+            listEl.insertAdjacentHTML('beforeend', data.html || '');
+        } else {
+            listEl.innerHTML = data.html || '';
+            listEl.scrollTop = 0;
+        }
+        sidebarHasMore = Boolean(data.has_more);
+        const sidebarCapEl = document.getElementById('emp-sidebar-cap-banner');
+        if (sidebarCapEl) {
+            const textEl = sidebarCapEl.querySelector('[data-browse-cap-text]');
+            if (textEl && data.browse_cap_message) textEl.textContent = data.browse_cap_message;
+            sidebarCapEl.dataset.capReached = data.browse_cap_reached ? '1' : '0';
+            sidebarCapEl.classList.toggle('hidden', !data.browse_cap_reached);
+        }
+        window.uasSetBrowseCapSearchState?.('#emp-sidebar-search-input', Boolean(data.browse_cap_reached), data.browse_cap_message || '');
+        if (countEl && typeof data.count !== 'undefined') {
+            countEl.textContent = data.count;
+        }
+    } catch (err) {
+        if (err && err.name === 'AbortError') return;
+    }
+}
+
+window.switchIndividualMode = function (mode) {
+    individualMobileMode = mode === 'a4' ? 'a4' : 'cards';
+    window.__individualMobileMode = individualMobileMode;
+    const cards = document.getElementById('individual-mobile-summary');
+    const a4Wrap = document.getElementById('report-preview-container');
+    const zoomBar = document.getElementById('ind-zoom-controls');
+    const btnCards = document.getElementById('ind-mode-cards-btn');
+    const btnA4 = document.getElementById('ind-mode-a4-btn');
+    const isA4 = mode === 'a4';
+
+    if (cards) cards.classList.toggle('hidden', isA4);
+    if (a4Wrap) {
+        a4Wrap.classList.toggle('hidden', !isA4);
+        a4Wrap.classList.toggle('flex', isA4);
+    }
+    if (zoomBar) {
+        zoomBar.classList.toggle('hidden', !isA4);
+        zoomBar.classList.toggle('flex', isA4);
+    }
+    if (btnCards) {
+        btnCards.className = !isA4
+            ? 'px-2 py-0.5 rounded font-bold bg-primary text-white cursor-pointer transition'
+            : 'px-2 py-0.5 rounded font-bold text-slate-600 cursor-pointer transition';
+    }
+    if (btnA4) {
+        btnA4.className = isA4
+            ? 'px-2 py-0.5 rounded font-bold bg-primary text-white cursor-pointer transition'
+            : 'px-2 py-0.5 rounded font-bold text-slate-600 cursor-pointer transition';
+    }
+    if (isA4 && typeof window.fitToPage === 'function') {
+        setTimeout(() => window.fitToPage(), 40);
+    }
+};
+
+function initIndividualSidebar() {
+    const cfg = readJsonEl('individual-report-config');
+    if (cfg) {
+        activeIndividualEmpId = cfg.employeeId ?? null;
+        sidebarHasMore = Boolean(cfg.sidebarHasMore);
+        sidebarPage = 1;
+
+        const pane = document.getElementById('individual-preview-pane');
+        const renderedEmployeeId = pane?.querySelector('#report-preview-container')?.dataset.employeeId;
+        if (cfg.deferPreview && cfg.employeeId && pane && renderedEmployeeId !== String(cfg.employeeId) && pane.dataset.previewLoadingEmployeeId !== String(cfg.employeeId)) {
+            const employeeLink = document.querySelector(`#emp-sidebar-list a[data-emp-id="${CSS.escape(String(cfg.employeeId))}"]`);
+            const targetUrl = employeeLink?.href || `${cfg.reportsIndexUrl}?type=individual&employee_id=${encodeURIComponent(cfg.employeeId)}`;
+            pane.dataset.previewLoadingEmployeeId = String(cfg.employeeId);
+            window.loadIndividualEmployee(cfg.employeeId, targetUrl, false);
+        }
+    }
+
+    const listEl = document.getElementById('emp-sidebar-list');
+    const searchInput = document.getElementById('emp-sidebar-search-input');
+
+    if (listEl && listEl.dataset.uasInit !== '1') {
+        listEl.dataset.uasInit = '1';
+        listEl.addEventListener('click', (e) => {
+            const link = e.target.closest('a[data-emp-link]');
+            if (!link) return;
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+
+            e.preventDefault();
+            const empId = link.getAttribute('data-emp-id');
+            if (empId && empId === activeIndividualEmpId) {
+                window.closeEmpDrawer();
+                return;
+            }
+            window.loadIndividualEmployee(empId, link.href, true);
+        });
+
+        listEl.addEventListener('scroll', async () => {
+            if (!sidebarHasMore || sidebarLoadingMore) return;
+            if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 60) {
+                sidebarLoadingMore = true;
+                sidebarPage += 1;
+                try {
+                    await refreshSidebarList(searchInput ? searchInput.value : '', true);
+                } finally {
+                    sidebarLoadingMore = false;
+                }
+            }
+        });
+
+        // إذا كانت القائمة أقصر من ارتفاع الحاوية مع وجود صفحات إضافية، يتم جلب الدفعة التالية تلقائياً
+        if (sidebarHasMore && listEl.clientHeight > 0 && listEl.scrollHeight <= listEl.clientHeight + 40) {
+            sidebarLoadingMore = true;
+            sidebarPage += 1;
+            refreshSidebarList(searchInput ? searchInput.value : '', true).finally(() => {
+                sidebarLoadingMore = false;
+            });
+        }
+    }
+
+    const searchForm = document.getElementById('emp-sidebar-search-form');
+    if (searchForm && searchInput && searchForm.dataset.uasInit !== '1') {
+        searchForm.dataset.uasInit = '1';
+        let searchTimer = null;
+        searchForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            clearTimeout(searchTimer);
+            refreshSidebarList(searchInput.value);
+        });
+        searchInput.addEventListener('input', () => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => refreshSidebarList(searchInput.value), 250);
+        });
+    }
+}
+
+/* ======================================================
+   Custom Report Column Selector
+====================================================== */
+window.updateColumnsCount = function () {
+    const checked = document.querySelectorAll('.cb-col-check:checked').length;
+    const badge = document.getElementById('custom-selected-count-badge');
+    if (badge) badge.textContent = checked;
+};
+
+window.toggleColumnsPanel = function () {
+    const panel = document.getElementById('columns-selection-panel');
+    const btn = document.getElementById('btn-toggle-columns');
+    if (!panel) return;
+
+    const isHidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !isHidden);
+    if (btn) {
+        btn.classList.toggle('bg-primary/10', isHidden);
+        btn.classList.toggle('border-primary/40', isHidden);
+        btn.classList.toggle('text-primary', isHidden);
+    }
+    localStorage.setItem('uas_custom_columns_collapsed', isHidden ? 'false' : 'true');
+};
+
+window.restoreCustomColumnsState = function () {
+    if (localStorage.getItem('uas_custom_columns_collapsed') === 'false') {
+        const panel = document.getElementById('columns-selection-panel');
+        const btn = document.getElementById('btn-toggle-columns');
+        if (panel) panel.classList.remove('hidden');
+        if (btn) btn.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
+    }
+};
+
+/* ======================================================
+   Matrices Chart.js Builder
+====================================================== */
+function safeCreateChart(canvasId, config) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return null;
+    try {
+        window.Chart.getChart(canvas)?.destroy();
+    } catch (e) {
+        console.warn('Destroy error on ' + canvasId, e);
+    }
+    try {
+        return new window.Chart(canvas, config);
+    } catch (e) {
+        console.error('Create error on ' + canvasId, e);
+        return null;
+    }
+}
+
+function makeBarOptions(xTicksOverrides = {}) {
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: {
+            legend: { display: false },
+            datalabels: {
+                anchor: 'end',
+                align: 'top',
+                offset: 1,
+                font: { weight: 'bold', size: 9 },
+                color: '#000000',
+                formatter: (val) => (val > 0 ? val : ''),
+            },
+        },
+        layout: { padding: { top: 14 } },
+        scales: {
+            y: {
+                beginAtZero: true,
+                ticks: { font: { size: 8 }, precision: 0 },
+                grid: { color: '#e2e8f0', borderDash: [3, 3] },
+                border: { display: false },
+            },
+            x: {
+                ticks: Object.assign({ font: { size: 8, weight: '600' }, maxRotation: 35, minRotation: 0 }, xTicksOverrides),
+                grid: { display: false },
+            },
+        },
+    };
+}
+
+function renderStar1Charts(m) {
+    window.Chart.defaults.font.family = 'Cairo, sans-serif';
+    window.Chart.defaults.font.size = 9;
+
+    safeCreateChart('chart-gender', {
+        type: 'doughnut',
+        data: {
+            labels: m.gender?.labels || [],
+            datasets: [
+                {
+                    data: m.gender?.data || [],
+                    backgroundColor: ['#14532d', '#16a34a', '#94a3b8'],
+                    borderWidth: 2,
+                    borderColor: '#ffffff',
+                    borderRadius: 4,
+                },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            cutout: '56%',
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: { boxWidth: 10, padding: 6, font: { size: 8.5, weight: 'bold' }, usePointStyle: true },
+                },
+                datalabels: {
+                    color: '#000000',
+                    font: { weight: 'bold', size: 9.5 },
+                    formatter: (val) => (val > 0 ? val : ''),
+                },
+            },
+        },
+    });
+
+    const star1Bars = [
+        { id: 'chart-rank', key: 'ranks', color: '#15803d', maxBarThickness: 28, ticks: {} },
+        { id: 'chart-appointment', key: 'position', color: '#6366f1', maxBarThickness: 28, ticks: {} },
+        {
+            id: 'chart-payroll',
+            key: 'payroll',
+            color: '#10b981',
+            maxBarThickness: 28,
+            ticks: { maxRotation: 35, font: { size: 8, weight: '600' } },
+        },
+        {
+            id: 'chart-qualification',
+            key: 'qualifications',
+            color: '#16a34a',
+            maxBarThickness: 24,
+            ticks: { maxRotation: 40, font: { size: 7.5, weight: '600' } },
+        },
+    ];
+
+    star1Bars.forEach(({ id, key, color, maxBarThickness, ticks }) => {
+        safeCreateChart(id, {
+            type: 'bar',
+            data: {
+                labels: m[key]?.labels || [],
+                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 5, maxBarThickness }],
+            },
+            options: makeBarOptions(ticks),
+        });
+    });
+
+    safeCreateChart('chart-academic', {
+        type: 'bar',
+        data: {
+            labels: m.academicStatus?.labels || [],
+            datasets: [{ data: m.academicStatus?.data || [], backgroundColor: '#b91c1c', borderRadius: 4, maxBarThickness: 16 }],
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            layout: { padding: { left: 18, right: 4 } },
+            plugins: {
+                legend: { display: false },
+                datalabels: {
+                    anchor: 'end',
+                    align: 'end',
+                    offset: 2,
+                    font: { weight: 'bold', size: 8.5 },
+                    color: '#000000',
+                    formatter: (val) => (val > 0 ? val : ''),
+                },
+            },
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    ticks: { font: { size: 8 }, precision: 0 },
+                    grid: { color: '#e2e8f0', borderDash: [3, 3] },
+                    border: { display: false },
+                },
+                y: {
+                    ticks: { font: { size: 8.5, weight: '600' }, autoSkip: false },
+                    grid: { display: false },
+                },
+            },
+        },
+    });
+}
+
+function initMatricesCharts() {
+    const cfg = readJsonEl('matrices-chart-config');
+    if (!cfg) return;
+
+    if (typeof window.Chart === 'undefined') {
+        if (matrixChartAttempts < 50) {
+            matrixChartAttempts++;
+            setTimeout(initMatricesCharts, 50);
+        }
+        return;
+    }
+
+    if (typeof window.ChartDataLabels !== 'undefined' && !window.__uasChartDataLabelsRegistered) {
+        try {
+            window.Chart.register(window.ChartDataLabels);
+            window.__uasChartDataLabelsRegistered = true;
+        } catch (_) {}
+    }
+
+    if (cfg.matrixCode === 'star1') {
+        renderStar1Charts(cfg.matrices || {});
+    } else {
+        window.matrixChartInstance = safeCreateChart('chart-matrix-clustered', {
+            type: 'bar',
+            data: {
+                labels: cfg.chartLabels || [],
+                datasets: cfg.chartDatasets || [],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'left',
+                        labels: { boxWidth: 12, font: { size: 10, weight: 'bold' }, padding: 8 },
+                    },
+                    datalabels: {
+                        anchor: 'end',
+                        align: 'top',
+                        offset: 1,
+                        font: { weight: 'bold', size: 9 },
+                        color: '#000000',
+                        formatter: (val) => (val > 0 ? val : ''),
+                    },
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { stepSize: 1, font: { size: 10, weight: 'bold' } },
+                        grid: { color: '#e2e8f0' },
+                    },
+                    x: {
+                        ticks: { font: { size: 9, weight: 'bold' }, maxRotation: 45, minRotation: 20 },
+                        grid: { display: false },
+                    },
+                },
+            },
+        });
+    }
+}
+
+function initReportsWorkspace() {
+    window.initReportPreviewZoom(false);
+    checkAutoPrintReport();
+    initIndividualSidebar();
+    window.restoreCustomColumnsState();
+    matrixChartAttempts = 0;
+    initMatricesCharts();
+}
+
+if (!window.__reportsWorkspaceBound) {
+    window.__reportsWorkspaceBound = true;
+    window.addEventListener('beforeprint', prepareChartsForPrint);
+    window.addEventListener('afterprint', cleanupPrintCharts);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && typeof window.closeEmpDrawer === 'function') {
+            window.closeEmpDrawer();
+        }
+    });
+    document.addEventListener('uas:page-load', initReportsWorkspace);
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initReportsWorkspace, { once: true });
+} else {
+    initReportsWorkspace();
+}

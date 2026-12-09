@@ -7,15 +7,15 @@ use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
+use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
 use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
-use App\Services\ArchiveComplianceService;
 use App\Services\AuditLogService;
+use App\Services\BrowseLimitService;
 use App\Services\DocumentStorageService;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
-use App\Services\XlsxSpreadsheetService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -31,35 +31,35 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
 
-        $isListMode = $request->anyFilled(['search', 'type_id', 'unit_id', 'year', 'has_file', 'linked_to', 'confidential'])
-            || $request->input('view') === 'list';
+        $isListMode = true;
 
-        $baseVisibleQuery = Document::visibleTo($user);
-        if (! $isGlobalPrivileged) {
-            $baseVisibleQuery->where(function ($q) use ($user) {
-                $q->where('documents.is_confidential', false);
-                if ($user?->employee_id) {
-                    $q->orWhere('documents.employee_id', $user->employee_id);
-                }
-            });
-        }
+        $baseVisibleQuery = Document::visibleTo($user)->respectingConfidentiality($user);
 
         $filteredBaseQuery = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged);
 
-        $documents = $isListMode
-            ? (clone $filteredBaseQuery)
-                ->with([
-                    'employee:employee_id,full_name_ar,employee_number',
-                    'documentType:document_type_id,type_name_ar',
-                    'currentVersion',
-                    'qualification.level',
-                    'decision.type',
-                ])
-                ->withCount('versions')
-                ->orderByDesc('documents.created_at')
-                ->paginate(25)
-                ->withQueryString()
-            : new LengthAwarePaginator([], 0, 25);
+        $documentsActualTotal = 0;
+        $documentsCapReached = false;
+        if ($isListMode) {
+            $pagedDocs = BrowseLimitService::paginate(
+                (clone $filteredBaseQuery)
+                    ->with([
+                        'employee:employee_id,full_name_ar,employee_number',
+                        'documentType:document_type_id,type_name_ar',
+                        'currentVersion',
+                        'qualification.level',
+                        'decision.type',
+                    ])
+                    ->withCount('versions')
+                    ->orderByDesc('documents.created_at'),
+                $request,
+                25
+            );
+            $documents = $pagedDocs['paginator'];
+            $documentsActualTotal = $pagedDocs['actualTotal'];
+            $documentsCapReached = $pagedDocs['capReached'];
+        } else {
+            $documents = new LengthAwarePaginator([], 0, 25);
+        }
 
         $documentTypes = ReferenceCacheService::documentTypes();
 
@@ -96,10 +96,15 @@ class ArchiveController extends Controller
             ->groupBy('eou.organizational_unit_id')
             ->pluck('total', 'eou.organizational_unit_id');
 
-        $staffCountsByUnit = DB::table('employee_organizational_units')
-            ->whereNull('end_date')
-            ->select('organizational_unit_id', DB::raw('COUNT(DISTINCT employee_id) as total'))
-            ->groupBy('organizational_unit_id')
+        $visibleApprovedEmployeeIds = Employee::visibleTo($user)
+            ->approvedOnly()
+            ->select('employees.employee_id');
+        $staffCountsByUnit = DB::table('employee_organizational_units as eou')
+            ->joinSub(clone $visibleApprovedEmployeeIds, 'visible_employees', 'eou.employee_id', '=', 'visible_employees.employee_id')
+            ->where('eou.is_primary_unit', true)
+            ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id'))
+            ->select('eou.organizational_unit_id', DB::raw('COUNT(DISTINCT eou.employee_id) as total'))
+            ->groupBy('eou.organizational_unit_id')
             ->pluck('total', 'organizational_unit_id');
 
         $totalDocsCount = (int) $docCountsByType->sum();
@@ -108,7 +113,7 @@ class ArchiveController extends Controller
             (clone $baseVisibleQuery)->select('documents.document_id')
         )->count();
 
-        $filteredDocsCount = $isListMode ? $documents->total() : $totalDocsCount;
+        $filteredDocsCount = $isListMode ? $documentsActualTotal : $totalDocsCount;
         $versionStats = DocumentVersion::whereIn(
             'document_id',
             (clone $filteredBaseQuery)->select('documents.document_id')
@@ -152,6 +157,8 @@ class ArchiveController extends Controller
         return view('archive.index', compact(
             'isListMode',
             'documents',
+            'documentsActualTotal',
+            'documentsCapReached',
             'documentTypes',
             'faculties',
             'archiveUnitsByParent',
@@ -171,6 +178,65 @@ class ArchiveController extends Controller
         ));
     }
 
+    public function summary(Request $request)
+    {
+        $user = AppUser::current($request);
+        $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
+        $filteredQuery = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged);
+
+        $documentsCount = (clone $filteredQuery)->count('documents.document_id');
+        $versionStats = DocumentVersion::whereIn(
+            'document_id',
+            (clone $filteredQuery)->select('documents.document_id')
+        )
+            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true AND file_size_bytes > 0 THEN 1 ELSE 0 END), 0) as digital_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true THEN file_size_bytes ELSE 0 END), 0) as total_bytes')
+            ->first();
+
+        $digitalCount = (int) ($versionStats->digital_count ?? 0);
+        $totalBytes = (int) ($versionStats->total_bytes ?? 0);
+        $topTypes = (clone $filteredQuery)
+            ->leftJoin('document_types as dt', 'documents.document_type_id', '=', 'dt.document_type_id')
+            ->select(
+                DB::raw("COALESCE(dt.type_name_ar, 'غير مصنف') as label"),
+                DB::raw('COUNT(*) as total')
+            )
+            ->groupBy('dt.type_name_ar')
+            ->orderByDesc('total')
+            ->limit(5)
+            ->get();
+        $topUnits = (clone $filteredQuery)
+            ->join('employee_organizational_units as eou', function ($j) {
+                $j->on('documents.employee_id', '=', 'eou.employee_id')
+                    ->whereNull('eou.end_date');
+            })
+            ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
+            ->select(
+                'ou.unit_name_ar as label',
+                DB::raw('COUNT(DISTINCT documents.document_id) as total')
+            )
+            ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar')
+            ->orderByDesc('total')
+            ->limit(5)
+            ->get();
+
+        $sizeLabel = $totalBytes >= 1073741824
+            ? number_format($totalBytes / 1073741824, 2).' GB'
+            : ($totalBytes >= 1048576
+                ? number_format($totalBytes / 1048576, 1).' MB'
+                : number_format($totalBytes / 1024, 0).' KB');
+
+        return response()->json([
+            'documentsCount' => $documentsCount,
+            'digitalCount' => $digitalCount,
+            'paperCount' => max(0, $documentsCount - $digitalCount),
+            'digitalPercentage' => $documentsCount > 0 ? (int) round(($digitalCount / $documentsCount) * 100) : 0,
+            'sizeLabel' => $sizeLabel,
+            'types' => $topTypes->map(fn ($item) => ['label' => $item->label, 'total' => (int) $item->total])->values(),
+            'units' => $topUnits->map(fn ($item) => ['label' => $item->label, 'total' => (int) $item->total])->values(),
+        ]);
+    }
+
     public function unitEmployees(Request $request, string $unitId)
     {
         $user = AppUser::current($request);
@@ -179,31 +245,31 @@ class ArchiveController extends Controller
         $unitIds = OrganizationalUnit::selfAndDescendantIds($unitId);
 
         $q = trim((string) $request->input('q', ''));
-        $employees = Employee::visibleTo($user)
+        $empQuery = Employee::visibleTo($user)
             ->approvedOnly()
             ->where('is_active_record', true)
             ->whereHas('unitAssignments', function ($uq) use ($unitIds) {
                 $uq->whereIn('organizational_unit_id', $unitIds)->whereNull('end_date');
             })
             ->when($q !== '', fn ($query) => $query->search($q, false))
-            ->withCount(['documents' => function ($dq) use ($user, $isGlobalPrivileged) {
-                $dq->visibleTo($user);
-                if (! $isGlobalPrivileged) {
-                    $dq->where(function ($sub) use ($user) {
-                        $sub->where('is_confidential', false);
-                        if ($user?->employee_id) {
-                            $sub->orWhere('employee_id', $user->employee_id);
-                        }
-                    });
-                }
+            ->withCount(['documents' => function ($dq) use ($user) {
+                $dq->visibleTo($user)->respectingConfidentiality($user);
             }])
-            ->orderBy('full_name_ar')
-            ->paginate(25);
+            ->orderBy('full_name_ar');
+
+        $paged = BrowseLimitService::paginate($empQuery, $request, 25);
+        $employees = $paged['paginator'];
 
         return response()->json([
             'current_page' => $employees->currentPage(),
             'last_page' => $employees->lastPage(),
-            'total' => $employees->total(),
+            'total' => $paged['actualTotal'],
+            'has_more' => $paged['hasMore'],
+            'browse_cap' => $paged['cap'],
+            'browse_cap_reached' => $paged['capReached'],
+            'browse_cap_message' => $paged['capReached']
+                ? BrowseLimitService::capNoticeMessage($paged['actualTotal'], $paged['cap'])
+                : null,
             'data' => $employees->getCollection()->map(fn (Employee $emp) => [
                 'employee_id' => $emp->employee_id,
                 'full_name_ar' => $emp->full_name_ar,
@@ -222,19 +288,11 @@ class ArchiveController extends Controller
         $employee = Employee::visibleTo($user)->findOrFail($employeeId);
 
         $docsQuery = Document::visibleTo($user)
+            ->respectingConfidentiality($user)
             ->where('employee_id', $employee->employee_id)
             ->with(['documentType:document_type_id,type_name_ar', 'currentVersion'])
             ->withCount('versions')
             ->orderByDesc('created_at');
-
-        if (! $isGlobalPrivileged) {
-            $docsQuery->where(function ($q) use ($user) {
-                $q->where('is_confidential', false);
-                if ($user?->employee_id) {
-                    $q->orWhere('employee_id', $user->employee_id);
-                }
-            });
-        }
 
         $docs = $docsQuery->get()->map(function (Document $doc) use ($employee) {
             $v = $doc->currentVersion;
@@ -281,85 +339,6 @@ class ArchiveController extends Controller
             ],
             'documents' => $docs,
         ]);
-    }
-
-    public function export(Request $request, XlsxSpreadsheetService $xlsxService)
-    {
-        $user = AppUser::current($request);
-        $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
-        $format = strtolower((string) $request->input('format', 'xlsx'));
-        $query = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged)
-            ->with([
-                'employee:employee_id,full_name_ar,employee_number',
-                'employee.currentUnitAssignment.organizationalUnit:organizational_unit_id,unit_name_ar',
-                'documentType:document_type_id,type_name_ar',
-                'currentVersion',
-            ])
-            ->withCount('versions')
-            ->orderByDesc('documents.created_at');
-
-        $headers = [
-            'عنوان الوثيقة',
-            'التصنيف',
-            'الكادر المعني',
-            'الرقم الوظيفي',
-            'الجهة / الوحدة',
-            'رقم القيد الآلي',
-            'تاريخ الوثيقة',
-            'الحالة الرقمية',
-            'عدد الإصدارات',
-            'الحجم (KB)',
-        ];
-
-        $mapRow = static function (Document $doc): array {
-            $ver = $doc->currentVersion;
-            $hasFile = $ver && $ver->file_size_bytes > 0;
-
-            return [
-                $doc->document_title,
-                $doc->documentType?->type_name_ar ?? 'عام',
-                $doc->employee?->full_name_ar ?? 'سجل عام',
-                $doc->employee?->employee_number ?? '—',
-                $doc->employee?->currentUnitAssignment?->organizationalUnit?->unit_name_ar ?? '—',
-                $doc->auto_link_number ?? '—',
-                $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—'),
-                $hasFile ? 'مؤرشف إلكترونياً' : 'قيد ورقي',
-                (int) ($doc->versions_count ?? 0),
-                $hasFile ? (int) round($ver->file_size_bytes / 1024) : 0,
-            ];
-        };
-
-        if ($format === 'csv') {
-            $filename = 'archive_documents_'.date('Ymd_His').'.csv';
-            $safeHeaders = array_map(
-                static fn (string $value): string => (string) XlsxSpreadsheetService::sanitizeSpreadsheetCell($value),
-                $headers
-            );
-
-            return response()->streamDownload(function () use ($query, $safeHeaders, $mapRow): void {
-                $out = fopen('php://output', 'w');
-                fwrite($out, "\xEF\xBB\xBF");
-                fputcsv($out, $safeHeaders);
-                $query->chunk(1000, function ($chunk) use ($out, $mapRow): void {
-                    foreach ($chunk as $doc) {
-                        $safeRow = array_map(
-                            static fn (mixed $value): string => $value === null ? '' : (string) XlsxSpreadsheetService::sanitizeSpreadsheetCell($value),
-                            $mapRow($doc)
-                        );
-                        fputcsv($out, $safeRow);
-                    }
-                });
-                fclose($out);
-            }, $filename, [
-                'Content-Type' => 'text/csv; charset=UTF-8',
-                'X-Content-Type-Options' => 'nosniff',
-            ]);
-        }
-
-        $rows = $query->limit(5000)->get()->map($mapRow)->all();
-        $filename = 'archive_documents_'.date('Ymd_His').'.xlsx';
-
-        return $xlsxService->downloadXlsx($filename, $headers, $rows, 'Archive Documents');
     }
 
     private function buildFilteredArchiveQuery(Request $request, ?AppUser $user, bool $isGlobalPrivileged)
@@ -412,12 +391,7 @@ class ArchiveController extends Controller
         }
 
         if (! $isGlobalPrivileged) {
-            $query->where(function ($q) use ($user) {
-                $q->where('documents.is_confidential', false);
-                if ($user?->employee_id) {
-                    $q->orWhere('documents.employee_id', $user->employee_id);
-                }
-            });
+            $query->respectingConfidentiality($user);
         } elseif ($request->filled('confidential')) {
             $query->where('documents.is_confidential', $request->input('confidential') == '1');
         }
@@ -444,6 +418,7 @@ class ArchiveController extends Controller
         }
 
         $empId = (string) $request->input('employee_id', '');
+        $hasValidEmpUuid = Str::isUuid($empId);
         $validated = $request->validate([
             'employee_id' => 'required|uuid|exists:employees,employee_id',
             'document_type_id' => 'required|uuid|exists:document_types,document_type_id',
@@ -454,15 +429,17 @@ class ArchiveController extends Controller
             'qualification_id' => [
                 'nullable',
                 'uuid',
-                Rule::exists('employee_qualifications', 'qualification_id')
-                    ->where(fn ($q) => $q->where('employee_id', $empId)),
+                $hasValidEmpUuid
+                    ? Rule::exists('employee_qualifications', 'qualification_id')
+                        ->where(fn ($q) => $q->where('employee_id', $empId))
+                    : 'exists:employee_qualifications,qualification_id',
             ],
             'decision_id' => [
                 'nullable',
                 'uuid',
                 'exists:employee_decisions,decision_id',
-                function ($attribute, $value, $fail) use ($empId) {
-                    if ($value && ! DocumentStorageService::decisionBelongsToEmployee((string) $value, $empId)) {
+                function ($attribute, $value, $fail) use ($empId, $hasValidEmpUuid) {
+                    if ($value && $hasValidEmpUuid && ! DocumentStorageService::decisionBelongsToEmployee((string) $value, $empId)) {
                         $fail('القرار الإداري المحدد لا يخص الكادر المعني بالوثيقة.');
                     }
                 },
@@ -481,6 +458,12 @@ class ArchiveController extends Controller
         if ($user && ! $user->canAccessEmployee($employee)) {
             abort(403, 'غير مصرح لك بأرشفة وثيقة لموظف خارج نطاق وحدتك الإدارية.');
         }
+
+        if ($request->boolean('is_confidential') && (! $user || ! $user->isSuperAdmin())) {
+            abort(403, 'تصنيف الوثيقة كسرية محصور بمدير النظام فقط.');
+        }
+
+        $validated['is_confidential'] = ($user && $user->isSuperAdmin()) && $request->boolean('is_confidential');
 
         DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), $validated);
 
@@ -516,12 +499,12 @@ class ArchiveController extends Controller
                 ->where('employee_id', $document->employee_id)
                 ->exists();
             if (! $ownsQual) {
-                return back()->withErrors(['qualification_id' => 'المؤهل المحدد لا يخص صاحب الوثيقة.']);
+                return back()->withErrors(['qualification_id' => 'المؤهل المحدد لا يخص صاحب الوثيقة.'])->withInput();
             }
         }
         if (! empty($validated['decision_id']) && $document->employee_id) {
             if (! DocumentStorageService::decisionBelongsToEmployee((string) $validated['decision_id'], (string) $document->employee_id)) {
-                return back()->withErrors(['decision_id' => 'القرار الإداري المحدد لا يخص صاحب الوثيقة.']);
+                return back()->withErrors(['decision_id' => 'القرار الإداري المحدد لا يخص صاحب الوثيقة.'])->withInput();
             }
         }
 
@@ -535,6 +518,10 @@ class ArchiveController extends Controller
             'is_confidential' => (bool) $document->is_confidential,
         ];
 
+        if ($user && ! $user->isSuperAdmin() && $request->has('is_confidential') && $request->boolean('is_confidential') !== (bool) $document->is_confidential) {
+            abort(403, 'تعديل تصنيف سرية الوثيقة محصور بمدير النظام فقط.');
+        }
+
         $document->update([
             'document_type_id' => $validated['document_type_id'],
             'document_title' => trim($validated['document_title']),
@@ -542,7 +529,9 @@ class ArchiveController extends Controller
             'document_date' => $validated['document_date'] ?? null,
             'qualification_id' => $validated['qualification_id'] ?? null,
             'decision_id' => $validated['decision_id'] ?? null,
-            'is_confidential' => $request->boolean('is_confidential'),
+            'is_confidential' => ($user && $user->isSuperAdmin())
+                ? $request->boolean('is_confidential')
+                : (bool) $document->is_confidential,
         ]);
 
         AuditLogService::log('DOCUMENT_METADATA_UPDATE', 'documents', $document->document_id, $old, [
@@ -576,7 +565,7 @@ class ArchiveController extends Controller
         if ($uploadedFile instanceof UploadedFile && ! $uploadedFile->isValid()) {
             return back()->withErrors([
                 'document_file' => $this->translateUploadError($uploadedFile->getError()),
-            ]);
+            ])->withInput();
         }
 
         $request->validate([
@@ -593,88 +582,6 @@ class ArchiveController extends Controller
         StaffConstants::clearStatsCache();
 
         return back()->with('success', "تم رفع النسخة الجديدة (الإصدار v{$version->version_number}) للوثيقة بنجاح وتحديث البصمة الرقمية.");
-    }
-
-    /**
-     * مصفوفة اكتمال الأرشيف الرقمي والوثائق الناقصة لكل كادر ووحدة تنظيمية (Stage 3).
-     */
-    public function compliance(Request $request, ArchiveComplianceService $complianceService, XlsxSpreadsheetService $xlsxService)
-    {
-        $user = AppUser::current($request);
-        $filters = $request->only(['search', 'unit_id', 'staff_type', 'status', 'page']);
-        $exportType = $request->query('export');
-
-        $analysis = $complianceService->analyze(
-            $user,
-            $filters,
-            perPage: 25,
-            paginate: ! $exportType
-        );
-
-        if ($exportType === 'csv' || $exportType === 'xlsx') {
-            $headers = [
-                'الرقم الوظيفي',
-                'اسم الكادر',
-                'التصنيف الوظيفي',
-                'الوحدة التنظيمية',
-                'القسم / الشعبة',
-                'الهوية / الجواز',
-                'الصورة الشخصية',
-                'شهادة المؤهل',
-                'قرار التعيين / الإداري',
-                'نسبة الاكتمال (%)',
-                'الحالة',
-                'النواقص',
-            ];
-
-            $stateLabel = fn (string $st): string => match ($st) {
-                'scanned' => 'مكتمل (إلكتروني)',
-                'paper_only' => 'قيد ورقي',
-                default => 'مفقود',
-            };
-
-            $exportRows = array_map(function (array $row) use ($stateLabel): array {
-                $statusText = match ($row['status']) {
-                    'complete' => 'مكتمل',
-                    'empty' => 'فارغ',
-                    default => 'غير مكتمل',
-                };
-
-                return [
-                    $row['employee_number'] ?? '—',
-                    $row['full_name_ar'],
-                    $row['staff_type_label'],
-                    $row['unit_name'],
-                    $row['sub_unit_name'] ?? '—',
-                    $stateLabel($row['pillars']['personal_id']),
-                    $stateLabel($row['pillars']['photo']),
-                    $stateLabel($row['pillars']['qualification_doc']),
-                    $stateLabel($row['pillars']['decision_doc']),
-                    $row['completion_pct'].'%',
-                    $statusText,
-                    empty($row['missing_labels']) ? 'لا يوجد' : implode('، ', $row['missing_labels']),
-                ];
-            }, $analysis['rows']);
-
-            $filename = 'archive-compliance-'.now()->format('Y-m-d').'.'.$exportType;
-
-            return $exportType === 'xlsx'
-                ? $xlsxService->downloadXlsx($filename, $headers, $exportRows, 'Archive Compliance')
-                : $xlsxService->streamCsv($filename, $headers, $exportRows);
-        }
-
-        $accessibleIds = $user?->accessibleUnitIds();
-        $units = ReferenceCacheService::activeUnits()
-            ->filter(fn ($u) => $accessibleIds === null || in_array($u->organizational_unit_id, $accessibleIds, true))
-            ->values();
-
-        return view('archive.compliance', [
-            'summary' => $analysis['summary'],
-            'unitBreakdown' => $analysis['unit_breakdown'],
-            'rows' => $analysis['paginator'],
-            'pillars' => ArchiveComplianceService::PILLARS,
-            'units' => $units,
-        ]);
     }
 
     /**
@@ -732,7 +639,7 @@ class ArchiveController extends Controller
 
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
-            $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document');
+            $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document', $version->checksum_sha256);
             $actualMime = $this->detectMimeFromBytes($plainBytes);
             $isSafeInline = in_array($actualMime, ['application/pdf', 'image/jpeg', 'image/png'], true);
 
@@ -747,16 +654,12 @@ class ArchiveController extends Controller
                 'Content-Type' => $responseMime,
                 'Content-Length' => (string) strlen($plainBytes),
                 'Content-Disposition' => "{$dispositionType}; filename=\"{$encodedName}\"; filename*=UTF-8''{$encodedName}",
+                'Content-Security-Policy' => "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self'; frame-ancestors 'self'",
                 'X-Frame-Options' => 'SAMEORIGIN',
                 'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                'Pragma' => 'no-cache',
             ];
-
-            if ((bool) ($version->document?->is_confidential ?? false)) {
-                $headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private';
-                $headers['Pragma'] = 'no-cache';
-            } else {
-                $headers['Cache-Control'] = 'private, max-age=3600';
-            }
 
             return response($plainBytes, 200, $headers);
         }
@@ -771,7 +674,7 @@ class ArchiveController extends Controller
 
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
-            $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document');
+            $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document', $version->checksum_sha256);
             $actualMime = $this->detectMimeFromBytes($plainBytes);
             $mime = in_array($actualMime, ['application/pdf', 'image/jpeg', 'image/png'], true)
                 ? $actualMime
@@ -786,12 +689,9 @@ class ArchiveController extends Controller
                 'Content-Type' => $mime,
                 'Content-Length' => (string) strlen($plainBytes),
                 'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                'Pragma' => 'no-cache',
             ];
-
-            if ((bool) ($version->document?->is_confidential ?? false)) {
-                $headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private';
-                $headers['Pragma'] = 'no-cache';
-            }
 
             return response()->streamDownload(function () use ($plainBytes) {
                 echo $plainBytes;
@@ -816,6 +716,7 @@ class ArchiveController extends Controller
             ->firstOrFail();
 
         DB::transaction(function () use ($document, $version) {
+            Document::where('document_id', $document->document_id)->lockForUpdate()->firstOrFail();
             DocumentVersion::where('document_id', $document->document_id)->update(['is_current' => false]);
             $version->update(['is_current' => true]);
         });
@@ -833,26 +734,35 @@ class ArchiveController extends Controller
      */
     public function deleteVersion(Request $request, string $docId, string $versionId)
     {
+        $this->authorizeSystemOwner();
         $user = AppUser::current($request);
-        $document = Document::with(['employee', 'versions'])->findOrFail($docId);
+        $document = Document::with(['employee'])->findOrFail($docId);
 
         $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
 
-        if ($document->versions->count() <= 1) {
-            return back()->withErrors([
-                'version' => 'لا يمكن حذف الإصدار الوحيد للوثيقة؛ يمكنك حذف الوثيقة بالكامل بدلاً من ذلك.',
-            ]);
-        }
+        $onlyOneLeft = false;
+        $old = null;
 
-        $version = $document->versions->firstWhere('document_version_id', $versionId);
-        if (! $version) {
-            abort(404);
-        }
+        DB::transaction(function () use ($document, $versionId, &$onlyOneLeft, &$old) {
+            Document::where('document_id', $document->document_id)->lockForUpdate()->firstOrFail();
+            $versions = DocumentVersion::where('document_id', $document->document_id)
+                ->lockForUpdate()
+                ->get();
 
-        $wasCurrent = (bool) $version->is_current;
-        $old = $version->toArray();
+            $version = $versions->firstWhere('document_version_id', $versionId);
+            if (! $version) {
+                abort(404);
+            }
 
-        DB::transaction(function () use ($document, $version, $wasCurrent) {
+            if ($versions->count() <= 1) {
+                $onlyOneLeft = true;
+
+                return;
+            }
+
+            $wasCurrent = (bool) $version->is_current;
+            $old = $version->toArray();
+
             DocumentStorageService::deletePhysicalFileIfUnreferenced($version->storage_key, $version->document_version_id);
             $version->delete();
 
@@ -866,6 +776,12 @@ class ArchiveController extends Controller
             }
         });
 
+        if ($onlyOneLeft) {
+            return back()->withErrors([
+                'version' => 'لا يمكن حذف الإصدار الوحيد للوثيقة؛ يمكنك حذف الوثيقة بالكامل بدلاً من ذلك.',
+            ]);
+        }
+
         AuditLogService::log('DOCUMENT_VERSION_DELETE', 'document_versions', $versionId, $old, null);
         StaffConstants::clearStatsCache();
 
@@ -877,6 +793,7 @@ class ArchiveController extends Controller
      */
     public function destroyDocument(Request $request, string $docId)
     {
+        $this->authorizeSystemOwner();
         $user = AppUser::current($request);
         $document = Document::with(['employee', 'versions'])->findOrFail($docId);
 
@@ -885,7 +802,16 @@ class ArchiveController extends Controller
         DocumentStorageService::deleteDocument($document);
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('archive.index')
+        $returnTo = (string) $request->input('return_to', '');
+        $returnToParts = parse_url($returnTo);
+        $archivePath = parse_url(route('archive.index'), PHP_URL_PATH);
+        $isSafeArchiveReturn = is_array($returnToParts)
+            && in_array($returnToParts['scheme'] ?? '', ['http', 'https'], true)
+            && ($returnToParts['host'] ?? null) === $request->getHost()
+            && ($returnToParts['path'] ?? null) === $archivePath
+            && ! isset($returnToParts['user'], $returnToParts['pass']);
+
+        return redirect()->to($isSafeArchiveReturn ? $returnTo : route('archive.index'))
             ->with('success', 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.');
     }
 
@@ -932,8 +858,12 @@ class ArchiveController extends Controller
             abort(403, 'عذراً! ليس لديك صلاحية كافية لعرض أو تنزيل وثائق هذا الموظف (يتطلب صلاحية: archive.view).');
         }
 
-        if ($doc->employee && ! $user->canAccessEmployee($doc->employee)) {
-            abort(403, 'غير مصرح لك بالوصول إلى وثائق تخص كادراً خارج نطاق صلاحيتك.');
+        if ($doc->employee) {
+            if (! $user->canAccessEmployee($doc->employee)) {
+                abort(403, 'غير مصرح لك بالوصول إلى وثائق تخص كادراً خارج نطاق صلاحيتك.');
+            }
+        } elseif (! $user->hasGlobalUnrestrictedAccess()) {
+            abort(403, 'الوثائق العامة غير المرتبطة بكادر محصورة بالإدارة ذات النطاق العام فقط.');
         }
 
         if ($doc->is_confidential && ! $user->canAccessConfidentialDocument($doc)) {

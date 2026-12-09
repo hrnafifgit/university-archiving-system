@@ -8,6 +8,7 @@ use App\Models\ChangeRequest;
 use App\Models\Document;
 use App\Models\EmployeeDecision;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -198,7 +199,11 @@ class EnterpriseV2VerificationTest extends TestCase
             ->assertStatus(200)
             ->assertSee($empFemale->full_name_ar);
 
-        $exportResponse = $this->get(route('reports.export', ['faculty_id' => $org['facultyA']->organizational_unit_id]));
+        $exportResponse = $this->get(route('reports.export', [
+            'type' => 'roster_19',
+            'faculty_id' => $org['facultyA']->organizational_unit_id,
+            'format' => 'csv',
+        ]));
         $exportResponse->assertStatus(200);
         $csvContent = $exportResponse->streamedContent();
         $this->assertStringContainsString($empMale->full_name_ar, $csvContent);
@@ -206,11 +211,8 @@ class EnterpriseV2VerificationTest extends TestCase
         $this->assertStringContainsString('مثبت', $csvContent);
         $this->assertStringContainsString('مستمر', $csvContent);
 
-        $matrixCsvResponse = $this->get(route('reports.matrix.export', ['matrix' => 'eh2']));
-        $matrixCsvResponse->assertStatus(200);
-        $this->assertStringContainsString('الإجمالي العام', $matrixCsvResponse->streamedContent());
-
-        $this->get(route('employees.export'))->assertStatus(200);
+        $this->assertFalse(Route::has('reports.matrix.export'));
+        $this->assertFalse(Route::has('employees.export'));
     }
 
     public function test_auth_login_registration_users_and_audit_logs_work_end_to_end(): void

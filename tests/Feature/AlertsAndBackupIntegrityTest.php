@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ContractorContract;
 use App\Models\DecisionType;
 use App\Models\Document;
 use App\Models\DocumentType;
@@ -29,14 +30,26 @@ class AlertsAndBackupIntegrityTest extends TestCase
         $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'م. سامي ساعات أ '.$suffix,
         ], 'hourly');
-        $empA->hourlyContractor()->update([
+        ContractorContract::create([
+            'employee_id' => $empA->employee_id,
+            'contract_number' => 'CON-AL-A-'.$suffix,
+            'wage_system' => 'ساعة',
+            'approved_wage' => 2000,
+            'weekly_hours' => 8,
+            'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(5)->toDateString(),
         ]);
 
         $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
             'full_name_ar' => 'م. عادل ساعات ب '.$suffix,
         ], 'hourly');
-        $empB->hourlyContractor()->update([
+        ContractorContract::create([
+            'employee_id' => $empB->employee_id,
+            'contract_number' => 'CON-AL-B-'.$suffix,
+            'wage_system' => 'ساعة',
+            'approved_wage' => 2000,
+            'weekly_hours' => 8,
+            'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(3)->toDateString(),
         ]);
 
@@ -46,7 +59,6 @@ class AlertsAndBackupIntegrityTest extends TestCase
             ['type_name_ar' => 'تفرغ علمي', 'requires_end_date' => true, 'is_active' => true]
         );
         $expiringDecision = EmployeeDecision::create([
-            'employee_id' => $empA->employee_id,
             'decision_type_id' => $decType->decision_type_id,
             'decision_number' => 'DEC-EXP-'.$suffix,
             'issue_date' => now()->subMonths(6)->toDateString(),
@@ -56,6 +68,7 @@ class AlertsAndBackupIntegrityTest extends TestCase
             'notes' => 'قرار اختبار انتهاء المدة',
             'created_at' => now(),
         ]);
+        $expiringDecision->employees()->sync([$empA->employee_id => ['is_primary' => true]]);
 
         // 1. اختبار أوامر الكونسول والمهام المجدولة (متزامن + طابور)
         $this->assertEquals(0, Artisan::call('uas:alerts-scan'));
@@ -68,8 +81,15 @@ class AlertsAndBackupIntegrityTest extends TestCase
         try {
             $resp = $this->get(route('dashboard'));
             $resp->assertStatus(200)
-                ->assertSee('header-alerts-popover')
+                ->assertSee('header-alerts-toggle')
+                ->assertSee(route('alerts.index'), false)
                 ->assertSee(route('alerts.summary'), false)
+                ->assertDontSee($empB->full_name_ar);
+
+            $alertsPageResp = $this->get(route('alerts.index'));
+            $alertsPageResp->assertStatus(200)
+                ->assertSee('مركز الإشعارات والتنبيهات التشغيلية')
+                ->assertSee($empA->full_name_ar)
                 ->assertDontSee($empB->full_name_ar);
 
             $summaryResp = $this->getJson(route('alerts.summary'))

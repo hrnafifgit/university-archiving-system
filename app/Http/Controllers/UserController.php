@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ApiToken;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
@@ -12,53 +11,97 @@ use App\Models\Employee;
 use App\Models\OrganizationalUnit;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
+use App\Services\BrowseLimitService;
+use App\Services\UserAccessPolicyService;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 class UserController extends Controller
 {
+    public function __construct(private readonly UserAccessPolicyService $policy) {}
+
+    public function callAction(string $method, array $parameters): mixed
+    {
+        $this->authorizeSystemOwner();
+
+        return $this->{$method}(...array_values($parameters));
+    }
+
     public function index(Request $request)
     {
-        $query = AppUser::with(['roles.permissions', 'directPermissions', 'scopeUnit.parent', 'employee']);
-
-        if ($request->filled('search')) {
-            $s = trim($request->search);
-            $op = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $query->where(function ($q) use ($s, $op) {
-                $q->where('username', $op, ArabicSearchService::likePattern($s))
-                    ->orWhereHas('employee', fn ($eq) => $eq->search($s, false));
-            });
-        }
-
-        if ($request->filled('role_code')) {
-            $roleCode = $request->role_code;
-            $query->whereHas('roles', fn ($q) => $q->where('role_code', $roleCode));
-        }
-
-        if ($request->filled('scope_level')) {
-            $query->where('scope_level', $request->scope_level);
-        }
-
-        if ($request->filled('status') && in_array($request->status, ['active', 'inactive'], true)) {
-            $query->where('is_active', $request->status === 'active');
-        }
-
-        $users = $query->latest('created_at')->paginate(20)->withQueryString();
-
-        $roles = AppRole::with('permissions')
-            ->withCount('users')
-            ->orderBy('role_name')
-            ->get();
-        $permissions = AppPermission::orderBy('sort_order')->orderBy('screen_name')->orderBy('operation_name')->get();
-
         $activeTab = $request->get('tab') === 'matrix' ? 'matrix' : 'users';
         $matrixMode = $request->get('mode') === 'users' ? 'users' : 'roles';
+        $actingUser = AppUser::current($request);
+        if ($activeTab === 'matrix' && (! $actingUser || ! $actingUser->isSuperAdmin())) {
+            abort(403, 'عرض مصفوفة الصلاحيات محصور بمدير النظام فقط.');
+        }
+
+        $users = null;
+        $usersActualTotal = 0;
+        $usersCapReached = false;
+        if ($activeTab === 'users') {
+            $query = AppUser::with(['roles', 'directPermissions', 'scopeUnit', 'employee']);
+
+            if ($actingUser && ! $actingUser->isSuperAdmin()) {
+                $reservedCodes = array_merge(['SUPER_ADMIN'], AppUser::UNIVERSITY_ADMIN_ROLES);
+                $hiddenScopes = $actingUser->isUniversityScoped() ? ['system'] : ['system', 'university'];
+                $query->whereNotIn('scope_level', $hiddenScopes)
+                    ->whereDoesntHave('roles', fn ($rq) => $rq->whereIn('role_code', $reservedCodes));
+
+                $allowedUnits = $actingUser->accessibleUnitIds();
+                if ($allowedUnits !== null) {
+                    $query->where(function ($uq) use ($allowedUnits) {
+                        $uq->whereIn('scope_unit_id', $allowedUnits)
+                            ->orWhereHas('employee.unitAssignments', fn ($ea) => $ea->whereIn('organizational_unit_id', $allowedUnits));
+                    });
+                }
+            }
+
+            if ($request->filled('search')) {
+                $s = trim($request->search);
+                $op = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+                $query->where(function ($q) use ($s, $op) {
+                    $q->where('username', $op, ArabicSearchService::likePattern($s))
+                        ->orWhereHas('employee', fn ($eq) => $eq->search($s, false));
+                });
+            }
+
+            if ($request->filled('role_code')) {
+                $roleCode = $request->role_code;
+                $query->whereHas('roles', fn ($q) => $q->where('role_code', $roleCode));
+            }
+
+            if ($request->filled('scope_level')) {
+                $query->where('scope_level', $request->scope_level);
+            }
+
+            if ($request->filled('status') && in_array($request->status, ['active', 'inactive'], true)) {
+                $query->where('is_active', $request->status === 'active');
+            }
+
+            $pagedUsers = BrowseLimitService::paginate($query->latest('created_at'), $request, 20);
+            $users = $pagedUsers['paginator'];
+            $usersActualTotal = $pagedUsers['actualTotal'];
+            $usersCapReached = $pagedUsers['capReached'];
+        }
+
+        $rolesQuery = AppRole::orderBy('role_name');
+        if ($activeTab === 'matrix') {
+            $rolesQuery->with('permissions')->withCount('users');
+        }
+        $roles = $rolesQuery->get();
+        $permissions = $activeTab === 'matrix'
+            ? AppPermission::orderBy('sort_order')->orderBy('screen_name')->orderBy('operation_name')->get()
+            : collect();
+
         $selectedRoleId = $request->get('role_id');
         if (! $selectedRoleId || ! $roles->contains('role_id', $selectedRoleId)) {
             $selectedRoleId = $roles->first()?->role_id;
@@ -71,28 +114,65 @@ class UserController extends Controller
             'scopeUnit:organizational_unit_id,unit_name_ar',
         ];
         $activeMatrixUser = null;
-        $requestedUserId = (string) $request->get('user_id', '');
-        if ($requestedUserId !== '' && Str::isUuid($requestedUserId)) {
-            $activeMatrixUser = AppUser::with($matrixUserWith)->find($requestedUserId);
-        }
-        if (! $activeMatrixUser) {
-            $activeMatrixUser = AppUser::with($matrixUserWith)->orderBy('username')->first();
+        if ($activeTab === 'matrix') {
+            $requestedUserId = (string) $request->get('user_id', '');
+            if ($requestedUserId !== '' && Str::isUuid($requestedUserId)) {
+                $activeMatrixUser = AppUser::with($matrixUserWith)->find($requestedUserId);
+            }
+            if (! $activeMatrixUser) {
+                $activeMatrixUser = AppUser::with($matrixUserWith)->orderBy('username')->first();
+            }
         }
         $selectedUserId = $activeMatrixUser?->user_id;
 
-        $units = OrganizationalUnit::whereHas('unitType', fn ($q) => $q->where('type_code', '!=', 'university'))
-            ->orderBy('unit_name_ar')
-            ->get();
+        $existingUnitIds = collect();
+        if ($users) {
+            $existingUnitIds = $users->pluck('scope_unit_id')->filter();
+        } elseif ($activeMatrixUser?->scope_unit_id) {
+            $existingUnitIds = collect([$activeMatrixUser->scope_unit_id]);
+        }
 
-        $stats = [
-            'total_users' => AppUser::count(),
-            'active_users' => AppUser::where('is_active', true)->count(),
-            'system_admins' => AppUser::where('scope_level', 'system')->count(),
-            'total_roles' => AppRole::count(),
-        ];
+        $units = $activeTab === 'users' || $activeTab === 'matrix'
+            ? OrganizationalUnit::query()
+                ->where(function ($q) use ($existingUnitIds) {
+                    $q->whereHas('unitType', fn ($ut) => $ut->where('is_scope_enabled', true));
+                    if ($existingUnitIds->isNotEmpty()) {
+                        $q->orWhereIn('organizational_unit_id', $existingUnitIds->unique()->all());
+                    }
+                })
+                ->when(
+                    $actingUser && ! $actingUser->isSuperAdmin() && $actingUser->accessibleUnitIds() !== null,
+                    fn ($q) => $q->whereIn('organizational_unit_id', $actingUser->accessibleUnitIds())
+                )
+                ->with(['unitType:unit_type_id,type_code,type_name_ar,is_scope_enabled,scope_level', 'activeManager:user_id,username,scope_unit_id'])
+                ->orderByRaw('CASE WHEN parent_unit_id IS NULL THEN 0 ELSE 1 END ASC')
+                ->orderBy('unit_name_ar')
+                ->get()
+            : collect();
+
+        $rootUnitId = OrganizationalUnit::rootUnitId();
+        $assignableScopeLevels = StaffConstants::assignableScopeLevels(false);
+        $allScopeLevels = $assignableScopeLevels;
+
+        $stats = ['total_users' => 0, 'active_users' => 0, 'system_admins' => 0, 'total_roles' => 0];
+        if ($activeTab === 'users') {
+            $userCounts = DB::table('app_users')
+                ->selectRaw('COUNT(*) AS total_users')
+                ->selectRaw('SUM(CASE WHEN is_active THEN 1 ELSE 0 END) AS active_users')
+                ->first();
+
+            $stats = [
+                'total_users' => (int) $userCounts->total_users,
+                'active_users' => (int) $userCounts->active_users,
+                'system_admins' => AppUser::whereHas('roles', fn ($rq) => $rq->where('role_code', 'SUPER_ADMIN'))->count(),
+                'total_roles' => AppRole::count(),
+            ];
+        }
 
         return view('users.index', compact(
             'users',
+            'usersActualTotal',
+            'usersCapReached',
             'roles',
             'permissions',
             'activeMatrixUser',
@@ -101,6 +181,9 @@ class UserController extends Controller
             'selectedRoleId',
             'selectedUserId',
             'units',
+            'rootUnitId',
+            'assignableScopeLevels',
+            'allScopeLevels',
             'stats'
         ));
     }
@@ -117,8 +200,10 @@ class UserController extends Controller
 
         $employees = Employee::query()
             ->with([
-                'currentUnitAssignment.organizationalUnit:organizational_unit_id,unit_name_ar',
-                'latestUnitAssignment.organizationalUnit:organizational_unit_id,unit_name_ar',
+                'currentUnitAssignment.organizationalUnit.parent.unitType',
+                'currentUnitAssignment.organizationalUnit.unitType',
+                'latestUnitAssignment.organizationalUnit.parent.unitType',
+                'latestUnitAssignment.organizationalUnit.unitType',
             ])
             ->approvedOnly()
             ->where('is_active_record', true)
@@ -136,68 +221,49 @@ class UserController extends Controller
             ->limit(20)
             ->get(['employee_id', 'full_name_ar', 'employee_number']);
 
-        return response()->json($employees->map(fn (Employee $emp) => [
-            'employee_id' => $emp->employee_id,
-            'full_name_ar' => $emp->full_name_ar,
-            'employee_number' => $emp->employee_number,
-            'unit_name' => $emp->current_unit?->unit_name_ar,
-        ])->values());
-    }
-
-    public function matrixSearch(Request $request)
-    {
-        $q = trim((string) $request->get('q', ''));
-        $op = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
-        $pattern = ArabicSearchService::likePattern($q);
-
-        $users = AppUser::with([
-            'roles:role_id,role_name',
-            'employee:employee_id,full_name_ar,employee_number',
-            'scopeUnit:organizational_unit_id,unit_name_ar',
-        ])
-            ->when($q !== '', function ($query) use ($q, $op, $pattern) {
-                $query->where(function ($sub) use ($q, $op, $pattern) {
-                    $sub->where('username', $op, $pattern)
-                        ->orWhereHas('employee', fn ($eq) => $eq->search($q, false))
-                        ->orWhereHas('roles', fn ($rq) => $rq->where('role_name', $op, $pattern))
-                        ->orWhereHas('scopeUnit', fn ($uq) => $uq->where('unit_name_ar', $op, $pattern));
-                });
-            })
-            ->orderBy('username')
-            ->limit(15)
-            ->get();
-
-        return response()->json($users->map(function (AppUser $u) {
-            $parts = $u->matrixDisplayParts();
+        return response()->json($employees->map(function (Employee $emp) {
+            $unit = $emp->current_unit;
+            $eligibleUnit = $this->policy->resolveNearestScopeEligibleUnit($unit);
 
             return [
-                'user_id' => $u->user_id,
-                'name' => $parts['name'],
-                'meta' => $parts['meta'],
-                'label' => $u->matrix_display_label,
-                'employee_number' => $u->employee?->employee_number,
-                'url' => route('users.index', [
-                    'tab' => 'matrix',
-                    'mode' => 'users',
-                    'user_id' => $u->user_id,
-                ]),
+                'employee_id' => $emp->employee_id,
+                'full_name_ar' => $emp->full_name_ar,
+                'employee_number' => $emp->employee_number,
+                'unit_id' => $unit?->organizational_unit_id,
+                'unit_name' => $unit?->unit_name_ar,
+                'scope_eligible_unit_id' => $eligibleUnit?->organizational_unit_id,
+                'scope_eligible_unit_name' => $eligibleUnit?->unit_name_ar,
             ];
         })->values());
     }
 
     public function store(Request $request)
     {
+        if ($request->filled('username')) {
+            $request->merge(['username' => strtolower(trim((string) $request->input('username')))]);
+        }
+
+        $preRoleIds = $request->filled('role_id')
+            ? [$request->input('role_id')]
+            : (array) $request->input('role_ids', []);
+        if ($request->input('scope_level') === 'system' && $this->policy->hasSuperAdminRoleId($preRoleIds)) {
+            $request->merge(['scope_level' => 'university']);
+        }
+
+        $allowedScopeKeys = array_keys(StaffConstants::assignableScopeLevels(false));
+
         $validated = $request->validate([
             'username' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/', 'unique:app_users,username'],
-            'password' => ['required', 'string', Password::min(8)->letters()->numbers()],
+            'password' => ['required', 'string', Password::min(8)->letters()->mixedCase()->numbers()],
             'role_id' => 'nullable|exists:app_roles,role_id',
             'role_ids' => 'required_without:role_id|array|min:1',
             'role_ids.*' => 'exists:app_roles,role_id',
-            'scope_level' => 'nullable|in:self,department,faculty,university,system',
+            'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
+            'is_unit_manager' => 'nullable|boolean',
             'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
             'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
+            'allowed_staff_types.*' => 'in:all,academic,administrative',
             'employee_id' => 'nullable|exists:employees,employee_id|unique:app_users,employee_id',
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
@@ -215,9 +281,9 @@ class UserController extends Controller
             ? [$validated['role_id']]
             : array_values($validated['role_ids'] ?? []);
 
-        $hasSuperRole = $this->hasSuperAdminRoleId($roleIds);
-        $hasReservedAdminRole = $this->hasReservedAdminRoleId($roleIds);
-        $hasSelfRole = $this->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
+        $hasSuperRole = $this->policy->hasSuperAdminRoleId($roleIds);
+        $hasReservedAdminRole = $this->policy->hasReservedAdminRoleId($roleIds);
+        $hasSelfRole = $this->policy->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
 
         if ($hasSuperRole && ! $actingUser->isSuperAdmin()) {
             abort(403, 'تعيين دور مدير النظام (SUPER_ADMIN) محصور بمدير النظام فقط.');
@@ -233,54 +299,34 @@ class UserController extends Controller
             ]);
         }
 
-        $username = trim($validated['username']);
-        if (AppUser::whereRaw('LOWER(username) = LOWER(?)', [$username])->exists()) {
+        $username = strtolower(trim($validated['username']));
+        if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
             return back()->withInput()->withErrors([
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً.',
             ]);
         }
 
-        [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->resolveRoleScopeAndDomain(
+        [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, $isUnitManager, $scopeErrors] = $this->resolveValidatedUserScope(
+            $request,
+            $validated,
             $roleIds,
-            $validated['scope_level'] ?? null,
-            $validated['data_domain'] ?? null,
-            $validated['scope_unit_id'] ?? null,
-            $request->has('allowed_staff_types') ? ($validated['allowed_staff_types'] ?? []) : null,
-            $request->boolean('role_driven')
+            $hasSuperRole,
+            null
         );
-
-        if (in_array($scopeLevel, ['faculty', 'department'], true) && empty($scopeUnitId)) {
-            return back()->withInput()->withErrors([
-                'scope_unit_id' => 'يجب تحديد الكلية أو الوحدة التنظيمية لهذا الدور.',
-            ]);
+        if ($scopeErrors !== null) {
+            return back()->withInput($request->except(['password']))->withErrors($scopeErrors);
         }
 
-        if ($hasSuperRole && $request->filled('scope_level') && $validated['scope_level'] !== 'system') {
-            return back()->withInput()->withErrors([
-                'scope_level' => 'دور مدير النظام (SUPER_ADMIN) يرتبط حصراً بنطاق إدارة النظام الشاملة (system).',
-            ]);
-        }
-
-        if ($hasSuperRole) {
-            $scopeLevel = 'system';
-            $dataDomain = 'all';
-            $scopeUnitId = null;
-            $allowedStaffTypes = ['all'];
-        }
-
-        if ($scopeLevel === 'system' && ! $hasSuperRole) {
-            return back()->withInput()->withErrors([
-                'scope_level' => 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.',
-            ]);
-        }
+        $isActive = $request->boolean('is_active', true);
 
         $selfRoleModel = $hasSelfRole && ! $hasSuperRole ? AppRole::where('role_code', 'EMPLOYEE_SELF')->first() : null;
         $directPermissionIds = $hasSuperRole
             ? ($validated['direct_permission_ids'] ?? [])
-            : $this->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], $selfRoleModel);
+            : $this->policy->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], $selfRoleModel, null, true);
+        $directPermissionIds = $this->policy->filterMasterDataPermissionsForScope($directPermissionIds, $scopeLevel, $hasSuperRole);
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageTargetScope(
+            $this->policy->assertActorCanManageTargetScope(
                 $actingUser,
                 $scopeLevel,
                 $scopeUnitId,
@@ -288,21 +334,34 @@ class UserController extends Controller
                 $dataDomain,
                 $validated['employee_id'] ?? null
             );
-            $this->assertActorCanAssignRoles($actingUser, $roleIds);
-            $this->assertActorCanGrantPermissions($actingUser, $directPermissionIds);
+            $this->policy->assertActorCanAssignRoles($actingUser, $roleIds);
+            $this->policy->assertActorCanGrantPermissions($actingUser, $directPermissionIds);
         }
 
         DB::beginTransaction();
         try {
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['app_users_username_'.$username]);
+            }
+
+            if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+                DB::rollBack();
+
+                return back()->withInput($request->except(['password']))->withErrors([
+                    'username' => 'اسم المستخدم هذا محجوز مسبقاً.',
+                ]);
+            }
+
             $user = AppUser::create([
-                'username' => trim($validated['username']),
+                'username' => $username,
                 'password_hash' => Hash::make($validated['password']),
                 'scope_level' => $scopeLevel,
                 'scope_unit_id' => $scopeUnitId,
+                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $dataDomain,
                 'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
-                'is_active' => $request->boolean('is_active', true),
+                'is_active' => $isActive,
             ]);
 
             $user->roles()->sync($roleIds);
@@ -311,6 +370,7 @@ class UserController extends Controller
             AuditLogService::log('CREATE_APP_USER', 'app_users', $user->user_id, null, [
                 'username' => $user->username,
                 'scope_level' => $user->scope_level,
+                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $user->data_domain,
                 'roles' => $roleIds,
                 'direct_permissions' => $directPermissionIds,
@@ -322,6 +382,11 @@ class UserController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to create app user', ['exception' => $e->getMessage()]);
+            if (str_contains($e->getMessage(), 'uq_active_unit_manager')) {
+                return back()->withInput($request->except(['password']))->withErrors([
+                    'scope_unit_id' => 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.',
+                ]);
+            }
 
             return back()->withInput($request->except(['password']))->with('error', 'تعذر إنشاء الحساب بسبب تعارض أو خطأ غير متوقع، يرجى مراجعة البيانات.');
         }
@@ -337,20 +402,34 @@ class UserController extends Controller
         }
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageExistingUser($actingUser, $user);
+            $this->policy->assertActorCanManageExistingUser($actingUser, $user);
         }
+
+        if ($request->filled('username')) {
+            $request->merge(['username' => strtolower(trim((string) $request->input('username')))]);
+        }
+
+        $preRoleIds = $request->filled('role_id')
+            ? [$request->input('role_id')]
+            : (array) $request->input('role_ids', []);
+        if ($request->input('scope_level') === 'system' && $this->policy->hasSuperAdminRoleId($preRoleIds)) {
+            $request->merge(['scope_level' => 'university']);
+        }
+
+        $allowedScopeKeys = $this->policy->allowedScopeKeys($user->scope_level === 'system' ? null : $user->scope_level);
 
         $validated = $request->validate([
             'username' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/', "unique:app_users,username,{$user->user_id},user_id"],
-            'password' => ['nullable', 'string', Password::min(8)->letters()->numbers()],
+            'password' => ['nullable', 'string', Password::min(8)->letters()->mixedCase()->numbers()],
             'role_id' => 'nullable|exists:app_roles,role_id',
             'role_ids' => 'required_without:role_id|array|min:1',
             'role_ids.*' => 'exists:app_roles,role_id',
-            'scope_level' => 'nullable|in:self,department,faculty,university,system',
+            'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
+            'is_unit_manager' => 'nullable|boolean',
             'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
             'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
+            'allowed_staff_types.*' => 'in:all,academic,administrative',
             'employee_id' => "nullable|exists:employees,employee_id|unique:app_users,employee_id,{$user->user_id},user_id",
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
@@ -363,10 +442,16 @@ class UserController extends Controller
             ? [$validated['role_id']]
             : array_values($validated['role_ids'] ?? []);
 
-        $hasSuperRole = $this->hasSuperAdminRoleId($roleIds);
-        $hasReservedAdminRole = $this->hasReservedAdminRoleId($roleIds);
-        $hasSelfRole = $this->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
+        $hasSuperRole = $this->policy->hasSuperAdminRoleId($roleIds);
+        $hasReservedAdminRole = $this->policy->hasReservedAdminRoleId($roleIds);
+        $hasSelfRole = $this->policy->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
         $isActive = $request->boolean('is_active', true);
+
+        if ($user->isSystemOwner() && (! $hasSuperRole || ! $isActive)) {
+            return back()->withInput()->withErrors([
+                'role_ids' => 'لا يمكن إزالة دور SUPER_ADMIN أو تعطيل حساب مسؤول النظام الحساس قبل نقل الامتياز إلى حساب آخر.',
+            ]);
+        }
 
         if ($hasSuperRole && ! $actingUser->isSuperAdmin()) {
             abort(403, 'منح دور مدير النظام (SUPER_ADMIN) محصور بمدير النظام فقط.');
@@ -376,7 +461,7 @@ class UserController extends Controller
             abort(403, 'منح الأدوار الإدارية العليا محصور بمدير النظام فقط.');
         }
 
-        $newUsername = trim($validated['username']);
+        $newUsername = strtolower(trim($validated['username']));
         $isCoreAdmin = strtolower((string) $user->getOriginal('username', $user->username)) === 'admin';
 
         if ($isCoreAdmin) {
@@ -411,42 +496,21 @@ class UserController extends Controller
             ]);
         }
 
-        [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->resolveRoleScopeAndDomain(
+        [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, $isUnitManager, $scopeErrors] = $this->resolveValidatedUserScope(
+            $request,
+            $validated,
             $roleIds,
-            $validated['scope_level'] ?? null,
-            $validated['data_domain'] ?? null,
-            $validated['scope_unit_id'] ?? null,
-            $request->has('allowed_staff_types') ? ($validated['allowed_staff_types'] ?? []) : null,
-            $request->boolean('role_driven')
+            $hasSuperRole,
+            $user
         );
-
-        if (in_array($scopeLevel, ['faculty', 'department'], true) && empty($scopeUnitId)) {
-            return back()->withInput()->withErrors([
-                'scope_unit_id' => 'يجب تحديد الكلية أو الوحدة التنظيمية لهذا الدور.',
-            ]);
+        if ($scopeErrors !== null) {
+            return back()->withInput($request->except(['password']))->withErrors($scopeErrors);
         }
 
-        if ($hasSuperRole && $request->filled('scope_level') && $validated['scope_level'] !== 'system') {
-            return back()->withInput()->withErrors([
-                'scope_level' => 'دور مدير النظام (SUPER_ADMIN) يرتبط حصراً بنطاق إدارة النظام الشاملة (system).',
-            ]);
-        }
-
-        if ($hasSuperRole) {
-            $scopeLevel = 'system';
-            $dataDomain = 'all';
-            $scopeUnitId = null;
-            $allowedStaffTypes = ['all'];
-        }
-
-        if ($scopeLevel === 'system' && ! $hasSuperRole) {
-            return back()->withInput()->withErrors([
-                'scope_level' => 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.',
-            ]);
-        }
+        $isActive = $request->boolean('is_active', true);
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageTargetScope(
+            $this->policy->assertActorCanManageTargetScope(
                 $actingUser,
                 $scopeLevel,
                 $scopeUnitId,
@@ -454,15 +518,27 @@ class UserController extends Controller
                 $dataDomain,
                 $validated['employee_id'] ?? null
             );
-            $this->assertActorCanAssignRoles($actingUser, $roleIds);
+            $this->policy->assertActorCanAssignRoles($actingUser, $roleIds);
             if ($request->has('direct_permission_ids') || $request->boolean('sync_direct_permissions')) {
-                $candidateDirectIds = $this->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], null);
-                $this->assertActorCanGrantPermissions($actingUser, $candidateDirectIds);
+                $candidateDirectIds = $this->policy->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], null, $user, true);
+                $this->policy->assertActorCanGrantPermissions($actingUser, $candidateDirectIds);
             }
         }
 
         DB::beginTransaction();
         try {
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['app_users_username_'.$newUsername]);
+            }
+
+            if (AppUser::where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = ?', [$newUsername])->exists()) {
+                DB::rollBack();
+
+                return back()->withInput($request->except(['password']))->withErrors([
+                    'username' => 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.',
+                ]);
+            }
+
             $oldRoleIds = $user->roles()->pluck('app_roles.role_id')->sort()->values()->all();
             $newRoleIdsSorted = collect($roleIds)->sort()->values()->all();
             $oldStaffTypesSorted = collect($user->effectiveStaffTypes())->sort()->values()->all();
@@ -474,6 +550,7 @@ class UserController extends Controller
                 || $oldRoleIds !== $newRoleIdsSorted
                 || (string) $user->scope_level !== (string) $scopeLevel
                 || (string) $user->scope_unit_id !== (string) $scopeUnitId
+                || (bool) $user->is_unit_manager !== (bool) $isUnitManager
                 || (string) ($user->data_domain ?? 'all') !== (string) $dataDomain
                 || $oldStaffTypesSorted !== $newStaffTypesSorted;
 
@@ -481,6 +558,7 @@ class UserController extends Controller
                 'username' => $newUsername,
                 'scope_level' => $scopeLevel,
                 'scope_unit_id' => $scopeUnitId,
+                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $dataDomain,
                 'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
@@ -492,10 +570,14 @@ class UserController extends Controller
             }
 
             if ($securityChanged) {
+                $nowMs = (int) round(microtime(true) * 1000);
+                Cache::put("user_session_invalid_before:{$user->user_id}", $nowMs, now()->addDays(30));
+
                 $newSessionToken = bin2hex(random_bytes(32));
                 $data['active_session_id'] = hash('sha256', $newSessionToken);
                 if ((string) $user->user_id === (string) Session::get('logged_user_id') && $isActive) {
                     Session::put('logged_session_token', $newSessionToken);
+                    Session::put('logged_session_issued_at', $nowMs + 1);
                 }
             }
 
@@ -507,13 +589,14 @@ class UserController extends Controller
             if ($request->has('direct_permission_ids') || $request->boolean('sync_direct_permissions')) {
                 $directPermissionIds = $hasSuperRole
                     ? ($validated['direct_permission_ids'] ?? [])
-                    : $this->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], null, $freshUser);
+                    : $this->policy->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], null, $freshUser, true);
+                $directPermissionIds = $this->policy->filterMasterDataPermissionsForScope($directPermissionIds, $scopeLevel, $hasSuperRole);
                 $user->directPermissions()->sync($directPermissionIds);
                 $directPermissionsChanged = collect($directPermissionIds)->sort()->values()->all() !== $oldDirectIdsSorted;
             } elseif (! $hasSuperRole) {
                 $existingDirectIds = $user->directPermissions()->pluck('app_permissions.permission_id')->all();
                 if (! empty($existingDirectIds)) {
-                    $cleanedIds = $this->filterOutSystemOnlyPermissions($existingDirectIds, null, $freshUser, true);
+                    $cleanedIds = $this->policy->filterOutSystemOnlyPermissions($existingDirectIds, null, $freshUser, true);
                     if (count($cleanedIds) !== count($existingDirectIds)) {
                         $user->directPermissions()->sync($cleanedIds);
                         $directPermissionsChanged = true;
@@ -530,13 +613,10 @@ class UserController extends Controller
                 $securityChanged = true;
             }
 
-            if ($securityChanged) {
-                ApiToken::where('user_id', $user->user_id)->delete();
-            }
-
             AuditLogService::log('UPDATE_APP_USER', 'app_users', $user->user_id, null, [
                 'username' => $user->username,
                 'scope_level' => $user->scope_level,
+                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $user->data_domain,
                 'roles' => $roleIds,
             ]);
@@ -548,6 +628,11 @@ class UserController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to update app user', ['user_id' => $user->user_id, 'exception' => $e->getMessage()]);
+            if (str_contains($e->getMessage(), 'uq_active_unit_manager')) {
+                return back()->withInput($request->except(['password']))->withErrors([
+                    'scope_unit_id' => 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.',
+                ]);
+            }
 
             return back()->with('error', 'تعذر تعديل الحساب بسبب تعارض في البيانات أو خطأ غير متوقع.');
         }
@@ -566,32 +651,49 @@ class UserController extends Controller
         }
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageExistingUser($actingUser, $user);
+            $this->policy->assertActorCanManageExistingUser($actingUser, $user);
+        }
+
+        $allowedScopeKeys = $this->policy->allowedScopeKeys($user->scope_level === 'system' ? null : $user->scope_level);
+        if ($request->input('scope_level') === 'system' && $user->hasRole('SUPER_ADMIN')) {
+            $request->merge(['scope_level' => 'university']);
         }
 
         $validated = $request->validate([
             'permissions' => 'nullable|array',
             'permissions.*' => 'exists:app_permissions,permission_id',
-            'scope_level' => 'nullable|in:self,department,faculty,university,system',
+            'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
+            'is_unit_manager' => 'nullable|boolean',
             'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
+            'allowed_staff_types.*' => 'in:all,academic,administrative',
         ]);
 
         if ($request->boolean('scope_configured')) {
             $newScope = $validated['scope_level'] ?? $user->scope_level;
-            if (strtolower((string) $user->username) === 'admin' && $newScope !== 'system') {
-                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الإداري لحساب المدير العام الأساسي عن مستوى النظام.');
+            if ($newScope === 'system') {
+                if (! $user->hasRole('SUPER_ADMIN')) {
+                    return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+                }
+                $newScope = 'university';
             }
-            if ($newScope === 'system' && ! $user->hasRole('SUPER_ADMIN')) {
-                return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+            if ((strtolower((string) $user->username) === 'admin' || $user->hasRole('SUPER_ADMIN')) && $newScope !== 'university') {
+                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الإداري لحساب مدير النظام عن مستوى الجامعة ككل.');
             }
-            $newUnit = in_array($newScope, ['faculty', 'department'], true)
-                ? ($validated['scope_unit_id'] ?? $user->scope_unit_id)
-                : ($newScope === 'self' ? ($validated['scope_unit_id'] ?? $user->scope_unit_id) : null);
+            $newUnit = $validated['scope_unit_id'] ?? $user->scope_unit_id;
+            if ($newScope === 'university' && empty($newUnit)) {
+                $newUnit = OrganizationalUnit::rootUnitId();
+            }
+            if ($newScope !== 'self' && ! empty($newUnit)) {
+                $unitObj = OrganizationalUnit::find($newUnit);
+                if ($unitObj) {
+                    $newScope = $unitObj->effectiveScopeLevel();
+                }
+            }
 
-            if (in_array($newScope, ['faculty', 'department'], true) && empty($newUnit)) {
-                return back()->withInput()->with('error', 'يجب تحديد الوحدة التنظيمية (الكلية/القسم) لهذا النطاق المكاني.');
+            $newIsUnitManager = $this->resolveUnitManagerFlag($request, $user, $newScope, $newUnit);
+            if ($unitError = $this->policy->validateUnitScopeAndSingleManager($newScope, $newUnit, $newIsUnitManager, (bool) $user->is_active, (string) $user->user_id, $user->scope_unit_id)) {
+                return back()->withInput()->with('error', $unitError);
             }
 
             $existingStaffTypes = $user->effectiveStaffTypes();
@@ -605,10 +707,10 @@ class UserController extends Controller
             $staffTypes = $newScope === 'self'
                 ? []
                 : StaffConstants::normalizeStaffTypes($requestedStaffTypes);
-            $newDomain = $this->deriveLegacyDomain($newScope, $staffTypes);
+            $newDomain = $this->policy->deriveLegacyDomain($newScope, $staffTypes);
 
             if (! $actingUser->isSuperAdmin()) {
-                $this->assertActorCanManageTargetScope(
+                $this->policy->assertActorCanManageTargetScope(
                     $actingUser,
                     $newScope,
                     $newUnit,
@@ -621,19 +723,22 @@ class UserController extends Controller
             $user->update([
                 'scope_level' => $newScope,
                 'scope_unit_id' => $newUnit,
+                'is_unit_manager' => $newIsUnitManager,
                 'allowed_staff_types' => $staffTypes,
                 'data_domain' => $newDomain,
             ]);
         }
 
-        $permissionIds = $this->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], null, $user);
+        $permissionIds = $this->policy->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], null, $user, false);
+        $effectiveScope = $user->resolveAnchoredScopeLevel();
+        $permissionIds = $this->policy->filterMasterDataPermissionsForScope($permissionIds, $effectiveScope, $user->isSuperAdmin());
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanGrantPermissions($actingUser, $permissionIds);
+            $this->policy->assertActorCanGrantPermissions($actingUser, $permissionIds);
         }
 
         $user->directPermissions()->sync($permissionIds);
         AppUser::forgetAuthCache((string) $user->user_id);
-        $this->rotateSecurityTokensForUser($user);
+        $this->policy->rotateSecurityTokensForUser($user);
         StaffConstants::clearStatsCache();
 
         AuditLogService::log('UPDATE_USER_DIRECT_PERMISSIONS', 'user_permissions', $user->user_id, null, [
@@ -655,12 +760,16 @@ class UserController extends Controller
         $user = AppUser::findOrFail($id);
         $actingUser = AppUser::current();
 
+        if ($user->isSystemOwner()) {
+            abort(403, 'انقل امتياز مسؤول النظام الحساس قبل تغيير حالة حسابه.');
+        }
+
         if (! $actingUser || ($user->isSuperAdmin() && ! $actingUser->isSuperAdmin())) {
             abort(403, 'تعديل حالة حساب مدير النظام محصور بمدير النظام فقط.');
         }
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageExistingUser($actingUser, $user);
+            $this->policy->assertActorCanManageExistingUser($actingUser, $user);
         }
 
         if (strtolower((string) $user->username) === 'admin') {
@@ -671,10 +780,16 @@ class UserController extends Controller
             return back()->with('error', 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
         }
 
-        $user->is_active = ! $user->is_active;
+        $targetActive = ! $user->is_active;
+        if ($targetActive && $user->is_unit_manager && $user->scope_unit_id) {
+            if ($unitError = $this->policy->validateUnitScopeAndSingleManager($user->scope_level, $user->scope_unit_id, true, true, (string) $user->user_id, $user->scope_unit_id)) {
+                return back()->with('error', $unitError);
+            }
+        }
+
+        $user->is_active = $targetActive;
         if (! $user->is_active) {
             $user->active_session_id = hash('sha256', bin2hex(random_bytes(32)));
-            ApiToken::where('user_id', $user->user_id)->delete();
         }
         $user->save();
         AppUser::forgetAuthCache((string) $user->user_id);
@@ -691,12 +806,16 @@ class UserController extends Controller
         $user = AppUser::findOrFail($id);
         $actingUser = AppUser::current();
 
+        if ($user->isSystemOwner()) {
+            abort(403, 'انقل امتياز مسؤول النظام الحساس قبل حذف حسابه.');
+        }
+
         if (! $actingUser || ($user->isSuperAdmin() && ! $actingUser->isSuperAdmin())) {
             abort(403, 'حذف حساب مدير النظام محصور بمدير النظام فقط.');
         }
 
         if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageExistingUser($actingUser, $user);
+            $this->policy->assertActorCanManageExistingUser($actingUser, $user);
         }
 
         if (strtolower((string) $user->username) === 'admin') {
@@ -717,7 +836,6 @@ class UserController extends Controller
         DB::beginTransaction();
         try {
             $username = $user->username;
-            ApiToken::where('user_id', $user->user_id)->delete();
             $user->roles()->detach();
             $user->directPermissions()->detach();
             $user->delete();
@@ -735,764 +853,82 @@ class UserController extends Controller
         }
     }
 
-    public function updateRolePermissions(Request $request)
-    {
-        $validated = $request->validate([
-            'role_id' => 'required|exists:app_roles,role_id',
-            'permissions' => 'nullable|array',
-            'permissions.*' => 'exists:app_permissions,permission_id',
-            'default_scope_level' => 'nullable|in:self,department,faculty,university,system',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
-        ]);
-
-        $role = AppRole::with('permissions')->findOrFail($validated['role_id']);
-        $actingUser = AppUser::current();
-        if (! $actingUser || ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code) && ! $actingUser->isSuperAdmin())) {
-            abort(403, 'تعديل صلاحيات الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
-        }
-
-        if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageRole($actingUser, $role);
-        }
-
-        $previousScopeLevel = $role->effectiveScopeLevel();
-        $permissionIds = $this->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], $role);
-
-        if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanGrantPermissions($actingUser, $permissionIds);
-        }
-
-        if ($request->boolean('scope_configured') || $request->has('default_scope_level') || $request->has('allowed_staff_types')) {
-            $scopeLevel = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
-            if ($role->role_code === 'SUPER_ADMIN' && $scopeLevel !== 'system') {
-                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى النظام.');
-            }
-            if ($scopeLevel === 'system' && $role->role_code !== 'SUPER_ADMIN') {
-                return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
-            }
-            $staffTypes = $scopeLevel === 'self'
-                ? []
-                : StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'] ?? $role->effectiveStaffTypes());
-            $legacyDomain = $this->deriveLegacyDomain($scopeLevel, $staffTypes);
-
-            if (! $actingUser->isSuperAdmin()) {
-                $this->assertActorCanManageTargetScope($actingUser, $scopeLevel, null, $staffTypes, $legacyDomain);
-            }
-
-            $role->permissions()->sync($permissionIds);
-            $role->update([
-                'default_scope_level' => $scopeLevel,
-                'allowed_staff_types' => $staffTypes,
-            ]);
-
-            $applyToAll = $request->boolean('apply_scope_to_users');
-            $crossedSelfBoundary = $previousScopeLevel !== $scopeLevel
-                && ($previousScopeLevel === 'self' || $scopeLevel === 'self');
-            $upgradeStaleSelfUsers = $scopeLevel !== 'self' && $role->role_code === 'EMPLOYEE_SELF';
-
-            // عدم طمس النطاقات الفردية (مثل نطاق القسم لرئيس قسم) إلا عند طلب المزامنة صراحة أو عند نقل الدور من/إلى النطاق الذاتي
-            if ($applyToAll || $crossedSelfBoundary || $upgradeStaleSelfUsers) {
-                $roleUsers = $role->users()->with(['employee.currentUnitAssignment'])->withCount('roles')->get();
-                foreach ($roleUsers as $rUser) {
-                    if ((int) $rUser->roles_count > 1) {
-                        continue;
-                    }
-                    if (! $applyToAll) {
-                        $isStaleSelf = $upgradeStaleSelfUsers && $rUser->scope_level === 'self';
-                        $matchesPreviousDefault = $crossedSelfBoundary && $rUser->scope_level === $previousScopeLevel;
-                        if (! $isStaleSelf && ! $matchesPreviousDefault) {
-                            continue;
-                        }
-                    }
-                    $userUpdates = [
-                        'scope_level' => $scopeLevel,
-                        'allowed_staff_types' => $staffTypes,
-                        'data_domain' => $legacyDomain,
-                    ];
-                    if (! in_array($scopeLevel, ['faculty', 'department'], true)) {
-                        $userUpdates['scope_unit_id'] = null;
-                    } elseif (empty($rUser->scope_unit_id)) {
-                        $unitId = $rUser->employee?->currentUnitAssignment?->organizational_unit_id;
-                        if ($unitId) {
-                            $userUpdates['scope_unit_id'] = $unitId;
-                        }
-                    }
-                    $rUser->update($userUpdates);
-                }
-            }
-        } else {
-            $role->permissions()->sync($permissionIds);
-        }
-
-        $this->rotateSecurityTokensForUsers($role->users()->pluck('app_users.user_id')->all());
-        StaffConstants::clearStatsCache();
-
-        AuditLogService::log('UPDATE_ROLE_PERMISSIONS', 'app_roles', $role->role_id, null, [
-            'role_code' => $role->role_code,
-            'permissions_count' => count($permissionIds),
-            'default_scope_level' => $role->default_scope_level,
-            'allowed_staff_types' => $role->allowed_staff_types,
-        ]);
-
-        return redirect()
-            ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-            ->with('success', "تم تحديث مصفوفة الصلاحيات والنطاق للدور [{$role->role_name}] بنجاح.");
-    }
-
-    public function storeRole(Request $request)
-    {
-        $actingUser = AppUser::current();
-        if (! $actingUser) {
-            abort(403);
-        }
-
-        $validated = $request->validate([
-            'role_name' => ['required', 'string', 'max:100', 'not_regex:/[\'"`<>]/', 'unique:app_roles,role_name'],
-            'role_code' => 'required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code',
-            'description' => 'nullable|string|max:500',
-            'copy_from_role_id' => 'nullable|exists:app_roles,role_id',
-            'default_scope_level' => 'nullable|in:self,department,faculty,university',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
-        ], [
-            'role_name.not_regex' => 'اسم الدور يحتوي على رموز غير مسموحة (مثل علامات التنصيص أو الأقواس الزاوية).',
-            'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
-        ]);
-
-        $roleCode = strtoupper(trim($validated['role_code']));
-        if (! $actingUser->isSuperAdmin() && $this->isPrivilegedSystemOrUniversityAdminRoleCode($roleCode)) {
-            abort(403, 'إنشاء الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
-        }
-
-        if (AppRole::where('role_code', $roleCode)->exists()) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
-                ->withInput()
-                ->withErrors(['role_code' => 'رمز الدور مستخدم مسبقاً.']);
-        }
-
-        $defaultScope = $validated['default_scope_level'] ?? null;
-        $defaultStaffTypes = isset($validated['allowed_staff_types'])
-            ? StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'])
-            : null;
-
-        if (! $actingUser->isSuperAdmin()) {
-            $defaultScope = $defaultScope ?? ($actingUser->scope_level ?? 'faculty');
-            $defaultStaffTypes = $defaultScope === 'self'
-                ? []
-                : ($defaultStaffTypes ?? $actingUser->effectiveStaffTypes());
-            $this->assertActorCanManageTargetScope(
-                $actingUser,
-                $defaultScope,
-                null,
-                $defaultStaffTypes,
-                $this->deriveLegacyDomain($defaultScope, $defaultStaffTypes)
-            );
-        }
-
-        $copyIds = [];
-        if (! empty($validated['copy_from_role_id'])) {
-            $sourceRole = AppRole::with('permissions')->find($validated['copy_from_role_id']);
-            if ($sourceRole) {
-                if (! $actingUser->isSuperAdmin()) {
-                    $this->assertActorCanManageRole($actingUser, $sourceRole);
-                }
-                $copyIds = $this->filterOutSystemOnlyPermissions(
-                    $sourceRole->permissions->pluck('permission_id')->all()
-                );
-                if (! $actingUser->isSuperAdmin()) {
-                    $this->assertActorCanGrantPermissions($actingUser, $copyIds);
-                }
-            }
-        }
-
-        DB::beginTransaction();
-        try {
-            $rolePayload = [
-                'role_name' => trim($validated['role_name']),
-                'role_code' => $roleCode,
-                'description' => ! empty($validated['description']) ? trim($validated['description']) : null,
-            ];
-            if ($defaultScope !== null) {
-                $rolePayload['default_scope_level'] = $defaultScope;
-            }
-            if ($defaultStaffTypes !== null) {
-                $rolePayload['allowed_staff_types'] = $defaultStaffTypes;
-            }
-
-            $role = AppRole::create($rolePayload);
-
-            if (! empty($copyIds)) {
-                $role->permissions()->sync($copyIds);
-            }
-
-            AuditLogService::log('CREATE_APP_ROLE', 'app_roles', $role->role_id, null, [
-                'role_code' => $role->role_code,
-                'role_name' => $role->role_name,
-            ]);
-
-            DB::commit();
-
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('success', "تم إنشاء الدور [{$role->role_name}] بنجاح. يمكنك الآن تحديد صلاحياته في المصفوفة.");
-        } catch (\Exception $e) {
-            DB::rollBack();
-            Log::error('Failed to store app role', ['exception' => $e->getMessage()]);
-
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
-                ->with('error', 'تعذر إنشاء الدور حالياً، يرجى التحقق من عدم تكرار الاسم أو الرمز.');
-        }
-    }
-
-    public function updateRole(Request $request, string $roleId)
-    {
-        $role = AppRole::with('permissions')->findOrFail($roleId);
-        $actingUser = AppUser::current();
-        if (! $actingUser || ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code) && ! $actingUser->isSuperAdmin())) {
-            abort(403, 'تعديل الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
-        }
-
-        if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageRole($actingUser, $role);
-        }
-
-        $validated = $request->validate([
-            'role_name' => ['required', 'string', 'max:100', 'not_regex:/[\'"`<>]/', "unique:app_roles,role_name,{$role->role_id},role_id"],
-            'role_code' => "required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code,{$role->role_id},role_id",
-            'description' => 'nullable|string|max:500',
-            'default_scope_level' => 'nullable|in:self,department,faculty,university,system',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative,retired',
-        ], [
-            'role_name.not_regex' => 'اسم الدور يحتوي على رموز غير مسموحة (مثل علامات التنصيص أو الأقواس الزاوية).',
-            'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
-        ]);
-
-        $newCode = strtoupper(trim($validated['role_code']));
-        if (! $actingUser->isSuperAdmin() && $this->isPrivilegedSystemOrUniversityAdminRoleCode($newCode)) {
-            abort(403, 'تسمية أو ترقية دور إلى رمز إداري سيادي أو جامعي أعلى محصور بمدير النظام فقط.');
-        }
-        if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES) && $newCode !== $role->role_code) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', "لا يمكن تغيير رمز الدور الأساسي للنظام ({$role->role_code}).");
-        }
-
-        $updatePayload = [
-            'role_name' => trim($validated['role_name']),
-            'role_code' => $newCode,
-            'description' => ! empty($validated['description']) ? trim($validated['description']) : null,
-        ];
-
-        $scopeChanged = false;
-        if ($request->has('default_scope_level') || $request->has('allowed_staff_types')) {
-            $targetScope = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
-            if ($role->role_code === 'SUPER_ADMIN' && $targetScope !== 'system') {
-                return redirect()
-                    ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                    ->with('error', 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN).');
-            }
-            if ($targetScope === 'system' && $role->role_code !== 'SUPER_ADMIN') {
-                return redirect()
-                    ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                    ->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
-            }
-            $targetStaffTypes = $targetScope === 'self'
-                ? []
-                : StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'] ?? $role->effectiveStaffTypes());
-
-            if (! $actingUser->isSuperAdmin()) {
-                $this->assertActorCanManageTargetScope(
-                    $actingUser,
-                    $targetScope,
-                    null,
-                    $targetStaffTypes,
-                    $this->deriveLegacyDomain($targetScope, $targetStaffTypes)
-                );
-            }
-
-            $updatePayload['default_scope_level'] = $targetScope;
-            $updatePayload['allowed_staff_types'] = $targetStaffTypes;
-            $scopeChanged = true;
-        }
-
-        $previousCode = $role->role_code;
-        $role->update($updatePayload);
-
-        if ($scopeChanged || $newCode !== $previousCode) {
-            $this->rotateSecurityTokensForUsers($role->users()->pluck('app_users.user_id')->all());
-        }
-
-        AuditLogService::log('UPDATE_APP_ROLE', 'app_roles', $role->role_id, null, [
-            'role_code' => $role->role_code,
-            'role_name' => $role->role_name,
-        ]);
-
-        return redirect()
-            ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-            ->with('success', "تم تحديث بيانات الدور [{$role->role_name}] بنجاح.");
-    }
-
-    public function destroyRole(string $roleId)
-    {
-        $role = AppRole::with('permissions')->withCount('users')->findOrFail($roleId);
-        $actingUser = AppUser::current();
-
-        if (! $actingUser || ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code) && ! $actingUser->isSuperAdmin())) {
-            abort(403, 'حذف الأدوار الإدارية السيادية أو الجامعية العليا محصور بمدير النظام فقط.');
-        }
-
-        if (! $actingUser->isSuperAdmin()) {
-            $this->assertActorCanManageRole($actingUser, $role);
-        }
-
-        if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES)) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', "لا يمكن حذف الدور القياسي الأساسي ({$role->role_name}).");
-        }
-
-        if ($role->users_count > 0) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', "لا يمكن حذف الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.");
-        }
-
-        DB::beginTransaction();
-        try {
-            $roleName = $role->role_name;
-            $role->permissions()->detach();
-            $role->delete();
-
-            AuditLogService::log('DELETE_APP_ROLE', 'app_roles', $roleId, null, [
-                'role_name' => $roleName,
-            ]);
-
-            DB::commit();
-
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
-                ->with('success', "تم حذف الدور [{$roleName}] بنجاح.");
-        } catch (\Exception $e) {
-            DB::rollBack();
-            Log::error('Failed to delete app role', ['role_id' => $roleId, 'exception' => $e->getMessage()]);
-
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $roleId])
-                ->with('error', 'تعذر حذف الدور لارتباطه بسجلات قائمة.');
-        }
-    }
-
     /**
-     * اشتقاق النطاق المكاني والنوعي (متعدد الفئات) مع التوافق مع الأدوار المحددة في قاعدة البيانات وStaffConstants.
+     * توحيد تحليل والتحقق من النطاق الجغرافي المرتبط بالوحدة التنظيمية وصلاحية المدير الوحيد.
      *
-     * @return array{0: string, 1: string, 2: ?string, 3: list<string>}
+     * @return array{0: string, 1: string, 2: ?string, 3: list<string>, 4: bool, 5: ?array<string, string>}
      */
-    private function filterOutSystemOnlyPermissions(
-        array $permissionIds,
-        ?AppRole $role = null,
-        ?AppUser $targetUser = null,
-        bool $stripSelfExcluded = false
-    ): array {
-        $systemOnlyIds = AppPermission::where(function ($q) {
-            $q->whereIn('screen_key', StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS);
-            foreach (StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS as $prefix) {
-                $q->orWhere('permission_code', 'like', $prefix.'.%');
-            }
-        })->pluck('permission_id')->all();
-
-        $filtered = array_values(array_diff($permissionIds, $systemOnlyIds));
-
-        $isSelfTarget = ($role && $role->role_code === 'EMPLOYEE_SELF')
-            || ($targetUser && $targetUser->isSelfOnly());
-        if ($stripSelfExcluded && $isSelfTarget) {
-            $selfExcludedIds = AppPermission::where(function ($q) {
-                $q->whereIn('screen_key', StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS);
-                foreach (StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS as $prefix) {
-                    $q->orWhere('permission_code', 'like', $prefix.'.%');
-                }
-            })->pluck('permission_id')->all();
-
-            $filtered = array_values(array_diff($filtered, $selfExcludedIds));
-        }
-
-        if ($role && $role->role_code === 'SUPER_ADMIN') {
-            $existingSystemIds = $role->permissions()
-                ->whereIn('app_permissions.permission_id', $systemOnlyIds)
-                ->pluck('app_permissions.permission_id')
-                ->all();
-
-            return $this->enforceViewPrerequisite(
-                array_values(array_unique(array_merge($filtered, $existingSystemIds))),
-                $targetUser
-            );
-        }
-
-        return $this->enforceViewPrerequisite($filtered, $targetUser);
-    }
-
-    /**
-     * منع منح أي صلاحية تابعة لشاشة (إضافة/تعديل/حذف/تصدير/اعتماد) دون وجود صلاحية العرض لها.
-     */
-    private function enforceViewPrerequisite(array $permissionIds, ?AppUser $targetUser = null): array
-    {
-        if (empty($permissionIds)) {
-            return [];
-        }
-
-        $perms = AppPermission::whereIn('permission_id', $permissionIds)
-            ->get(['permission_id', 'screen_key', 'action_key', 'permission_code'])
-            ->keyBy('permission_id');
-
-        $resolveMeta = static function (AppPermission $perm): array {
-            $meta = StaffConstants::PERMISSION_METADATA[$perm->permission_code] ?? [];
-
-            return [
-                'screen' => $perm->screen_key ?: ($meta['screen_key'] ?? null),
-                'action' => $perm->action_key ?: ($meta['action_key'] ?? null),
-            ];
-        };
-
-        $viewScreens = [];
-        foreach ($permissionIds as $pid) {
-            $perm = $perms->get($pid);
-            if (! $perm) {
-                continue;
-            }
-            $m = $resolveMeta($perm);
-            if ($m['screen'] && $m['action'] === 'view') {
-                $viewScreens[$m['screen']] = true;
-            }
-        }
-
-        if ($targetUser) {
-            foreach ($targetUser->roles()->with('permissions')->get() as $role) {
-                foreach ($role->permissions as $rolePerm) {
-                    $m = $resolveMeta($rolePerm);
-                    if ($m['screen'] && $m['action'] === 'view') {
-                        $viewScreens[$m['screen']] = true;
-                    }
-                }
-            }
-        }
-
-        return array_values(array_filter($permissionIds, function ($pid) use ($perms, $resolveMeta, $viewScreens) {
-            $perm = $perms->get($pid);
-            if (! $perm) {
-                return false;
-            }
-            $m = $resolveMeta($perm);
-            if (! $m['screen'] || $m['action'] === 'view') {
-                return true;
-            }
-
-            return isset($viewScreens[$m['screen']]);
-        }));
-    }
-
-    private function resolveRoleScopeAndDomain(
+    private function resolveValidatedUserScope(
+        Request $request,
+        array $validated,
         array $roleIds,
-        ?string $requestedScope,
-        ?string $requestedDomain,
-        ?string $requestedUnitId,
-        ?array $requestedStaffTypes,
-        bool $roleDriven
+        bool $hasSuperRole,
+        ?AppUser $existingUser = null
     ): array {
-        $primaryRole = ! empty($roleIds) ? AppRole::find($roleIds[0]) : null;
-        $profile = $primaryRole ? (StaffConstants::ROLE_PROFILES[$primaryRole->role_code] ?? null) : null;
+        [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->policy->resolveRoleScopeAndDomain(
+            $roleIds,
+            $validated['scope_level'] ?? null,
+            $validated['data_domain'] ?? null,
+            $validated['scope_unit_id'] ?? null,
+            $request->has('allowed_staff_types') ? ($validated['allowed_staff_types'] ?? []) : null,
+            $request->boolean('role_driven')
+        );
 
-        $defaultScope = $primaryRole ? $primaryRole->effectiveScopeLevel() : ($profile['scope_level'] ?? 'self');
-        $defaultTypes = $primaryRole ? $primaryRole->effectiveStaffTypes() : StaffConstants::normalizeStaffTypes(null, $profile['data_domain'] ?? 'all');
+        $isActive = $request->boolean('is_active', true);
+        $isUnitScoped = in_array($scopeLevel, StaffConstants::UNIT_SCOPED_LEVELS, true);
+        $isUnitManager = $isUnitScoped && $request->boolean('is_unit_manager', false);
 
-        $scopeLevel = ! empty($requestedScope) ? $requestedScope : $defaultScope;
-
-        if ($scopeLevel === 'self') {
-            return ['self', 'self', $requestedUnitId ?: null, []];
+        if ($isUnitScoped && empty($scopeUnitId)) {
+            return [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, false, [
+                'scope_unit_id' => 'يجب تحديد الوحدة التنظيمية المرتبطة بهذا النطاق المكاني.',
+            ]];
         }
 
-        if ($requestedStaffTypes !== null && ! empty($requestedStaffTypes)) {
-            $staffTypes = StaffConstants::normalizeStaffTypes($requestedStaffTypes);
-        } elseif (! empty($requestedDomain) && ! $roleDriven) {
-            $staffTypes = StaffConstants::normalizeStaffTypes(null, $requestedDomain);
-        } else {
-            $staffTypes = $defaultTypes;
+        if ($hasSuperRole) {
+            if ($scopeLevel !== 'university' || ($scopeUnitId && ! OrganizationalUnit::find($scopeUnitId)?->isRootUniversity())) {
+                return [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, false, [
+                    'scope_level' => 'دور مدير النظام (SUPER_ADMIN) يرتبط حصراً بوحدة الجامعة الأم (الجامعة ككل).',
+                ]];
+            }
+            $scopeLevel = 'university';
+            $dataDomain = 'all';
+            $scopeUnitId = $scopeUnitId ?: OrganizationalUnit::rootUnitId();
+            $allowedStaffTypes = ['all'];
+            $isUnitManager = false;
+        } elseif ($scopeLevel === 'system') {
+            return [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, false, [
+                'scope_level' => 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.',
+            ]];
         }
 
-        $dataDomain = ($requestedDomain && ! $roleDriven)
-            ? $requestedDomain
-            : $this->deriveLegacyDomain($scopeLevel, $staffTypes);
+        if ($unitError = $this->policy->validateUnitScopeAndSingleManager(
+            $scopeLevel,
+            $scopeUnitId,
+            $isUnitManager,
+            $isActive,
+            $existingUser ? (string) $existingUser->user_id : null,
+            $existingUser?->scope_unit_id
+        )) {
+            return [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, $isUnitManager, [
+                'scope_unit_id' => $unitError,
+            ]];
+        }
 
-        $scopeUnitId = in_array($scopeLevel, ['faculty', 'department'], true) ? ($requestedUnitId ?: null) : null;
-
-        return [$scopeLevel, $dataDomain, $scopeUnitId, $staffTypes];
+        return [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, $isUnitManager, null];
     }
 
-    private function hasSuperAdminRoleId(array $roleIds): bool
+    private function resolveUnitManagerFlag(Request $request, AppUser $user, string $scopeLevel, ?string $scopeUnitId): bool
     {
-        return $this->hasRoleCodeInIds($roleIds, 'SUPER_ADMIN');
-    }
-
-    private function hasReservedAdminRoleId(array $roleIds): bool
-    {
-        if (empty($roleIds)) {
+        if (! in_array($scopeLevel, StaffConstants::UNIT_SCOPED_LEVELS, true)) {
+            return false;
+        }
+        if ($request->has('is_unit_manager')) {
+            return $request->boolean('is_unit_manager');
+        }
+        if ((string) $scopeUnitId !== (string) $user->scope_unit_id) {
             return false;
         }
 
-        $reservedCodes = array_merge(['SUPER_ADMIN'], AppUser::UNIVERSITY_ADMIN_ROLES);
-
-        return AppRole::whereIn('role_id', $roleIds)
-            ->whereIn('role_code', $reservedCodes)
-            ->exists();
-    }
-
-    private function isPrivilegedSystemOrUniversityAdminRoleCode(?string $roleCode): bool
-    {
-        if ($roleCode === null || $roleCode === '') {
-            return false;
-        }
-
-        $normalized = strtoupper(trim($roleCode));
-
-        return $normalized === 'SUPER_ADMIN'
-            || in_array($normalized, AppUser::UNIVERSITY_ADMIN_ROLES, true);
-    }
-
-    private function hasRoleCodeInIds(array $roleIds, string $roleCode): bool
-    {
-        if (empty($roleIds)) {
-            return false;
-        }
-
-        return AppRole::whereIn('role_id', $roleIds)
-            ->where('role_code', $roleCode)
-            ->exists();
-    }
-
-    private function deriveLegacyDomain(string $scopeLevel, array $staffTypes): string
-    {
-        if ($scopeLevel === 'self' || empty($staffTypes)) {
-            return 'self';
-        }
-        if (in_array('all', $staffTypes, true)) {
-            return 'all';
-        }
-        if ($staffTypes === ['academic']) {
-            return 'academic';
-        }
-        if ($staffTypes === ['administrative']) {
-            return 'administrative';
-        }
-
-        return $staffTypes[0];
-    }
-
-    private function scopeLevelRank(?string $scopeLevel): int
-    {
-        return match ($scopeLevel) {
-            'self' => 1,
-            'department' => 2,
-            'faculty' => 3,
-            'university' => 4,
-            'system' => 5,
-            default => 0,
-        };
-    }
-
-    private function assertActorCanManageTargetScope(
-        AppUser $actor,
-        string $targetScope,
-        ?string $targetUnitId,
-        array $targetStaffTypes,
-        ?string $targetDomain = null,
-        ?string $targetEmployeeId = null
-    ): void {
-        if ($actor->isSuperAdmin()) {
-            return;
-        }
-
-        if ($this->scopeLevelRank($targetScope) > $this->scopeLevelRank($actor->scope_level)) {
-            abort(403, 'لا يمكنك منح مستوى نطاق إداري أوسع من نطاقك المصرح به.');
-        }
-
-        if (! empty($targetEmployeeId)) {
-            $this->assertActorCanLinkEmployee($actor, $targetEmployeeId);
-        }
-
-        if ($actor->accessibleUnitIds() !== null) {
-            if (in_array($targetScope, ['faculty', 'department'], true)) {
-                if (empty($targetUnitId) || ! $actor->canAccessUnit($targetUnitId)) {
-                    abort(403, 'لا يمكنك تعيين وحدة تنظيمية خارج نطاق وحدتك الإدارية.');
-                }
-            } elseif ($targetScope === 'self') {
-                if (! empty($targetUnitId) && ! $actor->canAccessUnit($targetUnitId)) {
-                    abort(403, 'لا يمكنك إدارة أو ربط حساب خدمة ذاتية خارج نطاق وحدتك الإدارية.');
-                }
-                if (empty($targetUnitId) && empty($targetEmployeeId)) {
-                    abort(403, 'يجب ربط حساب الخدمة الذاتية بكادر أو وحدة تنظيمية ضمن نطاقك الإداري.');
-                }
-            }
-        }
-
-        if ($targetScope !== 'self') {
-            $actorTypes = $actor->effectiveStaffTypes();
-            if (! in_array('all', $actorTypes, true)) {
-                if (in_array('all', $targetStaffTypes, true)) {
-                    abort(403, 'لا يمكنك منح صلاحية على كافة فئات الكادر خارج نطاقك النوعي.');
-                }
-                foreach ($targetStaffTypes as $staffType) {
-                    if (! in_array($staffType, $actorTypes, true)) {
-                        abort(403, 'لا يمكنك منح فئات كادر خارج نطاقك النوعي المصرح به.');
-                    }
-                }
-            }
-        }
-
-        if ($targetDomain !== null && $targetDomain !== 'self') {
-            $actorDomain = $actor->data_domain ?? 'all';
-            if ($actorDomain !== 'all') {
-                $allowedDomains = match ($actorDomain) {
-                    'academic' => ['academic', 'dispatched'],
-                    'administrative' => ['administrative', 'contractor'],
-                    'academic_and_contractor' => ['academic_and_contractor', 'academic', 'contractor', 'dispatched'],
-                    'contractor' => ['contractor'],
-                    'dispatched' => ['dispatched'],
-                    'legal' => ['legal'],
-                    default => [],
-                };
-                if (! in_array($targetDomain, $allowedDomains, true)) {
-                    abort(403, 'لا يمكنك منح مجال بيانات أوسع من مجال بياناتك المصرح به.');
-                }
-            }
-        }
-    }
-
-    private function assertActorCanLinkEmployee(AppUser $actor, string $employeeId): void
-    {
-        if ($actor->isSuperAdmin()) {
-            return;
-        }
-
-        $employee = Employee::find($employeeId);
-        if (! $employee || ! $actor->canAccessEmployee($employee)) {
-            abort(403, 'لا تملك صلاحية ربط الحساب بملف كادر خارج نطاق وحدتك الإدارية أو النوعي.');
-        }
-    }
-
-    private function assertActorCanManageExistingUser(AppUser $actor, AppUser $target): void
-    {
-        if ($actor->isSuperAdmin()) {
-            return;
-        }
-
-        $target->loadMissing(['roles', 'employee']);
-        $hasReservedRole = $target->roles->contains(
-            fn (AppRole $r): bool => $this->isPrivilegedSystemOrUniversityAdminRoleCode($r->role_code)
-        );
-
-        if ($target->isSuperAdmin() || $target->isUniversityAdmin() || $hasReservedRole || $target->scope_level === 'system') {
-            abort(403, 'إدارة حسابات الأدوار السيادية أو الجامعية العليا محصورة بمدير النظام فقط.');
-        }
-
-        if ($target->employee && ! $actor->canAccessEmployee($target->employee)) {
-            abort(403, 'لا تملك صلاحية إدارة حساب موظف خارج نطاق وحدتك الإدارية أو النوعي.');
-        }
-
-        $targetStaffTypes = $target->effectiveStaffTypes();
-        $this->assertActorCanManageTargetScope(
-            $actor,
-            (string) ($target->scope_level ?? 'self'),
-            $target->scope_unit_id,
-            $targetStaffTypes,
-            $target->data_domain,
-            $target->employee_id
-        );
-    }
-
-    private function assertActorCanManageRole(AppUser $actor, AppRole $role): void
-    {
-        if ($actor->isSuperAdmin()) {
-            return;
-        }
-
-        if ($this->isPrivilegedSystemOrUniversityAdminRoleCode($role->role_code)) {
-            abort(403, 'إدارة الأدوار الإدارية السيادية أو الجامعية العليا محصورة بمدير النظام فقط.');
-        }
-
-        $roleScope = $role->effectiveScopeLevel();
-        $roleTypes = $role->effectiveStaffTypes();
-        $this->assertActorCanManageTargetScope(
-            $actor,
-            $roleScope,
-            null,
-            $roleTypes,
-            $this->deriveLegacyDomain($roleScope, $roleTypes)
-        );
-
-        $rolePermIds = $role->relationLoaded('permissions')
-            ? $role->permissions->pluck('permission_id')->all()
-            : $role->permissions()->pluck('app_permissions.permission_id')->all();
-        $this->assertActorCanGrantPermissions($actor, $rolePermIds);
-    }
-
-    private function assertActorCanAssignRoles(AppUser $actor, array $roleIds): void
-    {
-        if ($actor->isSuperAdmin() || empty($roleIds)) {
-            return;
-        }
-
-        $roles = AppRole::with('permissions')->whereIn('role_id', $roleIds)->get();
-        foreach ($roles as $role) {
-            $this->assertActorCanManageRole($actor, $role);
-        }
-    }
-
-    private function assertActorCanGrantPermissions(AppUser $actor, array $permissionIds): void
-    {
-        if ($actor->isSuperAdmin() || empty($permissionIds)) {
-            return;
-        }
-
-        $codes = AppPermission::whereIn('permission_id', $permissionIds)
-            ->pluck('permission_code')
-            ->all();
-
-        foreach ($codes as $code) {
-            if (! $actor->hasPermission($code)) {
-                abort(403, 'لا يمكنك منح صلاحيات وظيفية تتجاوز الصلاحيات الممنوحة لحسابك.');
-            }
-        }
-    }
-
-    private function rotateSecurityTokensForUser(AppUser $user): void
-    {
-        $this->rotateSecurityTokensForUsers([$user->user_id]);
-    }
-
-    /**
-     * @param  list<string>  $userIds
-     */
-    private function rotateSecurityTokensForUsers(array $userIds): void
-    {
-        $uniqueIds = array_values(array_unique(array_filter($userIds)));
-        if (empty($uniqueIds)) {
-            return;
-        }
-
-        ApiToken::whereIn('user_id', $uniqueIds)->delete();
-        $currentLoggedId = (string) Session::get('logged_user_id');
-
-        foreach ($uniqueIds as $uid) {
-            $rotatedToken = bin2hex(random_bytes(32));
-            AppUser::where('user_id', $uid)->update([
-                'active_session_id' => hash('sha256', $rotatedToken),
-            ]);
-            AppUser::forgetAuthCache((string) $uid);
-            if ((string) $uid === $currentLoggedId) {
-                Session::put('logged_session_token', $rotatedToken);
-            }
-        }
+        return (bool) $user->is_unit_manager;
     }
 }

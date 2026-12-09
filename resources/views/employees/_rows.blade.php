@@ -2,8 +2,10 @@
     @php
         $rowNum = isset($startIndex) ? ($startIndex + $loop->iteration) : ($loop->iteration);
         $unit = $emp->current_unit;
-        $collegeName = $unit?->parent?->unit_name_ar ?? $unit?->unit_name_ar ?? '—';
-        $deptName = $unit?->parent ? $unit->unit_name_ar : ($unit?->unit_name_ar ?? '—');
+        $branchUnit = $unit?->rootBranchUnit();
+        $subDeptUnit = $unit?->subUnitOrDepartment();
+        $collegeName = $branchUnit?->unit_name_ar ?? $unit?->unit_name_ar ?? '—';
+        $deptName = $subDeptUnit?->unit_name_ar ?? ($unit?->unit_name_ar ?? '—');
         $empRec = $emp->active_employment;
         $acadRank = $emp->current_academic_rank;
     @endphp
@@ -21,30 +23,20 @@
                 @if($emp->photoDocument?->currentVersion)
                     <img src="{{ route('archive.preview', $emp->photoDocument->currentVersion->document_version_id) }}" class="w-6 h-6 rounded-full object-cover shrink-0 border border-slate-200" alt="">
                 @else
-                    <span class="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 text-[10px] shrink-0">
+                    <span class="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 text-2xs shrink-0">
                         <i class="fa-solid fa-user"></i>
                     </span>
                 @endif
                 <span class="truncate max-w-[220px]" title="{{ $emp->full_name_ar }}">{{ $emp->full_name_ar }}</span>
                 @if($emp->hasDualRoleConflict())
-                    <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border shrink-0 bg-white text-rose-700 border-rose-200" title="{{ $emp->dual_role_conflict_note }}">
+                    <span class="px-1.5 py-0.5 rounded text-2xs font-semibold border shrink-0 bg-white text-rose-700 border-rose-200" title="{{ $emp->dual_role_conflict_note }}">
                         تضارب مسار
                     </span>
                 @endif
             </div>
         </td>
         <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
-            @if($emp->isAcademic() && $emp->isAdministrative())
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-slate-700 border border-slate-200 select-none">مزدوج</span>
-            @elseif($emp->isAcademic())
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-primary/5 text-primary border border-primary/20 select-none">أكاديمي</span>
-            @elseif($emp->isAdministrative())
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 select-none">إداري</span>
-            @elseif($emp->isHourly())
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 select-none">بالساعة</span>
-            @else
-                <span class="text-slate-400 text-[11px]">—</span>
-            @endif
+            <x-staff-type-badge :employee="$emp" variant="compact" />
         </td>
         <td class="py-2.5 px-2.5 text-slate-700 truncate max-w-[200px]" title="{{ $collegeName }}{{ $deptName !== '—' && $deptName !== $collegeName ? ' — ' . $deptName : '' }}">
             {{ $deptName !== '—' && $deptName !== $collegeName ? $deptName : $collegeName }}
@@ -55,44 +47,33 @@
             @elseif($emp->isAdministrative())
                 <span class="text-slate-800 font-semibold">{{ $empRec?->jobTitle?->title_name_ar ?? $emp->current_job_grade?->grade_name_ar ?? 'كادر إداري' }}</span>
             @elseif($emp->isHourly())
-                <span class="text-slate-700 font-medium text-[11px]">{{ $emp->hourlyContractor?->weekly_hours ? $emp->hourlyContractor->weekly_hours . ' ساعة/أسبوع' : 'متعاقد تدريس' }}</span>
+                <span class="text-slate-700 font-medium text-compact">{{ $emp->hourlyContractor?->weekly_hours ? $emp->hourlyContractor->weekly_hours . ' ساعة/أسبوع' : 'متعاقد تدريس' }}</span>
             @else
                 <span class="text-slate-400">—</span>
             @endif
         </td>
         <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
             @php $isEmpActive = (bool) ($empRec?->employmentStatus?->is_active_status ?? $emp->is_active_record); @endphp
-            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border select-none {{ $isEmpActive ? 'bg-primary/5 text-primary border-primary/20' : 'bg-white text-slate-600 border-slate-200' }}">
-                <span class="w-1.5 h-1.5 rounded-full {{ $isEmpActive ? 'bg-primary' : 'bg-slate-400' }}"></span>
-                {{ $empRec?->employmentStatus?->status_name_ar ?? ($emp->is_active_record ? 'على رأس العمل' : 'مؤرشف') }}
-            </span>
+            <x-status-badge
+                :label="$empRec?->employmentStatus?->status_name_ar ?? ($emp->is_active_record ? 'على رأس العمل' : 'مؤرشف')"
+                :tone="$isEmpActive ? 'success' : 'neutral'"
+                class="select-none" />
         </td>
         <td class="py-2.5 px-2.5 text-center whitespace-nowrap" onclick="event.stopPropagation()">
             <div class="inline-flex items-center justify-center gap-1">
-                <a href="{{ route('employees.show', $emp->employee_id) }}" class="p-1 px-1.5 bg-white text-slate-600 hover:text-primary hover:bg-slate-100 rounded border border-slate-200 transition text-xs" title="عرض ملف الكادر">
-                    <i class="fa-solid fa-eye"></i>
-                </a>
-                @if(!$emp->is_active_record && (in_array(session('logged_scope_level'), ['system', 'university']) || session('logged_role_code') === 'SUPER_ADMIN'))
-                    <form method="POST" action="{{ route('employees.restore', $emp->employee_id) }}" onsubmit="return confirm('هل أنت متأكد من رغبتك في إعادة تنشيط هذا الملف؟')" class="inline">
+                <x-button :href="route('employees.show', $emp->employee_id)" variant="secondary" size="icon-xs" class="border-slate-200 text-slate-600 hover:text-primary hover:bg-slate-100" icon="fa-solid fa-eye" title="عرض ملف الكادر" />
+                @if(!$emp->is_active_record && \App\Models\AppUser::current()?->isSystemOwner() && \App\Models\AppUser::canCurrent('employees.delete'))
+                    <form method="POST" action="{{ route('employees.restore', $emp->employee_id) }}" data-confirm="هل أنت متأكد من رغبتك في إعادة تنشيط هذا الملف؟" class="inline">
                         @csrf
-                        <button type="submit" class="p-1 px-1.5 bg-white text-primary hover:bg-primary/5 rounded border border-slate-200 transition text-xs cursor-pointer" title="تنشيط الملف">
-                            <i class="fa-solid fa-rotate-left"></i>
-                        </button>
+                        <x-button type="submit" variant="secondary" size="icon-xs" class="border-slate-200 text-primary hover:bg-primary/5" icon="fa-solid fa-rotate-left" title="تنشيط الملف" />
                     </form>
                 @endif
-                <a href="{{ route('reports.index', ['employee_id' => $emp->employee_id]) }}" class="p-1 px-1.5 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition text-xs" title="طباعة بيان الحالة">
-                    <i class="fa-solid fa-print"></i>
-                </a>
+                <x-button :href="route('reports.index', ['employee_id' => $emp->employee_id])" variant="secondary" size="icon-xs" class="border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100" icon="fa-solid fa-print" title="طباعة بيان الحالة" />
             </div>
         </td>
     </tr>
 @empty
     @if(!isset($isAppend) || !$isAppend)
-        <tr id="empty-records-row">
-            <td colspan="9" class="py-12 text-center text-slate-400 font-medium bg-white">
-                <i class="fa-solid fa-folder-open text-3xl text-slate-300 mb-2 block"></i>
-                لا توجد نتائج مطابقة لمعايير البحث.
-            </td>
-        </tr>
+        <x-empty-state id="empty-records-row" colspan="9" icon="fa-solid fa-folder-open" title="لا توجد نتائج مطابقة لمعايير البحث." />
     @endif
 @endforelse

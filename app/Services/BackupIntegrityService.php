@@ -28,7 +28,7 @@ class BackupIntegrityService
     {
         $backupDir = $this->backupDirectory();
         if (! is_dir($backupDir)) {
-            mkdir($backupDir, 0775, true);
+            mkdir($backupDir, 0700, true);
         }
 
         $stamp = now()->format('Ymd_His');
@@ -40,15 +40,16 @@ class BackupIntegrityService
 
         $tmpDir = storage_path('app/private/tmp/bkp_'.Str::uuid());
         if (! is_dir($tmpDir)) {
-            mkdir($tmpDir, 0775, true);
+            mkdir($tmpDir, 0700, true);
         }
+        $tmpZipPath = $tmpDir.DIRECTORY_SEPARATOR.$zipFilename;
 
         try {
             $dbDumpInfo = $this->dumpDatabase($tmpDir);
             $archiveFilesCount = 0;
 
             $zip = new ZipArchive;
-            if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            if ($zip->open($tmpZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
                 throw new \RuntimeException('تعذر فتح حزمة النسخ الاحتياطي (ZIP).');
             }
 
@@ -86,7 +87,11 @@ class BackupIntegrityService
             $zip->addFromString('manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
             $zip->close();
 
-            EncryptionAtRestService::encryptFileInPlace($zipPath, 'backup');
+            EncryptionAtRestService::encryptFileInPlace($tmpZipPath, 'backup');
+            if (! @rename($tmpZipPath, $zipPath)) {
+                copy($tmpZipPath, $zipPath);
+                @unlink($tmpZipPath);
+            }
 
             $sha256 = hash_file('sha256', $zipPath);
             $hmacSha256 = EncryptionAtRestService::computeFileHmac($zipPath, 'backup');
@@ -103,8 +108,10 @@ class BackupIntegrityService
 
             file_put_contents(
                 $zipPath.'.meta.json',
-                json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+                json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE),
+                LOCK_EX
             );
+            @chmod($zipPath.'.meta.json', 0600);
 
             AuditLogService::log('SYSTEM_BACKUP_CREATE', 'system_backups', null, null, [
                 'filename' => $zipFilename,
@@ -229,31 +236,35 @@ class BackupIntegrityService
             ? $meta['hmac_sha256']
             : null;
         $hmacMatch = $expectedHmac !== null
-            ? hash_equals(strtolower($expectedHmac), strtolower(EncryptionAtRestService::computeFileHmac($path, 'backup')))
+            ? EncryptionAtRestService::verifyFileHmac($path, $expectedHmac, 'backup')
             : false;
 
         $zipPathToCheck = $path;
         $tempDecrypted = null;
-        $decryptOk = true;
-        if (EncryptionAtRestService::isEncryptedFile($path)) {
-            try {
-                $tempDecrypted = EncryptionAtRestService::decryptToTempFile($path, 'backup');
-                $zipPathToCheck = $tempDecrypted;
-            } catch (\Throwable) {
-                $decryptOk = false;
-            }
-        }
-
+        $decryptOk = EncryptionAtRestService::isEncryptedFile($path);
         $zipIntact = false;
-        if ($decryptOk) {
-            $zip = new ZipArchive;
-            $zipIntact = $zip->open($zipPathToCheck, ZipArchive::CHECKCONS) === true;
-            if ($zipIntact) {
-                $zip->close();
+
+        try {
+            if ($decryptOk) {
+                try {
+                    $tempDecrypted = EncryptionAtRestService::decryptToTempFile($path, 'backup');
+                    $zipPathToCheck = $tempDecrypted;
+                } catch (\Throwable) {
+                    $decryptOk = false;
+                }
             }
-        }
-        if ($tempDecrypted && file_exists($tempDecrypted)) {
-            @unlink($tempDecrypted);
+
+            if ($decryptOk) {
+                $zip = new ZipArchive;
+                $zipIntact = $zip->open($zipPathToCheck, ZipArchive::CHECKCONS) === true;
+                if ($zipIntact) {
+                    $zip->close();
+                }
+            }
+        } finally {
+            if ($tempDecrypted && file_exists($tempDecrypted)) {
+                @unlink($tempDecrypted);
+            }
         }
 
         $valid = $checksumMatch && $hmacMatch && $decryptOk && $zipIntact;
@@ -350,12 +361,15 @@ class BackupIntegrityService
 
         $dir = $this->backupDirectory();
         if (! is_dir($dir)) {
-            mkdir($dir, 0775, true);
+            mkdir($dir, 0700, true);
         }
+        $reportPath = $dir.DIRECTORY_SEPARATOR.'last_integrity_report.json';
         file_put_contents(
-            $dir.DIRECTORY_SEPARATOR.'last_integrity_report.json',
-            json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+            $reportPath,
+            json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE),
+            LOCK_EX
         );
+        @chmod($reportPath, 0600);
 
         AuditLogService::log('ARCHIVE_INTEGRITY_SCAN', 'document_versions', null, null, [
             'total_versions' => $report['total_versions'],
@@ -621,7 +635,7 @@ class BackupIntegrityService
         if (PHP_OS_FAMILY === 'Windows') {
             $fallbackTmp = storage_path('app/private/tmp');
             if (! is_dir($fallbackTmp)) {
-                @mkdir($fallbackTmp, 0775, true);
+                @mkdir($fallbackTmp, 0700, true);
             }
             $currentTemp = $env['TEMP'] ?? ($env['TMP'] ?? '');
             if ($currentTemp === '' || stripos($currentTemp, 'WINDOWS') !== false || ! is_writable($currentTemp)) {

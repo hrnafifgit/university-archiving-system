@@ -6,13 +6,8 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex, nofollow">
     <title>تسجيل الدخول — جامعة إب</title>
-
+    <link rel="preload" href="{{ asset('vendor/fonts/cairo/cairo-font-1.woff2') }}" as="font" type="font/woff2" crossorigin>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <style>
-        *, *::before, *::after { box-sizing: border-box; }
-        html { font-size: 15px; }
-        body { font-family: 'Cairo', 'Dubai', 'Segoe UI', Tahoma, sans-serif; }
-    </style>
 </head>
 <body class="bg-slate-50 min-h-screen flex items-center justify-center p-3">
 
@@ -46,7 +41,7 @@
                            @class(['w-full bg-white border border-slate-300 rounded-lg pr-9 pl-3 py-2 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('username')])>
                     <i class="fa-solid fa-user absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                 </div>
-                @error('username')<p class="text-[11px] text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
+                @error('username')<p class="text-compact text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
             </div>
 
             <div>
@@ -61,28 +56,40 @@
                            placeholder="أدخل كلمة المرور"
                            @class(['w-full bg-white border border-slate-300 rounded-lg pr-9 pl-9 py-2 text-sm font-mono font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('password')])>
                     <i class="fa-solid fa-lock absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                    <button type="button"
+                    <x-button type="button"
+                            variant="ghost"
+                            size="none"
                             onclick="togglePasswordVisibility()"
-                            class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs cursor-pointer p-1"
+                            class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs p-1"
                             title="إظهار / إخفاء كلمة المرور"
                             aria-label="إظهار / إخفاء كلمة المرور">
                         <i id="toggle-icon" class="fa-regular fa-eye"></i>
-                    </button>
+                    </x-button>
                 </div>
-                @error('password')<p class="text-[11px] text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
+                @error('password')<p class="text-compact text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
             </div>
 
-            <button type="submit"
+            <x-button type="submit"
                     id="login-submit-btn"
-                    class="w-full bg-primary hover:bg-primary-dark text-white font-bold py-2.5 px-4 rounded-lg text-sm transition flex items-center justify-center gap-2 cursor-pointer">
-                <i class="fa-solid fa-arrow-right-to-bracket text-gold text-xs"></i>
-                <span>تسجيل الدخول</span>
-            </button>
+                    variant="primary"
+                    size="lg"
+                    class="w-full py-2.5"
+                    icon="fa-solid fa-arrow-right-to-bracket text-gold text-xs">
+                تسجيل الدخول
+            </x-button>
 
-            <div class="pt-3 text-center border-t border-slate-100 flex items-center justify-center">
+            <div class="pt-3 text-center border-t border-slate-100 flex flex-wrap items-center justify-center gap-3">
                 <a href="{{ route('register') }}" class="text-xs font-bold text-slate-600 hover:text-primary transition inline-flex items-center gap-1.5">
                     <i class="fa-solid fa-user-plus text-gold text-xs"></i>
                     <span>إنشاء حساب جديد</span>
+                </a>
+                <span class="text-slate-300">|</span>
+                <a href="{{ route('erd.diagram') }}"
+                   target="_blank"
+                   rel="noopener"
+                   class="text-xs font-bold text-primary hover:underline transition inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-diagram-project text-gold text-xs"></i>
+                    <span>المخطط الرسمي للنظام (مؤقت)</span>
                 </a>
             </div>
         </form>
@@ -91,38 +98,27 @@
             <div class="px-5 pb-5 pt-3 bg-amber-50/70 border-t border-amber-200">
                 <form method="POST" action="{{ route('login.quick_role') }}" class="space-y-2">
                     @csrf
-                    <div class="flex items-center justify-between text-[11px] font-extrabold text-amber-900">
+                    <div class="flex items-center justify-between text-compact font-extrabold text-amber-900">
                         <span class="flex items-center gap-1.5">
                             <i class="fa-solid fa-bolt text-amber-600"></i>
                             دخول سريع للتجربة (مؤقت)
                         </span>
-                        <span class="text-[10px] font-mono bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300">DEV</span>
+                        <span class="text-2xs font-mono bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300">DEV</span>
                     </div>
-                    <select name="target" required class="w-full bg-white border border-amber-300 rounded px-2.5 py-1.5 text-[11px] font-bold text-slate-800 focus:outline-none focus:border-primary">
+                    <select name="target" required class="w-full bg-white border border-amber-300 rounded px-2.5 py-1.5 text-compact font-bold text-slate-800 focus:outline-none focus:border-primary">
                         @foreach($quickLoginOptions as $opt)
                             <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                         @endforeach
                     </select>
-                    <button type="submit" class="w-full bg-amber-700 hover:bg-amber-800 text-white font-bold py-1.5 px-3 rounded text-xs transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer">
-                        <i class="fa-solid fa-user-shield text-amber-200 text-xs"></i>
-                        <span>دخول سريع بالدور المختار</span>
-                    </button>
+                    <x-button type="submit" variant="warning-dark" size="sm" class="w-full shadow-xs" icon="fa-solid fa-user-shield text-amber-200 text-xs">
+                        دخول سريع بالدور المختار
+                    </x-button>
                 </form>
             </div>
         @endif
     </div>
 
     <script nonce="{{ $cspNonce ?? '' }}">
-        function togglePasswordVisibility() {
-            const input = document.getElementById('password');
-            const icon = document.getElementById('toggle-icon');
-            if (!input || !icon) return;
-            const isHidden = input.type === 'password';
-            input.type = isHidden ? 'text' : 'password';
-            icon.classList.toggle('fa-eye', !isHidden);
-            icon.classList.toggle('fa-eye-slash', isHidden);
-        }
-
         document.getElementById('login-form')?.addEventListener('submit', function () {
             const pwd = document.getElementById('password');
             if (pwd && pwd.type === 'text') {

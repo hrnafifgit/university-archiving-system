@@ -2,19 +2,54 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use App\Models\Employee;
 use App\Models\QualificationLevel;
 use App\Rules\ValidFileSignature;
 use App\Services\CareerProgressionService;
 use App\Services\EncryptionAtRestService;
+use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreEmployeeRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        return true;
+        return $this->authorizeEmployeeRequest('employees.create', checkEmployeeScope: false);
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $staffType = $this->input('staff_type');
+        $academicFields = ['academic_rank_id', 'academic_appointment_date', 'is_department_head', 'rank_histories'];
+        $adminFields = ['admin_appointment_date', 'contract_type', 'job_grade_id', 'grade_histories'];
+        $hourlyFields = [
+            'first_contract_date', 'job_classification', 'contract_number',
+            'wage_system', 'approved_wage', 'weekly_hours',
+            'contract_start_date', 'contract_end_date', 'contract_notes',
+        ];
+        $payrollFields = ['payroll_month', 'payroll_status_id', 'payroll_job_title_id', 'payroll_job_grade_id', 'payroll_notes'];
+
+        $fieldsToClear = match ($staffType) {
+            'academic' => array_merge($adminFields, $hourlyFields),
+            'administrative' => array_merge($academicFields, $hourlyFields),
+            'dual' => array_merge($adminFields, $hourlyFields),
+            'hourly' => array_merge(['employee_number'], $academicFields, $adminFields, $payrollFields),
+            default => [],
+        };
+
+        if ($fieldsToClear !== []) {
+            $this->merge(array_fill_keys($fieldsToClear, null));
+        }
+
+        if ($staffType === 'hourly' && $this->filled('job_classification')) {
+            $this->merge([
+                'job_classification' => StaffConstants::normalizeHourlyClassification((string) $this->input('job_classification')),
+            ]);
+        }
     }
 
     public function rules(): array
@@ -48,6 +83,7 @@ class StoreEmployeeRequest extends FormRequest
             'notes' => 'nullable|string|max:2000',
             'contract_notes' => 'nullable|string|max:1000',
             'staff_type' => 'required|in:academic,administrative,hourly,dual',
+            'is_dual_role' => 'nullable|boolean',
 
             // بيانات تفصيلية اختيارية تُستكمل عادة من ملف الكادر 360° (مُبقاة للتوافق والاستيراد)
             'organizational_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
@@ -82,7 +118,7 @@ class StoreEmployeeRequest extends FormRequest
 
             // بيانات المتعاقد (hourly_contractors + عقد متعاقد contractor_contracts)
             'first_contract_date' => 'nullable|date',
-            'job_classification' => 'nullable|string|max:30',
+            'job_classification' => 'nullable|in:academic,administrative',
             'contract_number' => 'nullable|string|max:60',
             'wage_system' => 'nullable|in:hourly,monthly',
             'approved_wage' => 'nullable|numeric|min:0',

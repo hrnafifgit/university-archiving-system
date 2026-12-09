@@ -2,16 +2,18 @@
 
 namespace Tests\Feature;
 
-use App\Models\AuditLog;
+use App\Models\AcademicRank;
 use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Employee;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
+use App\Models\EmploymentStatus;
 use App\Services\DocumentStorageService;
 use App\Services\XlsxSpreadsheetService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -55,7 +57,7 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $this->assertTrue((bool) $firstUnit->fresh()->is_primary_unit);
 
         // 3. التدرج بالرتبة العلمية: حذف الرتبة الجديدة يعيد تفعيل الرتبة السابقة ثم يسمح بحذف الأخيرة
-        $assocRankId = \App\Models\AcademicRank::where('rank_code', 'ASSOC_PROF')->value('academic_rank_id');
+        $assocRankId = AcademicRank::where('rank_code', 'ASSOC_PROF')->value('academic_rank_id');
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $assocRankId,
             'start_date' => '2026-06-01',
@@ -73,7 +75,7 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $this->assertEquals(0, $emp->academicStaff->rankHistories()->count());
 
         // 4. السجل الوظيفي: حذف سجل حديث يعيد تنشيط الأساسي السابق ومزامنة حالة النشاط
-        $retiredStatusId = \App\Models\EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id');
+        $retiredStatusId = EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id');
         $this->post(route('employees.assignments.store', $emp->employee_id), [
             'employment_status_id' => $retiredStatusId,
             'start_date' => '2026-07-01',
@@ -151,7 +153,7 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $zipResp->assertStatus(200);
         $zipPath = $zipResp->getFile()->getPathname();
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $this->assertTrue($zip->open($zipPath) === true);
         $this->assertNotFalse($zip->getFromName('INDEX_MANIFEST.txt'));
         $this->assertStringContainsString('قرار التعيين الأصلي', (string) $zip->getFromName('INDEX_MANIFEST.txt'));
@@ -170,7 +172,7 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $this->assertNull(DocumentStorageService::resolvePhysicalPath($v1));
     }
 
-    public function test_xlsx_export_routes_return_valid_rtl_open_xml_spreadsheets(): void
+    public function test_only_staff_report_csv_export_is_available(): void
     {
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
@@ -178,38 +180,37 @@ class OperationsAndExcelLifecycleTest extends TestCase
             'full_name_ar' => 'أ.د. ياسمين التصدير',
         ]);
 
-        $xlsxService = app(XlsxSpreadsheetService::class);
+        $this->assertFalse(Route::has('employees.export'));
+        $this->assertFalse(Route::has('employees.bulk_export'));
+        $this->assertFalse(Route::has('reports.matrix.export'));
+        $this->assertFalse(Route::has('archive.export'));
 
-        foreach ([
-            route('employees.export', ['format' => 'xlsx']),
-            route('reports.export', ['faculty_id' => $org['facultyA']->organizational_unit_id, 'format' => 'xlsx']),
-            route('reports.matrix.export', ['matrix' => 'eh2', 'format' => 'xlsx']),
-        ] as $idx => $url) {
-            $resp = $this->get($url);
-            $resp->assertStatus(200);
-            $this->assertStringContainsString(
-                'spreadsheetml.sheet',
-                (string) $resp->headers->get('Content-Type')
-            );
+        $csvResponse = $this->get(route('reports.export', [
+            'type' => 'roster_19',
+            'format' => 'csv',
+        ]));
+        $csvResponse->assertStatus(200)
+            ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
+        $this->assertStringContainsString($emp->full_name_ar, $csvResponse->streamedContent());
 
-            $filePath = $resp->getFile()->getPathname();
-            $zip = new ZipArchive();
-            $this->assertTrue($zip->open($filePath) === true);
-            $sheetXml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
-            $zip->close();
+        $this->get(route('reports.export', [
+            'type' => 'roster_19',
+            'format' => 'xlsx',
+        ]))->assertNotFound();
 
-            $this->assertStringContainsString('rightToLeft="1"', $sheetXml);
+        $this->get(route('reports.export', [
+            'type' => 'custom_builder',
+            'format' => 'csv',
+        ]))->assertNotFound();
 
-            $parsed = $xlsxService->parseSpreadsheet($filePath, 'xlsx');
-            $flat = json_encode($parsed, JSON_UNESCAPED_UNICODE);
-            if ($idx < 2) {
-                $this->assertStringContainsString($emp->full_name_ar, $flat);
-            } else {
-                $this->assertStringContainsString('الإجمالي العام', $flat);
-            }
+        $this->get(route('reports.index', ['type' => 'roster_19']))
+            ->assertStatus(200)
+            ->assertSee('تنزيل كشف الكادر بصيغة CSV')
+            ->assertDontSee('Excel (.xlsx)');
 
-            @unlink($filePath);
-        }
+        $this->get(route('reports.index', ['type' => 'matrices']))
+            ->assertStatus(200)
+            ->assertDontSee('تنزيل CSV');
     }
 
     public function test_excel_import_template_preview_validation_and_atomic_commit(): void
@@ -251,9 +252,9 @@ class OperationsAndExcelLifecycleTest extends TestCase
             ],
             [
                 [
-                    'IMP-' . $suffix,
-                    'د. نادر المستورد ' . $suffix,
-                    'NAT-IMP-' . $suffix,
+                    'IMP-'.$suffix,
+                    'د. نادر المستورد '.$suffix,
+                    'NAT-IMP-'.$suffix,
                     'ذكر',
                     'مزدوج',
                     $org['facultyA']->unit_name_ar,
@@ -269,7 +270,7 @@ class OperationsAndExcelLifecycleTest extends TestCase
                     'يصرف',
                 ],
                 [
-                    'BAD-' . $suffix,
+                    'BAD-'.$suffix,
                     'سجل ناقص التصنيف',
                     '',
                     'أنثى',
@@ -316,14 +317,14 @@ class OperationsAndExcelLifecycleTest extends TestCase
             'import_token' => $previewData['token'],
         ])->assertRedirect(route('employees.index'));
 
-        $imported = Employee::where('employee_number', 'IMP-' . $suffix)->firstOrFail();
+        $imported = Employee::where('employee_number', 'IMP-'.$suffix)->firstOrFail();
         $this->assertTrue($imported->isAcademic());
         $this->assertTrue($imported->isAdministrative());
         $this->assertFalse($imported->isHourly());
         $this->assertEquals($org['deptA1']->organizational_unit_id, $imported->current_unit?->organizational_unit_id);
         $this->assertNotNull($imported->latestPayroll);
         $this->assertDatabaseHas('audit_logs', ['action_code' => 'EMPLOYEE_EXCEL_IMPORT']);
-        $this->assertDatabaseMissing('employees', ['employee_number' => 'BAD-' . $suffix]);
+        $this->assertDatabaseMissing('employees', ['employee_number' => 'BAD-'.$suffix]);
 
         // 4. تحقق عزل النطاق: مدير كلية أ لا يستطيع استيراد موظف لكلية ب
         $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);

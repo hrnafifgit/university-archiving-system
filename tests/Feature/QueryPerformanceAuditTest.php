@@ -83,7 +83,6 @@ class QueryPerformanceAuditTest extends TestCase
 
         $baseEmployees = $countQueries(fn () => $this->get(route('employees.index', ['search' => $marker])));
         $baseArchive = $countQueries(fn () => $this->get(route('archive.index', ['search' => $marker])));
-        $baseCompliance = $countQueries(fn () => $this->get(route('archive.compliance', ['search' => $marker])));
         $baseDecisions = $countQueries(fn () => $this->get(route('decisions.index', ['search' => $marker])));
         $baseSearch = $countQueries(fn () => $this->getJson(route('search.global', ['q' => $marker])));
 
@@ -92,13 +91,11 @@ class QueryPerformanceAuditTest extends TestCase
 
         $scaledEmployees = $countQueries(fn () => $this->get(route('employees.index', ['search' => $marker])));
         $scaledArchive = $countQueries(fn () => $this->get(route('archive.index', ['search' => $marker])));
-        $scaledCompliance = $countQueries(fn () => $this->get(route('archive.compliance', ['search' => $marker])));
         $scaledDecisions = $countQueries(fn () => $this->get(route('decisions.index', ['search' => $marker])));
         $scaledSearch = $countQueries(fn () => $this->getJson(route('search.global', ['q' => $marker])));
 
         $this->assertLessThanOrEqual(3, $scaledEmployees - $baseEmployees, "Employees index N+1 detected ({$baseEmployees} -> {$scaledEmployees})");
         $this->assertLessThanOrEqual(3, $scaledArchive - $baseArchive, "Archive index N+1 detected ({$baseArchive} -> {$scaledArchive})");
-        $this->assertLessThanOrEqual(3, $scaledCompliance - $baseCompliance, "Compliance matrix N+1 detected ({$baseCompliance} -> {$scaledCompliance})");
         $this->assertLessThanOrEqual(3, $scaledDecisions - $baseDecisions, "Decisions index N+1 detected ({$baseDecisions} -> {$scaledDecisions})");
         $this->assertLessThanOrEqual(3, $scaledSearch - $baseSearch, "Global search N+1 detected ({$baseSearch} -> {$scaledSearch})");
     }

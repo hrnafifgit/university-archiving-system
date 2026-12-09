@@ -36,56 +36,65 @@ class GlobalSearchController extends Controller
 
         $isGlobalPrivileged = $user->canViewConfidentialDocuments();
         $canManageEmployees = $user->isSuperAdmin() || $user->hasPermission('employees.view|employees.create|employees.update') || $user->isSelfOnly();
+        $canSearchEmployees = $canManageEmployees || $user->hasPermission('reports.view');
         $canManageDecisions = $user->isSuperAdmin() || $user->hasPermission('decisions.view|decisions.create|decisions.update');
         $canArchive = $user->isSuperAdmin() || $user->hasPermission('archive.view|archive.create|archive.update') || $user->isSelfOnly();
+        $canSearchUnits = $user->isSuperAdmin() || (! $user->isSelfOnly() && $user->hasPermission('employees.view|archive.view|reports.view|decisions.view|master_data.view'));
 
         // 1. الكوادر
-        $employees = Employee::visibleTo($user)
-            ->approvedOnly()
-            ->with(['currentUnitAssignment.organizationalUnit'])
-            ->search($raw, false)
-            ->orderBy('full_name_ar')
-            ->limit(6)
-            ->get()
-            ->map(function (Employee $emp) use ($canManageEmployees): array {
-                return [
-                    'id' => $emp->employee_id,
-                    'title' => $emp->full_name_ar,
-                    'subtitle' => trim(($emp->employee_number ?? '').' • '.($emp->current_unit?->unit_name_ar ?? 'بدون وحدة')),
-                    'badge' => $emp->is_active_record ? 'نشط' : 'مؤرشف',
-                    'url' => $canManageEmployees || $emp->employee_id === session('logged_employee_id')
-                        ? route('employees.show', $emp->employee_id, false)
-                        : route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id], false),
-                ];
-            })
-            ->values()
-            ->all();
+        $employees = [];
+        if ($canSearchEmployees) {
+            $employees = Employee::visibleTo($user)
+                ->approvedOnly()
+                ->with(['currentUnitAssignment.organizationalUnit'])
+                ->search($raw, false)
+                ->orderBy('full_name_ar')
+                ->limit(6)
+                ->get()
+                ->map(function (Employee $emp) use ($canManageEmployees, $user): array {
+                    return [
+                        'id' => $emp->employee_id,
+                        'title' => $emp->full_name_ar,
+                        'subtitle' => trim(($emp->employee_number ?? '').' • '.($emp->current_unit?->unit_name_ar ?? 'بدون وحدة')),
+                        'badge' => $emp->is_active_record ? 'نشط' : 'مؤرشف',
+                        'url' => $canManageEmployees || $emp->employee_id === $user->employee_id
+                            ? route('employees.show', $emp->employee_id, false)
+                            : route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id], false),
+                    ];
+                })
+                ->values()
+                ->all();
+        }
 
         // 2. القرارات الإدارية
         $decisions = [];
         if ($canManageDecisions || $user->hasPermission('reports.view') || $user->isSelfOnly()) {
             $decisions = EmployeeDecision::visibleTo($user)
-                ->with(['type', 'employee'])
-                ->where(function ($sub) use ($raw) {
+                ->with([
+                    'type',
+                    'employees' => fn ($q) => $q->visibleTo($user),
+                ])
+                ->where(function ($sub) use ($raw, $user) {
                     ArabicSearchService::whereIdentifierMatch($sub, 'decision_number', $raw, 'where');
                     ArabicSearchService::whereNormalizedMatch($sub, 'notes', $raw, true, 'or');
-                    $sub->orWhereHas('employee', fn ($eq) => $eq->search($raw, false));
+                    $sub->orWhereHas('employees', fn ($eq) => $eq->visibleTo($user)->search($raw, false));
                 })
                 ->orderByDesc('issue_date')
                 ->limit(5)
                 ->get()
                 ->map(function (EmployeeDecision $dec) use ($canManageDecisions): array {
                     $num = $dec->decision_number ?: '—';
+                    $primaryEmp = $dec->employees->firstWhere('pivot.is_primary', true) ?? $dec->employees->first();
 
                     return [
                         'id' => $dec->decision_id,
                         'title' => 'قرار #'.$num.' — '.($dec->type?->type_name_ar ?? 'إداري'),
-                        'subtitle' => ($dec->employee?->full_name_ar ?? 'كادر')
+                        'subtitle' => ($primaryEmp?->full_name_ar ?? 'كادر')
                             .($dec->issue_date ? ' • '.$dec->issue_date->format('Y-m-d') : ''),
                         'badge' => $dec->is_valid ? 'سارٍ' : 'منتهٍ',
                         'url' => $canManageDecisions
-                            ? route('decisions.index', ['search' => $dec->decision_number ?: ($dec->employee?->employee_number ?? '')], false)
-                            : ($dec->employee_id ? route('employees.show', $dec->employee_id, false) : '#'),
+                            ? route('decisions.index', ['search' => $dec->decision_number ?: ($primaryEmp?->employee_number ?? '')], false)
+                            : ($primaryEmp ? route('employees.show', $primaryEmp->employee_id, false) : '#'),
                     ];
                 })
                 ->values()
@@ -96,16 +105,8 @@ class GlobalSearchController extends Controller
         $documents = [];
         if ($canArchive || $user->hasPermission('reports.view')) {
             $docQuery = Document::visibleTo($user)
+                ->respectingConfidentiality($user)
                 ->with(['employee', 'documentType', 'currentVersion']);
-
-            if (! $isGlobalPrivileged) {
-                $docQuery->where(function ($q) use ($user) {
-                    $q->where('is_confidential', false);
-                    if ($user->employee_id) {
-                        $q->orWhere('employee_id', $user->employee_id);
-                    }
-                });
-            }
 
             $documents = $docQuery
                 ->where(function ($sub) use ($raw) {
@@ -150,11 +151,14 @@ class GlobalSearchController extends Controller
 
         // 4. الوحدات التنظيمية المصرح بها (من الكاش المرجعي)
         $units = [];
-        if (! $user->isSelfOnly()) {
+        if ($canSearchUnits) {
             $accessibleUnitIds = $user->accessibleUnitIds();
             $normQuery = ArabicSearchService::normalize($raw);
 
-            $units = ReferenceCacheService::activeUnits()
+            $activeUnitsList = ReferenceCacheService::activeUnits();
+            $unitsById = $activeUnitsList->keyBy('organizational_unit_id');
+
+            $units = $activeUnitsList
                 ->filter(function ($u) use ($accessibleUnitIds, $normQuery): bool {
                     if ($accessibleUnitIds !== null && ! in_array($u->organizational_unit_id, $accessibleUnitIds, true)) {
                         return false;
@@ -165,17 +169,19 @@ class GlobalSearchController extends Controller
                     return str_contains($normName, $normQuery) || str_contains($code, $normQuery);
                 })
                 ->take(5)
-                ->map(function ($u) use ($canManageEmployees, $user): array {
+                ->map(function ($u) use ($canManageEmployees, $user, $unitsById): array {
                     $targetUrl = $canManageEmployees
                         ? route('employees.index', ['unit_id' => $u->organizational_unit_id], false)
                         : ($user->hasPermission('archive.view|archive.create|archive.update')
-                            ? route('archive.compliance', ['unit_id' => $u->organizational_unit_id], false)
+                            ? route('archive.index', ['unit_id' => $u->organizational_unit_id], false)
                             : route('reports.index', ['type' => 'roster_19'], false));
+
+                    $parentName = $u->parent_unit_id ? ($unitsById->get($u->parent_unit_id)?->unit_name_ar ?? 'الهيكل التنظيمي') : 'الهيكل التنظيمي';
 
                     return [
                         'id' => $u->organizational_unit_id,
                         'title' => $u->unit_name_ar,
-                        'subtitle' => ($u->unit_code ? $u->unit_code.' • ' : '').($u->parent?->unit_name_ar ?? 'الهيكل التنظيمي'),
+                        'subtitle' => ($u->unit_code ? $u->unit_code.' • ' : '').$parentName,
                         'badge' => $u->unit_type_name,
                         'url' => $targetUrl,
                     ];

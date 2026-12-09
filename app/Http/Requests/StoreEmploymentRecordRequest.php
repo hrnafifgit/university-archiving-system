@@ -2,13 +2,16 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreEmploymentRecordRequest extends FormRequest
 {
+    use AuthorizesEmployeeScopeRequest;
+
     public function authorize(): bool
     {
-        return true;
+        return $this->authorizeEmployeeRequest('employees.create', checkEmployeeScope: true, targetUnitInputKey: 'organizational_unit_id');
     }
 
     public function rules(): array

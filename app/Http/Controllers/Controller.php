@@ -21,6 +21,16 @@ abstract class Controller
         return AppUser::current();
     }
 
+    protected function authorizeSystemOwner(): AppUser
+    {
+        $user = $this->currentUser();
+        if (! $user || ! $user->isSystemOwner()) {
+            abort(403, 'هذه العملية محصورة بمسؤول النظام الحساس المعتمد.');
+        }
+
+        return $user;
+    }
+
     /**
      * التحقق من وجود الكادر ووقوعه ضمن النطاق التنظيمي والقطاعي للمستخدم الحالي.
      */

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\ApiToken;
 use App\Models\AuditLog;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
@@ -44,50 +43,6 @@ class AccountSecurityAndTokensTest extends TestCase
         $user->refresh();
         $this->assertTrue(Hash::check('NewSecret123', $user->password_hash));
         $this->assertTrue(AuditLog::where('user_id', $user->user_id)->where('action_code', 'PASSWORD_CHANGED')->exists());
-    }
-
-    public function test_user_can_issue_and_revoke_personal_api_tokens_and_cannot_revoke_others(): void
-    {
-        $org = $this->createOrgHierarchy();
-        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', $org['deptA1']->organizational_unit_id);
-        $this->actingAsAppUser($selfUser);
-
-        // مستخدم self لا يمكنه ترقية الرمز إلى read,write حتى لو أرسل ذلك
-        $resp = $this->post(route('account.tokens.store'), [
-            'token_name' => 'My Personal Script',
-            'abilities' => 'read,write',
-            'expires_days' => 30,
-        ])->assertRedirect(route('account.show'))
-            ->assertSessionHas('plain_api_token');
-
-        $plainToken = session('plain_api_token');
-        $this->assertNotEmpty($plainToken);
-
-        $tokenRecord = ApiToken::where('user_id', $selfUser->user_id)->firstOrFail();
-        $this->assertSame('read', $tokenRecord->abilities);
-
-        // استخدام الرمز الصادر للتحقق من /api/v1/me
-        $this->withHeaders(['Authorization' => 'Bearer '.$plainToken])
-            ->getJson('/api/v1/me')
-            ->assertStatus(200)
-            ->assertJsonPath('data.username', $selfUser->username);
-
-        // منع مستخدم آخر من إلغاء رمز لا يملكه
-        $otherUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
-        $this->actingAsAppUser($otherUser);
-        $this->delete(route('account.tokens.destroy', $tokenRecord->token_id))
-            ->assertStatus(404);
-
-        // المالك يلغي الرمز بنجاح ويصبح مرفوضاً في API
-        $this->actingAsAppUser($selfUser);
-        $this->delete(route('account.tokens.destroy', $tokenRecord->token_id))
-            ->assertRedirect(route('account.show'))
-            ->assertSessionHas('success');
-
-        $this->assertDatabaseMissing('api_tokens', ['token_id' => $tokenRecord->token_id]);
-        $this->withHeaders(['Authorization' => 'Bearer '.$plainToken])
-            ->getJson('/api/v1/me')
-            ->assertStatus(401);
     }
 
     public function test_users_employees_search_excludes_linked_employees_and_respects_permissions(): void

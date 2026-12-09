@@ -11,9 +11,13 @@ class DocumentType extends Model
     use HasUuids, InvalidatesReferenceCache;
 
     protected $table = 'document_types';
+
     protected $primaryKey = 'document_type_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = ['type_code', 'type_name_ar', 'type_name_en', 'applies_to', 'is_required_by_default', 'is_active'];

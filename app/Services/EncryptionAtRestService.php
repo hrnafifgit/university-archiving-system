@@ -7,15 +7,22 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * خدمة التشفير الساكن للملفات والنسخ الاحتياطية (Encryption at Rest).
- * تعتمد خوارزمية XChaCha20-Poly1305 المصادقة (AEAD) عبر libsodium مع اشتقاق مفاتيح HKDF-SHA256.
+ * تعتمد خوارزمية XChaCha20-Poly1305 المصادقة (AEAD) عبر libsodium مع اشتقاق مفاتيح HKDF-SHA256،
+ * ودعم التشفير التدريجي (SecretStream) للملفات الكبيرة دون استهلاك الذاكرة.
  */
 class EncryptionAtRestService
 {
     public const MAGIC_HEADER = "UASENC1\x01";
 
+    public const STREAM_MAGIC_HEADER = "UASENC2\x01";
+
     public const STRING_PREFIX = 'enc:v1:';
 
     public const CIPHER_NAME = 'XChaCha20-Poly1305';
+
+    private const STREAM_THRESHOLD_BYTES = 2097152; // 2 MB
+
+    private const STREAM_CHUNK_BYTES = 65536; // 64 KB
 
     public static function encryptString(?string $value, string $context = 'pii'): ?string
     {
@@ -85,9 +92,47 @@ class EncryptionAtRestService
         return $hash;
     }
 
+    /**
+     * توليد قائمة البصمات العمياء عبر المفتاح الحالي والمفاتيح السابقة لدعم تدوير APP_KEY.
+     *
+     * @return list<string>
+     */
+    public static function blindIndexCandidates(?string $value, string $context = 'pii'): array
+    {
+        $normalized = mb_strtolower(trim((string) $value));
+        if ($normalized === '') {
+            return [];
+        }
+
+        $hashes = [];
+        foreach (self::allCandidateSecrets() as $secret) {
+            $key = self::deriveKeyForSecret($secret, 'blind:'.$context);
+            $hashes[] = hash_hmac('sha256', $normalized, $key);
+            sodium_memzero($key);
+        }
+
+        return array_values(array_unique($hashes));
+    }
+
     public static function isEncryptedBlob(string $bytes): bool
     {
         return str_starts_with($bytes, self::MAGIC_HEADER);
+    }
+
+    public static function isStreamEncryptedFile(string $path): bool
+    {
+        if (! is_file($path) || ! is_readable($path)) {
+            return false;
+        }
+
+        $fh = @fopen($path, 'rb');
+        if (! $fh) {
+            return false;
+        }
+        $header = fread($fh, strlen(self::STREAM_MAGIC_HEADER));
+        fclose($fh);
+
+        return $header === self::STREAM_MAGIC_HEADER;
     }
 
     public static function isEncryptedFile(string $path): bool
@@ -103,7 +148,7 @@ class EncryptionAtRestService
         $header = fread($fh, strlen(self::MAGIC_HEADER));
         fclose($fh);
 
-        return $header === self::MAGIC_HEADER;
+        return in_array($header, [self::MAGIC_HEADER, self::STREAM_MAGIC_HEADER], true);
     }
 
     public static function encryptBytes(string $plaintext, string $context = 'document'): string
@@ -119,12 +164,16 @@ class EncryptionAtRestService
     }
 
     /**
-     * فك تشفير بايتات ملف مشفر؛ تُمرّر الملفات غير المسبوقة بترويسة UASENC1 حفاظاً على التوافق مع الملفات المبدئية غير المشفرة.
+     * فك تشفير بايتات ملف مشفر؛ يرفض الملفات غير المشفرة لحماية سلامة التحقق AEAD.
      */
-    public static function decryptBytes(string $blob, string $context = 'document'): string
+    public static function decryptBytes(string $blob, string $context = 'document', bool $allowPlaintextFallback = false): string
     {
         if (! self::isEncryptedBlob($blob)) {
-            return $blob;
+            if ($allowPlaintextFallback) {
+                return $blob;
+            }
+
+            throw new \RuntimeException('حزمة البيانات غير مشفرة أو تفتقد ترويسة التشفير المعتمدة.');
         }
 
         $headerLen = strlen(self::MAGIC_HEADER);
@@ -150,9 +199,205 @@ class EncryptionAtRestService
         throw new \RuntimeException('فشل التحقق من سلامة أو فك تشفير الملف المشفر.');
     }
 
+    /**
+     * تشفير ملف من المسار المصدر إلى الوجهة عبر SecretStream التدريجي بصيغة UASENC2.
+     */
+    public static function encryptFileStream(string $sourcePath, string $destPath, string $context = 'document'): void
+    {
+        $in = @fopen($sourcePath, 'rb');
+        if (! $in) {
+            throw new \RuntimeException('تعذر فتح الملف المصدر للتشفير التدريجي.');
+        }
+
+        $out = @fopen($destPath, 'wb');
+        if (! $out) {
+            fclose($in);
+            throw new \RuntimeException('تعذر إنشاء الملف المشفر على القرص.');
+        }
+
+        $key = self::deriveKey($context);
+        $aad = self::STREAM_MAGIC_HEADER.$context;
+
+        try {
+            [$state, $header] = sodium_crypto_secretstream_xchacha20poly1305_init_push($key);
+            fwrite($out, self::STREAM_MAGIC_HEADER.$header);
+
+            $fileSize = @filesize($sourcePath);
+            $bytesRead = 0;
+
+            while (true) {
+                $chunk = fread($in, self::STREAM_CHUNK_BYTES);
+                if ($chunk === false) {
+                    throw new \RuntimeException('تعذر قراءة كتلة بيانات أثناء التشفير التدريجي.');
+                }
+
+                $bytesRead += strlen($chunk);
+                $isFinal = feof($in) || ($fileSize !== false && $bytesRead >= $fileSize);
+                if (! $isFinal) {
+                    $peek = fread($in, 1);
+                    if ($peek === '' || $peek === false) {
+                        $isFinal = true;
+                    } else {
+                        fseek($in, -1, SEEK_CUR);
+                    }
+                }
+
+                $tag = $isFinal
+                    ? SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL
+                    : SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_MESSAGE;
+
+                $cipherChunk = sodium_crypto_secretstream_xchacha20poly1305_push($state, $chunk, $aad, $tag);
+                fwrite($out, pack('N', strlen($cipherChunk)).$cipherChunk);
+
+                if ($isFinal) {
+                    break;
+                }
+            }
+        } finally {
+            sodium_memzero($key);
+            fclose($in);
+            fclose($out);
+            @chmod($destPath, 0600);
+        }
+    }
+
+    /**
+     * فك تشفير ملف مشفر بصيغة UASENC2 تدريجياً إلى مسار وجهة مع التحقق من سلامة كل كتلة ووسم النهاية.
+     */
+    public static function decryptStreamToFile(string $sourcePath, string $destPath, string $context = 'document'): void
+    {
+        $in = @fopen($sourcePath, 'rb');
+        if (! $in) {
+            throw new \RuntimeException('تعذر فتح الملف المشفر للقراءة.');
+        }
+
+        $magicLen = strlen(self::STREAM_MAGIC_HEADER);
+        $headerLen = SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES;
+        $aad = self::STREAM_MAGIC_HEADER.$context;
+        $maxCipherChunk = self::STREAM_CHUNK_BYTES + SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES + 16;
+
+        try {
+            $magic = fread($in, $magicLen);
+            if ($magic !== self::STREAM_MAGIC_HEADER) {
+                throw new \RuntimeException('ترويسة التشفير التدريجي غير صالحة.');
+            }
+
+            $streamHeader = fread($in, $headerLen);
+            if (! is_string($streamHeader) || strlen($streamHeader) !== $headerLen) {
+                throw new \RuntimeException('ترويسة دفق التشفير تالفة أو مبتورة.');
+            }
+
+            $decryptedOk = false;
+            foreach (self::allCandidateSecrets() as $secret) {
+                fseek($in, $magicLen + $headerLen);
+                $key = self::deriveKeyForSecret($secret, $context);
+                $out = @fopen($destPath, 'wb');
+                if (! $out) {
+                    sodium_memzero($key);
+                    throw new \RuntimeException('تعذر إنشاء الملف المؤقت لفك التشفير.');
+                }
+
+                $failedThisKey = false;
+                try {
+                    $state = sodium_crypto_secretstream_xchacha20poly1305_init_pull($streamHeader, $key);
+                    $sawFinal = false;
+
+                    while (! feof($in)) {
+                        $lenBytes = fread($in, 4);
+                        if ($lenBytes === '' || $lenBytes === false) {
+                            break;
+                        }
+                        if (strlen($lenBytes) !== 4) {
+                            $failedThisKey = true;
+                            break;
+                        }
+
+                        $unpacked = unpack('Nlen', $lenBytes);
+                        $cipherLen = (int) ($unpacked['len'] ?? 0);
+                        if ($cipherLen <= SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES || $cipherLen > $maxCipherChunk) {
+                            $failedThisKey = true;
+                            break;
+                        }
+
+                        $cipherChunk = fread($in, $cipherLen);
+                        if (! is_string($cipherChunk) || strlen($cipherChunk) !== $cipherLen) {
+                            $failedThisKey = true;
+                            break;
+                        }
+
+                        $pulled = sodium_crypto_secretstream_xchacha20poly1305_pull($state, $cipherChunk, $aad);
+                        if ($pulled === false) {
+                            $failedThisKey = true;
+                            break;
+                        }
+
+                        [$plainChunk, $tag] = $pulled;
+                        if ($plainChunk !== '') {
+                            fwrite($out, $plainChunk);
+                        }
+
+                        if ($tag === SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL) {
+                            $sawFinal = true;
+                            $trailing = fread($in, 1);
+                            if ($trailing !== '' && $trailing !== false) {
+                                $failedThisKey = true;
+                            }
+                            break;
+                        }
+                    }
+
+                    if (! $failedThisKey && $sawFinal) {
+                        $decryptedOk = true;
+                        break;
+                    }
+                } finally {
+                    sodium_memzero($key);
+                    fclose($out);
+                }
+            }
+
+            if (! $decryptedOk) {
+                @unlink($destPath);
+                throw new \RuntimeException('فشل التحقق من سلامة أو فك تشفير دفق البيانات المشفر.');
+            }
+
+            @chmod($destPath, 0600);
+        } finally {
+            fclose($in);
+        }
+    }
+
     public static function encryptUploadedFileToDisk(UploadedFile $file, string $disk, string $storageKey, string $context = 'document'): void
     {
         $realPath = $file->getRealPath();
+        $size = ($realPath && is_file($realPath)) ? (@filesize($realPath) ?: 0) : ($file->getSize() ?: 0);
+
+        if ($realPath && is_file($realPath) && $size > self::STREAM_THRESHOLD_BYTES) {
+            $tmpDir = storage_path('app/private/tmp');
+            if (! is_dir($tmpDir)) {
+                mkdir($tmpDir, 0700, true);
+            }
+            $tmpEnc = $tmpDir.DIRECTORY_SEPARATOR.'enc_'.bin2hex(random_bytes(8)).'.bin';
+            try {
+                self::encryptFileStream($realPath, $tmpEnc, $context);
+                $stream = fopen($tmpEnc, 'rb');
+                if ($stream === false) {
+                    throw new \RuntimeException('تعذر فتح دفق الملف المشفر للنقل.');
+                }
+                try {
+                    Storage::disk($disk)->put($storageKey, $stream);
+                } finally {
+                    fclose($stream);
+                }
+            } finally {
+                if (is_file($tmpEnc)) {
+                    @unlink($tmpEnc);
+                }
+            }
+
+            return;
+        }
+
         $raw = ($realPath && is_file($realPath)) ? file_get_contents($realPath) : $file->getContent();
         if ($raw === false) {
             throw new \RuntimeException('تعذر قراءة محتوى الملف المرفوع للتشفير.');
@@ -162,11 +407,38 @@ class EncryptionAtRestService
         Storage::disk($disk)->put($storageKey, $encrypted);
     }
 
-    public static function decryptFileContents(string $path, string $context = 'document'): string
+    public static function decryptFileContents(string $path, string $context = 'document', ?string $expectedPlaintextSha256 = null): string
     {
+        if (self::isStreamEncryptedFile($path)) {
+            $tmp = self::decryptToTempFile($path, $context, $expectedPlaintextSha256);
+            try {
+                $content = file_get_contents($tmp);
+                if ($content === false) {
+                    throw new \RuntimeException('تعذر قراءة محتوى الملف المفكوك تشفيره.');
+                }
+
+                return $content;
+            } finally {
+                if (is_file($tmp)) {
+                    @unlink($tmp);
+                }
+            }
+        }
+
         $raw = file_get_contents($path);
         if ($raw === false) {
             throw new \RuntimeException('تعذر قراءة الملف من القرص.');
+        }
+
+        // Older document versions may have been stored as plaintext before at-rest
+        // encryption was enabled. Accept those only when their recorded checksum
+        // proves the bytes are exactly the uploaded original.
+        if (! self::isEncryptedBlob($raw) && $expectedPlaintextSha256 !== null && $expectedPlaintextSha256 !== '') {
+            $expected = strtolower(trim($expectedPlaintextSha256));
+            $actual = hash('sha256', $raw);
+            if (preg_match('/^[a-f0-9]{64}$/', $expected) && hash_equals($expected, $actual)) {
+                return $raw;
+            }
         }
 
         return self::decryptBytes($raw, $context);
@@ -178,6 +450,17 @@ class EncryptionAtRestService
             return (string) hash_file('sha256', $path);
         }
 
+        if (self::isStreamEncryptedFile($path)) {
+            $tmp = self::decryptToTempFile($path, $context);
+            try {
+                return (string) hash_file('sha256', $tmp);
+            } finally {
+                if (is_file($tmp)) {
+                    @unlink($tmp);
+                }
+            }
+        }
+
         $plaintext = self::decryptFileContents($path, $context);
 
         return hash('sha256', $plaintext);
@@ -185,6 +468,19 @@ class EncryptionAtRestService
 
     public static function encryptFileInPlace(string $path, string $context = 'backup'): void
     {
+        $size = is_file($path) ? (@filesize($path) ?: 0) : 0;
+        if ($size > self::STREAM_THRESHOLD_BYTES) {
+            $tmpPath = $path.'.enc.tmp';
+            self::encryptFileStream($path, $tmpPath, $context);
+            if (! @rename($tmpPath, $path)) {
+                copy($tmpPath, $path);
+                @unlink($tmpPath);
+            }
+            @chmod($path, 0600);
+
+            return;
+        }
+
         $raw = file_get_contents($path);
         if ($raw === false) {
             throw new \RuntimeException('تعذر قراءة الملف للتشفير.');
@@ -192,24 +488,33 @@ class EncryptionAtRestService
 
         $encrypted = self::encryptBytes($raw, $context);
         file_put_contents($path, $encrypted, LOCK_EX);
+        @chmod($path, 0600);
     }
 
-    public static function decryptToTempFile(string $path, string $context = 'backup'): string
+    public static function decryptToTempFile(string $path, string $context = 'backup', ?string $expectedPlaintextSha256 = null): string
     {
         self::cleanupExpiredTempFiles();
-        $plaintext = self::decryptFileContents($path, $context);
         $tmpDir = storage_path('app/private/tmp');
         if (! is_dir($tmpDir)) {
-            mkdir($tmpDir, 0775, true);
+            mkdir($tmpDir, 0700, true);
         }
 
         $tmpFile = $tmpDir.DIRECTORY_SEPARATOR.'dec_'.bin2hex(random_bytes(8)).'.zip';
+
+        if (self::isStreamEncryptedFile($path)) {
+            self::decryptStreamToFile($path, $tmpFile, $context);
+
+            return $tmpFile;
+        }
+
+        $plaintext = self::decryptFileContents($path, $context, $expectedPlaintextSha256);
         file_put_contents($tmpFile, $plaintext, LOCK_EX);
+        @chmod($tmpFile, 0600);
 
         return $tmpFile;
     }
 
-    public static function cleanupExpiredTempFiles(int $maxAgeSeconds = 900): int
+    public static function cleanupExpiredTempFiles(int $maxAgeSeconds = 120): int
     {
         $tmpDir = storage_path('app/private/tmp');
         if (! is_dir($tmpDir)) {
@@ -236,6 +541,25 @@ class EncryptionAtRestService
         sodium_memzero($key);
 
         return $hmac;
+    }
+
+    public static function verifyFileHmac(string $path, string $expectedHmac, string $context = 'backup'): bool
+    {
+        $expectedLower = strtolower(trim($expectedHmac));
+        if ($expectedLower === '') {
+            return false;
+        }
+
+        foreach (self::allCandidateSecrets() as $secret) {
+            $key = self::deriveKeyForSecret($secret, 'hmac:'.$context);
+            $actual = strtolower((string) hash_hmac_file('sha256', $path, $key));
+            sodium_memzero($key);
+            if (hash_equals($expectedLower, $actual)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function deriveKey(string $context): string

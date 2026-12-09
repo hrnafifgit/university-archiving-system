@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الفصل الثاني: الإطار النظري وتحليل النظام — نظام الأرشيف الجامعي (UAS)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="toolbar">
+  <span class="brand">الفصل الثاني: الإطار النظري وتحليل النظام — نظام الأرشيف الجامعي (UAS)</span>
+  <div class="nav-links">
+    <a href="../uas_system_documentation.html">فتح الوثيقة الكاملة المجمّعة</a>
+  </div>
+  <button type="button" onclick="window.print()">طباعة / حفظ كملف PDF</button>
+</div>
+<div class="doc-container">
+<!-- THESIS_START -->
+  <!-- ==================== غلاف الفصل الثاني ==================== -->
+  <section class="sheet chapter-cover page-break" id="ch2">
+    <h1>الفصل الثاني: الإطار النظري، تحليل النظام، ونمذجة العمليات والمتطلبات</h1>
+  </section>
+
+  <!-- ==================== محتوى الفصل الثاني ==================== -->
+  <section class="sheet page-break body-content">
+    <div class="running-header">
+      <span>الفصل الثاني: الإطار النظري، تحليل النظام، ونمذجة العمليات والمتطلبات</span>
+      <span>نظام الأرشيف الجامعي (UAS)</span>
+    </div>
+
+    <h2 class="sec-title">2.1 مقدمة</h2>
+    <p>
+      بعد استعراض الإطار العام لـ<strong>نظام الأرشيف الجامعي (UAS)</strong> ومشكلاته وأهدافه وحدوده وتقسيم أدواره في الفصل الأول، يغوص هذا الفصل في الأساس النظري والتحليلي الذي يسبق مرحلة التصميم المادي وبناء الجداول. ويهدف هذا الفصل إلى الإجابة المنهجية عن ثلاثة تساؤلات جوهرية: (1) ما القصور الهيكلي والأمني في المقاربات التقليدية الذي يعالجه النظام؟ (2) ما النظريات والمعايير الهندسية المعتمدة في نمذجة البيانات والتشفير وضبط الصلاحيات؟ و(3) كيف تتدفق البيانات وتتحول الحالات داخل العمليات الأساسية، وما قائمة المتطلبات الوظيفية وغير الوظيفية التي يلتزم النظام بتحقيقها؟
+    </p>
+    <p>
+      ولتحقيق صرامة التحليل الأكاديمي، يتدرج الفصل من المقارنة المرجعية مع الأنظمة المماثلة، إلى تأصيل قواعد التطبيع العلائقي والتعميم (ISA) ومفاهيم التشفير المصادق والفهارس العمياء، ثم يقدم النمذجة الرسومية الشاملة عبر مخططات حالات الاستخدام (Use Case Diagram)، ومخططات تدفق البيانات متعددة المستويات (DFD Level 1 &amp; Level 2)، ومخططات الحالات (State Diagrams)، ليُختتم بمصفوفات المتطلبات المرقمة القابلة للقياس والاختبار.
+    </p>
+
+    <h2 class="sec-title">2.2 الدراسات المقارنة ومراجعة الأنظمة المماثلة</h2>
+    <h3 class="sub-title">2.2.1 الأرشفة الورقية التقليدية وقيودها المؤسسية</h3>
+    <p>
+      تعتمد الإدارة الورقية في الجامعات على حفظ ملف شخصي مادي لكل موظف داخل غرف الأرشيف، مع تسجيل الحركات في دفاتر قيد أو جداول إلكترونية متفرقة. وعلى الرغم من بساطة هذا الأسلوب في المؤسسات الصغيرة، فإنه ينهار عملياً عند تجاوز عدد الكادر مئات أو آلاف الموظفين؛ إذ يتعذر البحث الفوري عن المؤهلات أو التخصصات الدقيقة، وتتعرض الأوراق للتلف والرطوبة والفقدان، كما تنعدم القدرة على فرض قيود تمنع تضارب البيانات أو الازدواجية بين الكليات والإدارات المركزية.
+    </p>
+
+    <h3 class="sub-title">2.2.2 أنظمة الموارد البشرية العامة (General-Purpose HRIS)</h3>
+    <p>
+      توفر أنظمة الموارد البشرية التجارية العامة وحدات قياسية لإدارة الحضور والانصراف والرواتب والإجازات، غير أنها غالباً ما تعامل الموظفين ضمن جدول واحد مسطح يفتقر إلى التمييز الهيكلي الدقيق بين <strong>الكادر الأكاديمي</strong> (الذي يتدرج برتب علمية من معيد حتى أستاذ ويخضع لقرارات الإيفاد والتفرغ العلمي ورئاسة الأقسام)، و<strong>الكادر الإداري</strong> (الذي يتدرج عبر 15 درجة وظيفية)، و<strong>المتعاقدين بالساعات</strong> (ذوي العقود الزمنية المتجددة ونظام الأجر بالساعة أو الشهري). كما تفتقر كثير من الأنظمة العامة إلى ربط مباشر بين الوثيقة المؤرشفة وكل من المؤهل العلمي والقرار الإداري والعقد مع التحقق التشفيري المستمر من سلامة الملفات.
+    </p>
+
+    <h3 class="sub-title">2.2.3 المقاربة المعتمدة في نظام الأرشيف الجامعي (UAS)</h3>
+    <p>
+      يتبنى مشروع UAS مقاربة <strong>النظام المؤسسي المتمحور حول قاعدة البيانات العلائقية (Database-Centric Enterprise System)</strong>؛ حيث لا تُترك قواعد العمل الحرجة لاجتهاد واجهة المستخدم وحدها، بل تُترجم إلى قيود مرجعية ومحفزات في PostgreSQL، مع فصل تام للملفات المؤرشفة وتشفيرها أثناء السكون، وتوفير واجهة برمجية قياسية ومساعد ذكي محلي يعمل بالكامل داخل الشبكة الجامعية. ويلخص الجدول (2.1) أوجه الفروق الرئيسية بين هذه المقاربات الثلاث.
+    </p>
+
+    <div class="table-caption">جدول (2.1): مقارنة منهجية وتقنية بين الأنماط التقليدية وأنظمة HR العامة ونظام الأرشيف الجامعي (UAS)</div>
+    <table>
+      <thead>
+        <tr>
+          <th>معيار التقييم</th>
+          <th>الأرشفة الورقية / الجداول المتفرقة</th>
+          <th>أنظمة الموارد البشرية العامة</th>
+          <th>نظام الأرشيف الجامعي (UAS)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>نموذج تمثيل الكادر</td>
+          <td>ملفات ورقية غير مترابطة</td>
+          <td>كيان موظف عام أحادي البنية</td>
+          <td>تعميم متداخل ISA (<code>employees</code> ← أكاديمي / إداري / متعاقد)</td>
+        </tr>
+        <tr>
+          <td>التاريخ الوظيفي والترقيات</td>
+          <td>مقيد في مذكرات متفرقة</td>
+          <td>سجل حالي في الغالب</td>
+          <td>سجلات تاريخية كاملة للرتب والدرجات والوحدات والرواتب</td>
+        </tr>
+        <tr>
+          <td>الأرشفة وتعدد الإصدارات</td>
+          <td>نسخ ورقية قابلة للضياع</td>
+          <td>مرفقات ملفات عادية بدون بصمة</td>
+          <td>تشفير <code>XChaCha20-Poly1305</code> + <code>SHA-256</code> + تعدد إصدارات مقفل</td>
+        </tr>
+        <tr>
+          <td>حوكمة الوصول والنطاق</td>
+          <td>مفاتيح خزائن يدوية</td>
+          <td>صلاحيات حسب الدور فقط</td>
+          <td><code>RBAC + Dual-Scope</code> (وحدة تنظيمية × فئة بيانات) + تدقيق</td>
+        </tr>
+        <tr>
+          <td>سير الاعتماد والتعديل</td>
+          <td>مراسلات ورقية بطيئة</td>
+          <td>موافقات ثنائية بسيطة</td>
+          <td>اعتماد تسلسلي رباعي المستويات مع تشفير PII وتطبيق ذري</td>
+        </tr>
+        <tr>
+          <td>نزاهة البيانات (Zero Hardcoding)</td>
+          <td>تعتمد على المراقبة البشرية</td>
+          <td>تحقق في طبقة الكود فقط</td>
+          <td>تحقق مزدوج: طبقة الخدمات + 24 Trigger في PostgreSQL</td>
+        </tr>
+        <tr>
+          <td>الاستعلام العربي والذكاء المحلي</td>
+          <td>بحث يدوي بطيء</td>
+          <td>بحث SQL تقليدي محدود</td>
+          <td>تطبيع عربي + <code>pg_trgm</code> + مساعد محلي LangGraph/Ollama</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2 class="sec-title">2.3 الأسس النظرية لتصميم قواعد البيانات العلائقية</h2>
+    <h3 class="sub-title">2.3.1 النموذج العلائقي والتطبيع الثالث (3NF)</h3>
+    <p>
+      تعتمد سلامة أي نظام أرشفة طويل الأمد على خلو قاعدة بياناته من شذوذ الإدراج والتحديث والحذف (Insertion, Update, and Deletion Anomalies). ولتحقيق ذلك، خضع مخطط نظام UAS لمراحل التطبيع القياسية وصولاً إلى <strong>النموذج المعياري الثالث (Third Normal Form — 3NF)</strong>:
+    </p>
+    <ul>
+      <li><strong>الشكل الطبيعي الأول (1NF):</strong> ضمان ذرية القيم في كل عمود وإزالة المجموعات المتكررة؛ ولذلك فُصلت المؤهلات والقرارات والوثائق وعقود المتعاقدين وتعيينات الوحدات في جداول مستقلة مرتبطة بمفاتيح أجنبية بدلاً من تكرارها في صف الموظف.</li>
+      <li><strong>الشكل الطبيعي الثاني (2NF):</strong> إزالة التبعيات الجزئية؛ حيث يعتمد كل عمود غير مفتاحي على كامل المفتاح الأساسي في الجداول الوسيطة ذات المفاتيح المركبة أو المعرفات المستقلة (مثل <code>user_roles</code> و<code>role_permissions</code>).</li>
+      <li><strong>الشكل الطبيعي الثالث (3NF):</strong> إزالة التبعيات المتعدية (Transitive Dependencies)؛ ومثال ذلك في التطوير الفعلي للنظام فصل صفة نوع الوحدة عن جدول <code>organizational_units</code> ونقلها إلى كيان مرجعي مستقل <code>unit_types</code>، وكذلك فصل كشف الراتب في كيان <code>payroll_records</code>، وفصل الدول والجامعات والتخصصات والرتب والدرجات في جداول مرجعية مستقلة.</li>
+    </ul>
+
+    <h3 class="sub-title">2.3.2 نموذج التعميم والتخصص المتداخل (Overlapping Partial ISA Hierarchy)</h3>
+    <p>
+      تشترك جميع فئات منتسبي الجامعة في سمات أساسية (الرقم الوظيفي، الرقم الوطني، الاسم، الجنس، تاريخ ومحل الميلاد، بيانات الاتصال، تاريخ التعيين الأول)، ولكن قد يجمع الفرد الواحد أكثر من صفة خلال مسيرته (مثل عضو هيئة تدريس متعاقد سابقاً أو منتدب لمهام إدارية). لذلك اعتمد التصميم نموذج <strong>التخصص المتداخل الجزئي (Overlapping Partial ISA)</strong>: يمثل الجدول الأب <code>employees</code> الكيان الجامع، وتنبثق منه ثلاثة كيانات فرعية تشترك في نفس المفتاح الأساسي كمفتاح أجنبي (Shared Primary Key <code>employee_id</code>): <code>academic_staff</code>، و<code>administrative_staff</code>، و<code>hourly_contractors</code>. وبالمقابل، ترتبط السجلات الزمنية المشتركة مثل <code>employment_records</code> و<code>payroll_records</code> و<code>employee_organizational_units</code> بالكيان الأب مباشرةً، كما يوضح الشكل (2.1).
+    </p>
+
+    <figure>
+      <svg viewBox="0 0 760 270" width="760" height="270" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="760" height="270" fill="#ffffff"/>
+        <!-- Supertype: employees -->
+        <rect x="275" y="15" width="210" height="58" fill="#ffffff" stroke="#000000" stroke-width="2"/>
+        <text x="380" y="38" fill="#000000" font-size="13.5" font-weight="bold" text-anchor="middle">كادر (employees)</text>
+        <text x="380" y="58" fill="#000000" font-size="11" text-anchor="middle">PK: employee_id • سمات الكادر المشتركة</text>
+
+        <!-- Historical shared tables (Left & Right) -->
+        <rect x="20" y="18" width="185" height="52" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="112" y="40" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">السجل الوظيفي والرواتب</text>
+        <text x="112" y="58" fill="#000000" font-size="10.5" text-anchor="middle">employment_records / payroll</text>
+        <line x1="275" y1="44" x2="205" y2="44" stroke="#000000" stroke-width="1.5"/>
+        <text x="240" y="36" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">1 : N</text>
+
+        <rect x="555" y="18" width="185" height="52" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="647" y="40" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">المؤهلات والوثائق والقرارات</text>
+        <text x="647" y="58" fill="#000000" font-size="10.5" text-anchor="middle">qualifications / docs / decisions</text>
+        <line x1="485" y1="44" x2="555" y2="44" stroke="#000000" stroke-width="1.5"/>
+        <text x="520" y="36" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">1 : N</text>
+
+        <!-- ISA Circle -->
+        <line x1="380" y1="73" x2="380" y2="105" stroke="#000000" stroke-width="1.6"/>
+        <circle cx="380" cy="123" r="18" fill="#ffffff" stroke="#000000" stroke-width="2"/>
+        <text x="380" y="128" fill="#000000" font-size="16" font-weight="bold" text-anchor="middle">o</text>
+        <text x="458" y="127" fill="#000000" font-size="11" text-anchor="middle">تخصص متداخل (جزئي)</text>
+
+        <!-- Connectors to subtypes -->
+        <line x1="364" y1="132" x2="135" y2="185" stroke="#000000" stroke-width="1.5"/>
+        <line x1="380" y1="141" x2="380" y2="185" stroke="#000000" stroke-width="1.5"/>
+        <line x1="396" y1="132" x2="625" y2="185" stroke="#000000" stroke-width="1.5"/>
+
+        <!-- Subtypes -->
+        <rect x="30" y="185" width="210" height="65" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="135" y="209" fill="#000000" font-size="12.5" font-weight="bold" text-anchor="middle">متعاقد (hourly_contractors)</text>
+        <text x="135" y="229" fill="#000000" font-size="10.5" text-anchor="middle">PK/FK: employee_id</text>
+        <text x="135" y="244" fill="#000000" font-size="10" text-anchor="middle">+ عقود المتعاقدين (1:N)</text>
+
+        <rect x="275" y="185" width="210" height="65" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="380" y="209" fill="#000000" font-size="12.5" font-weight="bold" text-anchor="middle">إداري (administrative_staff)</text>
+        <text x="380" y="229" fill="#000000" font-size="10.5" text-anchor="middle">PK/FK: employee_id</text>
+        <text x="380" y="244" fill="#000000" font-size="10" text-anchor="middle">+ سجل الدرجات الوظيفية (G1–G15)</text>
+
+        <rect x="520" y="185" width="210" height="65" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="625" y="209" fill="#000000" font-size="12.5" font-weight="bold" text-anchor="middle">أكاديمي (academic_staff)</text>
+        <text x="625" y="229" fill="#000000" font-size="10.5" text-anchor="middle">PK/FK: employee_id</text>
+        <text x="625" y="244" fill="#000000" font-size="10" text-anchor="middle">+ سجل الرتب العلمية (معيد ← أستاذ)</text>
+      </svg>
+      <figcaption>شكل (2.1): النموذج النظري لتعميم الكادر الجامعي (ISA) والفصل الزمني للسجلات التاريخية</figcaption>
+    </figure>
+
+    <h3 class="sub-title">2.3.3 فصل النزاهة المرجعية في محرك قاعدة البيانات (Zero Hardcoding)</h3>
+    <p>
+      تُعد قاعدة البيانات آخر خط دفاع لحماية البيانات. لذا يطبق النظام مبدأ <strong>Zero Hardcoding</strong> بوضع ضوابط القواعد في أعمدة مرجعية داخل الجداول نفسها ثم قراءتها ديناميكياً بواسطة محفزات PostgreSQL (PL/pgSQL Triggers) وخدمة <code>CareerProgressionService</code>؛ مثل ربط كل رتبة علمية بأدنى مستوى مؤهل مطلوب، وتحديد المتطلب السابق لكل مستوى مؤهل، وقواعد تفرد المسميات القيادية لكل وحدة تنظيمية، ومنع تكوين حلقات دائرية في شجرة الوحدات.
+    </p>
+
+    <h2 class="sec-title">2.4 الأسس النظرية لأمن المعلومات وحوكمة الوصول</h2>
+    <h3 class="sub-title">2.4.1 التشفير المصادق أثناء السكون واشتقاق المفاتيح</h3>
+    <p>
+      يُطبّق <code>EncryptionAtRestService</code> التشفير المصادق (Authenticated Encryption with Associated Data — AEAD) باستخدام خوارزمية <strong><code>XChaCha20-Poly1305</code></strong> عبر مكتبة <code>libsodium</code>، سواءً للنصوص الشخصية الحساسة (<code>national_id</code>, <code>phone_number</code> ببادئة <code>enc:v1:</code>) أو لملفات الأرشيف والنسخ الاحتياطية (بترويسة ثنائية مميزة <code>UASENC1\x01</code>). ويُشتق مفتاح كل سياق (<code>pii</code>، <code>document</code>، <code>backup</code>) عبر دالة <strong><code>HKDF-SHA256</code></strong> من مفتاح التطبيق السري، كما يدعم النظام تدوير المفاتيح عبر <code>APP_PREVIOUS_KEYS</code> لتجنب تعذر فك تشفير الأرشيف القديم.
+    </p>
+
+    <h3 class="sub-title">2.4.2 الفهارس العمياء (Blind Indexes) للبحث في البيانات المشفرة</h3>
+    <p>
+      نظراً لأن التشفير المصادق العشوائي (Nonce-based) ينتج نصاً مشفراً مختلفاً في كل مرة لنفس القيمة الأصلية، يستحيل إجراء فهرسة قياسية أو منع تكرار الرقم الوطني على العمود المشفر مباشرة. يعالج النظام هذه المعضلة بتوليد <strong>فهرس أعمى (Blind Index)</strong> عبر دالة التجزئة الموقعة <code>HMAC-SHA256</code> باستخدام مفتاح مشتق مخصص لسياق الفهرسة (<code>blind:pii</code>) وحفظه في <code>national_id_hash</code> و<code>phone_number_hash</code>، مما يتيح مطابقة فريدة وبحثاً فورياً دون كشف القيمة الحقيقية في الفهرس.
+    </p>
+
+    <h3 class="sub-title">2.4.3 نموذج التحكم بالوصول المبني على الأدوار والنطاق المزدوج (RBAC + Dual-Scope)</h3>
+    <p>
+      يرتكز التحكم بالوصول في UAS على ثلاثة أبعاد متزامنة:
+    </p>
+    <ol>
+      <li><strong>مصفوفة الصلاحيات الدقيقة (Screen × Action):</strong> تغطي 37 صلاحية موزعة على 11 شاشة تشغيلية (<code>dashboard</code>، <code>ai_assistant</code>، <code>employees</code>، <code>decisions</code>، <code>archive</code>، <code>master_data</code>، <code>reports</code>، <code>change_requests</code>، <code>users</code>، <code>roles</code>، <code>audit_logs</code>) وستة إجراءات قياسية (<code>view</code>، <code>create</code>، <code>update</code>، <code>delete</code>، <code>export</code>، <code>approve</code>)، مع دعم الصلاحيات الاستثنائية الفردية عبر <code>user_permissions</code>.</li>
+      <li><strong>النطاق الهرمي للوحدة التنظيمية (Organizational Scope):</strong> يحدد مستوى الرؤية الجغرافية/الإدارية للمستخدم (<code>system</code>، <code>university</code>، <code>faculty</code>، <code>department</code>، <code>self</code>)، حيث يشمل نطاق الكلية جميع الأقسام الفرعية التابعة لها في الشجرة التنظيمية.</li>
+      <li><strong>نطاق فئات البيانات (Data Domain / Allowed Staff Types):</strong> يقيّد الرؤية حسب فئة الكادر (<code>academic</code>، <code>administrative</code>، <code>retired</code>، أو <code>all</code>)، مما يضمن فصل بيانات الشؤون الأكاديمية عن الموارد البشرية الإدارية حتى على مستوى الجامعة.</li>
+    </ol>
+
+    <h3 class="sub-title">2.4.4 التحقق من سلامة الملفات وسجل التدقيق</h3>
+    <p>
+      يمنع <code>FileSignatureValidator</code> هجمات رفع الملفات الخبيثة بفحص الامتداد المزدوج الخطير (مثل <code>.pdf.php</code>) ومطابقة التوقيع الثنائي الفعلي (Magic Bytes) للامتدادات المسموحة فقط (<code>pdf</code>, <code>jpg</code>, <code>jpeg</code>, <code>png</code>, <code>xlsx</code>, <code>csv</code>). وتُحسب بصمة <code>SHA-256</code> لكل إصدار قبل التشفير للتحقق اليومي من عدم تلف الملفات. وبالموازاة، يسجل النظام العمليات عبر جدول <code>audit_logs</code> ومشغلات قاعدة البيانات مع تنقيح الحقول الحساسة (<code>password_hash</code>, <code>national_id</code>, إلخ) لمنع تسربها في السجلات الرقابية.
+    </p>
+
+    <h3 class="sub-title">2.4.5 تطبيع النصوص العربية والبحث التقريبي الثلاثي (<code>pg_trgm</code>)</h3>
+    <p>
+      توحّد خدمة <code>ArabicSearchService</code> ودالة PostgreSQL <code>uas_normalize_ar</code> قواعد التطبيع العربية قبل المطابقة عبر فهارس GIN الثلاثية (<code>pg_trgm</code>)، كما يوضح الجدول (2.2)، مما يرفع دقة استرجاع الأسماء العربية رغم تباين الكتابة الإملائية.
+    </p>
+
+    <div class="table-caption">جدول (2.2): مصفوفة التحويلات القياسية لتطبيع النصوص العربية في دالة <code>uas_normalize_ar</code></div>
+    <table>
+      <thead>
+        <tr>
+          <th>نوع المعالجة</th>
+          <th>المدخلات الأصلية</th>
+          <th>المخرج المطبَّع</th>
+          <th>الأثر في البحث</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>توحيد الألف والهمزات</td>
+          <td><code>أ</code>، <code>إ</code>، <code>آ</code>، <code>ٱ</code></td>
+          <td><code>ا</code></td>
+          <td>مطابقة «أحمد» و«احمد» و«إبراهيم» و«ابراهيم» معاً.</td>
+        </tr>
+        <tr>
+          <td>توحيد نهايات الكلمات</td>
+          <td><code>ة</code> (تاء مربوطة) / <code>ى</code> (ألف مقصورة)</td>
+          <td><code>ه</code> / <code>ي</code></td>
+          <td>معالجة اختلاف كتابة الأسماء المنتهية بهاء أو ياء.</td>
+        </tr>
+        <tr>
+          <td>إزالة علامات الضبط</td>
+          <td>الحركات التشكيلية (فتحة، ضمة...) + التطويل (<code>ـ</code>)</td>
+          <td>حذف كامل</td>
+          <td>تجاهل التشكيل والمدّة أثناء فهرسة النصوص.</td>
+        </tr>
+        <tr>
+          <td>توحيد الأرقام والفراغات</td>
+          <td>الأرقام الهندية (<code>٠–٩</code>) والمسافات المتكررة</td>
+          <td><code>0–9</code> ومسافة مفردة</td>
+          <td>توحيد البحث في الأرقام الوظيفية وأرقام القرارات.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2 class="sec-title">2.5 نمذجة حالات الاستخدام (Use Case Modeling)</h2>
+    <p>
+      تصف حالات الاستخدام التفاعل الوظيفي المباشر بين الجهات المستفيدة (Actors) ونظام الأرشيف الجامعي. وبما أن النظام يضم تسعة أدوار قياسية، فقد جرى تجميعها وظيفياً في مخطط حالات الاستخدام العام (الشكل 2.2) لبيان حدود النظام، وصلاحيات كل ممثل، وعلاقات التضمين الإلزامية (<code>«include»</code>) مثل التشفير وفحص البصمة الثنائية عند الأرشفة، والتحقق من الصلاحيات والنطاق عند استعلام المساعد الذكي، وعلاقات التوسيع (<code>«extend»</code>). كما يلخص الجدول (2.3) السيناريوهات التفصيلية لأهم حالات الاستخدام الحرجة.
+    </p>
+
+    <figure>
+      <svg viewBox="0 0 780 620" width="780" height="620" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="780" height="620" fill="#ffffff"/>
+        <defs>
+          <marker id="ucArr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <path d="M0,0 L7,3.5 L0,7 Z" fill="#000000"/>
+          </marker>
+        </defs>
+
+        <!-- حدود النظام -->
+        <rect x="235" y="14" width="310" height="592" fill="#ffffff" stroke="#000000" stroke-width="2"/>
+        <text x="390" y="36" fill="#000000" font-size="14" font-weight="bold" text-anchor="middle">نظام الأرشيف الجامعي (UAS)</text>
+
+        <!-- الممثلون جهة اليمين (x=695، الخطوط تخرج من x=675 نحو حافة المضلعات x=530) -->
+        <g transform="translate(695,62)">
+          <circle cx="0" cy="0" r="9" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="9" x2="0" y2="27" stroke="#000000" stroke-width="1.6"/>
+          <line x1="-12" y1="16" x2="12" y2="16" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="-9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <text x="0" y="56" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">مسؤول / مدخل الكلية</text>
+        </g>
+
+        <g transform="translate(695,195)">
+          <circle cx="0" cy="0" r="9" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="9" x2="0" y2="27" stroke="#000000" stroke-width="1.6"/>
+          <line x1="-12" y1="16" x2="12" y2="16" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="-9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <text x="0" y="56" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">الموارد البشرية والأكاديمية</text>
+        </g>
+
+        <g transform="translate(695,328)">
+          <circle cx="0" cy="0" r="9" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="9" x2="0" y2="27" stroke="#000000" stroke-width="1.6"/>
+          <line x1="-12" y1="16" x2="12" y2="16" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="-9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <text x="0" y="56" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">القانونية ومسؤول الأرشيف</text>
+        </g>
+
+        <g transform="translate(695,462)">
+          <circle cx="0" cy="0" r="9" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="9" x2="0" y2="27" stroke="#000000" stroke-width="1.6"/>
+          <line x1="-12" y1="16" x2="12" y2="16" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="-9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <text x="0" y="56" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">قيادة الجامعة</text>
+        </g>
+
+        <!-- الممثلون جهة اليسار (x=85، الخطوط تخرج من x=105 نحو حافة المضلعات x=250) -->
+        <g transform="translate(85,88)">
+          <text x="0" y="-16" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">مدير النظام (Super Admin)</text>
+          <circle cx="0" cy="0" r="9" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="9" x2="0" y2="27" stroke="#000000" stroke-width="1.6"/>
+          <line x1="-12" y1="16" x2="12" y2="16" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="-9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="9" y2="40" stroke="#000000" stroke-width="1.6"/>
+        </g>
+
+        <g transform="translate(85,338)">
+          <circle cx="0" cy="0" r="9" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="9" x2="0" y2="27" stroke="#000000" stroke-width="1.6"/>
+          <line x1="-12" y1="16" x2="12" y2="16" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="-9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <text x="0" y="56" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">الموظف (الخدمة الذاتية)</text>
+        </g>
+
+        <g transform="translate(85,512)">
+          <circle cx="0" cy="0" r="9" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="9" x2="0" y2="27" stroke="#000000" stroke-width="1.6"/>
+          <line x1="-12" y1="16" x2="12" y2="16" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="-9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <line x1="0" y1="27" x2="9" y2="40" stroke="#000000" stroke-width="1.6"/>
+          <text x="0" y="56" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">أنظمة خارجية / محرك AI</text>
+        </g>
+
+        <!-- عمود حالات الاستخدام الموحد في المنتصف (cx=390, rx=138, ry=18) -->
+        <ellipse cx="390" cy="68" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="72" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">المصادقة وفحص النطاق المزدوج</text>
+
+        <ellipse cx="390" cy="114" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="118" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">إدارة الكادر والاستيراد والبحث العربي</text>
+
+        <ellipse cx="390" cy="160" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="164" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">أرشفة الوثائق وتعدد الإصدارات</text>
+
+        <ellipse cx="390" cy="212" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="216" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">فحص البصمة الثنائية والتشفير XChaCha20</text>
+
+        <ellipse cx="390" cy="258" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="262" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">إصدار وإدارة القرارات الإدارية</text>
+
+        <ellipse cx="390" cy="304" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="308" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">مراجعة واعتماد الطلبات تسلسلياً</text>
+
+        <ellipse cx="390" cy="350" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="354" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">تقديم طلب اعتماد أو تعديل بيانات</text>
+
+        <ellipse cx="390" cy="396" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="400" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">استعراض الملف الشخصي والوثائق</text>
+
+        <ellipse cx="390" cy="442" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="446" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">التقارير والمصفوفات والتنبيهات</text>
+
+        <ellipse cx="390" cy="488" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="492" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">إدارة المستخدمين والصلاحيات والتدقيق</text>
+
+        <ellipse cx="390" cy="534" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="538" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">الاستعلام بالمساعد الذكي المحلي</text>
+
+        <ellipse cx="390" cy="580" rx="138" ry="18" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <text x="390" y="584" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">التكامل البرمجي عبر REST API v1</text>
+
+        <!-- خطوط الارتباط من جهة اليمين (لا تعبر أي مضلع أو نص!) -->
+        <!-- مسؤول / مدخل الكلية (x=675, y=78) -->
+        <line x1="675" y1="74" x2="528" y2="68" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="78" x2="528" y2="114" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="82" x2="528" y2="160" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="86" x2="528" y2="350" stroke="#000000" stroke-width="1.2"/>
+
+        <!-- الموارد البشرية والأكاديمية (x=675, y=210) -->
+        <line x1="675" y1="205" x2="528" y2="116" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="210" x2="528" y2="258" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="215" x2="528" y2="304" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="220" x2="528" y2="442" stroke="#000000" stroke-width="1.2"/>
+
+        <!-- القانونية ومسؤول الأرشيف (x=675, y=342) -->
+        <line x1="675" y1="336" x2="528" y2="164" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="342" x2="528" y2="260" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="348" x2="528" y2="442" stroke="#000000" stroke-width="1.2"/>
+
+        <!-- قيادة الجامعة (x=675, y=476) -->
+        <line x1="675" y1="472" x2="528" y2="444" stroke="#000000" stroke-width="1.2"/>
+        <line x1="675" y1="478" x2="528" y2="534" stroke="#000000" stroke-width="1.2"/>
+
+        <!-- خطوط الارتباط من جهة اليسار (x=105 نحو x=252، لا تعبر أي مضلع أو نص!) -->
+        <!-- مدير النظام (x=105, y=98) -->
+        <line x1="105" y1="94" x2="252" y2="68" stroke="#000000" stroke-width="1.2"/>
+        <line x1="105" y1="98" x2="252" y2="304" stroke="#000000" stroke-width="1.2"/>
+        <line x1="105" y1="102" x2="252" y2="488" stroke="#000000" stroke-width="1.2"/>
+        <line x1="105" y1="106" x2="252" y2="534" stroke="#000000" stroke-width="1.2"/>
+
+        <!-- الموظف (x=105, y=354) -->
+        <line x1="105" y1="352" x2="252" y2="350" stroke="#000000" stroke-width="1.2"/>
+        <line x1="105" y1="358" x2="252" y2="396" stroke="#000000" stroke-width="1.2"/>
+
+        <!-- أنظمة خارجية / محرك AI (x=105, y=528) -->
+        <line x1="105" y1="526" x2="252" y2="534" stroke="#000000" stroke-width="1.2"/>
+        <line x1="105" y1="532" x2="252" y2="580" stroke="#000000" stroke-width="1.2"/>
+
+        <!-- علاقة التضمين <<include>> قصيرة ونقية بين الأرشفة والتشفير -->
+        <line x1="390" y1="178" x2="390" y2="194" stroke="#000000" stroke-width="1.3" stroke-dasharray="3,2" marker-end="url(#ucArr)"/>
+        <rect x="402" y="179" width="52" height="13" fill="#ffffff"/>
+        <text x="428" y="189" fill="#000000" font-size="9" text-anchor="middle">«include»</text>
+      </svg>
+      <figcaption>شكل (2.2): مخطط حالات الاستخدام العام لنظام الأرشيف الجامعي (General Use Case Diagram)</figcaption>
+    </figure>
+
+    <div class="table-caption">جدول (2.3): توصيف تفصيلي لأهم حالات الاستخدام الحرجة في النظام</div>
+    <table>
+      <thead>
+        <tr>
+          <th>المعرّف</th>
+          <th>حالة الاستخدام</th>
+          <th>الممثل الرئيسي</th>
+          <th>الشروط المسبقة</th>
+          <th>التدفق الأساسي والنتيجة النهائية</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>UC-02</code></td>
+          <td>إضافة كادر واستيراد ملفات Excel</td>
+          <td>مسؤول الكلية / مدخل الكلية / HR / الأكاديمية</td>
+          <td>صلاحية <code>employees.create</code> والنطاق التنظيمي المطابق</td>
+          <td>إدخال البيانات والتحقق من البصمة العمياء للرقم الوطني ومن العمر عند التعيين، أو معاينة ملف Excel ثم اعتماده ذرياً.</td>
+        </tr>
+        <tr>
+          <td><code>UC-03</code></td>
+          <td>أرشفة وثيقة وتوليد إصدار</td>
+          <td>مسؤول الأرشيف / مسؤول الكلية</td>
+          <td>صلاحية <code>archive.create</code> أو <code>archive.update</code></td>
+          <td>فحص Magic Bytes، حساب <code>SHA-256</code>، التشفير بـ <code>XChaCha20-Poly1305</code>، ثم ترقيم الإصدار بقفل <code>lockForUpdate</code>.</td>
+        </tr>
+        <tr>
+          <td><code>UC-06</code></td>
+          <td>معالجة طلبات الاعتماد التسلسلي</td>
+          <td>مسؤول الكلية ← الموارد/الأكاديمية ← مدير النظام</td>
+          <td>صلاحية <code>change_requests.approve</code></td>
+          <td>تمرير الطلب تسلسلياً (<code>dept</code> → <code>faculty</code> → <code>university</code> → <code>system</code>)، وعند الاعتماد النهائي يُطبّق التعديل ذرياً وتُفعّل حالة الكادر.</td>
+        </tr>
+        <tr>
+          <td><code>UC-11</code></td>
+          <td>الاستعلام عبر المساعد الذكي المحلي</td>
+          <td>مدير النظام / قيادة الجامعة / المصرح لهم</td>
+          <td>صلاحية <code>ai_assistant.view</code></td>
+          <td>إرسال السؤال لخدمة FastAPI غير المتزامنة، توجيهه في LangGraph لاستدعاء أدوات الجسر الداخلي وفق نطاق المستخدم، وحفظ المحادثة.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2 class="sec-title">2.6 نمذجة تدفق البيانات (Data Flow Diagrams — DFD)</h2>
+    <p>
+      بعد عرض المخطط البيئي (Level 0) في الفصل الأول، تُفكّك العمليات الداخلية لنظام الأرشيف الجامعي في المستوى الأول (DFD Level 1) إلى سبع عمليات وظيفية رئيسية وخمسة مخازن بيانات مترابطة (الشكل 2.3)، ثم يُفصَّل المستوى الثاني (DFD Level 2) لأكثر عمليتين حساسيةً وهما: <strong>عملية الأرشفة المشفرة وإدارة الإصدارات (الشكل 2.4)</strong> و<strong>عملية سير العمل والاعتماد التسلسلي (الشكل 2.5)</strong>.
+    </p>
+
+    <figure>
+      <svg viewBox="0 0 760 475" width="760" height="475" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="760" height="475" fill="#ffffff"/>
+        <defs><marker id="dfdArr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#000000"/></marker></defs>
+
+        <!-- الكيان الخارجي الرئيسي أعلى اليمين -->
+        <rect x="590" y="18" width="150" height="44" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="665" y="44" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">مستخدمو النظام (الأدوار)</text>
+
+        <!-- العملية 1.0 -->
+        <rect x="355" y="15" width="180" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <line x1="355" y1="34" x2="535" y2="34" stroke="#000000" stroke-width="1.2"/>
+        <text x="445" y="29" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">1.0</text>
+        <text x="445" y="54" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">المصادقة وفحص النطاق المزدوج</text>
+        <line x1="590" y1="40" x2="535" y2="40" stroke="#000000" stroke-width="1.4" marker-end="url(#dfdArr)"/>
+
+        <!-- مخزن D3: الصلاحيات والتدقيق -->
+        <path d="M35 20 L250 20 M35 60 L250 60 M35 20 L35 60 M75 20 L75 60" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="55" y="45" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">D3</text>
+        <text x="162" y="45" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">الأدوار والصلاحيات والتدقيق</text>
+        <line x1="355" y1="40" x2="250" y2="40" stroke="#000000" stroke-width="1.4" marker-end="url(#dfdArr)"/>
+
+        <!-- العملية 2.0: إدارة الكادر -->
+        <rect x="545" y="112" width="195" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <line x1="545" y1="132" x2="740" y2="132" stroke="#000000" stroke-width="1.2"/>
+        <text x="642" y="126" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">2.0</text>
+        <text x="642" y="153" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">إدارة الكادر والسجل والاستيراد</text>
+        <line x1="490" y1="67" x2="590" y2="112" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <!-- العملية 3.0: الأرشفة المشفرة -->
+        <rect x="295" y="112" width="190" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <line x1="295" y1="132" x2="485" y2="132" stroke="#000000" stroke-width="1.2"/>
+        <text x="390" y="126" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3.0</text>
+        <text x="390" y="153" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">الأرشفة المشفرة والإصدارات</text>
+        <line x1="420" y1="67" x2="395" y2="112" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <!-- العملية 4.0: القرارات وسير العمل -->
+        <rect x="35" y="112" width="205" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <line x1="35" y1="132" x2="240" y2="132" stroke="#000000" stroke-width="1.2"/>
+        <text x="137" y="126" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">4.0</text>
+        <text x="137" y="153" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">القرارات وسير العمل التسلسلي</text>
+        <line x1="355" y1="62" x2="180" y2="112" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <!-- تطبيق الاعتماد على D1 عبر ممر علوي نظيف y=184 -->
+        <path d="M195 168 L195 184 L575 184 L575 204" stroke="#000000" stroke-width="1.2" stroke-dasharray="4,2" fill="none" marker-end="url(#dfdArr)"/>
+
+        <!-- مخزن D1: قاعدة الكادر والمرجع -->
+        <path d="M535 204 L740 204 M535 244 L740 244 M535 204 L535 244 M575 204 L575 244" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="555" y="229" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">D1</text>
+        <text x="657" y="229" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">الكادر والسجل والمرجع</text>
+        <line x1="642" y1="168" x2="642" y2="204" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <!-- مخزن D2: مخزن الوثائق المشفر -->
+        <path d="M290 204 L495 204 M290 244 L495 244 M290 204 L290 244 M330 204 L330 244" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="310" y="229" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">D2</text>
+        <text x="412" y="229" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">الوثائق المشفرة والإصدارات</text>
+        <line x1="392" y1="168" x2="392" y2="204" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <!-- مخزن D4: القرارات وطلبات الاعتماد -->
+        <path d="M35 204 L245 204 M35 244 L245 244 M35 204 L35 244 M75 204 L75 244" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="55" y="229" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">D4</text>
+        <text x="160" y="229" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">القرارات والاعتمادات</text>
+        <line x1="137" y1="168" x2="137" y2="204" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <!-- مسارات متعامدة نظيفة في الممر y=258..305 بين المخازن والعمليات السفلى (لا تخترق أي صندوق) -->
+        <!-- D1 -> 5.0 (عمودي مباشر) -->
+        <line x1="655" y1="244" x2="655" y2="320" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+        <!-- D1 -> 6.0 (عبر ممر y=292) -->
+        <path d="M585 244 L585 292 L435 292 L435 320" stroke="#000000" stroke-width="1.2" fill="none" marker-end="url(#dfdArr)"/>
+        <!-- D1 -> 7.0 (عبر ممر y=260) -->
+        <path d="M620 244 L620 260 L105 260 L105 320" stroke="#000000" stroke-width="1.2" fill="none" marker-end="url(#dfdArr)"/>
+        <!-- D2 -> 6.0 (عمودي مباشر) -->
+        <line x1="365" y1="244" x2="365" y2="320" stroke="#000000" stroke-width="1.2" marker-end="url(#dfdArr)"/>
+        <!-- D2 -> 5.0 (عبر ممر y=276) -->
+        <path d="M425 244 L425 276 L595 276 L595 320" stroke="#000000" stroke-width="1.2" fill="none" marker-end="url(#dfdArr)"/>
+        <!-- D4 -> 7.0 (عمودي مباشر) -->
+        <line x1="155" y1="244" x2="155" y2="320" stroke="#000000" stroke-width="1.2" marker-end="url(#dfdArr)"/>
+        <!-- D4 -> 5.0 (عبر ممر y=306) -->
+        <path d="M210 244 L210 306 L560 306 L560 320" stroke="#000000" stroke-width="1.2" fill="none" marker-end="url(#dfdArr)"/>
+
+        <!-- العملية 5.0: التقارير والمصفوفات والتنبيهات -->
+        <rect x="535" y="320" width="205" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <line x1="535" y1="340" x2="740" y2="340" stroke="#000000" stroke-width="1.2"/>
+        <text x="637" y="334" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">5.0</text>
+        <text x="637" y="361" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">الإحصاءات والمصفوفات والتنبيهات</text>
+
+        <!-- العملية 6.0: REST API v1 -->
+        <rect x="290" y="320" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <line x1="290" y1="340" x2="490" y2="340" stroke="#000000" stroke-width="1.2"/>
+        <text x="390" y="334" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">6.0</text>
+        <text x="390" y="361" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">بوابة التكامل البرمجي API v1</text>
+
+        <!-- العملية 7.0: المساعد الذكي المحلي -->
+        <rect x="35" y="320" width="205" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <line x1="35" y1="340" x2="240" y2="340" stroke="#000000" stroke-width="1.2"/>
+        <text x="137" y="334" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">7.0</text>
+        <text x="137" y="361" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">المساعد الذكي والجسر الداخلي</text>
+
+        <!-- مخزن D5: جلسات الذكاء الاصطناعي -->
+        <path d="M35 412 L240 412 M35 452 L240 452 M35 412 L35 452 M75 412 L75 452" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="55" y="437" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">D5</text>
+        <text x="157" y="437" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">جلسات ورسائل الذكاء (AI)</text>
+        <line x1="137" y1="376" x2="137" y2="412" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <!-- كيان خارجي أسفل: أنظمة خارجية & قيادة -->
+        <rect x="295" y="412" width="190" height="42" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="390" y="438" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">الأنظمة الجامعية المستهلكة</text>
+        <line x1="390" y1="376" x2="390" y2="412" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+
+        <rect x="540" y="412" width="195" height="42" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="637" y="438" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">قيادة الجامعة ولوحة التحكم</text>
+        <line x1="637" y1="376" x2="637" y2="412" stroke="#000000" stroke-width="1.3" marker-end="url(#dfdArr)"/>
+      </svg>
+      <figcaption>شكل (2.3): مخطط تدفق البيانات المستوى الأول (DFD Level 1) لنظام الأرشيف الجامعي</figcaption>
+    </figure>
+
+    <figure>
+      <svg viewBox="0 0 760 220" width="760" height="220" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="760" height="220" fill="#ffffff"/>
+        <defs><marker id="d2a" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#000000"/></marker></defs>
+
+        <!-- Actor -->
+        <rect x="640" y="25" width="105" height="48" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="692" y="54" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">مسؤول الأرشيف</text>
+
+        <!-- 3.1 -->
+        <rect x="465" y="22" width="140" height="54" rx="8" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="535" y="42" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3.1 فحص البصمة الثنائية</text>
+        <text x="535" y="61" fill="#000000" font-size="10" text-anchor="middle">Magic Bytes &amp; Double Ext</text>
+        <line x1="640" y1="49" x2="605" y2="49" stroke="#000000" stroke-width="1.4" marker-end="url(#d2a)"/>
+
+        <!-- 3.2 -->
+        <rect x="290" y="22" width="140" height="54" rx="8" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="360" y="42" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3.2 التجزئة والتشفير</text>
+        <text x="360" y="61" fill="#000000" font-size="10" text-anchor="middle">SHA-256 + XChaCha20</text>
+        <line x1="465" y1="49" x2="430" y2="49" stroke="#000000" stroke-width="1.4" marker-end="url(#d2a)"/>
+
+        <!-- 3.3 -->
+        <rect x="115" y="22" width="140" height="54" rx="8" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="185" y="42" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3.3 القفل وترقيم الإصدار</text>
+        <text x="185" y="61" fill="#000000" font-size="10" text-anchor="middle">lockForUpdate + is_current</text>
+        <line x1="290" y1="49" x2="255" y2="49" stroke="#000000" stroke-width="1.4" marker-end="url(#d2a)"/>
+
+        <!-- Data Store: Local Disk -->
+        <path d="M290 145 L450 145 M290 185 L450 185 M290 145 L290 185 M325 145 L325 185" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="307" y="170" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">FS</text>
+        <text x="387" y="170" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">مخزن الملفات المشفر</text>
+        <line x1="360" y1="76" x2="360" y2="145" stroke="#000000" stroke-width="1.3" marker-end="url(#d2a)"/>
+
+        <!-- Data Store: D2 -->
+        <path d="M55 145 L245 145 M55 185 L245 185 M55 145 L55 185 M90 145 L90 185" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="72" y="170" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">D2</text>
+        <text x="167" y="170" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">documents / versions</text>
+        <line x1="185" y1="76" x2="185" y2="145" stroke="#000000" stroke-width="1.3" marker-end="url(#d2a)"/>
+
+        <!-- 3.4 Audit & Verify -->
+        <rect x="520" y="138" width="195" height="52" rx="8" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="617" y="159" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3.4 التدقيق والتحقق اليومي</text>
+        <text x="617" y="177" fill="#000000" font-size="10" text-anchor="middle">AuditLog + uas:verify-archive</text>
+        <line x1="245" y1="165" x2="290" y2="165" stroke="#000000" stroke-width="1.2" stroke-dasharray="3,2"/>
+        <line x1="450" y1="165" x2="520" y2="165" stroke="#000000" stroke-width="1.3" marker-end="url(#d2a)"/>
+      </svg>
+      <figcaption>شكل (2.4): مخطط تدفق البيانات المستوى الثاني (DFD Level 2) لعملية الأرشفة المشفرة (3.0)</figcaption>
+    </figure>
+
+    <figure>
+      <svg viewBox="0 0 760 205" width="760" height="205" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="760" height="205" fill="#ffffff"/>
+        <defs><marker id="d2b" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#000000"/></marker></defs>
+
+        <!-- مقدم الطلب -->
+        <rect x="645" y="25" width="100" height="46" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="695" y="53" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">مقدم الطلب</text>
+
+        <!-- 4.1 -->
+        <rect x="465" y="22" width="145" height="54" rx="8" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="537" y="42" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">4.1 التحقق وتشفير PII</text>
+        <text x="537" y="60" fill="#000000" font-size="10" text-anchor="middle">WorkflowAllowedFields + JSONB</text>
+        <line x1="645" y1="48" x2="610" y2="48" stroke="#000000" stroke-width="1.4" marker-end="url(#d2b)"/>
+
+        <!-- 4.2 -->
+        <rect x="285" y="22" width="145" height="54" rx="8" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="357" y="42" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">4.2 الاعتماد التسلسلي</text>
+        <text x="357" y="60" fill="#000000" font-size="10" text-anchor="middle">dept → faculty → univ → sys</text>
+        <line x1="465" y1="48" x2="430" y2="48" stroke="#000000" stroke-width="1.4" marker-end="url(#d2b)"/>
+
+        <!-- 4.3 -->
+        <rect x="105" y="22" width="145" height="54" rx="8" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="177" y="42" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">4.3 إعادة الفحص والتطبيق</text>
+        <text x="177" y="60" fill="#000000" font-size="10" text-anchor="middle">تطبيق ذري على الجدول المستهدف</text>
+        <line x1="285" y1="48" x2="250" y2="48" stroke="#000000" stroke-width="1.4" marker-end="url(#d2b)"/>
+
+        <!-- D4 -->
+        <path d="M445 135 L625 135 M445 175 L625 175 M445 135 L445 175 M480 135 L480 175" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="462" y="160" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">D4</text>
+        <text x="552" y="160" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">change_requests / approvals</text>
+        <line x1="537" y1="76" x2="537" y2="135" stroke="#000000" stroke-width="1.3" marker-end="url(#d2b)"/>
+        <line x1="357" y1="76" x2="445" y2="155" stroke="#000000" stroke-width="1.2" marker-end="url(#d2b)"/>
+
+        <!-- D1 Target Tables -->
+        <path d="M95 135 L265 135 M95 175 L265 175 M95 135 L95 175 M130 135 L130 175" stroke="#000000" stroke-width="1.6" fill="#ffffff"/>
+        <text x="112" y="160" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">D1</text>
+        <text x="197" y="160" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">جداول الكادر المستهدفة</text>
+        <line x1="177" y1="76" x2="177" y2="135" stroke="#000000" stroke-width="1.3" marker-end="url(#d2b)"/>
+      </svg>
+      <figcaption>شكل (2.5): مخطط تدفق البيانات المستوى الثاني (DFD Level 2) لسير العمل والاعتماد التسلسلي (4.2)</figcaption>
+    </figure>
+
+    <h2 class="sec-title">2.7 نمذجة الحالات والتحولات (State Diagrams)</h2>
+    <p>
+      تُضبط الكيانات التشغيلية الحرجة في نظام UAS عبر آلات حالة محددة (Finite State Machines) تمنع الانتقال العشوائي بين الحالات وتضمن اتساق البيانات. توضح الأشكال (2.6) و(2.7) و(2.8) مخططات الحالات لدورة اعتماد طلبات التعديل، وإصدارات الوثائق، والسجل التشغيلي للكادر والقرارات.
+    </p>
+
+    <figure>
+      <svg viewBox="0 0 760 220" width="760" height="220" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="760" height="220" fill="#ffffff"/>
+        <defs><marker id="st1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#000000"/></marker></defs>
+
+        <!-- Start Dot -->
+        <circle cx="725" cy="70" r="9" fill="#000000"/>
+        <line x1="716" y1="70" x2="675" y2="70" stroke="#000000" stroke-width="1.5" marker-end="url(#st1)"/>
+
+        <!-- Pending -->
+        <rect x="545" y="42" width="130" height="56" rx="14" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="610" y="66" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">قيد الانتظار</text>
+        <text x="610" y="85" fill="#000000" font-size="10.5" text-anchor="middle">(pending)</text>
+
+        <!-- In Review -->
+        <line x1="545" y1="70" x2="480" y2="70" stroke="#000000" stroke-width="1.5" marker-end="url(#st1)"/>
+        <text x="512" y="61" fill="#000000" font-size="9.5" text-anchor="middle">مراجعة وسيطة</text>
+
+        <rect x="310" y="38" width="170" height="64" rx="14" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="395" y="62" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">قيد المراجعة التسلسلية</text>
+        <text x="395" y="81" fill="#000000" font-size="10" text-anchor="middle">(in_review: dept→faculty→univ)</text>
+        <!-- Self loop for revision_requested -->
+        <path d="M430 38 C430 12, 360 12, 360 38" stroke="#000000" stroke-width="1.3" fill="none" marker-end="url(#st1)"/>
+        <text x="395" y="14" fill="#000000" font-size="9.5" text-anchor="middle">إعادة للمراجعة (revision_requested)</text>
+
+        <!-- Approved / Applied -->
+        <line x1="310" y1="70" x2="225" y2="70" stroke="#000000" stroke-width="1.5" marker-end="url(#st1)"/>
+        <text x="267" y="61" fill="#000000" font-size="9.5" text-anchor="middle">اعتماد نهائي</text>
+
+        <rect x="75" y="42" width="150" height="56" rx="14" fill="#ffffff" stroke="#000000" stroke-width="2"/>
+        <text x="150" y="66" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">معتمد ومنفذ ذرياً</text>
+        <text x="150" y="85" fill="#000000" font-size="10.5" text-anchor="middle">(approved / applied)</text>
+
+        <!-- Rejected -->
+        <rect x="315" y="150" width="160" height="52" rx="14" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+        <text x="395" y="173" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">مرفوض مسبباً</text>
+        <text x="395" y="191" fill="#000000" font-size="10.5" text-anchor="middle">(rejected)</text>
+
+        <line x1="395" y1="102" x2="395" y2="150" stroke="#000000" stroke-width="1.4" marker-end="url(#st1)"/>
+        <line x1="610" y1="98" x2="475" y2="170" stroke="#000000" stroke-width="1.3" marker-end="url(#st1)"/>
+        <text x="560" y="148" fill="#000000" font-size="9.5" text-anchor="middle">رفض من أي مستوى</text>
+
+        <!-- End circles -->
+        <circle cx="30" cy="70" r="10" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <circle cx="30" cy="70" r="5" fill="#000000"/>
+        <line x1="75" y1="70" x2="40" y2="70" stroke="#000000" stroke-width="1.4" marker-end="url(#st1)"/>
+
+        <circle cx="265" cy="176" r="10" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
+        <circle cx="265" cy="176" r="5" fill="#000000"/>
+        <line x1="315" y1="176" x2="275" y2="176" stroke="#000000" stroke-width="1.4" marker-end="url(#st1)"/>
+      </svg>
+      <figcaption>شكل (2.6): مخطط الحالات لدورة حياة طلبات الاعتماد والتعديل (<code>ChangeRequest</code> State Diagram)</figcaption>
+    </figure>
+
+    <figure>
+      <svg viewBox="0 0 760 190" width="760" height="190" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="760" height="190" fill="#ffffff"/>
+        <defs><marker id="st2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#000000"/></marker></defs>
+
+        <circle cx="725" cy="60" r="8" fill="#000000"/>
+        <line x1="717" y1="60" x2="680" y2="60" stroke="#000000" stroke-width="1.5" marker-end="url(#st2)"/>
+
+        <rect x="530" y="34" width="150" height="52" rx="12" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="605" y="56" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">قيد التحقق والتشفير</text>
+        <text x="605" y="74" fill="#000000" font-size="10" text-anchor="middle">Magic Bytes + SHA256</text>
+
+        <line x1="530" y1="60" x2="465" y2="60" stroke="#000000" stroke-width="1.5" marker-end="url(#st2)"/>
+
+        <rect x="300" y="34" width="165" height="52" rx="12" fill="#ffffff" stroke="#000000" stroke-width="2"/>
+        <text x="382" y="56" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">إصدار معتمد حالياً</text>
+        <text x="382" y="74" fill="#000000" font-size="10" text-anchor="middle">(is_current = true)</text>
+
+        <!-- Self loop: Verify Archive -->
+        <path d="M415 34 C415 8, 350 8, 350 34" stroke="#000000" stroke-width="1.2" fill="none" marker-end="url(#st2)"/>
+        <text x="382" y="10" fill="#000000" font-size="9.5" text-anchor="middle">فحص السلامة اليومي (SHA-256)</text>
+
+        <line x1="300" y1="60" x2="230" y2="60" stroke="#000000" stroke-width="1.5" marker-end="url(#st2)"/>
+        <text x="265" y="50" fill="#000000" font-size="9.5" text-anchor="middle">ترقية إصدار</text>
+
+        <rect x="75" y="34" width="155" height="52" rx="12" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="152" y="56" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">إصدار تاريخي سابق</text>
+        <text x="152" y="74" fill="#000000" font-size="10" text-anchor="middle">(is_current = false)</text>
+
+        <!-- Deleted state -->
+        <rect x="295" y="128" width="175" height="46" rx="12" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="382" y="155" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">محذوف بأمان (عند عدم المرجعية)</text>
+        <line x1="382" y1="86" x2="382" y2="128" stroke="#000000" stroke-width="1.3" marker-end="url(#st2)"/>
+        <line x1="152" y1="86" x2="295" y2="148" stroke="#000000" stroke-width="1.3" marker-end="url(#st2)"/>
+      </svg>
+      <figcaption>شكل (2.7): مخطط الحالات لدورة حياة إصدار الوثيقة الأرشيفية (<code>DocumentVersion</code> State Diagram)</figcaption>
+    </figure>
+
+    <figure>
+      <svg viewBox="0 0 760 155" width="760" height="155" xmlns="http://www.w3.org/2000/svg" dir="rtl">
+        <rect x="0" y="0" width="760" height="155" fill="#ffffff"/>
+        <defs><marker id="st3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#000000"/></marker></defs>
+
+        <!-- Left side: Decision / Contract States -->
+        <rect x="15" y="22" width="350" height="118" fill="#ffffff" stroke="#000000" stroke-width="1.4" stroke-dasharray="4,3"/>
+        <text x="190" y="42" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">حالات القرار الإداري والعقد (Decision / Contract)</text>
+        <rect x="255" y="64" width="98" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="304" y="88" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">ساري (is_valid=1)</text>
+        <line x1="255" y1="89" x2="225" y2="89" stroke="#000000" stroke-width="1.3" marker-end="url(#st3)"/>
+        <rect x="130" y="64" width="95" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="177" y="83" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">تنبيه ≤ 30 يوم</text>
+        <text x="177" y="100" fill="#000000" font-size="9.5" text-anchor="middle">alerts-scan</text>
+        <line x1="130" y1="89" x2="100" y2="89" stroke="#000000" stroke-width="1.3" marker-end="url(#st3)"/>
+        <rect x="24" y="64" width="76" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="62" y="93" fill="#000000" font-size="10.5" font-weight="bold" text-anchor="middle">منتهٍ / لاغٍ</text>
+
+        <!-- Right side: Employee Record Active States -->
+        <rect x="385" y="22" width="360" height="118" fill="#ffffff" stroke="#000000" stroke-width="1.4" stroke-dasharray="4,3"/>
+        <text x="565" y="42" fill="#000000" font-size="11.5" font-weight="bold" text-anchor="middle">حالات السجل التشغيلي للكادر (Employee Record)</text>
+        <rect x="605" y="64" width="126" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="668" y="84" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">نشط بالنظام</text>
+        <text x="668" y="101" fill="#000000" font-size="9.5" text-anchor="middle">is_active_record=true</text>
+        <path d="M605 78 L530 78" stroke="#000000" stroke-width="1.3" marker-end="url(#st3)"/>
+        <path d="M530 100 L605 100" stroke="#000000" stroke-width="1.3" marker-end="url(#st3)"/>
+        <text x="567" y="71" fill="#000000" font-size="9" text-anchor="middle">أرشفة/تعطيل</text>
+        <text x="567" y="114" fill="#000000" font-size="9" text-anchor="middle">استعادة</text>
+        <rect x="398" y="64" width="132" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.7"/>
+        <text x="464" y="84" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">معطل / مؤرشف</text>
+        <text x="464" y="101" fill="#000000" font-size="9.5" text-anchor="middle">تقاعد/نقل/فصل</text>
+      </svg>
+      <figcaption>شكل (2.8): مخطط الحالات للوضع التشغيلي لسجل الكادر والقرارات والعقود</figcaption>
+    </figure>
+
+    <h2 class="sec-title">2.8 تحليل وتوصيف المتطلبات التفصيلي</h2>
+    <h3 class="sub-title">2.8.1 متطلبات المستخدم (User Requirements)</h3>
+    <ul>
+      <li>تمكين موظفي الكليات والإدارات من إدارة ملف موحد لكل كادر يضم بياناته الشخصية، وتدرجه في الرتب أو الدرجات، وتعييناته في الوحدات، ومؤهلاته، وقراراته، ووثائقه.</li>
+      <li>ضمان عزل البيانات تلقائياً بحيث لا يرى أي مسؤول إلا الكوادر التابعة لوحدته التنظيمية وفئة البيانات المصرح له بها.</li>
+      <li>تسهيل رفع الوثائق الرسمية وتحديثها مع الاحتفاظ بالإصدارات السابقة، ومعاينة الوثائق من المتصفح بأمان تام.</li>
+      <li>أتمتة إجراءات استيراد البيانات من جداول Excel، وتوليد المصفوفات والتقارير الرسمية، وتنبيهات انتهاء العقود والقرارات.</li>
+      <li>توفير واجهة محادثة عربية للمساعد الذكي تستخرج الإحصاءات والتنبؤات مباشرة من النظام دون حاجة لكتابة استعلامات SQL.</li>
+    </ul>
+
+    <h3 class="sub-title">2.8.2 المتطلبات الوظيفية (Functional Requirements)</h3>
+    <p>يُفصّل الجدول (2.4) قائمة المتطلبات الوظيفية الأساسية موزعة على المحاور الستة للنظام.</p>
+
+    <div class="table-caption">جدول (2.4): مصفوفة المتطلبات الوظيفية التفصيلية لنظام الأرشيف الجامعي (<code>FR-01</code> – <code>FR-24</code>)</div>
+    <table>
+      <thead>
+        <tr>
+          <th>الرمز</th>
+          <th>المحور</th>
+          <th>وصف المتطلب الوظيفي</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>FR-01</code></td><td rowspan="4">إدارة الكادر والملف الوظيفي</td><td>إنشاء وتعديل وتعطيل واستعادة ملف الكادر مع تحديد فئة التخصص (أكاديمي، إداري، متعاقد).</td></tr>
+        <tr><td><code>FR-02</code></td><td>إدارة السجلات الزمنية للرتب العلمية، والدرجات الوظيفية (G1–G15)، والمواقف وكشوف الرواتب.</td></tr>
+        <tr><td><code>FR-03</code></td><td>إدارة عقود المتعاقدين بالساعات مع حساب الأجر الأسبوعي/الشهري وطباعة نموذج العقد الرسمي.</td></tr>
+        <tr><td><code>FR-04</code></td><td>استيراد بيانات الموظفين جماعياً من Excel عبر مرحلة معاينة وتصحيح الأخطاء قبل الحفظ (Commit).</td></tr>
+        <tr><td><code>FR-05</code></td><td rowspan="4">الأرشفة الإلكترونية</td><td>رفع الوثائق وربطها اختيارياً بمؤهل علمي أو قرار إداري أو عقد متعاقد مع تصنيف السرية.</td></tr>
+        <tr><td><code>FR-06</code></td><td>ترقية الوثيقة إلى إصدار جديد مع إبقاء إصدار واحد فقط نشطاً (<code>is_current=true</code>).</td></tr>
+        <tr><td><code>FR-07</code></td><td>تنزيل أرشيف الموظف كاملاً في حزمة ZIP موثقة بفهرس بصمات <code>SHA-256</code>.</td></tr>
+        <tr><td><code>FR-08</code></td><td>فحص سلامة جميع ملفات الأرشيف يومياً عبر الأمر المجدول <code>uas:verify-archive</code>.</td></tr>
+        <tr><td><code>FR-09</code></td><td rowspan="4">القرارات وسير العمل</td><td>إصدار القرارات الإدارية وتحديد سريانها وتواريخ انتهائها وربطها بعدة موظفين (M:N).</td></tr>
+        <tr><td><code>FR-10</code></td><td>رفع طلبات الاعتماد والتعديل وتحديد الجدول المستهدف والحقول المطلوبة ضمن قائمة الحقول المسموحة.</td></tr>
+        <tr><td><code>FR-11</code></td><td>معالجة الطلبات تسلسلياً عبر المستويات الأربعة مع دعم الموافقة والرفض المسبب والإعادة للمراجعة.</td></tr>
+        <tr><td><code>FR-12</code></td><td>تطبيق التعديلات المعتمدة ذرياً على الجداول المستهدفة فور الاعتماد النهائي من مدير النظام.</td></tr>
+        <tr><td><code>FR-13</code></td><td rowspan="4">الصلاحيات والبيانات المرجعية</td><td>إدارة الأدوار التسعة وتعديل مصفوفة الصلاحيات (11 شاشة × 6 إجراءات) والمنح الاستثنائي للمستخدمين.</td></tr>
+        <tr><td><code>FR-14</code></td><td>تطبيق النطاق المزدوج (نطاق الوحدة الشجري + فئات الكادر المسموحة) عبر <code>Employee::visibleTo</code>.</td></tr>
+        <tr><td><code>FR-15</code></td><td>إدارة الشجرة التنظيمية لجامعة إب وأنواع الوحدات (<code>unit_types</code>) والبيانات المرجعية ديناميكياً.</td></tr>
+        <tr><td><code>FR-16</code></td><td>عرض سجل التدقيق التفصيلي وتنفيذ النسخ الاحتياطي وإدارته من شاشة الصيانة.</td></tr>
+        <tr><td><code>FR-17</code></td><td rowspan="4">البحث والتقارير والتنبيهات</td><td>البحث العربي المطبّع عبر <code>GlobalSearchController</code> وفهارس <code>pg_trgm</code> في الموظفين والوثائق والقرارات.</td></tr>
+        <tr><td><code>FR-18</code></td><td>توليد المصفوفات الإحصائية الرسمية وتقارير التدرج والتوزيع وتصديرها إلى Excel/Print.</td></tr>
+        <tr><td><code>FR-19</code></td><td>مسح التنبيهات التشغيلية كل ساعة للعقود والقرارات المقاربة للانتهاء وطلبات الاعتماد المتأخرة (SLA).</td></tr>
+        <tr><td><code>FR-20</code></td><td>توفير لوحة تحكم تفاعلية بمؤشرات الأداء ونسب اكتمال الأرشيف وفق نطاق المستخدم.</td></tr>
+        <tr><td><code>FR-21</code></td><td rowspan="4">API v1 والمساعد الذكي</td><td>إصدار وإدارة رموز <code>Bearer Token</code> عبر جدول <code>api_tokens</code> وتوثيق OpenAPI التفاعلي.</td></tr>
+        <tr><td><code>FR-22</code></td><td>توفير نقاط REST API v1 لقراءة وكتابة بيانات الكادر والوثائق والقرارات وطلبات التعديل والإحصاءات.</td></tr>
+        <tr><td><code>FR-23</code></td><td>تقديم واجهة محادثة ذكية محمية بصلاحية <code>ai_assistant.view</code> مع حفظ سجل الجلسات والرسائل.</td></tr>
+        <tr><td><code>FR-24</code></td><td>توجيه أسئلة المساعد الذكي عبر LangGraph إلى 7 حزم أدوات تستعلم الجسر الداخلي المحمي.</td></tr>
+      </tbody>
+    </table>
+
+    <h3 class="sub-title">2.8.3 المتطلبات غير الوظيفية (Non-Functional Requirements)</h3>
+    <p>يحدد الجدول (2.5) المعايير النوعية والأمنية والأدائية التي يلتزم بها النظام في بيئة التشغيل.</p>
+
+    <div class="table-caption">جدول (2.5): مصفوفة المتطلبات غير الوظيفية ومعايير التحقق منها (<code>NFR-01</code> – <code>NFR-14</code>)</div>
+    <table>
+      <thead>
+        <tr>
+          <th>الرمز</th>
+          <th>التصنيف</th>
+          <th>وصف المتطلب غير الوظيفي وآلية التحقق</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>NFR-01</code></td><td rowspan="4">الأمان والتشفير</td><td>تشفير البيانات الشخصية الحساسة والملفات المؤرشفة أثناء السكون بخوارزمية <code>XChaCha20-Poly1305</code> مع <code>HKDF-SHA256</code>.</td></tr>
+        <tr><td><code>NFR-02</code></td><td>منع تكرار الأرقام الوطنية والبحث عنها عبر الفهارس العمياء <code>HMAC-SHA256</code> دون كشف النص الأصلي.</td></tr>
+        <tr><td><code>NFR-03</code></td><td>فحص البصمة الثنائية للملفات (Magic Bytes) ومنع الامتدادات المزدوجة الخبيثة قبل الحفظ.</td></tr>
+        <tr><td><code>NFR-04</code></td><td>فرض الجلسة النشطة الواحدة لكل مستخدم، وتشفير ملفات الارتباط، وترويسات الأمان، وحماية CSRF/XSS.</td></tr>
+        <tr><td><code>NFR-05</code></td><td rowspan="3">النزاهة والتزامن</td><td>فرض قيود التدرج الوظيفي ومنع الحلقات الهيكلية في PostgreSQL via Triggers (Zero Hardcoding).</td></tr>
+        <tr><td><code>NFR-06</code></td><td>منع تعارض ترقيم إصدارات الوثائق والاعتمادات المتزامنة باستخدام قفل الصفوف <code>lockForUpdate</code>.</td></tr>
+        <tr><td><code>NFR-07</code></td><td>تنقيح الحقول السرية تلقائياً في محفزات سجل التدقيق <code>audit_logs</code>.</td></tr>
+        <tr><td><code>NFR-08</code></td><td rowspan="3">الأداء والسرعة</td><td>تسريع البحث العربي والوحدات عبر فهارس GIN (<code>pg_trgm</code>) والفهارس المركبة والتخزين المؤقت للمراجع.</td></tr>
+        <tr><td><code>NFR-09</code></td><td>تشغيل طلبات المساعد الذكي كمهام غير متزامنة عبر FastAPI (<code>/api/ai/tasks</code>) لتفادي حجب خادم الويب.</td></tr>
+        <tr><td><code>NFR-10</code></td><td>بناء الأصول الأمامية محلياً عبر Vite 8 لضمان سرعة التحميل وعدم الاعتماد على شبكة خارجية.</td></tr>
+        <tr><td><code>NFR-11</code></td><td rowspan="2">الموثوقية والاستمرارية</td><td>أتمتة النسخ الاحتياطي اليومي (<code>uas:backup --keep=14</code>) والتحقق من سلامة الأرشيف.</td></tr>
+        <tr><td><code>NFR-12</code></td><td>تغليف العمليات الحرجة داخل معاملات ذرية (Database Transactions) مع حذف الملفات الفيزيائية عند الإخفاق.</td></tr>
+        <tr><td><code>NFR-13</code></td><td rowspan="2">قابلية الاستخدام والتوطين</td><td>واجهة عربية كاملة من اليمين إلى اليسار (RTL) بمصطلحات إدارية واضحة وتغذية راجعة فورية.</td></tr>
+        <tr><td><code>NFR-14</code></td><td>فصل منطق الجسر الداخلي عن محرك الذكاء بحيث يظل Laravel مصدراً وحيداً للحقيقة والصلاحيات.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="running-footer">الفصل الثاني — نظام الأرشيف الجامعي (UAS)</div>
+  </section>
+
+<!-- THESIS_END -->
+</div>
+</body>
+</html>

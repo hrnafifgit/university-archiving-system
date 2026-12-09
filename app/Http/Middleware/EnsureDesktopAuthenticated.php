@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\AppUser;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\View;
@@ -32,49 +33,39 @@ class EnsureDesktopAuthenticated
 
         if (! $user) {
             $this->setPostgresAuditUser(null);
-            Session::forget([
-                'logged_user_id',
-                'logged_username',
-                'logged_role_name',
-                'logged_role_code',
-                'logged_role_codes',
-                'logged_is_super_admin',
-                'logged_is_self',
-                'logged_scope_level',
-                'logged_scope_unit_id',
-                'logged_employee_id',
-                'logged_permissions',
-            ]);
+            AppUser::clearSessionState();
 
             return $this->unauthenticated($request, 'انتهت صلاحية الجلسة أو تم تعطيل الحساب.');
+        }
+
+        $invalidBefore = Cache::get("user_session_invalid_before:{$user->user_id}");
+        if ($invalidBefore !== null && (int) Session::get('logged_session_issued_at', 0) < (int) $invalidBefore) {
+            $this->setPostgresAuditUser(null);
+            AppUser::clearSessionState();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return $this->unauthenticated($request, 'تم تحديث بيانات الأمان أو كلمة المرور، يرجى إعادة تسجيل الدخول.');
         }
 
         $sessionToken = Session::get('logged_session_token');
         if ($user->enforcesSingleActiveSession()) {
             $sessionTokenHash = $sessionToken ? hash('sha256', (string) $sessionToken) : '';
-            if ($user->active_session_id && ($sessionTokenHash === '' || ! hash_equals((string) $user->active_session_id, $sessionTokenHash))) {
+            $sessionWasIssued = is_string($sessionToken) && $sessionToken !== '';
+            $sessionMismatch = $user->active_session_id
+                ? ($sessionTokenHash === '' || ! hash_equals((string) $user->active_session_id, $sessionTokenHash))
+                : $sessionWasIssued;
+
+            if ($sessionMismatch) {
                 $this->setPostgresAuditUser(null);
-                Session::forget([
-                    'logged_user_id',
-                    'logged_session_token',
-                    'logged_username',
-                    'logged_role_name',
-                    'logged_role_code',
-                    'logged_role_codes',
-                    'logged_is_super_admin',
-                    'logged_is_self',
-                    'logged_scope_level',
-                    'logged_scope_unit_id',
-                    'logged_employee_id',
-                    'logged_permissions',
-                ]);
+                AppUser::clearSessionState();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
 
                 return $this->unauthenticated($request, 'تم تسجيل الدخول إلى هذا الحساب من جهاز أو متصفح آخر، فتم إنهاء هذه الجلسة تلقائياً.');
             }
 
-            if (! $user->active_session_id) {
+            if (! $user->active_session_id && ! $sessionWasIssued) {
                 $newToken = bin2hex(random_bytes(32));
                 Session::put('logged_session_token', $newToken);
                 $user->forceFill(['active_session_id' => hash('sha256', $newToken)])->save();

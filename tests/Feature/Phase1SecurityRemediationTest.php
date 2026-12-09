@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\AcademicRank;
 use App\Models\AcademicRankHistory;
-use App\Models\ApiToken;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
@@ -19,6 +18,7 @@ use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
 use App\Models\HourlyContractor;
 use App\Models\PayrollRecord;
+use App\Models\QualificationLevel;
 use App\Services\BackupIntegrityService;
 use App\Services\DocumentStorageService;
 use App\Services\EmployeeImportService;
@@ -260,23 +260,7 @@ class Phase1SecurityRemediationTest extends TestCase
                 'password' => 'WrongPass123',
             ])->assertStatus(429);
 
-        // 2. دلو رش كلمات المرور على مستوى IP في api-token (20 محاولة/دقيقة)
-        $apiSprayIp = '10.99.0.2';
-        for ($i = 0; $i < 20; $i++) {
-            $this->withServerVariables(['REMOTE_ADDR' => $apiSprayIp])
-                ->postJson('/api/v1/auth/token', [
-                    'username' => 'spray_api_'.$i.'_'.Str::random(4),
-                    'password' => 'WrongPass123',
-                ])->assertStatus(401);
-        }
-
-        $this->withServerVariables(['REMOTE_ADDR' => $apiSprayIp])
-            ->postJson('/api/v1/auth/token', [
-                'username' => 'spray_api_overflow_'.Str::random(4),
-                'password' => 'WrongPass123',
-            ])->assertStatus(429);
-
-        // 3. منع alerts.scan عن EMPLOYEE_SELF وعن من يفتقد صلاحية dashboard.view
+        // 2. منع alerts.scan عن EMPLOYEE_SELF وعن من يفتقد صلاحية dashboard.view
         $org = $this->createOrgHierarchy();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
         $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', $org['deptA1']->organizational_unit_id, $emp);
@@ -296,22 +280,22 @@ class Phase1SecurityRemediationTest extends TestCase
         $this->actingAsAppUser($noDashUser);
         $this->postJson(route('alerts.scan'))->assertStatus(403);
 
-        // 4. تقييد معدل عمليات الأمان على /account/tokens (10 محاولات/دقيقة)
+        // 3. تقييد معدل عمليات الأمان على /account/password (10 محاولات/دقيقة)
         $accountIp = '10.99.0.3';
         for ($i = 0; $i < 10; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => $accountIp])
-                ->post(route('account.tokens.store'), [
-                    'token_name' => 'RateCheck '.$i,
-                    'abilities' => 'read',
-                    'expires_days' => 30,
-                ])->assertRedirect(route('account.show'));
+                ->post(route('account.password.update'), [
+                    'current_password' => 'WrongCurrent'.$i,
+                    'password' => 'NewSecret123',
+                    'password_confirmation' => 'NewSecret123',
+                ])->assertRedirect();
         }
 
         $this->withServerVariables(['REMOTE_ADDR' => $accountIp])
-            ->post(route('account.tokens.store'), [
-                'token_name' => 'RateCheck Overflow',
-                'abilities' => 'read',
-                'expires_days' => 30,
+            ->post(route('account.password.update'), [
+                'current_password' => 'WrongCurrentOverflow',
+                'password' => 'NewSecret123',
+                'password_confirmation' => 'NewSecret123',
             ])->assertStatus(429);
     }
 
@@ -335,22 +319,6 @@ class Phase1SecurityRemediationTest extends TestCase
             'target_table' => 'employees',
             'requested_values' => ['phone_number' => '775554443'],
         ])->assertSessionHasErrors('competent_authority');
-
-        $token = $this->postJson('/api/v1/auth/token', [
-            'username' => $facultyAdmin->username,
-            'password' => 'secret123',
-            'abilities' => 'read,write',
-            'expires_days' => 7,
-        ])->assertStatus(201)->json('token');
-
-        $this->withHeaders(['Authorization' => 'Bearer '.$token])
-            ->postJson('/api/v1/change-requests', [
-                'employee_id' => $emp->employee_id,
-                'change_category' => 'personal_data',
-                'competent_authority' => 'system_admin',
-                'target_table' => 'employees',
-                'requested_values' => ['phone_number' => '775554443'],
-            ])->assertStatus(422);
 
         $serviceRejectedSystemAdmin = false;
         try {
@@ -432,6 +400,14 @@ class Phase1SecurityRemediationTest extends TestCase
             'wage_system' => 'hourly',
             'contract_start_date' => '2026-01-01',
         ]);
+        if ($bachelorId = QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id')) {
+            EmployeeQualification::create([
+                'employee_id' => $emp->employee_id,
+                'qualification_level_id' => $bachelorId,
+                'graduation_date' => '2016-06-01',
+                'is_highest_qualification' => false,
+            ]);
+        }
         $qual = EmployeeQualification::create([
             'employee_id' => $emp->employee_id,
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
@@ -559,19 +535,11 @@ class Phase1SecurityRemediationTest extends TestCase
         $this->post(route('users.toggle', $selfUserB->user_id))->assertStatus(403);
         $this->delete(route('users.destroy', $selfUserB->user_id))->assertStatus(403);
 
-        // 4. تحديث الصلاحيات المباشرة يدور active_session_id ويحذف رموز API للمستخدم المستهدف
+        // 4. تحديث الصلاحيات المباشرة يدور active_session_id للمستخدم المستهدف
         $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
         $targetUserA = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id, $empA);
         $initialSessionHash = hash('sha256', 'initial-active-session-'.$suffix);
         $targetUserA->forceFill(['active_session_id' => $initialSessionHash])->save();
-
-        ApiToken::create([
-            'user_id' => $targetUserA->user_id,
-            'token_name' => 'Should Be Revoked',
-            'token_hash' => hash_hmac('sha256', 'tok_'.$suffix, (string) config('app.key')),
-            'abilities' => 'read,write',
-            'expires_at' => now()->addDays(10),
-        ]);
 
         $this->actingAsSuperAdmin();
         $empViewPerm = AppPermission::where('permission_code', 'employees.view')->firstOrFail();
@@ -580,92 +548,6 @@ class Phase1SecurityRemediationTest extends TestCase
         ])->assertRedirect();
 
         $this->assertNotSame($initialSessionHash, $targetUserA->fresh()->active_session_id);
-        $this->assertDatabaseMissing('api_tokens', ['user_id' => $targetUserA->user_id]);
-    }
-
-    public function test_api_token_bounded_expiry_hmac_enforcement_and_failed_login_audit(): void
-    {
-        $org = $this->createOrgHierarchy();
-        $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
-
-        // 1. رفض expires_days خارج النطاق (0، null، 366) عبر API والويب
-        $this->postJson('/api/v1/auth/token', [
-            'username' => $facultyAdmin->username,
-            'password' => 'secret123',
-            'expires_days' => 0,
-        ])->assertStatus(422);
-
-        $this->postJson('/api/v1/auth/token', [
-            'username' => $facultyAdmin->username,
-            'password' => 'secret123',
-            'expires_days' => null,
-        ])->assertStatus(422);
-
-        $this->postJson('/api/v1/auth/token', [
-            'username' => $facultyAdmin->username,
-            'password' => 'secret123',
-            'expires_days' => 366,
-        ])->assertStatus(422);
-
-        $this->actingAsAppUser($facultyAdmin);
-        $this->post(route('account.tokens.store'), [
-            'token_name' => 'Bad Zero Expiry',
-            'abilities' => 'read',
-            'expires_days' => 0,
-        ])->assertSessionHasErrors('expires_days');
-
-        $this->post(route('account.tokens.store'), [
-            'token_name' => 'Bad Over Expiry',
-            'abilities' => 'read',
-            'expires_days' => 366,
-        ])->assertSessionHasErrors('expires_days');
-
-        // 2. تسجيل LOGIN_FAILED عند فشل مصادقة API Token
-        $badUsername = 'api_fail_'.Str::lower(Str::random(6));
-        $this->postJson('/api/v1/auth/token', [
-            'username' => $badUsername,
-            'password' => 'wrong-secret',
-        ])->assertStatus(401);
-
-        $failedAudit = AuditLog::where('action_code', 'LOGIN_FAILED')
-            ->latest('occurred_at')
-            ->first();
-        $this->assertNotNull($failedAudit);
-        $this->assertSame($badUsername, $failedAudit->new_values['attempted_username'] ?? null);
-        $this->assertSame('api_v1', $failedAudit->new_values['channel'] ?? null);
-
-        // 3. رفض الرموز غير المملحة القديمة (SHA-256)
-        $legacyPlain = 'legacy_unsalted_'.Str::random(32);
-        ApiToken::create([
-            'user_id' => $facultyAdmin->user_id,
-            'token_name' => 'Legacy Sha256',
-            'token_hash' => hash('sha256', $legacyPlain),
-            'abilities' => 'read',
-            'expires_at' => now()->addDays(5),
-        ]);
-        $this->withHeaders(['Authorization' => 'Bearer '.$legacyPlain])
-            ->getJson('/api/v1/me')
-            ->assertStatus(401);
-
-        // 4. إعادة فحص canIssueWriteToken في EnsureApiHasPermission عند سحب صلاحية الكتابة
-        $writePlain = 'write_tok_'.Str::random(32);
-        ApiToken::create([
-            'user_id' => $facultyAdmin->user_id,
-            'token_name' => 'Active Write Token',
-            'token_hash' => hash_hmac('sha256', $writePlain, (string) config('app.key')),
-            'abilities' => 'read,write',
-            'expires_at' => now()->addDays(5),
-        ]);
-
-        $selfRole = AppRole::where('role_code', 'EMPLOYEE_SELF')->firstOrFail();
-        $decisionCreatePerm = AppPermission::where('permission_code', 'decisions.create')->firstOrFail();
-        $facultyAdmin->forceFill(['scope_level' => 'self', 'scope_unit_id' => null])->save();
-        $facultyAdmin->roles()->sync([$selfRole->role_id]);
-        $facultyAdmin->directPermissions()->sync([$decisionCreatePerm->permission_id]);
-
-        $this->withHeaders(['Authorization' => 'Bearer '.$writePlain])
-            ->postJson('/api/v1/decisions', [])
-            ->assertStatus(403);
     }
 
     public function test_upload_hardening_csv_sanitization_and_confidential_preview_headers(): void
@@ -834,10 +716,10 @@ class Phase1SecurityRemediationTest extends TestCase
                 'is_confidential' => true,
             ]
         );
-        $csvResp = $this->get(route('archive.export', ['format' => 'csv']));
-        $csvResp->assertStatus(200);
-        $csvBody = $csvResp->streamedContent();
-        $this->assertStringContainsString("'=CMD|", $csvBody);
+        $this->assertSame(
+            "'=CMD|\"/C calc\"!A0",
+            XlsxSpreadsheetService::sanitizeSpreadsheetCell($evilDoc->document_title)
+        );
 
         $secretPdfVer = $evilDoc->currentVersion()->firstOrFail();
         $previewSecret = $this->get(route('archive.preview', $secretPdfVer->document_version_id));

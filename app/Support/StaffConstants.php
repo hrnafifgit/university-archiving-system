@@ -33,24 +33,29 @@ final class StaffConstants
     ];
 
     public const SCOPE_LEVELS = [
-        'university' => 'الجامعة ككل',
+        'university' => 'الجامعة ككل (وحدة الجامعة)',
         'faculty' => 'على مستوى كلية / مركز',
         'department' => 'على مستوى قسم',
+        'unit' => 'على مستوى وحدة',
         'self' => 'الملف الشخصي فقط (ذاتي)',
-        'system' => 'إدارة النظام الشاملة',
     ];
 
     public const ASSIGNABLE_SCOPE_LEVELS = [
-        'university' => 'الجامعة ككل',
+        'university' => 'الجامعة ككل (وحدة الجامعة)',
         'faculty' => 'على مستوى كلية / مركز',
-        'department' => 'على مستوى قسم',
         'self' => 'الملف الشخصي فقط (ذاتي)',
     ];
+
+    public const UNIT_SCOPED_LEVELS = ['university', 'faculty', 'department', 'unit', 'center', 'administration', 'college', 'institute'];
 
     public const STAFF_CATEGORY_OPTIONS = [
         'academic' => 'أكاديمي',
         'administrative' => 'إداري',
-        'retired' => 'متقاعدين',
+    ];
+
+    public const HOURLY_CLASSIFICATIONS = [
+        'academic' => 'متعاقد أكاديمي',
+        'administrative' => 'متعاقد إداري',
     ];
 
     public const DATA_DOMAINS = [
@@ -64,8 +69,72 @@ final class StaffConstants
         'self' => 'الملف الشخصي فقط',
     ];
 
+    public static function normalizeHourlyClassification(?string $raw): string
+    {
+        $v = mb_strtolower(trim((string) $raw));
+        if (in_array($v, ['academic', 'أكاديمي', 'اكاديمي', 'تدريس'], true)) {
+            return 'academic';
+        }
+
+        return 'administrative';
+    }
+
+    public static function hourlyClassificationLabel(?string $raw): string
+    {
+        return self::normalizeHourlyClassification($raw) === 'academic'
+            ? self::HOURLY_CLASSIFICATIONS['academic']
+            : self::HOURLY_CLASSIFICATIONS['administrative'];
+    }
+
+    public static function hourlyAcademicSqlCondition(string $alias = 'hrc'): string
+    {
+        return "LOWER(COALESCE({$alias}.job_classification, 'administrative')) IN ('academic', 'أكاديمي', 'اكاديمي', 'تدريس')";
+    }
+
     /**
-     * تطبيع مصفوفة الفئات المسموحة (أكاديمي، إداري، متقاعدين، أو الكل) مع دعم التوافق مع مجال البيانات القديم.
+     * النطاقات المكانية المتاحة ديناميكياً حسب أنواع الوحدات المفعلة (الجامعة، الكلية/المركز، القسم إذا فُعّل، الذاتي).
+     *
+     * @return array<string, string>
+     */
+    public static function assignableScopeLevels(bool $includeSystem = false): array
+    {
+        $levels = ['university' => 'الجامعة ككل (وحدة الجامعة)'];
+        try {
+            $unitTypes = ReferenceCacheService::unitTypes()
+                ->filter(fn ($ut) => (bool) ($ut->is_active ?? true) && (bool) ($ut->is_scope_enabled ?? false));
+
+            foreach ($unitTypes as $ut) {
+                $tier = strtolower(trim((string) ($ut->scope_level ?? '')));
+                if ($tier === '') {
+                    $tier = match (strtolower((string) $ut->type_code)) {
+                        'university' => 'university',
+                        'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
+                        'department' => 'department',
+                        default => 'unit',
+                    };
+                }
+
+                if ($tier === 'university') {
+                    $levels['university'] = 'الجامعة ككل (وحدة الجامعة)';
+                } elseif ($tier === 'faculty') {
+                    $levels['faculty'] = 'على مستوى كلية / مركز';
+                } elseif ($tier === 'department') {
+                    $levels['department'] = 'على مستوى قسم';
+                } elseif (! isset($levels[$tier])) {
+                    $levels[$tier] = self::SCOPE_LEVELS[$tier] ?? ('على مستوى '.$ut->type_name_ar);
+                }
+            }
+        } catch (\Throwable) {
+            $levels['faculty'] = 'على مستوى كلية / مركز';
+        }
+
+        $levels['self'] = 'الملف الشخصي فقط (ذاتي)';
+
+        return $levels;
+    }
+
+    /**
+     * تطبيع مصفوفة الفئات المسموحة (أكاديمي، إداري، أو الكل) بصنفين فقط.
      *
      * @return list<string>
      */
@@ -83,12 +152,12 @@ final class StaffConstants
                 if ($t === 'all') {
                     return ['all'];
                 }
-                if (in_array($t, ['academic', 'administrative', 'retired'], true) && ! in_array($t, $clean, true)) {
+                if (in_array($t, ['academic', 'administrative'], true) && ! in_array($t, $clean, true)) {
                     $clean[] = $t;
                 }
             }
             if (! empty($clean)) {
-                if (count($clean) === 3) {
+                if (count($clean) === 2) {
                     return ['all'];
                 }
 
@@ -99,7 +168,7 @@ final class StaffConstants
         if ($legacyDomain !== null && $legacyDomain !== '') {
             return match ($legacyDomain) {
                 'academic', 'dispatched' => ['academic'],
-                'administrative', 'contractor', 'academic_and_contractor' => ['administrative'],
+                'administrative', 'contractor' => ['administrative'],
                 'self' => [],
                 default => ['all'],
             };
@@ -112,7 +181,7 @@ final class StaffConstants
     {
         $normalized = self::normalizeStaffTypes($types);
         if (in_array('all', $normalized, true)) {
-            return 'الكل (أكاديمي + إداري + متقاعدين)';
+            return 'الكل (أكاديمي + إداري)';
         }
         if (empty($normalized)) {
             return 'الملف الشخصي فقط';
@@ -126,16 +195,16 @@ final class StaffConstants
      */
     public const ROLE_PROFILES = [
         'SUPER_ADMIN' => [
-            'scope_level' => 'system',
+            'scope_level' => 'university',
             'data_domain' => 'all',
-            'requires_unit' => false,
+            'requires_unit' => true,
             'requires_employee' => false,
-            'summary' => 'صلاحية كاملة على النظام وإدارة المستخدمين والهيكل التنظيمي',
+            'summary' => 'صلاحية كاملة على النظام وإدارة المستخدمين والهيكل التنظيمي (ضمن وحدة الجامعة ككل)',
         ],
         'UNIVERSITY_LEADERSHIP' => [
             'scope_level' => 'university',
             'data_domain' => 'all',
-            'requires_unit' => false,
+            'requires_unit' => true,
             'requires_employee' => false,
             'summary' => 'عرض كافة الإحصائيات والتقارير التفصيلية على مستوى الجامعة فقط (للقراءة)',
         ],
@@ -146,38 +215,31 @@ final class StaffConstants
             'requires_employee' => false,
             'summary' => 'إدارة كاملة لبيانات الموظفين والقرارات والأرشيف في كلية محددة فقط',
         ],
-        'COLLEGE_DATA_ENTRY' => [
-            'scope_level' => 'faculty',
-            'data_domain' => 'all',
-            'requires_unit' => true,
-            'requires_employee' => false,
-            'summary' => 'مُدخل بيانات الكلية / مسؤول النافذة: إدخال بيانات ووثائق الكوادر ورفعها للمراجعة دون اعتماد نهائي',
-        ],
         'HR_MANAGER' => [
             'scope_level' => 'university',
             'data_domain' => 'administrative',
-            'requires_unit' => false,
+            'requires_unit' => true,
             'requires_employee' => false,
             'summary' => 'إدارة كاملة للموظفين الإداريين والمتعاقدين بالساعات وقراراتهم وأرشيفهم في الجامعة كلها',
         ],
         'ACADEMIC_AFFAIRS_MANAGER' => [
             'scope_level' => 'university',
             'data_domain' => 'academic',
-            'requires_unit' => false,
+            'requires_unit' => true,
             'requires_employee' => false,
             'summary' => 'إدارة كاملة للكادر الأكاديمي الدائم وقراراته وأرشيفه في الجامعة كلها',
         ],
         'ARCHIVE_OFFICER' => [
             'scope_level' => 'university',
             'data_domain' => 'all',
-            'requires_unit' => false,
+            'requires_unit' => true,
             'requires_employee' => false,
             'summary' => 'إدارة المستودع الرقمي ورفع وأرشفة الوثائق واستعراض التقارير',
         ],
         'LEGAL_AFFAIRS' => [
             'scope_level' => 'university',
             'data_domain' => 'legal',
-            'requires_unit' => false,
+            'requires_unit' => true,
             'requires_employee' => false,
             'summary' => 'إصدار وتعديل وحذف القرارات الإدارية واستعراض تقاريرها على مستوى الجامعة',
         ],
@@ -228,6 +290,7 @@ final class StaffConstants
     public const COMPETENT_AUTHORITIES = [
         'hr' => 'الموارد البشرية (الإداريون والمتعاقدون)',
         'academic_affairs' => 'الشؤون الأكاديمية (الأكاديميون الدائمون)',
+        'archive' => 'الأرشيف الرقمي والوثائق',
         'legal_affairs' => 'الشؤون القانونية',
         'system_admin' => 'إدارة النظام',
     ];
@@ -261,48 +324,53 @@ final class StaffConstants
 
     public const PERMISSION_SCREENS = [
         'dashboard' => [
-            'name' => 'الشاشة الرئيسية',
+            'name' => 'الرئيسية',
             'icon' => 'fa-chart-pie',
             'actions' => ['view'],
         ],
+        'ai_assistant' => [
+            'name' => 'المساعد الذكي',
+            'icon' => 'fa-wand-magic-sparkles',
+            'actions' => ['view'],
+        ],
         'employees' => [
-            'name' => 'شاشة الكادر',
+            'name' => 'الكادر',
             'icon' => 'fa-users',
             'actions' => ['view', 'create', 'update', 'delete', 'export'],
         ],
         'decisions' => [
-            'name' => 'شاشة الشؤون القانونية',
+            'name' => 'الشؤون القانونية',
             'icon' => 'fa-gavel',
             'actions' => ['view', 'create', 'update', 'delete', 'export'],
         ],
         'archive' => [
-            'name' => 'شاشة الأرشيف',
+            'name' => 'الأرشيف',
             'icon' => 'fa-folder-tree',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
         'master_data' => [
-            'name' => 'شاشة الهيكل',
+            'name' => 'الهيكل',
             'icon' => 'fa-sitemap',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
         'reports' => [
-            'name' => 'شاشة التقارير',
+            'name' => 'التقارير',
             'icon' => 'fa-file-lines',
             'actions' => ['view', 'export'],
         ],
         'change_requests' => [
-            'name' => 'شاشة الاعتمادات',
+            'name' => 'الاعتمادات',
             'icon' => 'fa-clipboard-check',
             'actions' => ['view', 'create', 'approve'],
         ],
-        'users' => [
-            'name' => 'شاشة المستخدمين',
-            'icon' => 'fa-users-gear',
+        'roles' => [
+            'name' => 'الصلاحيات',
+            'icon' => 'fa-user-shield',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
-        'roles' => [
-            'name' => 'شاشة الصلاحيات',
-            'icon' => 'fa-user-shield',
+        'users' => [
+            'name' => 'المستخدمين',
+            'icon' => 'fa-users-gear',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
         'audit_logs' => [
@@ -314,6 +382,7 @@ final class StaffConstants
 
     public const ALL_PERMISSIONS = [
         'dashboard.view',
+        'ai_assistant.view',
         'employees.view',
         'employees.create',
         'employees.update',
@@ -377,6 +446,11 @@ final class StaffConstants
             'screen_key' => 'dashboard', 'action_key' => 'view', 'sort_order' => 10,
             'screen_name' => 'الشاشة الرئيسية', 'operation_name' => 'عرض',
             'description' => 'الدخول إلى لوحة المؤشرات والإحصائيات المركزية',
+        ],
+        'ai_assistant.view' => [
+            'screen_key' => 'ai_assistant', 'action_key' => 'view', 'sort_order' => 15,
+            'screen_name' => 'المساعد الذكي', 'operation_name' => 'استخدام',
+            'description' => 'عرض واجهة المساعد الذكي واستخدام أدواته ضمن نطاق بيانات المستخدم',
         ],
         // 2. شاشة الكادر
         'employees.view' => [
@@ -599,19 +673,6 @@ final class StaffConstants
             'change_requests.create',
             'change_requests.approve',
         ],
-        'COLLEGE_DATA_ENTRY' => [
-            'dashboard.view',
-            'employees.view',
-            'employees.create',
-            'employees.export',
-            'decisions.view',
-            'archive.view',
-            'archive.create',
-            'reports.view',
-            'reports.export',
-            'change_requests.view',
-            'change_requests.create',
-        ],
         'HR_MANAGER' => [
             'dashboard.view',
             'employees.view',
@@ -663,6 +724,8 @@ final class StaffConstants
             'archive.create',
             'archive.update',
             'archive.delete',
+            'change_requests.view',
+            'change_requests.approve',
             'reports.view',
             'reports.export',
         ],
@@ -716,9 +779,6 @@ final class StaffConstants
         'hourly_contractors' => [
             'first_contract_date',
             'job_classification',
-            'contract_start_date',
-            'contract_end_date',
-            'weekly_hours',
         ],
         'contractor_contracts' => [
             'contract_number',
@@ -776,6 +836,16 @@ final class StaffConstants
             'award_date',
             'is_highest_qualification',
             'verification_status',
+        ],
+        'documents' => [
+            'document_type_id',
+            'document_title',
+            'auto_link_number',
+            'document_date',
+            'qualification_id',
+            'decision_id',
+            'contract_id',
+            'is_confidential',
         ],
     ];
 

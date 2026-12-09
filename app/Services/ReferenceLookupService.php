@@ -113,11 +113,25 @@ class ReferenceLookupService
     public function createUnitType(array $validated, bool $isActive = true): UnitType
     {
         $typeCode = strtolower($this->resolveCode($validated['type_code'] ?? null, 'UT', 4));
+        $scopeLevel = strtolower(trim((string) ($validated['scope_level'] ?? '')));
+        if (! in_array($scopeLevel, ['university', 'faculty', 'department', 'unit'], true)) {
+            $scopeLevel = match ($typeCode) {
+                'university' => 'university',
+                'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
+                'department' => 'department',
+                default => 'unit',
+            };
+        }
+
         $unitType = UnitType::create([
             'type_code' => $typeCode,
             'type_name_ar' => trim((string) $validated['type_name_ar']),
             'type_name_en' => $validated['type_name_en'] ?? null,
             'is_top_branch' => (bool) ($validated['is_top_branch'] ?? false),
+            'is_scope_enabled' => array_key_exists('is_scope_enabled', $validated)
+                ? (bool) $validated['is_scope_enabled']
+                : in_array($scopeLevel, ['university', 'faculty'], true),
+            'scope_level' => $scopeLevel,
             'sort_order' => (int) ($validated['sort_order'] ?? ((int) UnitType::max('sort_order') + 1)),
             'is_active' => $isActive,
         ]);

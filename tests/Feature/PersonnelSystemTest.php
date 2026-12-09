@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\EmployeeDecision;
 use App\Models\EmployeeQualification;
 use App\Models\PayrollRecord;
+use App\Models\QualificationLevel;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -46,10 +47,19 @@ class PersonnelSystemTest extends TestCase
             'academic_appointment_date' => '2020-02-01',
             'payroll_month' => '2026-01',
             'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
-            'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه في الذكاء الاصطناعي',
-            'university_name' => 'جامعة اختبارية',
-            'graduation_date' => '2019-06-01',
+            'qualifications' => [
+                [
+                    'qualification_level_id' => QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id') ?? $lookups['qualLevelPhd']->qualification_level_id,
+                    'degree_title' => 'بكالوريوس علوم حاسوب',
+                    'graduation_date' => '2014-06-01',
+                ],
+                [
+                    'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
+                    'degree_title' => 'دكتوراه في الذكاء الاصطناعي',
+                    'graduation_date' => '2019-06-01',
+                    'is_highest_qualification' => true,
+                ],
+            ],
             'document_type_id' => $lookups['docType']->document_type_id,
             'document_title' => 'ملف تعيين دكتوراه',
             'document_file' => $this->fakePdf('degree.pdf'),
@@ -62,7 +72,7 @@ class PersonnelSystemTest extends TestCase
         $this->assertEquals($lookups['rank']->academic_rank_id, $acadEmp->current_academic_rank->academic_rank_id);
         $this->assertEquals('جامعة إب', $acadEmp->initial_appointing_entity);
         $this->assertEquals($lookups['payrollStatus']->payroll_status_id, $acadEmp->latestPayroll->payroll_status_id);
-        $this->assertCount(1, $acadEmp->qualifications);
+        $this->assertCount(2, $acadEmp->qualifications);
         $this->assertCount(1, $acadEmp->documents);
 
         // 2. Administrative employee
@@ -86,7 +96,7 @@ class PersonnelSystemTest extends TestCase
         $this->assertFalse($admEmp->isAcademic());
         $this->assertEquals('تعيين ثابت', $admEmp->administrativeStaff->contract_type);
 
-        // 3. Dual employee (Academic + Administrative Overlapping ISA)
+        // 3. Dual employee (Disjoint ISA: single academic subtype + dual note in employees.notes)
         $dualNum = 'DUAL-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
             'full_name_ar' => 'د. فهد العميد',
@@ -104,25 +114,27 @@ class PersonnelSystemTest extends TestCase
 
         $dualEmp = Employee::where('employee_number', $dualNum)->firstOrFail();
         $this->assertTrue($dualEmp->isAcademic());
-        $this->assertTrue($dualEmp->isAdministrative());
-        $this->assertEquals('أكاديمي وإداري', $dualEmp->staff_type_label);
+        $this->assertFalse($dualEmp->isAdministrative());
+        $this->assertTrue($dualEmp->hasDualNote());
+        $this->assertEquals('أكاديمي', $dualEmp->staff_type_label);
 
         // 4. Hourly contractor
-        $hrNum = 'HR-'.random_int(1000, 9999);
+        $hrName = 'م. سامي المتعاقد '.Str::upper(Str::random(4));
         $this->post(route('employees.store'), [
-            'full_name_ar' => 'م. سامي المتعاقد',
-            'employee_number' => $hrNum,
+            'full_name_ar' => $hrName,
             'gender' => 'male',
             'staff_type' => 'hourly',
+            'job_classification' => 'academic',
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
             'contract_start_date' => '2026-01-01',
             'contract_end_date' => '2026-12-31',
             'weekly_hours' => 12,
         ])->assertRedirect();
 
-        $hrEmp = Employee::where('employee_number', $hrNum)->firstOrFail();
+        $hrEmp = Employee::where('full_name_ar', $hrName)->firstOrFail();
         $this->assertTrue($hrEmp->isHourly());
-        $this->assertEquals(12, $hrEmp->hourlyContractor->weekly_hours);
+        $this->assertEquals('academic', $hrEmp->hourlyContractor->job_classification);
+        $this->assertEquals(12, $hrEmp->hourlyContractor->latestContract?->weekly_hours);
     }
 
     public function test_employee_360_operations_archive_and_decisions_lifecycle(): void
@@ -171,14 +183,25 @@ class PersonnelSystemTest extends TestCase
         ])->assertRedirect();
         $payroll = PayrollRecord::where('employee_id', $emp->employee_id)->where('payroll_month', '2026-02')->firstOrFail();
 
-        // Qualification CRUD
+        // Qualification CRUD (ضمان وجود بكالوريوس كمتطلب مسبق للدكتوراه وفق قاعدة التدرج)
+        if ($bachelorId = QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id')) {
+            EmployeeQualification::create([
+                'employee_id' => $emp->employee_id,
+                'qualification_level_id' => $bachelorId,
+                'degree_title' => 'بكالوريوس علوم حاسوب',
+                'graduation_date' => '2016-06-01',
+            ]);
+        }
+
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
             'degree_title' => 'دكتوراه علوم حاسوب',
             'university_name' => 'جامعة عدن',
             'is_highest' => 1,
         ])->assertRedirect();
-        $qual = EmployeeQualification::where('employee_id', $emp->employee_id)->firstOrFail();
+        $qual = EmployeeQualification::where('employee_id', $emp->employee_id)
+            ->where('qualification_level_id', $lookups['qualLevelPhd']->qualification_level_id)
+            ->firstOrFail();
 
         $this->put(route('employees.qualifications.update', [$emp->employee_id, $qual->qualification_id]), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
@@ -248,12 +271,23 @@ class PersonnelSystemTest extends TestCase
         $lookups = $this->ensureLookupFixtures();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
 
+        if ($bachelorId = QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id')) {
+            EmployeeQualification::create([
+                'employee_id' => $emp->employee_id,
+                'qualification_level_id' => $bachelorId,
+                'degree_title' => 'بكالوريوس هندسة شبكات',
+                'graduation_date' => '2016-06-01',
+            ]);
+        }
+
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
             'degree_title' => 'دكتوراه هندسة الشبكات',
             'is_highest' => 1,
         ])->assertRedirect();
-        $qual = EmployeeQualification::where('employee_id', $emp->employee_id)->firstOrFail();
+        $qual = EmployeeQualification::where('employee_id', $emp->employee_id)
+            ->where('qualification_level_id', $lookups['qualLevelPhd']->qualification_level_id)
+            ->firstOrFail();
 
         $this->post(route('decisions.store'), [
             'employee_id' => $emp->employee_id,

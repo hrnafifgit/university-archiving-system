@@ -12,11 +12,15 @@ class AcademicRankHistory extends Model
     use HasFactory, HasUuids;
 
     protected $table = 'academic_rank_histories';
+
     protected $primaryKey = 'rank_history_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     const CREATED_AT = 'created_at';
+
     const UPDATED_AT = 'updated_at';
 
     protected $fillable = [

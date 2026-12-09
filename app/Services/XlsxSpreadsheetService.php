@@ -34,6 +34,9 @@ class XlsxSpreadsheetService
         $responseHeaders = [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
         ];
 
         $safeHeaders = array_map(fn ($v) => (string) self::sanitizeSpreadsheetCell($v), $headers);
@@ -73,6 +76,9 @@ class XlsxSpreadsheetService
 
         return response()->download($xlsxPath, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
         ])->deleteFileAfterSend(true);
     }
 
@@ -156,7 +162,7 @@ class XlsxSpreadsheetService
 
         $tmpDir = storage_path('app/private/tmp');
         if (! is_dir($tmpDir)) {
-            mkdir($tmpDir, 0775, true);
+            mkdir($tmpDir, 0700, true);
         }
 
         $xlsxPath = $tmpDir.DIRECTORY_SEPARATOR.'export_'.Str::uuid().'.xlsx';
@@ -198,24 +204,47 @@ class XlsxSpreadsheetService
 
     private function parseCsv(string $filePath): array
     {
-        $raw = file_get_contents($filePath) ?: '';
-        $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
-        $lines = preg_split("/\r\n|\n|\r/", $raw) ?: [];
-        $firstLine = $lines[0] ?? '';
-        $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
-
-        $rows = [];
-        $handle = fopen('php://memory', 'r+');
-        fwrite($handle, $raw);
-        rewind($handle);
-        while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
-            $cleaned = array_map(fn ($v) => trim((string) $v), $data);
-            if (implode('', $cleaned) === '') {
-                continue;
-            }
-            $rows[] = $cleaned;
+        $handle = @fopen($filePath, 'rb');
+        if ($handle === false) {
+            throw new \RuntimeException('تعذر فتح ملف CSV للقراءة.');
         }
-        fclose($handle);
+
+        try {
+            $firstLine = '';
+            while (($line = fgets($handle)) !== false) {
+                $stripped = preg_replace('/^\xEF\xBB\xBF/', '', $line) ?? $line;
+                if (trim($stripped) !== '') {
+                    $firstLine = $stripped;
+                    break;
+                }
+            }
+
+            if ($firstLine === '') {
+                return ['headers' => [], 'rows' => []];
+            }
+
+            $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+            rewind($handle);
+
+            $rows = [];
+            $isFirstChunk = true;
+            while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+                if ($isFirstChunk && isset($data[0])) {
+                    $data[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $data[0]) ?? (string) $data[0];
+                    $isFirstChunk = false;
+                }
+                $cleaned = array_map(fn ($v) => trim((string) $v), $data);
+                if (implode('', $cleaned) === '') {
+                    continue;
+                }
+                $rows[] = $cleaned;
+                if (count($rows) > (self::MAX_WORKBOOK_ROWS + 1)) {
+                    throw new \RuntimeException('عدد صفوف ملف CSV يتجاوز الحد الأقصى المسموح به (50,000 صف).');
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
 
         $headers = array_shift($rows) ?? [];
 

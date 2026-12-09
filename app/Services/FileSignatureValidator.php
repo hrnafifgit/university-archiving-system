@@ -22,6 +22,7 @@ final class FileSignatureValidator
         'jpg' => 'image/jpeg',
         'jpeg' => 'image/jpeg',
         'png' => 'image/png',
+        'webp' => 'image/webp',
         'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'csv' => 'text/csv',
         'txt' => 'text/plain',
@@ -98,9 +99,10 @@ final class FileSignatureValidator
         fclose($fh);
 
         $matches = match ($ext) {
-            'pdf' => self::isPdfSignature($sample),
-            'jpg', 'jpeg' => self::isJpegSignature($sample),
-            'png' => self::isPngSignature($sample),
+            'pdf' => self::isPdfSignature($sample) && ! self::containsActiveScriptPayload($path, true),
+            'jpg', 'jpeg' => self::isJpegSignature($sample) && self::isValidImageStructure($path, IMAGETYPE_JPEG) && ! self::containsActiveScriptPayload($path, false),
+            'png' => self::isPngSignature($sample) && self::isValidImageStructure($path, IMAGETYPE_PNG) && ! self::containsActiveScriptPayload($path, false),
+            'webp' => self::isWebpSignature($sample) && self::isValidImageStructure($path, IMAGETYPE_WEBP) && ! self::containsActiveScriptPayload($path, false),
             'xlsx' => self::isZipOfficeSignature($path, $sample),
             'csv', 'txt' => self::isSafeTextSpreadsheet($path, $sample),
             default => false,
@@ -181,6 +183,58 @@ final class FileSignatureValidator
     private static function isPngSignature(string $bytes): bool
     {
         return strlen($bytes) >= 8 && substr($bytes, 0, 8) === "\x89PNG\r\n\x1A\n";
+    }
+
+    private static function isWebpSignature(string $bytes): bool
+    {
+        return strlen($bytes) >= 12
+            && substr($bytes, 0, 4) === 'RIFF'
+            && substr($bytes, 8, 4) === 'WEBP';
+    }
+
+    private static function isValidImageStructure(string $path, int $expectedImageType): bool
+    {
+        $info = @getimagesize($path);
+        if (! is_array($info)) {
+            return false;
+        }
+
+        return ($info[0] ?? 0) > 0
+            && ($info[1] ?? 0) > 0
+            && ($info[2] ?? 0) === $expectedImageType;
+    }
+
+    private static function containsActiveScriptPayload(string $path, bool $isPdf): bool
+    {
+        $size = @filesize($path);
+        if ($size === false || $size <= 0) {
+            return false;
+        }
+
+        // فحص أول 512 كيلوبايت وآخر 128 كيلوبايت لاكتشاف حمولات Polyglot أو سكربتات مضمنة
+        $fh = @fopen($path, 'rb');
+        if (! $fh) {
+            return true;
+        }
+
+        $head = fread($fh, 524288) ?: '';
+        $tail = '';
+        if ($size > 524288) {
+            fseek($fh, max(0, $size - 131072));
+            $tail = fread($fh, 131072) ?: '';
+        }
+        fclose($fh);
+
+        $combined = $head."\n".$tail;
+        if (preg_match('/<\s*script\b|<\?\s*php\b/i', $combined) === 1) {
+            return true;
+        }
+
+        if ($isPdf && preg_match('/\/(?:JavaScript|JS|Launch)\b/i', $combined) === 1) {
+            return true;
+        }
+
+        return false;
     }
 
     private static function isZipOfficeSignature(string $path, string $headerBytes): bool

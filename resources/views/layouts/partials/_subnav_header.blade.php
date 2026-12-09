@@ -15,20 +15,20 @@
         $subnavTitle = 'الكادر';
         $subnavIcon = 'fa-users';
         $subnavItems[] = [
-            'label' => 'سجل الكادر',
+            'label' => 'السجل',
             'icon' => 'fa-table-list',
             'url' => route('employees.index'),
             'active' => request()->routeIs('employees.index'),
         ];
         if ($isAdmin || in_array('employees.create', $perms)) {
             $subnavItems[] = [
-                'label' => 'إضافة كادر',
+                'label' => 'إضافة',
                 'icon' => 'fa-user-plus',
                 'url' => route('employees.create'),
                 'active' => request()->routeIs('employees.create'),
             ];
             $subnavItems[] = [
-                'label' => 'استيراد الكوادر',
+                'label' => 'استيراد',
                 'icon' => 'fa-file-excel',
                 'url' => route('employees.import.index'),
                 'active' => request()->routeIs('employees.import.*'),
@@ -38,14 +38,14 @@
         $subnavTitle = 'الشؤون القانونية';
         $subnavIcon = 'fa-file-signature';
         $subnavItems[] = [
-            'label' => 'سجل القرارات',
+            'label' => 'السجل',
             'icon' => 'fa-gavel',
             'url' => route('decisions.index'),
             'active' => request()->routeIs('decisions.index'),
         ];
         if ($isAdmin || in_array('decisions.create', $perms)) {
             $subnavItems[] = [
-                'label' => 'إصدار قرار إداري',
+                'label' => 'إصدار',
                 'icon' => 'fa-plus',
                 'url' => route('decisions.create'),
                 'active' => request()->routeIs('decisions.create'),
@@ -56,25 +56,25 @@
         $subnavIcon = 'fa-file-lines';
         $subnavItems = [
             [
-                'label' => 'بيان الحالة',
+                'label' => 'الحالة',
                 'icon' => 'fa-id-card',
                 'url' => route('reports.index', ['type' => 'individual']),
                 'active' => request()->routeIs('reports.index') && $activeReportType === 'individual',
             ],
             [
-                'label' => 'كشف الكادر',
+                'label' => 'الكشف',
                 'icon' => 'fa-table-list',
                 'url' => route('reports.index', ['type' => 'roster_19']),
                 'active' => request()->routeIs('reports.index') && $activeReportType === 'roster_19',
             ],
             [
-                'label' => 'تقرير مخصص',
+                'label' => 'مخصص',
                 'icon' => 'fa-sliders',
                 'url' => route('reports.index', ['type' => 'custom_builder']),
                 'active' => request()->routeIs('reports.index') && $activeReportType === 'custom_builder',
             ],
             [
-                'label' => 'الإحصائيات',
+                'label' => 'إحصائيات',
                 'icon' => 'fa-chart-column',
                 'url' => route('reports.index', ['type' => 'matrices', 'matrix' => 'eh2']),
                 'active' => $isMatricesActive,
@@ -82,7 +82,7 @@
         ];
         if ($isAdmin || in_array('decisions.export', $perms) || in_array('reports.view', $perms)) {
             $subnavItems[] = [
-                'label' => 'المتعاقدون',
+                'label' => 'العقود',
                 'icon' => 'fa-file-signature',
                 'url' => route('reports.contractors'),
                 'active' => request()->routeIs('reports.contractors'),
@@ -97,14 +97,6 @@
             'url' => route('archive.index'),
             'active' => request()->routeIs('archive.index'),
         ];
-        if ($isAdmin || in_array('archive.view', $perms, true) || in_array('reports.view', $perms, true) || in_array('audit_logs.view', $perms, true)) {
-            $subnavItems[] = [
-                'label' => 'اكتمال الأرشيف',
-                'icon' => 'fa-list-check',
-                'url' => route('archive.compliance'),
-                'active' => request()->routeIs('archive.compliance'),
-            ];
-        }
     } elseif ($isToolsNavActive) {
         $subnavTitle = 'أدوات النظام';
         $subnavIcon = 'fa-sliders';
@@ -118,41 +110,66 @@
         }
         if ($isAdmin || in_array('audit_logs.view', $perms)) {
             $subnavItems[] = [
-                'label' => 'سجل التدقيق',
+                'label' => 'التدقيق',
                 'icon' => 'fa-clipboard-list',
                 'url' => route('audit_logs.index'),
                 'active' => request()->routeIs('audit_logs.*'),
             ];
             $subnavItems[] = [
-                'label' => 'النسخ الاحتياطي',
+                'label' => 'النسخ',
                 'icon' => 'fa-database',
                 'url' => route('maintenance.backups.index'),
                 'active' => request()->routeIs('maintenance.backups.*'),
             ];
             $subnavItems[] = [
-                'label' => 'صحة النظام',
+                'label' => 'النظام',
                 'icon' => 'fa-heart-pulse',
                 'url' => route('maintenance.system.index'),
                 'active' => request()->routeIs('maintenance.system.*'),
             ];
         }
-        if ($isAdmin) {
-            $subnavItems[] = [
-                'label' => 'توثيق API',
-                'icon' => 'fa-terminal',
-                'url' => route('developer.api_docs'),
-                'active' => request()->routeIs('developer.*'),
-            ];
-        }
     } elseif ($isChangesNavActive) {
         $subnavTitle = 'الاعتمادات';
         $subnavIcon = 'fa-code-pull-request';
+        $crHasFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('competent_authority') || request()->filled('search') || request()->filled('sla');
+        $crQueue = request('queue', (($isSelf ?? false) || $crHasFilter) ? 'all' : 'my_turn');
+        $crStatus = request('status');
+
+        if (! ($isSelf ?? false)) {
+            $subnavItems[] = [
+                'label' => 'بانتظاري',
+                'icon' => 'fa-clock',
+                'url' => route('change_requests.index', ['queue' => 'my_turn']),
+                'active' => $crQueue === 'my_turn' && empty($crStatus),
+            ];
+        }
+        $subnavItems[] = [
+            'label' => 'الكل',
+            'icon' => 'fa-table-list',
+            'url' => route('change_requests.index', ['queue' => 'all']),
+            'active' => $crQueue === 'all' && empty($crStatus),
+        ];
+        $subnavItems[] = [
+            'label' => 'المعتمدة',
+            'icon' => 'fa-circle-check',
+            'url' => route('change_requests.index', ['queue' => 'all', 'status' => 'applied']),
+            'active' => $crStatus === 'applied',
+        ];
+        $subnavItems[] = [
+            'label' => 'المرفوضة',
+            'icon' => 'fa-circle-xmark',
+            'url' => route('change_requests.index', ['queue' => 'all', 'status' => 'rejected']),
+            'active' => $crStatus === 'rejected',
+        ];
     } elseif ($isMasterNavActive) {
         $subnavTitle = 'الهيكل التنظيمي';
         $subnavIcon = 'fa-sitemap';
     } elseif ($isOwnProfileRoute) {
         $subnavTitle = 'الملف الشخصي';
         $subnavIcon = 'fa-user';
+    } elseif (request()->routeIs('alerts.*')) {
+        $subnavTitle = 'الإشعارات والتنبيهات';
+        $subnavIcon = 'fa-bell';
     } elseif (request()->routeIs('account.*')) {
         $subnavTitle = 'إعدادات الحساب والأمان';
         $subnavIcon = 'fa-shield-halved';
@@ -175,43 +192,55 @@
     ];
 @endphp
 
-@if(!empty($subnavItems))
+@if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || request()->routeIs('alerts.*'))
 <div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 sm:px-4 shrink-0 select-none print:hidden">
-    <div class="min-h-12 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-        <div class="flex items-center gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar min-w-0 max-w-full">
-            <span class="inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-700 shrink-0 pl-2 sm:pl-2.5 border-l border-slate-200">
-                <i class="fa-solid {{ $subnavIcon }} text-primary text-sm"></i>
-                <span class="whitespace-nowrap">{{ $subnavTitle }}</span>
-            </span>
+    <div id="system-subnav-content">
+        <div class="min-h-12 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+            <div class="flex items-center gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar min-w-0 max-w-full">
+                @if(!empty($subnavItems))
+                    <nav class="flex items-center gap-1 sm:gap-1.5" aria-label="التنقل الفرعي">
+                        @foreach($subnavItems as $item)
+                            <a href="{{ $item['url'] }}"
+                               class="px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[54px] {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
+                                <i class="fa-solid {{ $item['icon'] }} text-sm {{ $item['active'] ? 'text-white' : 'text-slate-500' }}"></i>
+                                <span class="text-xs leading-tight">{{ $item['label'] }}</span>
+                            </a>
+                        @endforeach
+                    </nav>
+                @elseif($isMasterNavActive || $isChangesNavActive)
+                    <div class="inline-flex items-center gap-2 px-2.5 py-1.5 text-primary font-extrabold text-sm whitespace-nowrap">
+                        <i class="fa-solid {{ $subnavIcon }} text-slate-500"></i>
+                        <span>{{ $subnavTitle }}</span>
+                    </div>
+                @endif
+            </div>
 
-            <nav class="flex items-center gap-1 sm:gap-1.5" aria-label="التنقل الفرعي">
-                @foreach($subnavItems as $item)
-                    <a href="{{ $item['url'] }}"
-                       class="px-2 sm:px-2.5 py-1 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] sm:min-w-[54px] {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
-                        <i class="fa-solid {{ $item['icon'] }} text-sm {{ $item['active'] ? 'text-gold' : 'text-slate-500' }}"></i>
-                        <span class="text-[10px] leading-tight">{{ $item['label'] }}</span>
-                    </a>
-                @endforeach
-            </nav>
+            @hasSection('subnav_actions')
+                <div @if($isMasterNavActive) id="master-data-structure-actions" @endif
+                     class="flex flex-wrap items-center justify-end gap-1.5 grow max-w-full min-w-0">
+                    @yield('subnav_actions')
+                </div>
+            @endif
         </div>
 
-        @hasSection('subnav_actions')
-            <div class="flex flex-wrap items-center justify-end gap-1.5 grow max-w-full min-w-0">
-                @yield('subnav_actions')
+        @hasSection('subnav_secondary_actions')
+            <div id="system-subnav-secondary"
+                 class="border-t border-slate-100 py-1 flex flex-wrap items-center justify-end gap-1.5 min-h-10 {{ request('tab') === 'matrix' && request('mode', 'roles') !== 'roles' ? '' : 'hidden' }}">
+                @yield('subnav_secondary_actions')
+            </div>
+        @endif
+
+        @if($isMatricesActive)
+            <div id="submenu-reports-matrices" class="border-t border-slate-100 py-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                @foreach($matrixHeaderItems as $mCode => $mMeta)
+                    <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => $mCode]) }}"
+                       class="px-2 py-1 rounded-md font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 {{ $activeMatrixCode === $mCode ? 'bg-gold/15 text-dark border border-gold/50' : 'text-slate-600 hover:bg-slate-100 hover:text-primary border border-transparent' }}">
+                        <i class="fa-solid {{ $mMeta['icon'] }} text-xs {{ $activeMatrixCode === $mCode ? 'text-gold' : 'text-slate-500' }}"></i>
+                        <span class="text-micro-plus leading-tight">{{ $mMeta['label'] }}</span>
+                    </a>
+                @endforeach
             </div>
         @endif
     </div>
-
-    @if($isMatricesActive)
-        <div id="submenu-reports-matrices" class="border-t border-slate-100 py-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            @foreach($matrixHeaderItems as $mCode => $mMeta)
-                <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => $mCode]) }}"
-                   class="px-2 py-1 rounded-md font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 {{ $activeMatrixCode === $mCode ? 'bg-gold/15 text-dark border border-gold/50' : 'text-slate-600 hover:bg-slate-100 hover:text-primary border border-transparent' }}">
-                    <i class="fa-solid {{ $mMeta['icon'] }} text-xs {{ $activeMatrixCode === $mCode ? 'text-gold' : 'text-slate-500' }}"></i>
-                    <span class="text-[9.5px] leading-tight">{{ $mMeta['label'] }}</span>
-                </a>
-            @endforeach
-        </div>
-    @endif
 </div>
 @endif

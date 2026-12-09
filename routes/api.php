@@ -1,103 +1,56 @@
 <?php
 
-use App\Http\Controllers\Api\V1\ApiAuthController;
-use App\Http\Controllers\Api\V1\ApiChangeRequestController;
-use App\Http\Controllers\Api\V1\ApiDecisionController;
-use App\Http\Controllers\Api\V1\ApiDocumentController;
-use App\Http\Controllers\Api\V1\ApiEmployeeController;
-use App\Http\Controllers\Api\V1\ApiStatsController;
-use App\Http\Controllers\Api\V1\OpenApiController;
-use App\Http\Middleware\EnsureApiBearerToken;
-use App\Http\Middleware\EnsureApiHasPermission;
+use App\Http\Controllers\Api\Internal\AiDataBridgeController;
+use App\Http\Controllers\Api\Internal\AiDecisionBridgeController;
+use App\Http\Controllers\Api\Internal\AiExtendedBridgeController;
+use App\Http\Middleware\EnsureAiInternalSecret;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| API Routes — University Archiving System v1
+| Internal AI Bridge Routes — University Archiving System
 |--------------------------------------------------------------------------
 |
-| ترقيم الإصدار: api/v1/...
-| المصادقة: Bearer Token عبر جدول api_tokens
-| الاستجابة: JSON دائماً
+| جسر البيانات الداخلي لخدمة الذكاء الاصطناعي فقط (قراءة فقط + RBAC).
 |
 */
 
-// ─── مسارات مفتوحة (لا تستلزم Bearer) ─────────────────────────────────────
-Route::prefix('v1')->group(function () {
-    Route::post('/auth/token', [ApiAuthController::class, 'createToken'])->middleware('throttle:api-token');
-
-    Route::get('/ping', fn () => response()->json([
-        'success' => true,
-        'service' => 'UAS API',
-        'version' => 'v1',
-        'server_time' => now()->toIso8601String(),
-    ]));
-    Route::get('/openapi.json', OpenApiController::class)->name('api.v1.openapi');
-});
-
-// ─── مسارات محمية (تستلزم Bearer Token) ────────────────────────────────────
-Route::prefix('v1')
-    ->middleware([EnsureApiBearerToken::class, 'throttle:api'])
+// ─── جسر البيانات الداخلي لخدمة الذكاء الاصطناعي (قراءة فقط + RBAC) ───────
+Route::prefix('internal/ai')
+    ->middleware([EnsureAiInternalSecret::class, 'throttle:ai-internal'])
     ->group(function () {
-
-        // ── المصادقة وإدارة الرموز ──────────────────────────────────────
-        Route::get('/me', [ApiAuthController::class, 'me']);
-        Route::get('/auth/tokens', [ApiAuthController::class, 'listTokens']);
-        Route::delete('/auth/token', [ApiAuthController::class, 'revokeToken']);
-        Route::delete('/auth/tokens/{tokenId}', [ApiAuthController::class, 'revokeTokenById']);
-
-        // ── الكادر الوظيفي (مقيد بصلاحية العرض/الإضافة + نطاق المستخدم) ─
-        Route::middleware([EnsureApiHasPermission::class.':employees.view'])->group(function () {
-            Route::get('/employees', [ApiEmployeeController::class, 'index']);
-            Route::get('/employees/search', [ApiEmployeeController::class, 'search']);
-            Route::get('/employees/{id}', [ApiEmployeeController::class, 'show']);
-            Route::get('/employees/{id}/documents', [ApiEmployeeController::class, 'documents']);
-            Route::get('/employees/{id}/contracts', [ApiEmployeeController::class, 'contracts']);
-        });
-        Route::post('/employees/{id}/contracts', [ApiEmployeeController::class, 'storeContract'])
-            ->middleware([EnsureApiHasPermission::class.':employees.create']);
-
-        // ── الوثائق والأرشيف (مسار versions/{versionId} قبل /{documentId}/versions) ─
-        Route::middleware([EnsureApiHasPermission::class.':archive.view'])->group(function () {
-            Route::get('/documents', [ApiDocumentController::class, 'index']);
-            Route::get('/documents/versions/{versionId}', [ApiDocumentController::class, 'versionInfo']);
-            Route::get('/documents/versions/{versionId}/download', [ApiDocumentController::class, 'download']);
-            Route::get('/documents/{documentId}/versions', [ApiDocumentController::class, 'versions']);
-        });
-        Route::post('/documents', [ApiDocumentController::class, 'store'])
-            ->middleware([EnsureApiHasPermission::class.':archive.create']);
-        Route::post('/documents/{documentId}/versions', [ApiDocumentController::class, 'storeVersion'])
-            ->middleware([EnsureApiHasPermission::class.':archive.create']);
-
-        // ── الإحصاءات والتقارير (تستلزم reports.view) ───────────────────
-        Route::middleware([EnsureApiHasPermission::class.':reports.view'])->group(function () {
-            Route::get('/stats/dashboard', [ApiStatsController::class, 'dashboard']);
-            Route::get('/stats/staff-by-unit', [ApiStatsController::class, 'staffByUnit']);
-            Route::get('/stats/staff-by-type', [ApiStatsController::class, 'staffByType']);
-            Route::get('/stats/staff-by-rank', [ApiStatsController::class, 'staffByRank']);
-            Route::get('/stats/matrices/{matrix}', [ApiStatsController::class, 'matrix']);
-        });
-
-        // ── القرارات الإدارية (فصل العرض عن الإضافة) ──────────────────
-        Route::middleware([EnsureApiHasPermission::class.':decisions.view'])->group(function () {
-            Route::get('/decisions', [ApiDecisionController::class, 'index']);
-            Route::get('/decisions/{id}', [ApiDecisionController::class, 'show']);
-        });
-        Route::post('/decisions', [ApiDecisionController::class, 'store'])
-            ->middleware([EnsureApiHasPermission::class.':decisions.create']);
-
-        // ── طلبات التعديل وسير العمل ─────────────────────────────────────
-        Route::get('/change-requests', [ApiChangeRequestController::class, 'index'])
-            ->middleware([EnsureApiHasPermission::class.':change_requests.view']);
-        Route::post('/change-requests', [ApiChangeRequestController::class, 'store'])
-            ->middleware([EnsureApiHasPermission::class.':change_requests.create']);
-        Route::post('/change-requests/{id}/process', [ApiChangeRequestController::class, 'process'])
-            ->middleware([EnsureApiHasPermission::class.':change_requests.approve']);
+        Route::get('/summary', [AiDataBridgeController::class, 'summary']);
+        Route::get('/charts/staff-by-unit', [AiDataBridgeController::class, 'staffByUnitChart']);
+        Route::get('/charts/qualifications-ranks', [AiDataBridgeController::class, 'qualificationsAndRanksChart']);
+        Route::get('/charts/countries-universities', [AiExtendedBridgeController::class, 'countriesAndUniversitiesChart']);
+        Route::get('/charts/hiring-timeline', [AiExtendedBridgeController::class, 'hiringTimeline']);
+        Route::get('/charts/unit-composition', [AiExtendedBridgeController::class, 'unitCompositionStacked']);
+        Route::get('/charts/contract-wages', [AiExtendedBridgeController::class, 'contractWages']);
+        Route::get('/analytics/diagnostic', [AiExtendedBridgeController::class, 'executiveDiagnostic']);
+        Route::get('/analytics/cross-tab', [AiExtendedBridgeController::class, 'crossTab']);
+        Route::get('/experts/match', [AiExtendedBridgeController::class, 'expertMatch']);
+        Route::get('/reports/matrix', [AiExtendedBridgeController::class, 'officialMatrix']);
+        Route::get('/forecast/retirement', [AiDataBridgeController::class, 'ageAndRetirementForecast']);
+        Route::get('/forecast/simulate', [AiExtendedBridgeController::class, 'simulateRetirement']);
+        Route::get('/forecast/gaps', [AiExtendedBridgeController::class, 'departmentStaffingGaps']);
+        Route::get('/forecast/promotions', [AiExtendedBridgeController::class, 'promotionEligibility']);
+        Route::get('/employees/search', [AiDataBridgeController::class, 'searchEmployees']);
+        Route::get('/employees/profile', [AiDataBridgeController::class, 'employeeProfile']);
+        Route::get('/employees/timeline', [AiExtendedBridgeController::class, 'employeeTimeline']);
+        Route::get('/employees/successors', [AiExtendedBridgeController::class, 'successors']);
+        Route::get('/employees/compare', [AiExtendedBridgeController::class, 'compareUnits']);
+        Route::get('/decisions/search', [AiExtendedBridgeController::class, 'searchDecisions']);
+        Route::get('/decisions/expiring', [AiExtendedBridgeController::class, 'expiringContractsAndDecisions']);
+        Route::get('/archive/completeness', [AiExtendedBridgeController::class, 'archiveCompleteness']);
+        Route::get('/quality/scan', [AiExtendedBridgeController::class, 'scanDataQuality']);
+        Route::get('/quality/naming', [AiExtendedBridgeController::class, 'findInconsistentNaming']);
+        Route::get('/change-requests/pending', [AiExtendedBridgeController::class, 'pendingChangeRequests']);
+        Route::get('/audit/summary', [AiExtendedBridgeController::class, 'auditSummary']);
+        Route::get('/decisions-support/committee', [AiDecisionBridgeController::class, 'committee']);
+        Route::get('/decisions-support/unit-scorecard', [AiDecisionBridgeController::class, 'unitScorecard']);
+        Route::get('/decisions-support/recruitment-priorities', [AiDecisionBridgeController::class, 'recruitmentPriorities']);
+        Route::get('/decisions-support/impact-simulator', [AiDecisionBridgeController::class, 'impactSimulator']);
+        Route::get('/decisions-support/employee-evaluation', [AiDecisionBridgeController::class, 'employeeEvaluation']);
+        Route::get('/units', [AiDataBridgeController::class, 'units']);
+        Route::get('/alerts', [AiDataBridgeController::class, 'alerts']);
     });
-
-// ─── JSON 404 موحد لأي مسار غير موجود تحت /api/* ────────────────────────────
-Route::any('/{any}', fn () => response()->json([
-    'success' => false,
-    'message' => 'نقطة النهاية غير موجودة. راجع توثيق API v1.',
-    'docs' => url('/api/v1/ping'),
-], 404))->where('any', '.*');

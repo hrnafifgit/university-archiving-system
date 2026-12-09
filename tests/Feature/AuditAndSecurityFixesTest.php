@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\AcademicRank;
-use App\Models\ApiToken;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AuditLog;
@@ -202,37 +201,5 @@ class AuditAndSecurityFixesTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertSame('pending', $cr->fresh()->status);
-
-        // API process endpoint also rejects level escalation by self-scoped user
-        $approverToken = Str::random(64);
-        ApiToken::create([
-            'user_id' => $selfApprover->user_id,
-            'token_hash' => hash_hmac('sha256', $approverToken, (string) config('app.key')),
-            'token_name' => 'Self Approver Escalation Test',
-            'abilities' => 'read,write',
-            'expires_at' => now()->addDay(),
-        ]);
-        $this->withHeaders(['Authorization' => 'Bearer '.$approverToken])
-            ->postJson("/api/v1/change-requests/{$cr->request_id}/process", [
-                'action' => 'approved',
-                'approval_level' => 'system',
-            ])->assertStatus(403);
-
-        // 3. API rejects ?token= in query string and requires Authorization: Bearer header
-        $this->flushHeaders();
-        $rawToken = Str::random(64);
-        ApiToken::create([
-            'user_id' => $facultySubmitter->user_id,
-            'token_hash' => hash_hmac('sha256', $rawToken, (string) config('app.key')),
-            'token_name' => 'Header Only Test',
-            'abilities' => 'read',
-            'expires_at' => now()->addDay(),
-        ]);
-
-        $this->getJson('/api/v1/me?token='.$rawToken)->assertStatus(401);
-        $this->withHeaders(['Authorization' => 'Bearer '.$rawToken])
-            ->getJson('/api/v1/me')
-            ->assertStatus(200)
-            ->assertJsonPath('data.username', $facultySubmitter->username);
     }
 }

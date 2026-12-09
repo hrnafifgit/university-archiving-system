@@ -110,6 +110,15 @@ class Phase1RolesAndMasterDataTest extends TestCase
 
         EmployeeQualification::create([
             'employee_id' => $acadEmp->employee_id,
+            'qualification_level_id' => QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id'),
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'study_mode' => 'internal',
+            'is_highest_qualification' => false,
+            'verification_status' => 'verified',
+        ]);
+
+        EmployeeQualification::create([
+            'employee_id' => $acadEmp->employee_id,
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
             'specialization_id' => $lookups['spec']->specialization_id,
             'study_mode' => 'external',
@@ -156,18 +165,12 @@ class Phase1RolesAndMasterDataTest extends TestCase
         ])->pluck('decision_id')->all();
         $this->assertEquals([$dispatchDec->decision_id], $visibleDecIds);
 
-        // 2. نطاق المتعاقدين (contractor)
-        $contractorViewer = AppUser::create([
-            'username' => 'cont_mgr_'.Str::lower(Str::random(5)),
-            'password_hash' => Hash::make('Pass12345'),
-            'is_active' => true,
-            'scope_level' => 'university',
-            'data_domain' => 'contractor',
-        ]);
-        $visibleContractorIds = Employee::visibleTo($contractorViewer)->whereIn('employee_id', [
+        // 2. تصنيف المتعاقدين يتبع الفئة الإدارية/الأكاديمية (متعاقد إداري يظهر للإداري ولا يظهر للأكاديمي)
+        $hrViewer = $this->createScopedUser('university', 'HR_MANAGER', null, null, 'administrative');
+        $visibleHrIds = Employee::visibleTo($hrViewer)->whereIn('employee_id', [
             $acadEmp->employee_id, $adminEmp->employee_id, $hourlyEmp->employee_id,
         ])->pluck('employee_id')->all();
-        $this->assertEquals([$hourlyEmp->employee_id], $visibleContractorIds);
+        $this->assertEqualsCanonicalizing([$adminEmp->employee_id, $hourlyEmp->employee_id], $visibleHrIds);
 
         // 3. نطاق البعثات (dispatched)
         $scholarManager = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER', null, null, 'dispatched');

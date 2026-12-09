@@ -1,0 +1,89 @@
+            {{-- التبويب 2: الوظيفية --}}
+            <div data-step-pane="employment" class="hidden space-y-4">
+            {{-- القسم 2: الجهة المعين فيها والوضع الوظيفي --}}
+            <div class="{{ $cardCls }}">
+                <div class="{{ $cardHeaderCls }}">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-sitemap text-primary"></i>
+                        <h2 class="text-sm font-extrabold text-slate-800">2. الجهة المعين فيها والوضع الوظيفي</h2>
+                    </div>
+                    <span class="text-xs text-slate-500">ربط الكادر بالكلية أو الوحدة الإدارية وحالته الوظيفية</span>
+                </div>
+                <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div>
+                        <label class="{{ $labelCls }}">الجهة / الكلية / المركز</label>
+                        <select id="create_faculty_select" onchange="filterCreateDeptSelect();"
+                                class="{{ $inputCls }} font-bold">
+                            <option value="">-- جميع الجهات العليا --</option>
+                            @foreach($colleges as $col)
+                                <option value="{{ $col->organizational_unit_id }}">{{ $col->unit_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">القسم / الوحدة التنظيمية</label>
+                        <select id="create_dept_select" name="organizational_unit_id"
+                                @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('organizational_unit_id')])>
+                            <option value="">-- اختر الوحدة التنظيمية --</option>
+                            @foreach($unitHierarchyOptions ?? [] as $opt)
+                                <option value="{{ $opt['id'] }}"
+                                        data-parent="{{ $opt['root_branch_id'] }}"
+                                        title="{{ $opt['full_path'] }}"
+                                        @selected(old('organizational_unit_id') == $opt['id'])>
+                                    {{ $opt['depth'] <= 2 ? $opt['name'].' (عام)' : $opt['indented_label'] }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">تاريخ التسكين بالوحدة</label>
+                        <input type="date" id="unit_start_date" name="unit_start_date" value="{{ old('unit_start_date') }}"
+                               @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('unit_start_date')])>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">الحالة الوظيفية</label>
+                        <select id="employment_status_id" name="employment_status_id" @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('employment_status_id')])>
+                            <option value="">-- اختر الحالة الوظيفية --</option>
+                            @foreach($employmentStatuses as $st)
+                                <option value="{{ $st->employment_status_id }}" @selected(old('employment_status_id') == $st->employment_status_id)>{{ $st->status_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">المسمى الوظيفي</label>
+                        <select id="job_title_id" name="job_title_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_title_id')])>
+                            <option value="">-- اختر المسمى الوظيفي --</option>
+                            @foreach($jobTitles as $jt)
+                                <option value="{{ $jt->job_title_id }}" @selected(old('job_title_id') == $jt->job_title_id)>{{ $jt->title_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">المنصب الإداري / القيادي</label>
+                        <select id="job_position_id" name="job_position_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_position_id')])>
+                            <option value="">-- بدون منصب إداري --</option>
+                            @foreach($jobPositions as $jp)
+                                <option value="{{ $jp->job_position_id }}" @selected(old('job_position_id') == $jp->job_position_id)>{{ $jp->position_name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">تاريخ المباشرة / التعيين</label>
+                        <input type="date" id="start_date" name="start_date" value="{{ old('start_date') }}"
+                               @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('start_date')])>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">رقم قرار التعيين</label>
+                        <input type="text" id="decision_number" name="decision_number" maxlength="100" dir="ltr" value="{{ old('decision_number') }}" placeholder="مثال: 2026/145"
+                               @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('decision_number')])>
+                    </div>
+                </div>
+            </div>
+            </div>

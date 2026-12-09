@@ -2,11 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\AppUser;
 use App\Models\ChangeRequest;
 use App\Models\Employee;
-use App\Models\OrganizationalUnit;
-use App\Models\QualificationLevel;
 use App\Models\Specialization;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
@@ -62,5 +59,11 @@ class ChangeRequestHumanizationTest extends TestCase
         $resp->assertOk();
         $resp->assertSee($specNew->specialization_name_ar);
         $resp->assertDontSee($specNew->specialization_id);
+
+        $details = $this->getJson(route('change_requests.details', $cr->request_id));
+        $details->assertOk();
+        $details->assertJsonPath('ok', true);
+        $details->assertJsonPath('data.reference', $cr->reference_code);
+        $details->assertJsonPath('data.employee_name', $emp->full_name_ar);
     }
 }

@@ -26,7 +26,6 @@ class EmployeeDecision extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'employee_id',
         'decision_type_id',
         'decision_number',
         'annual_number',
@@ -48,11 +47,6 @@ class EmployeeDecision extends Model
         'is_valid' => 'boolean',
     ];
 
-    public function employee(): BelongsTo
-    {
-        return $this->belongsTo(Employee::class, 'employee_id', 'employee_id');
-    }
-
     public function employees(): BelongsToMany
     {
         return $this->belongsToMany(
@@ -60,7 +54,7 @@ class EmployeeDecision extends Model
             'employee_decision_members',
             'decision_id',
             'employee_id'
-        );
+        )->withPivot('is_primary');
     }
 
     public function type(): BelongsTo
@@ -73,6 +67,11 @@ class EmployeeDecision extends Model
         return $this->hasMany(Document::class, 'decision_id', 'decision_id');
     }
 
+    public function dispatchedQualifications(): HasMany
+    {
+        return $this->hasMany(EmployeeQualification::class, 'dispatch_decision_id', 'decision_id');
+    }
+
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
         if (! $user) {
@@ -83,9 +82,9 @@ class EmployeeDecision extends Model
             return $query;
         }
 
-        return $query->where(function ($sub) use ($user) {
-            $sub->whereHas('employees', fn ($q) => $q->visibleTo($user))
-                ->orWhereHas('employee', fn ($q) => $q->visibleTo($user));
+        return $query->where(function (Builder $q) use ($user) {
+            $q->whereHas('employees', fn (Builder $eq) => $eq->visibleTo($user))
+                ->orWhereHas('dispatchedQualifications.employee', fn (Builder $eq) => $eq->visibleTo($user));
         });
     }
 
@@ -179,7 +178,6 @@ class EmployeeDecision extends Model
             $issueDate
         );
         $decision = self::create([
-            'employee_id' => $employee->employee_id,
             'decision_type_id' => $decType->decision_type_id,
             'decision_number' => $generated['decision_number'],
             'annual_number' => $generated['annual_number'],

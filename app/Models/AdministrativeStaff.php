@@ -13,8 +13,11 @@ class AdministrativeStaff extends Model
     use HasFactory;
 
     protected $table = 'administrative_staff';
+
     protected $primaryKey = 'employee_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [

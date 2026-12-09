@@ -12,10 +12,11 @@ use App\Models\OrganizationalUnit;
 use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
+use App\Services\BrowseLimitService;
 use App\Services\DocumentStorageService;
 use App\Services\ReferenceCacheService;
-use App\Services\XlsxSpreadsheetService;
 use App\Support\StaffConstants;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -28,23 +29,23 @@ class DecisionController extends Controller
     {
         $user = AppUser::current($request);
 
-        $decisionsQuery = EmployeeDecision::with(['employee', 'employees', 'type', 'documents.currentVersion'])
+        $decisionsQuery = EmployeeDecision::with([
+            'employees' => fn ($q) => $q->visibleTo($user),
+            'type',
+            'documents' => fn ($q) => $q->respectingConfidentiality($user)->with('currentVersion'),
+        ])
             ->visibleTo($user);
 
         if ($request->filled('search')) {
-            $s = trim((string) $request->input('search'));
-            $decisionsQuery->where(function ($q) use ($s) {
-                ArabicSearchService::whereIdentifierMatch($q, 'decision_number', $s, 'where');
-                ArabicSearchService::whereIdentifierMatch($q, 'annual_number', $s, 'or');
-                ArabicSearchService::whereNormalizedMatch($q, 'statement', $s, true, 'or');
-                ArabicSearchService::whereNormalizedMatch($q, 'notes', $s, true, 'or');
-                $q->orWhereHas('employee', fn ($eq) => $eq->search($s, false))
-                    ->orWhereHas('employees', fn ($eq) => $eq->search($s, false));
-            });
+            $this->applyDecisionSearchFilter($decisionsQuery, (string) $request->input('search'), $user);
         }
 
         if ($request->filled('type_id')) {
             $decisionsQuery->where('decision_type_id', $request->input('type_id'));
+        }
+
+        if ($request->filled('search')) {
+            $this->applyDecisionSearchFilter($query, (string) $request->input('search'), $user);
         }
 
         if ($request->filled('decision_year') && is_numeric($request->input('decision_year'))) {
@@ -55,27 +56,48 @@ class DecisionController extends Controller
             $decisionsQuery->where('is_valid', $request->input('is_valid') === '1');
         }
 
-        $decisions = $decisionsQuery->orderByDesc('issue_date')->paginate(15)->withQueryString();
+        $paged = BrowseLimitService::paginate($decisionsQuery->orderByDesc('issue_date'), $request, 25);
+        $decisions = $paged['paginator'];
+        $decisionsHasMore = $paged['hasMore'];
+        $decisionsCapReached = $paged['capReached'];
+        $decisionsActualTotal = $paged['actualTotal'];
+        $canManageDecisions = $user?->hasPermission('decisions.create|decisions.update') ?? false;
+        $canDeleteDecisions = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('decisions.delete') ?? false);
+
+        if ($request->ajax() || $request->boolean('ajax')) {
+            $startIndex = $paged['startIndex'];
+            $isEmptyAppendPage = $decisions->isEmpty() && $decisions->currentPage() > 1;
+
+            $html = $isEmptyAppendPage ? '' : view('decisions._rows', [
+                'decisions' => $decisions,
+                'startIndex' => $startIndex,
+                'canManageDecisions' => $canManageDecisions,
+                'canDeleteDecisions' => $canDeleteDecisions,
+            ])->render();
+
+            $mobileHtml = $isEmptyAppendPage ? '' : view('decisions._mobile_cards', [
+                'decisions' => $decisions,
+                'startIndex' => $startIndex,
+                'canManageDecisions' => $canManageDecisions,
+                'canDeleteDecisions' => $canDeleteDecisions,
+            ])->render();
+
+            return response()->json(array_merge([
+                'html' => $html,
+                'mobile_html' => $mobileHtml,
+            ], BrowseLimitService::jsonPaginationMeta($paged)));
+        }
 
         $decisionTypes = ReferenceCacheService::decisionTypes();
 
-        $currentYear = (int) date('Y');
-        $availableYears = EmployeeDecision::whereNotNull('decision_year')
-            ->distinct()
-            ->orderByDesc('decision_year')
-            ->pluck('decision_year')
-            ->push($currentYear)
-            ->unique()
-            ->sortDesc()
-            ->values();
-
-        $suggestedAnnualNumber = EmployeeDecision::generateNextNumber($currentYear)['decision_number'];
-
         return view('decisions.index', compact(
             'decisions',
+            'decisionsHasMore',
+            'decisionsCapReached',
+            'decisionsActualTotal',
             'decisionTypes',
-            'availableYears',
-            'suggestedAnnualNumber'
+            'canManageDecisions',
+            'canDeleteDecisions'
         ));
     }
 
@@ -107,8 +129,8 @@ class DecisionController extends Controller
             'effective_start_date' => 'required|date',
             'effective_end_date' => 'nullable|date|after_or_equal:effective_start_date',
             'is_valid' => 'nullable|boolean',
-            'notes' => 'nullable|string',
-            'statement' => 'nullable|string',
+            'notes' => 'nullable|string|max:2000',
+            'statement' => 'nullable|string|max:5000',
             'existing_document_id' => 'nullable|exists:documents,document_id',
             'decision_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
         ]);
@@ -122,9 +144,18 @@ class DecisionController extends Controller
 
         $members = Employee::whereIn('employee_id', $memberIds)->get();
         foreach ($members as $member) {
+            if (in_array($member->approval_status, ['pending', 'rejected'], true)) {
+                return back()->withInput()->withErrors([
+                    'employee_id' => 'لا يمكن إصدار قرار إداري لكادر قيد المراجعة أو مرفوض الاعتماد.',
+                ]);
+            }
             $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بإصدار قرار إداري لكادر خارج نطاق وحدتك الإدارية.');
         }
         $employee = $members->first();
+
+        if ($redirectResp = $this->authorizeDecisionDocumentAttachment($request, $validated, $memberIds)) {
+            return $redirectResp;
+        }
 
         $decType = DecisionType::find($validated['decision_type_id']);
         if ($decType && $decType->requires_end_date && empty($validated['effective_end_date'])) {
@@ -133,53 +164,60 @@ class DecisionController extends Controller
             ]);
         }
 
-        $generated = EmployeeDecision::resolveNumbering(
-            $validated['decision_number'] ?? null,
-            $validated['annual_number'] ?? null,
-            isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
-            $validated['issue_date'] ?? null
-        );
+        $decision = DB::transaction(function () use ($employee, $validated, $request, $memberIds) {
+            $generated = EmployeeDecision::resolveNumbering(
+                $validated['decision_number'] ?? null,
+                $validated['annual_number'] ?? null,
+                isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
+                $validated['issue_date'] ?? null
+            );
 
-        $decision = EmployeeDecision::create([
-            'employee_id' => $employee?->employee_id,
-            'decision_type_id' => $validated['decision_type_id'],
-            'decision_number' => $generated['decision_number'],
-            'annual_number' => $generated['annual_number'],
-            'decision_year' => $generated['decision_year'],
-            'issue_date' => $validated['issue_date'],
-            'effective_start_date' => $validated['effective_start_date'],
-            'effective_end_date' => $validated['effective_end_date'] ?? null,
-            'is_valid' => $request->has('is_valid') ? $request->boolean('is_valid') : true,
-            'notes' => $validated['notes'] ?? null,
-            'statement' => $validated['statement'] ?? null,
-            'created_at' => now(),
-        ]);
+            $decision = EmployeeDecision::create([
+                'decision_type_id' => $validated['decision_type_id'],
+                'decision_number' => $generated['decision_number'],
+                'annual_number' => $generated['annual_number'],
+                'decision_year' => $generated['decision_year'],
+                'issue_date' => $validated['issue_date'],
+                'effective_start_date' => $validated['effective_start_date'],
+                'effective_end_date' => $validated['effective_end_date'] ?? null,
+                'is_valid' => $request->has('is_valid') ? $request->boolean('is_valid') : true,
+                'notes' => $validated['notes'] ?? null,
+                'statement' => $validated['statement'] ?? null,
+                'created_at' => now(),
+            ]);
 
-        $decision->employees()->sync($memberIds);
+            $syncData = [];
+            foreach ($memberIds as $idx => $mid) {
+                $syncData[$mid] = ['is_primary' => $idx === 0];
+            }
+            $decision->employees()->sync($syncData);
 
-        if (! empty($validated['existing_document_id']) && $employee) {
-            Document::where('document_id', $validated['existing_document_id'])
-                ->whereIn('employee_id', $memberIds)
-                ->update([
-                    'decision_id' => $decision->decision_id,
-                    'auto_link_number' => $decision->decision_number,
-                ]);
-        }
+            if (! empty($validated['existing_document_id']) && $employee) {
+                Document::where('document_id', $validated['existing_document_id'])
+                    ->whereIn('employee_id', $memberIds)
+                    ->update([
+                        'decision_id' => $decision->decision_id,
+                        'auto_link_number' => $decision->decision_number,
+                    ]);
+            }
 
-        if ($request->hasFile('decision_file')) {
-            DocumentStorageService::storeDecisionDocument($decision, $request->file('decision_file'));
-        }
+            if ($request->hasFile('decision_file')) {
+                DocumentStorageService::storeDecisionDocument($decision, $request->file('decision_file'));
+            }
+
+            return $decision;
+        });
 
         AuditLogService::log('DECISION_CREATE', 'employee_decisions', $decision->decision_id, null, [
             'decision_number' => $decision->decision_number,
-            'employee_id' => $decision->employee_id,
+            'employee_ids' => $memberIds,
             'is_valid' => $decision->is_valid,
         ]);
 
         StaffConstants::clearStatsCache();
 
-        if ($request->input('redirect_to') === 'employee') {
-            return redirect()->route('employees.show', ['id' => $decision->employee_id, 'tab' => 'decisions'])
+        if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
+            return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
                 ->with('success', 'تم توثيق وإصدار القرار الإداري في السجل بنجاح.');
         }
 
@@ -189,27 +227,28 @@ class DecisionController extends Controller
 
     public function update(Request $request, $id)
     {
-        $decision = EmployeeDecision::with(['employee', 'employees'])->findOrFail($id);
-        $existingMembers = $decision->employees->when(
-            $decision->employee,
-            fn ($c) => $c->push($decision->employee)
-        )->unique('employee_id');
+        $decision = EmployeeDecision::with('employees')->findOrFail($id);
+        $existingMembers = $decision->employees;
 
-        foreach ($existingMembers as $member) {
-            $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بتعديل قرار يخص كادراً خارج نطاق وحدتك الإدارية.');
+        if ($existingMembers->isEmpty()) {
+            $user = $this->currentUser();
+            if (! $user || ! $user->hasGlobalUnrestrictedAccess()) {
+                abort(403, 'غير مصرح لك بتعديل قرار غير مرتبط بكادر ضمن نطاقك.');
+            }
+        } else {
+            foreach ($existingMembers as $member) {
+                $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بتعديل قرار يخص كادراً خارج نطاق وحدتك الإدارية.');
+            }
         }
 
         $validated = $request->validate([
             'decision_type_id' => 'required|exists:decision_types,decision_type_id',
-            'decision_number' => 'nullable|string|max:100',
-            'annual_number' => 'nullable|string|max:60',
-            'decision_year' => 'nullable|integer|min:1950|max:2100',
             'issue_date' => 'required|date',
             'effective_start_date' => 'required|date',
             'effective_end_date' => 'nullable|date|after_or_equal:effective_start_date',
             'is_valid' => 'nullable|boolean',
-            'notes' => 'nullable|string',
-            'statement' => 'nullable|string',
+            'notes' => 'nullable|string|max:2000',
+            'statement' => 'nullable|string|max:5000',
             'employee_ids' => 'nullable|array',
             'employee_ids.*' => 'uuid|exists:employees,employee_id',
             'existing_document_id' => 'nullable|exists:documents,document_id',
@@ -223,38 +262,58 @@ class DecisionController extends Controller
             ]);
         }
 
-        $decision->update([
-            'decision_type_id' => $validated['decision_type_id'],
-            'issue_date' => $validated['issue_date'],
-            'effective_start_date' => $validated['effective_start_date'],
-            'effective_end_date' => $validated['effective_end_date'] ?? null,
-            'is_valid' => $request->boolean('is_valid', false),
-            'notes' => $validated['notes'] ?? null,
-            'statement' => $validated['statement'] ?? null,
-        ]);
-
         $memberIds = $existingMembers->pluck('employee_id')->all();
         if (! empty($validated['employee_ids'])) {
             $members = Employee::whereIn('employee_id', $validated['employee_ids'])->get();
             foreach ($members as $member) {
+                if (in_array($member->approval_status, ['pending', 'rejected'], true)) {
+                    return back()->withInput()->withErrors([
+                        'employee_ids' => 'لا يمكن ربط قرار إداري بكادر قيد المراجعة أو مرفوض الاعتماد.',
+                    ]);
+                }
                 $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بربط قرار بكادر خارج نطاق وحدتك الإدارية.');
             }
-            $decision->employees()->sync($validated['employee_ids']);
             $memberIds = $validated['employee_ids'];
         }
 
-        if (! empty($validated['existing_document_id']) && ! empty($memberIds)) {
-            Document::where('document_id', $validated['existing_document_id'])
-                ->whereIn('employee_id', $memberIds)
-                ->update([
-                    'decision_id' => $decision->decision_id,
-                    'auto_link_number' => $decision->decision_number,
-                ]);
+        if ($redirectResp = $this->authorizeDecisionDocumentAttachment($request, $validated, $memberIds)) {
+            return $redirectResp;
         }
 
-        if ($request->hasFile('decision_file')) {
-            DocumentStorageService::storeDecisionDocument($decision, $request->file('decision_file'));
-        }
+        DB::transaction(function () use ($decision, $validated, $request, $memberIds) {
+            $updatePayload = [
+                'decision_type_id' => $validated['decision_type_id'],
+                'issue_date' => $validated['issue_date'],
+                'effective_start_date' => $validated['effective_start_date'],
+                'effective_end_date' => $validated['effective_end_date'] ?? null,
+                'is_valid' => $request->boolean('is_valid', false),
+                'notes' => $validated['notes'] ?? null,
+                'statement' => $validated['statement'] ?? null,
+            ];
+
+            $decision->update($updatePayload);
+
+            if (! empty($validated['employee_ids'])) {
+                $syncData = [];
+                foreach ($validated['employee_ids'] as $idx => $mid) {
+                    $syncData[$mid] = ['is_primary' => $idx === 0];
+                }
+                $decision->employees()->sync($syncData);
+            }
+
+            if (! empty($validated['existing_document_id']) && ! empty($memberIds)) {
+                Document::where('document_id', $validated['existing_document_id'])
+                    ->whereIn('employee_id', $memberIds)
+                    ->update([
+                        'decision_id' => $decision->decision_id,
+                        'auto_link_number' => $decision->decision_number,
+                    ]);
+            }
+
+            if ($request->hasFile('decision_file')) {
+                DocumentStorageService::storeDecisionDocument($decision, $request->file('decision_file'));
+            }
+        });
 
         AuditLogService::log('DECISION_UPDATE', 'employee_decisions', $decision->decision_id, null, [
             'decision_number' => $decision->decision_number,
@@ -263,8 +322,8 @@ class DecisionController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        if ($request->input('redirect_to') === 'employee' && $decision->employee_id) {
-            return redirect()->route('employees.show', ['id' => $decision->employee_id, 'tab' => 'decisions'])
+        if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
+            return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
                 ->with('success', 'تم تعديل وتحديث القرار الإداري بنجاح.');
         }
 
@@ -274,17 +333,22 @@ class DecisionController extends Controller
 
     public function destroy(Request $request, $id)
     {
-        $decision = EmployeeDecision::with(['employee', 'employees'])->findOrFail($id);
-        $members = $decision->employees->when(
-            $decision->employee,
-            fn ($c) => $c->push($decision->employee)
-        )->unique('employee_id');
+        $this->authorizeSystemOwner();
+        $decision = EmployeeDecision::with('employees')->findOrFail($id);
+        $members = $decision->employees;
 
-        foreach ($members as $member) {
-            $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بحذف قرار يخص كادراً خارج نطاق وحدتك الإدارية.');
+        if ($members->isEmpty()) {
+            $user = $this->currentUser();
+            if (! $user || ! $user->hasGlobalUnrestrictedAccess()) {
+                abort(403, 'غير مصرح لك بحذف قرار غير مرتبط بكادر ضمن نطاقك.');
+            }
+        } else {
+            foreach ($members as $member) {
+                $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بحذف قرار يخص كادراً خارج نطاق وحدتك الإدارية.');
+            }
         }
 
-        $empId = $decision->employee_id;
+        $empId = $members->first()?->employee_id;
 
         AuditLogService::log('DECISION_DELETE', 'employee_decisions', $decision->decision_id, [
             'decision_number' => $decision->decision_number,
@@ -310,8 +374,15 @@ class DecisionController extends Controller
     {
         $user = AppUser::current($request);
 
-        $query = EmployeeDecision::with(['employee', 'employees', 'type'])
+        $query = EmployeeDecision::with([
+            'employees' => fn ($q) => $q->visibleTo($user),
+            'type',
+        ])
             ->visibleTo($user);
+
+        if ($request->filled('search')) {
+            $this->applyDecisionSearchFilter($query, (string) $request->input('search'), $user);
+        }
 
         if ($request->filled('decision_year') && is_numeric($request->input('decision_year'))) {
             $query->where('decision_year', (int) $request->input('decision_year'));
@@ -325,7 +396,16 @@ class DecisionController extends Controller
             $query->where('is_valid', $request->input('is_valid') === '1');
         }
 
-        $decisions = $query->orderByDesc('issue_date')->get();
+        if ($request->boolean('print')) {
+            $decisions = $query->orderByDesc('issue_date')->get();
+            $decisionsActualTotal = $decisions->count();
+            $decisionsCapReached = false;
+        } else {
+            $paged = BrowseLimitService::paginate($query->orderByDesc('issue_date'), $request, 25);
+            $decisions = $paged['paginator'];
+            $decisionsActualTotal = $paged['actualTotal'];
+            $decisionsCapReached = $paged['capReached'];
+        }
 
         // ملخص إحصائي: عدد القرارات لكل سنة
         $byYear = EmployeeDecision::visibleTo($user)
@@ -349,41 +429,10 @@ class DecisionController extends Controller
             ->orderByDesc('decision_year')
             ->pluck('decision_year');
 
-        // تصدير Excel/CSV
-        if ($request->filled('format')) {
-            $headerRow = ['م', 'رقم القرار', 'الرقم السنوي', 'السنة', 'النوع', 'الكادر المعني', 'تاريخ الإصدار', 'تاريخ البدء', 'تاريخ الانتهاء', 'الحالة', 'البيان'];
-            $rows = [];
-            foreach ($decisions as $idx => $dec) {
-                $memberNames = $dec->employees->pluck('full_name_ar')->implode(' / ');
-                if (empty($memberNames)) {
-                    $memberNames = $dec->employee?->full_name_ar ?? '—';
-                }
-                $rows[] = [
-                    $idx + 1,
-                    $dec->decision_number ?? '—',
-                    $dec->annual_number ?? '—',
-                    $dec->decision_year ?? '—',
-                    $dec->type?->type_name_ar ?? '—',
-                    $memberNames,
-                    $dec->issue_date?->format('Y-m-d') ?? '—',
-                    $dec->effective_start_date?->format('Y-m-d') ?? '—',
-                    $dec->effective_end_date?->format('Y-m-d') ?? '—',
-                    $dec->is_valid ? 'سارٍ' : 'غير سارٍ',
-                    $dec->statement ?? $dec->notes ?? '—',
-                ];
-            }
-
-            $stamp = now()->format('Ymd_His');
-            $spreadsheet = app(XlsxSpreadsheetService::class);
-            if (strtolower((string) $request->input('format')) === 'xlsx') {
-                return $spreadsheet->downloadXlsx("decisions_report_{$stamp}.xlsx", $headerRow, $rows, 'تقرير القرارات الإدارية');
-            }
-
-            return $spreadsheet->streamCsv("decisions_report_{$stamp}.csv", $headerRow, $rows);
-        }
-
         return view('decisions.report', compact(
             'decisions',
+            'decisionsActualTotal',
+            'decisionsCapReached',
             'byYear',
             'byType',
             'decisionTypes',
@@ -397,24 +446,8 @@ class DecisionController extends Controller
     public function contractorsReport(Request $request)
     {
         $user = AppUser::current($request);
-        $scopeUnitIds = ($user && ! $user->isSuperAdmin() && ! $user->isUniversityAdmin())
-            ? $user->accessibleUnitIds()
-            : null;
-
-        $faculties = OrganizationalUnit::topBranch()
-            ->where('is_active', true)
-            ->when($scopeUnitIds !== null, function ($q) use ($scopeUnitIds) {
-                if (empty($scopeUnitIds)) {
-                    $q->whereRaw('1 = 0');
-                } else {
-                    $q->where(function ($sub) use ($scopeUnitIds) {
-                        $sub->whereIn('organizational_unit_id', $scopeUnitIds)
-                            ->orWhereHas('children', fn ($c) => $c->whereIn('organizational_unit_id', $scopeUnitIds));
-                    });
-                }
-            })
-            ->orderBy('unit_name_ar')
-            ->get();
+        $scopeUnitIds = $user?->accessibleUnitIds();
+        $faculties = OrganizationalUnit::accessibleTopBranches($scopeUnitIds);
 
         $baseQuery = ContractorContract::with([
             'employee.hourlyContractor',
@@ -434,8 +467,8 @@ class DecisionController extends Controller
         }
 
         if ($request->filled('job_classification') && $request->input('job_classification') !== 'all') {
-            $cls = $request->input('job_classification');
-            $query->whereHas('employee.hourlyContractor', fn ($hc) => $hc->where('job_classification', $cls));
+            $cls = StaffConstants::normalizeHourlyClassification((string) $request->input('job_classification'));
+            $query->whereHas('employee', fn ($e) => $e->ofStaffTypeFilter($cls === 'academic' ? 'hourly_academic' : 'hourly_administrative'));
         }
 
         if ($request->filled('wage_system') && $request->input('wage_system') !== 'all') {
@@ -483,13 +516,22 @@ class DecisionController extends Controller
                 ->where('contract_end_date', '<=', $threshold);
         }
 
-        $contracts = $query->orderBy('contract_end_date')->get();
+        if ($request->boolean('print')) {
+            $contracts = $query->orderBy('contract_end_date')->get();
+            $contractsActualTotal = $contracts->count();
+            $contractsCapReached = false;
+        } else {
+            $paged = BrowseLimitService::paginate($query->orderBy('contract_end_date'), $request, 25);
+            $contracts = $paged['paginator'];
+            $contractsActualTotal = $paged['actualTotal'];
+            $contractsCapReached = $paged['capReached'];
+        }
 
         // ملخص إحصائي ومالي عبر تجميع SQL مباشر بدون تحميل كل العقود في الذاكرة
         $thresholdDate = now()->addDays(30)->toDateString();
         $aggRow = ContractorContract::query()
             ->join('employees as e', 'e.employee_id', '=', 'contractor_contracts.employee_id')
-            ->whereHas('employee', fn ($q) => $q->visibleTo($user)->where('is_active_record', true))
+            ->whereIn('e.employee_id', Employee::visibleTo($user)->where('is_active_record', true)->select('employee_id'))
             ->selectRaw("
                 COUNT(*) as total_count,
                 SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND (contract_end_date IS NULL OR contract_end_date >= ?) THEN 1 ELSE 0 END) as active_count,
@@ -542,86 +584,57 @@ class DecisionController extends Controller
             ->filter()
             ->values();
 
-        // تصدير Excel/CSV
-        if ($request->filled('format')) {
-            $headerRow = [
-                'م',
-                'رقم العقد',
-                'اسم المتعاقد',
-                'تصنيف الوظيفة',
-                'تاريخ التعاقد الأول',
-                'حالة الاعتماد',
-                'الكلية / المركز',
-                'القسم',
-                'نظام الأجر',
-                'الأجر المعتمد',
-                'ساعات/أسبوع',
-                'المستحق الشهري التقديري',
-                'تاريخ البداية',
-                'تاريخ الانتهاء',
-                'حالة العقد',
-            ];
-            $rows = [];
-            foreach ($contracts as $idx => $con) {
-                $emp = $con->employee;
-                $ou = $emp?->current_unit;
-                $faculty = $ou?->parent ?? $ou;
-                $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
-                $estDue = $con->estimated_monthly_due;
-                $rows[] = [
-                    $idx + 1,
-                    $con->contract_number ?? '—',
-                    $emp?->full_name_ar ?? '—',
-                    $emp?->hourlyContractor?->job_classification ?? 'غير محدد',
-                    $emp?->hourlyContractor?->first_contract_date?->format('Y-m-d') ?? '—',
-                    StaffConstants::approvalStatusLabel($emp?->approval_status ?? 'approved'),
-                    $faculty?->unit_name_ar ?? '—',
-                    $dept?->unit_name_ar ?? '—',
-                    $con->wage_system_label,
-                    $con->approved_wage !== null ? (float) $con->approved_wage : '—',
-                    $con->weekly_hours ?? '—',
-                    $estDue !== null ? $estDue : '—',
-                    $con->contract_start_date?->format('Y-m-d') ?? '—',
-                    $con->contract_end_date?->format('Y-m-d') ?? '—',
-                    $con->contract_status_label,
-                ];
-            }
-
-            $totalsRow = [
-                'الإجمالي',
-                '',
-                'عدد العقود: '.$contracts->count(),
-                '',
-                '',
-                '',
-                '',
-                '',
-                '',
-                '',
-                '',
-                $financialSummary['displayed_estimated_due'],
-                '',
-                '',
-                '',
-            ];
-
-            $stamp = now()->format('Ymd_His');
-            $spreadsheet = app(XlsxSpreadsheetService::class);
-            if (strtolower((string) $request->input('format')) === 'xlsx') {
-                return $spreadsheet->downloadXlsx("contractors_report_{$stamp}.xlsx", $headerRow, $rows, 'تقرير المتعاقدين', $totalsRow);
-            }
-
-            return $spreadsheet->streamCsv("contractors_report_{$stamp}.csv", $headerRow, $rows, $totalsRow);
-        }
-
         return view('decisions.contractors_report', compact(
             'contracts',
+            'contractsActualTotal',
+            'contractsCapReached',
             'summary',
             'financialSummary',
             'faculties',
             'availableYears',
             'statusFilter'
         ));
+    }
+
+    private function applyDecisionSearchFilter($query, string $search, ?AppUser $user): void
+    {
+        $s = trim($search);
+        if ($s === '') {
+            return;
+        }
+
+        $query->where(function ($q) use ($s, $user) {
+            ArabicSearchService::whereIdentifierMatch($q, 'decision_number', $s, 'where');
+            ArabicSearchService::whereIdentifierMatch($q, 'annual_number', $s, 'or');
+            ArabicSearchService::whereNormalizedMatch($q, 'statement', $s, true, 'or');
+            ArabicSearchService::whereNormalizedMatch($q, 'notes', $s, true, 'or');
+            $q->orWhereHas('employees', fn ($eq) => $eq->visibleTo($user)->search($s, false));
+        });
+    }
+
+    private function authorizeDecisionDocumentAttachment(Request $request, array $validated, array $memberIds): ?RedirectResponse
+    {
+        $currentUser = $this->currentUser();
+        if ($request->hasFile('decision_file') && (! $currentUser || (! $currentUser->isSuperAdmin() && ! $currentUser->hasPermission('archive.create')))) {
+            abort(403, 'لا تملك صلاحية أرشفة ملف القرار في المستودع الرقمي (يتطلب صلاحية: archive.create).');
+        }
+
+        if (! empty($validated['existing_document_id'])) {
+            $existingDoc = Document::find($validated['existing_document_id']);
+            if (! $existingDoc || ! in_array($existingDoc->employee_id, $memberIds, true)) {
+                return back()->withInput()->withErrors([
+                    'existing_document_id' => 'الوثيقة المحددة غير موجودة أو لا تخص أعضاء هذا القرار.',
+                ]);
+            }
+            if (! $currentUser || (! $currentUser->isSuperAdmin() && ! $currentUser->hasPermission('archive.update'))) {
+                abort(403, 'لا تملك صلاحية تعديل وربط وثائق الأرشيف (يتطلب صلاحية: archive.update).');
+            }
+            if ($existingDoc->is_confidential && ! $currentUser->canAccessConfidentialDocument($existingDoc)) {
+                abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا تملك صلاحية تعديلها.');
+            }
+        }
+
+        return null;
     }
 
     private function authorizeEmployeeScope(Request $request, Employee $employee, string $message): void

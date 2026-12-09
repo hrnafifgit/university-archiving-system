@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AppUser;
 use App\Services\BackupIntegrityService;
 use App\Services\EncryptionAtRestService;
 use Illuminate\Http\Request;
@@ -15,6 +14,7 @@ class BackupMaintenanceController extends Controller
 
     public function index()
     {
+        $this->authorizeSystemOwner();
         $backups = $this->backupService->listBackups();
         $integrityReport = $this->backupService->getLatestIntegrityReport();
 
@@ -23,10 +23,10 @@ class BackupMaintenanceController extends Controller
 
     public function store(Request $request)
     {
-        $user = AppUser::current($request);
+        $user = $this->authorizeSystemOwner();
         $includeArchives = $request->boolean('include_archives', true);
 
-        $meta = $this->backupService->createBackup($includeArchives, $user?->username ?? 'admin');
+        $meta = $this->backupService->createBackup($includeArchives, $user->username ?? 'admin');
         $this->backupService->pruneOldBackups(14);
 
         return redirect()->route('maintenance.backups.index')
@@ -35,18 +35,31 @@ class BackupMaintenanceController extends Controller
 
     public function download(string $filename)
     {
+        $this->authorizeSystemOwner();
         $path = $this->backupService->resolveSafeBackupPath($filename);
+        $headers = [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
         if (EncryptionAtRestService::isEncryptedFile($path)) {
             $tmpZip = EncryptionAtRestService::decryptToTempFile($path, 'backup');
+            register_shutdown_function(static function () use ($tmpZip): void {
+                if (is_file($tmpZip)) {
+                    @unlink($tmpZip);
+                }
+            });
 
-            return response()->download($tmpZip, basename($path))->deleteFileAfterSend(true);
+            return response()->download($tmpZip, basename($path), $headers)->deleteFileAfterSend(true);
         }
 
-        return response()->download($path, basename($path));
+        return response()->download($path, basename($path), $headers);
     }
 
     public function verify(string $filename)
     {
+        $this->authorizeSystemOwner();
         $result = $this->backupService->verifyBackupChecksum($filename);
 
         if ($result['valid']) {
@@ -58,6 +71,7 @@ class BackupMaintenanceController extends Controller
 
     public function destroy(string $filename)
     {
+        $this->authorizeSystemOwner();
         $this->backupService->deleteBackup($filename);
 
         return redirect()->route('maintenance.backups.index')
@@ -66,6 +80,7 @@ class BackupMaintenanceController extends Controller
 
     public function verifyArchive()
     {
+        $this->authorizeSystemOwner();
         $report = $this->backupService->verifyArchiveIntegrity();
 
         $msg = "اكتمل فحص سلامة الأرشيف: {$report['healthy_count']} سليم من أصل {$report['total_versions']}";

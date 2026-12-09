@@ -5,13 +5,42 @@ namespace Tests\Feature;
 use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\DocumentVersion;
+use App\Models\EmploymentRecord;
+use App\Models\EmploymentStatus;
+use App\Services\ArchiveComplianceService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class DocumentViewerAndComplianceTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_compliance_statistics_include_approved_inactive_staff_and_exclude_unapproved_staff(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $unitId = $org['deptA1']->organizational_unit_id;
+        $activeEmployee = $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved']);
+        $retiredEmployee = $this->createEmployeeInUnit($unitId, [
+            'approval_status' => 'approved',
+            'is_active_record' => false,
+        ]);
+        $this->createEmployeeInUnit($unitId, ['approval_status' => 'under_review']);
+
+        $retiredStatusId = EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id');
+        EmploymentRecord::where('employee_id', $retiredEmployee->employee_id)
+            ->update(['employment_status_id' => $retiredStatusId]);
+
+        $user = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
+        $result = app(ArchiveComplianceService::class)->analyze($user, [], 25, false);
+
+        $this->assertSame(2, $result['summary']['total_employees']);
+        $this->assertEqualsCanonicalizing(
+            [$activeEmployee->employee_id, $retiredEmployee->employee_id],
+            array_column($result['rows'], 'employee_id')
+        );
+    }
 
     public function test_viewer_meta_returns_versions_and_enforces_scope_and_confidentiality(): void
     {
@@ -75,6 +104,10 @@ class DocumentViewerAndComplianceTest extends TestCase
             ->assertJsonPath('versions.0.version_number', 2)
             ->assertJsonPath('versions.1.version_number', 1);
 
+        $archiveHtml = $this->get(route('archive.index'))->assertStatus(200)->getContent();
+        $this->assertStringContainsString('data-doc="{&quot;', $archiveHtml);
+        $this->assertStringNotContainsString('@json($doc)', $archiveHtml);
+
         $ownerSelf = $this->createScopedUser('self', 'EMPLOYEE_SELF');
         $ownerSelf->employee_id = $doc->employee_id;
         $ownerSelf->save();
@@ -123,47 +156,60 @@ class DocumentViewerAndComplianceTest extends TestCase
         $facultyAdminA = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $this->actingAsAppUser($facultyAdminA);
 
-        $this->get(route('archive.compliance'))
-            ->assertStatus(200)
-            ->assertSee('مصفوفة اكتمال الأرشيف الرقمي')
-            ->assertSee('كادر مكتمل جزئياً أ')
-            ->assertSee('50%')
-            ->assertDontSee('كادر كلية أخرى ب');
-
-        // تصدير CSV و Excel يعملان بنجاح
-        $this->get(route('archive.compliance', ['export' => 'csv']))
-            ->assertStatus(200)
-            ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
-
-        $this->get(route('archive.compliance', ['export' => 'xlsx']))
-            ->assertStatus(200);
+        $this->assertFalse(Route::has('archive.export'));
+        $this->assertFalse(Route::has('archive.compliance'));
 
         // واجهة الأرشيف المهيكلة (شجرة المجلدات + التنقل + الفلاتر + التصدير)
         $this->get(route('archive.index'))
             ->assertStatus(200)
             ->assertSee('archive-folder-explorer')
-            ->assertSee('archive-sidebar')
-            ->assertSee('archive-stats-panel');
+            ->assertSee('data-archive-all-units', false)
+            ->assertSee('data-archive-unit-link', false)
+            ->assertSee('archive-inline-preview')
+            ->assertSee('archive-document-list')
+            ->assertDontSee('archive-document-list-toggle')
+            ->assertDontSee('archive-inline-preview-back')
+            ->assertDontSee('archive-sidebar')
+            ->assertDontSee('name="type_id"', false)
+            ->assertSee('archive-stats-panel')
+            ->assertDontSee('archive-stats-collapse-btn')
+            ->assertSee('archive-scroll-container')
+            ->assertSee('overflow-x-auto overflow-y-auto no-scrollbar', false)
+            ->assertSee('archive-doc-row', false)
+            ->assertSee('الهوية')
+            ->assertSee('data-search-text=', false)
+            ->assertDontSee('عرض الأرشيف')
+            ->assertDontSee('الاكتمال')
+            ->assertSee(route('archive.index', ['unit_id' => $org['facultyA']->organizational_unit_id]), false)
+            ->assertDontSee('data-archive-export-format', false);
+
+        $this->get(route('archive.index', ['view' => 'tree']))
+            ->assertStatus(200)
+            ->assertSee('archive-folder-explorer')
+            ->assertSee('archive-scroll-container')
+            ->assertSee('archive-doc-row', false);
 
         $this->getJson(route('archive.unit_employees', $org['facultyA']->organizational_unit_id))
             ->assertStatus(200)
             ->assertJsonFragment(['employee_id' => $empA->employee_id]);
 
+        $this->getJson(route('archive.summary', ['unit_id' => $org['facultyA']->organizational_unit_id]))
+            ->assertStatus(200)
+            ->assertJsonPath('documentsCount', 2)
+            ->assertJsonPath('digitalCount', 2)
+            ->assertJsonPath('paperCount', 0);
+
         $this->getJson(route('archive.employee_documents', $empA->employee_id))
             ->assertStatus(200)
-            ->assertJsonFragment(['document_title' => 'الهوية']);
+            ->assertJsonFragment(['document_title' => 'الهوية'])
+            ->assertJsonFragment(['mimeType' => 'application/pdf'])
+            ->assertJsonFragment(['mimeType' => 'image/png']);
 
         $this->get(route('archive.index', ['unit_id' => $org['facultyA']->organizational_unit_id, 'has_file' => 'digital']))
             ->assertStatus(200)
-            ->assertSee('archive-sidebar')
+            ->assertDontSee('archive-sidebar')
             ->assertSee('archive-stats-panel')
             ->assertSee('الهوية');
 
-        $this->get(route('archive.export', ['format' => 'csv', 'unit_id' => $org['facultyA']->organizational_unit_id]))
-            ->assertStatus(200)
-            ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
-
-        $this->get(route('archive.export', ['format' => 'xlsx', 'unit_id' => $org['facultyA']->organizational_unit_id]))
-            ->assertStatus(200);
     }
 }

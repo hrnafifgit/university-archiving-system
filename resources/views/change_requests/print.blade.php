@@ -24,12 +24,12 @@
 @endphp
 
 <div class="max-w-3xl mx-auto mb-4 flex items-center justify-between gap-2 no-print text-xs">
-    <a href="{{ route('change_requests.index') }}" class="px-3 py-1.5 rounded bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-50">
+    <x-button :href="route('change_requests.index')" variant="secondary" size="sm" class="px-3 rounded">
         ← العودة لسجل الطلبات
-    </a>
-    <button type="button" onclick="window.print()" class="px-4 py-1.5 rounded bg-primary text-white font-bold hover:bg-primary-dark cursor-pointer shadow-xs">
-        <i class="fa-solid fa-print ml-1"></i> طباعة النموذج الرسمي
-    </button>
+    </x-button>
+    <x-button type="button" onclick="window.print()" variant="primary" size="sm" class="px-4 rounded shadow-xs" icon="fa-solid fa-print ml-1">
+        طباعة النموذج الرسمي
+    </x-button>
 </div>
 
 <div class="max-w-3xl mx-auto bg-white border border-slate-300 rounded-lg p-6 sm:p-8 shadow-sm space-y-6">
@@ -60,7 +60,7 @@
         <div><span class="text-slate-500">نوع الطلب:</span> <strong>{{ $req->request_type_label }}</strong></div>
         <div><span class="text-slate-500">الجهة المختصة:</span> <strong>{{ $req->competent_authority_label }}</strong></div>
         <div><span class="text-slate-500">قناة الطلب:</span> <strong>{{ $req->request_channel_label }}</strong></div>
-        <div><span class="text-slate-500">مقدم الطلب:</span> <strong class="font-mono">{{ $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—' }} ({{ $req->requestedBy?->roles->first()?->role_name_ar ?? 'مستخدم' }})</strong></div>
+        <div><span class="text-slate-500">مقدم الطلب:</span> <strong class="font-mono">{{ $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—' }} ({{ $req->requestedBy?->roles->first()?->role_name ?? 'مستخدم' }})</strong></div>
         <div><span class="text-slate-500">تاريخ التقديم:</span> <strong class="font-mono">{{ $req->submitted_at?->format('Y-m-d H:i') ?? '—' }}</strong></div>
         <div><span class="text-slate-500">المرحلة الحالية:</span> <strong class="text-primary">{{ $req->current_stage_label }}</strong></div>
     </div>

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AcademicStaff;
+use App\Models\ContractorContract;
 use App\Models\Employee;
 use App\Models\EmployeeUnitAssignment;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -24,14 +25,26 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'م. تنبيه كلية أ '.$suffix,
         ], 'hourly');
-        $empA->hourlyContractor()->update([
+        ContractorContract::create([
+            'employee_id' => $empA->employee_id,
+            'contract_number' => 'CON-UI-A-'.$suffix,
+            'wage_system' => 'ساعة',
+            'approved_wage' => 2000,
+            'weekly_hours' => 8,
+            'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(4)->toDateString(),
         ]);
 
         $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
             'full_name_ar' => 'م. تنبيه كلية ب '.$suffix,
         ], 'hourly');
-        $empB->hourlyContractor()->update([
+        ContractorContract::create([
+            'employee_id' => $empB->employee_id,
+            'contract_number' => 'CON-UI-B-'.$suffix,
+            'wage_system' => 'ساعة',
+            'approved_wage' => 2000,
+            'weekly_hours' => 8,
+            'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(4)->toDateString(),
         ]);
 
@@ -64,7 +77,7 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         $this->assertNull($selfAlerts->firstWhere('employee_id', $empB->employee_id));
     }
 
-    public function test_roster_19_and_custom_builder_paginate_at_50_while_print_and_export_remain_unpaginated(): void
+    public function test_roster_19_and_custom_builder_paginate_at_50_and_only_staff_csv_exports(): void
     {
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
@@ -138,7 +151,7 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         $this->assertStringNotContainsString('عرض 1–50 من أصل 55', $rosterPrint);
         $this->assertStringContainsString('data-print-url=""', $rosterPrint);
 
-        // 2. custom_builder على الشاشة مرقم بـ 50 سجلاً مع إجمالي صحيح، والطباعة والتصدير كاملان
+        // 2. custom_builder على الشاشة مرقم بـ 50 سجلاً مع إجمالي صحيح.
         $customPage1 = $this->get(route('reports.index', [
             'type' => 'custom_builder',
             'faculty_id' => $facultyId,
@@ -167,7 +180,14 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         $this->assertStringContainsString($firstName, $customPrint);
         $this->assertStringContainsString($fiftyFifthName, $customPrint);
 
+        $this->get(route('reports.export', [
+            'type' => 'custom_builder',
+            'faculty_id' => $facultyId,
+            'format' => 'csv',
+        ]))->assertNotFound();
+
         $exportResp = $this->get(route('reports.export', [
+            'type' => 'roster_19',
             'faculty_id' => $facultyId,
             'format' => 'csv',
         ]))->assertStatus(200);

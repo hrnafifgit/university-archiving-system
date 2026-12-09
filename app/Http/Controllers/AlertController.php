@@ -7,12 +7,63 @@ use App\Models\AppUser;
 use App\Services\OperationalAlertService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\View\View;
 
 class AlertController extends Controller
 {
     public function __construct(
         private readonly OperationalAlertService $alertService
     ) {}
+
+    /**
+     * واجهة مركز الإشعارات والتنبيهات التشغيلية المستقلة.
+     */
+    public function index(Request $request): View
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(403, 'غير مصرح لك بعرض الإشعارات.');
+        }
+
+        $alertsData = $this->alertService->alertsForUser($user, 100);
+        $allAlerts = collect($alertsData['alerts'] ?? []);
+
+        $selectedCategory = (string) $request->query('category', 'all');
+        $selectedSeverity = (string) $request->query('severity', 'all');
+        $searchQuery = trim((string) $request->query('search', ''));
+
+        $categoryCounts = $allAlerts->countBy('category')->all();
+        $severityCounts = $allAlerts->countBy('severity')->all();
+
+        $filteredAlerts = $allAlerts
+            ->when($selectedCategory !== 'all' && $selectedCategory !== '', fn ($col) => $col->where('category', $selectedCategory))
+            ->when($selectedSeverity !== 'all' && $selectedSeverity !== '', fn ($col) => $col->where('severity', $selectedSeverity))
+            ->when($searchQuery !== '', function ($col) use ($searchQuery) {
+                $needle = mb_strtolower($searchQuery);
+
+                return $col->filter(function (array $item) use ($needle): bool {
+                    $haystack = mb_strtolower(($item['title'] ?? '').' '.($item['summary'] ?? ''));
+
+                    return str_contains($haystack, $needle);
+                });
+            })
+            ->values();
+
+        $canScan = ! $user->isSelfOnly() && $user->hasPermission('dashboard.view');
+
+        return view('alerts.index', [
+            'alerts' => $filteredAlerts,
+            'totalActiveCount' => (int) ($alertsData['unread_count'] ?? $allAlerts->count()),
+            'dismissedCount' => (int) ($alertsData['dismissed_count'] ?? 0),
+            'scannedAt' => (string) ($alertsData['scanned_at'] ?? ''),
+            'categoryCounts' => $categoryCounts,
+            'severityCounts' => $severityCounts,
+            'selectedCategory' => $selectedCategory,
+            'selectedSeverity' => $selectedSeverity,
+            'searchQuery' => $searchQuery,
+            'canScan' => $canScan,
+        ]);
+    }
 
     /**
      * إرجاع ملخص التنبيهات التشغيلية المخزنة مؤقتاً للمستخدم الحالي بشكل غير متزامن.

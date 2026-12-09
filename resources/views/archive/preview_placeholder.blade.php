@@ -15,7 +15,7 @@
         </div>
 
         <div>
-            <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 mb-2">
+            <span class="inline-block px-2.5 py-0.5 rounded text-compact font-bold bg-amber-100 text-amber-900 border border-amber-300 mb-2">
                 <i class="fa-solid fa-clock"></i> بانتظار رفع النسخة الرقمية
             </span>
             <h2 class="text-sm font-black text-slate-800 leading-tight">
@@ -26,7 +26,7 @@
             </p>
         </div>
 
-        <div class="bg-slate-50 border border-slate-200 p-3 rounded text-right text-[11.5px] space-y-1 text-slate-700 font-medium">
+        <div class="bg-slate-50 border border-slate-200 p-3 rounded text-right text-soft space-y-1 text-slate-700 font-medium">
             <div class="flex justify-between">
                 <span class="text-slate-500">رقم الوثيقة / القيد:</span>
                 <span class="font-mono font-bold text-slate-900">{{ $version->document->document_number ?? 'غير مسجل' }}</span>
@@ -42,12 +42,14 @@
         </div>
 
         <div class="pt-2">
-            <button type="button" 
-                    onclick="if (window.parent && window.parent.openModal) { window.parent.openModal('modal-new-doc'); }" 
-                    class="w-full bg-[#0a6168] hover:bg-[#064247] text-white font-bold py-2 px-4 rounded text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer">
-                <i class="fa-solid fa-upload text-amber-400"></i>
-                <span>رفع وأرشفة النسخة الإلكترونية (PDF) الآن</span>
-            </button>
+            <x-button type="button"
+                    variant="primary"
+                    size="sm"
+                    onclick="if (window.parent && window.parent.openModal) { window.parent.openModal('modal-new-doc'); }"
+                    class="w-full py-2 px-4 rounded shadow-xs gap-2"
+                    icon="fa-solid fa-upload text-amber-400">
+                رفع وأرشفة النسخة الإلكترونية (PDF) الآن
+            </x-button>
         </div>
 
     </div>

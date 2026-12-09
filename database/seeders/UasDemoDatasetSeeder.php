@@ -54,8 +54,8 @@ class UasDemoDatasetSeeder extends Seeder
         }
 
         $this->call([
-            SystemAuthSeeder::class,
             PersonnelRecordsMasterSeeder::class,
+            SystemAuthSeeder::class,
         ]);
 
         DB::transaction(function (): void {
@@ -112,7 +112,6 @@ class UasDemoDatasetSeeder extends Seeder
             ->all();
 
         if (! empty($userIds)) {
-            DB::table('api_tokens')->whereIn('user_id', $userIds)->delete();
             DB::table('user_permissions')->whereIn('user_id', $userIds)->delete();
             DB::table('user_roles')->whereIn('user_id', $userIds)->delete();
             DB::table('change_request_approvals')->whereIn('approver_user_id', $userIds)->delete();
@@ -143,9 +142,7 @@ class UasDemoDatasetSeeder extends Seeder
                 DB::table('documents')->whereIn('document_id', $docIds)->delete();
             }
 
-            $decIds = DB::table('employee_decisions')->whereIn('employee_id', $empIds)->pluck('decision_id')->all();
-            $memberDecIds = DB::table('employee_decision_members')->whereIn('employee_id', $empIds)->pluck('decision_id')->all();
-            $allDecIds = array_values(array_unique(array_merge($decIds, $memberDecIds)));
+            $allDecIds = DB::table('employee_decision_members')->whereIn('employee_id', $empIds)->pluck('decision_id')->unique()->values()->all();
             if (! empty($allDecIds)) {
                 DB::table('documents')->whereIn('decision_id', $allDecIds)->update(['decision_id' => null]);
                 DB::table('employee_qualifications')->whereIn('dispatch_decision_id', $allDecIds)->update(['dispatch_decision_id' => null]);
@@ -544,11 +541,10 @@ class UasDemoDatasetSeeder extends Seeder
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
             'approval_status' => 'approved',
             'is_active_record' => true,
+            'notes' => '[مزدوج: يمارس مهاماً أكاديمية وإدارية]',
         ]);
         AcademicStaff::create(['employee_id' => $emp3001->employee_id, 'academic_appointment_date' => '2007-09-01', 'is_department_head' => false]);
         AcademicRankHistory::create(['employee_id' => $emp3001->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2020-02-01', 'is_current' => true]);
-        AdministrativeStaff::create(['employee_id' => $emp3001->employee_id, 'admin_appointment_date' => '2023-01-01', 'contract_type' => 'تعيين دائم']);
-        AdministrativeGradeHistory::create(['employee_id' => $emp3001->employee_id, 'job_grade_id' => $grades['G2']->job_grade_id, 'start_date' => '2023-01-01', 'is_current' => true]);
         EmployeeUnitAssignment::create(['employee_id' => $emp3001->employee_id, 'organizational_unit_id' => $units['ENG_D3']->organizational_unit_id, 'start_date' => '2007-09-01', 'end_date' => '2022-12-31', 'is_primary_unit' => false]);
         EmployeeUnitAssignment::create(['employee_id' => $emp3001->employee_id, 'organizational_unit_id' => $units['ENG']->organizational_unit_id, 'start_date' => '2023-01-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp3001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['عميد كلية']->job_title_id, 'start_date' => '2023-01-01', 'is_primary' => true]);
@@ -572,11 +568,10 @@ class UasDemoDatasetSeeder extends Seeder
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
             'approval_status' => 'approved',
             'is_active_record' => true,
+            'notes' => '[مزدوج: يمارس مهاماً أكاديمية وإدارية]',
         ]);
         AcademicStaff::create(['employee_id' => $emp3002->employee_id, 'academic_appointment_date' => '2011-10-01', 'is_department_head' => false]);
         AcademicRankHistory::create(['employee_id' => $emp3002->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2020-01-01', 'is_current' => true]);
-        AdministrativeStaff::create(['employee_id' => $emp3002->employee_id, 'admin_appointment_date' => '2024-01-01', 'contract_type' => 'انتداب']);
-        AdministrativeGradeHistory::create(['employee_id' => $emp3002->employee_id, 'job_grade_id' => $grades['G4']->job_grade_id, 'start_date' => '2024-01-01', 'is_current' => true]);
         EmployeeUnitAssignment::create(['employee_id' => $emp3002->employee_id, 'organizational_unit_id' => $units['MED_D2']->organizational_unit_id, 'start_date' => '2011-10-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp3002->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['نائب عميد']->job_title_id, 'start_date' => '2024-01-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp3002->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['نائب عميد']->job_title_id, 'job_grade_id' => $grades['G4']->job_grade_id]);
@@ -602,10 +597,7 @@ class UasDemoDatasetSeeder extends Seeder
         HourlyContractor::create([
             'employee_id' => $emp4001->employee_id,
             'first_contract_date' => '2024-09-01',
-            'job_classification' => 'أكاديمي',
-            'contract_start_date' => now()->subMonths(3)->toDateString(),
-            'contract_end_date' => now()->addDays(12)->toDateString(),
-            'weekly_hours' => 14,
+            'job_classification' => 'academic',
         ]);
         ContractorContract::create([
             'employee_id' => $emp4001->employee_id,
@@ -617,16 +609,16 @@ class UasDemoDatasetSeeder extends Seeder
             'contract_end_date' => '2025-06-30',
             'notes' => 'عقد تدريس الفصلين الأول والثاني للعام الجامعي السابق',
         ]);
-        $activeContract4001 = ContractorContract::where('employee_id', $emp4001->employee_id)
-            ->whereDate('contract_start_date', now()->subMonths(3)->toDateString())
-            ->first();
-        if ($activeContract4001) {
-            $activeContract4001->update([
-                'contract_number' => 'CNT-2026-104',
-                'approved_wage' => 4500.00,
-                'notes' => 'عقد تدريس مقررات برمجة الويب والهندسة العكسية',
-            ]);
-        }
+        $activeContract4001 = ContractorContract::create([
+            'employee_id' => $emp4001->employee_id,
+            'contract_number' => 'CNT-2026-104',
+            'wage_system' => 'hourly',
+            'approved_wage' => 4500.00,
+            'weekly_hours' => 14,
+            'contract_start_date' => now()->subMonths(3)->toDateString(),
+            'contract_end_date' => now()->addDays(12)->toDateString(),
+            'notes' => 'عقد تدريس مقررات برمجة الويب والهندسة العكسية',
+        ]);
         EmployeeUnitAssignment::create(['employee_id' => $emp4001->employee_id, 'organizational_unit_id' => $units['ENG_D1']->organizational_unit_id, 'start_date' => '2024-09-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp4001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['CONTRACT']->job_position_id, 'job_title_id' => $titles['محاضر متعاقد بالساعات']->job_title_id, 'start_date' => '2024-09-01', 'is_primary' => true]);
         EmployeeQualification::create(['employee_id' => $emp4001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['se']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'country_id' => $countries['YE']->country_id, 'degree_title' => 'بكالوريوس هندسة البرمجيات', 'study_mode' => 'internal', 'graduation_date' => '2014-07-01', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
@@ -651,15 +643,16 @@ class UasDemoDatasetSeeder extends Seeder
         HourlyContractor::create([
             'employee_id' => $emp4002->employee_id,
             'first_contract_date' => '2025-01-01',
-            'job_classification' => 'أكاديمي',
-            'contract_start_date' => now()->subMonths(6)->toDateString(),
-            'contract_end_date' => now()->subDays(10)->toDateString(),
-            'weekly_hours' => 20,
+            'job_classification' => 'academic',
         ]);
-        ContractorContract::where('employee_id', $emp4002->employee_id)->update([
+        ContractorContract::create([
+            'employee_id' => $emp4002->employee_id,
             'contract_number' => 'CNT-2026-052',
             'wage_system' => 'monthly',
             'approved_wage' => 140000.00,
+            'weekly_hours' => 20,
+            'contract_start_date' => now()->subMonths(6)->toDateString(),
+            'contract_end_date' => now()->subDays(10)->toDateString(),
             'notes' => 'عقد تدريس دورات التوفل والترجمة الفورية',
         ]);
         EmployeeUnitAssignment::create(['employee_id' => $emp4002->employee_id, 'organizational_unit_id' => $units['LANG_CENTER_D1']->organizational_unit_id, 'start_date' => '2025-01-01', 'is_primary_unit' => true]);
@@ -682,15 +675,16 @@ class UasDemoDatasetSeeder extends Seeder
         HourlyContractor::create([
             'employee_id' => $emp4003->employee_id,
             'first_contract_date' => now()->subDays(2)->toDateString(),
-            'job_classification' => 'فني',
-            'contract_start_date' => now()->toDateString(),
-            'contract_end_date' => now()->addMonths(6)->toDateString(),
-            'weekly_hours' => 30,
+            'job_classification' => 'administrative',
         ]);
-        ContractorContract::where('employee_id', $emp4003->employee_id)->update([
+        ContractorContract::create([
+            'employee_id' => $emp4003->employee_id,
             'contract_number' => 'CNT-2026-211',
             'wage_system' => 'monthly',
             'approved_wage' => 110000.00,
+            'weekly_hours' => 30,
+            'contract_start_date' => now()->toDateString(),
+            'contract_end_date' => now()->addMonths(6)->toDateString(),
             'notes' => 'دعم فني وصيانة الشبكات والخوادم',
         ]);
         EmployeeUnitAssignment::create(['employee_id' => $emp4003->employee_id, 'organizational_unit_id' => $units['COMP_CENTER_D2']->organizational_unit_id, 'start_date' => now()->toDateString(), 'is_primary_unit' => true]);
@@ -710,18 +704,22 @@ class UasDemoDatasetSeeder extends Seeder
         $units = $lookups['units'];
         $password = Hash::make((string) env('UAS_DEMO_DEFAULT_PASSWORD', 'Uas@2026'));
 
+        $rootUnitId = OrganizationalUnit::rootUnitId();
         $accountsSpec = [
             'rector' => [
                 'role' => 'UNIVERSITY_LEADERSHIP',
                 'scope_level' => 'university',
                 'data_domain' => 'all',
-                'unit_id' => null,
+                'allowed_staff_types' => ['all'],
+                'unit_id' => $rootUnitId,
                 'employee_id' => null,
             ],
             'eng_admin' => [
                 'role' => 'FACULTY_ADMIN',
                 'scope_level' => 'faculty',
                 'data_domain' => 'all',
+                'allowed_staff_types' => ['all'],
+                'is_unit_manager' => true,
                 'unit_id' => $units['ENG']->organizational_unit_id,
                 'employee_id' => $employees['3001']->employee_id,
             ],
@@ -729,6 +727,8 @@ class UasDemoDatasetSeeder extends Seeder
                 'role' => 'FACULTY_ADMIN',
                 'scope_level' => 'faculty',
                 'data_domain' => 'all',
+                'allowed_staff_types' => ['all'],
+                'is_unit_manager' => true,
                 'unit_id' => $units['MED']->organizational_unit_id,
                 'employee_id' => $employees['3002']->employee_id,
             ],
@@ -736,34 +736,39 @@ class UasDemoDatasetSeeder extends Seeder
                 'role' => 'HR_MANAGER',
                 'scope_level' => 'university',
                 'data_domain' => 'administrative',
-                'unit_id' => null,
+                'allowed_staff_types' => ['administrative'],
+                'unit_id' => $rootUnitId,
                 'employee_id' => $employees['2001']->employee_id,
             ],
             'acad_mgr' => [
                 'role' => 'ACADEMIC_AFFAIRS_MANAGER',
                 'scope_level' => 'university',
                 'data_domain' => 'academic',
-                'unit_id' => null,
+                'allowed_staff_types' => ['academic'],
+                'unit_id' => $rootUnitId,
                 'employee_id' => $employees['1001']->employee_id,
             ],
             'archivist' => [
                 'role' => 'ARCHIVE_OFFICER',
                 'scope_level' => 'university',
                 'data_domain' => 'all',
-                'unit_id' => null,
+                'allowed_staff_types' => ['all'],
+                'unit_id' => $rootUnitId,
                 'employee_id' => $employees['2002']->employee_id,
             ],
             'legal_mgr' => [
                 'role' => 'LEGAL_AFFAIRS',
                 'scope_level' => 'university',
                 'data_domain' => 'legal',
-                'unit_id' => null,
+                'allowed_staff_types' => ['all'],
+                'unit_id' => $rootUnitId,
                 'employee_id' => null,
             ],
             'staff_self' => [
                 'role' => 'EMPLOYEE_SELF',
                 'scope_level' => 'self',
                 'data_domain' => 'self',
+                'allowed_staff_types' => [],
                 'unit_id' => null,
                 'employee_id' => $employees['1003']->employee_id,
             ],
@@ -771,6 +776,7 @@ class UasDemoDatasetSeeder extends Seeder
                 'role' => 'FACULTY_ADMIN',
                 'scope_level' => 'department',
                 'data_domain' => 'all',
+                'allowed_staff_types' => ['all'],
                 'unit_id' => $units['ENG_D1']->organizational_unit_id,
                 'employee_id' => null,
                 'direct_permissions' => ['master_data.view', 'master_data.create', 'master_data.update'],
@@ -788,7 +794,9 @@ class UasDemoDatasetSeeder extends Seeder
                 'is_active' => true,
                 'scope_level' => $spec['scope_level'],
                 'scope_unit_id' => $spec['unit_id'],
+                'is_unit_manager' => (bool) ($spec['is_unit_manager'] ?? false),
                 'data_domain' => $spec['data_domain'],
+                'allowed_staff_types' => $spec['allowed_staff_types'],
                 'employee_id' => $spec['employee_id'],
             ]);
 
@@ -820,7 +828,6 @@ class UasDemoDatasetSeeder extends Seeder
 
         // 1. قرارات فردية وجماعية
         $decAppoint1001 = EmployeeDecision::create([
-            'employee_id' => $employees['1001']->employee_id,
             'decision_type_id' => $decTypes['APPOINTMENT']->decision_type_id,
             'decision_number' => "ق/ر/{$year}/101",
             'annual_number' => '101',
@@ -834,7 +841,6 @@ class UasDemoDatasetSeeder extends Seeder
         $decAppoint1001->employees()->sync([$employees['1001']->employee_id]);
 
         $decDispatch1002 = EmployeeDecision::create([
-            'employee_id' => $employees['1002']->employee_id,
             'decision_type_id' => $decTypes['SCHOLARSHIP']->decision_type_id,
             'decision_number' => "ق/إيفاد/{$year}/102",
             'annual_number' => '102',
@@ -851,7 +857,6 @@ class UasDemoDatasetSeeder extends Seeder
         $employees['1002']->qualifications()->update(['dispatch_decision_id' => $decDispatch1002->decision_id]);
 
         $decCommitteeGroup = EmployeeDecision::create([
-            'employee_id' => null,
             'decision_type_id' => $decTypes['COMMITTEES']->decision_type_id,
             'decision_number' => "ق/لجنة/{$year}/103",
             'annual_number' => '103',

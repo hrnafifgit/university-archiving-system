@@ -2,8 +2,10 @@
     @php
         $rowNum = isset($startIndex) ? ($startIndex + $loop->iteration) : ($loop->iteration);
         $unit = $emp->current_unit;
-        $collegeName = $unit?->parent?->unit_name_ar ?? $unit?->unit_name_ar ?? '—';
-        $deptName = $unit?->parent ? $unit->unit_name_ar : ($unit?->unit_name_ar ?? '—');
+        $branchUnit = $unit?->rootBranchUnit();
+        $subDeptUnit = $unit?->subUnitOrDepartment();
+        $collegeName = $branchUnit?->unit_name_ar ?? $unit?->unit_name_ar ?? '—';
+        $deptName = $subDeptUnit?->unit_name_ar ?? ($unit?->unit_name_ar ?? '—');
         $empRec = $emp->active_employment;
         $acadRank = $emp->current_academic_rank;
         $docsCount = $emp->documents_count ?? $emp->documents->count();
@@ -22,7 +24,7 @@
                 @endif
                 <div class="min-w-0">
                     <div class="font-extrabold text-slate-900 group-hover:text-primary truncate">{{ $emp->full_name_ar }}</div>
-                    <div class="text-[11px] text-slate-500 font-mono flex items-center gap-1.5 mt-0.5">
+                    <div class="text-compact text-slate-500 font-mono flex items-center gap-1.5 mt-0.5">
                         <span class="text-slate-400">#{{ $rowNum }}</span>
                         <span>•</span>
                         <span>{{ $emp->employee_number ?? 'بدون رقم' }}</span>
@@ -32,41 +34,21 @@
             </div>
 
             <div class="shrink-0">
-                @if($emp->isAcademic() && $emp->isAdministrative())
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-950 border border-gold/60">
-                        <i class="fa-solid fa-user-graduate text-gold"></i> مزدوج
-                    </span>
-                @elseif($emp->isAcademic())
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-primary/10 text-primary-dark border border-primary/25">
-                        <i class="fa-solid fa-graduation-cap text-gold"></i> أكاديمي
-                    </span>
-                @elseif($emp->isAdministrative())
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-300">
-                        <i class="fa-solid fa-briefcase text-slate-600"></i> إداري
-                    </span>
-                @elseif($emp->isHourly())
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
-                        <i class="fa-solid fa-clock text-slate-500"></i> بالساعة
-                    </span>
-                @else
-                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                        غير مصنف
-                    </span>
-                @endif
+                <x-staff-type-badge :employee="$emp" variant="card" />
             </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+        <div class="grid grid-cols-2 gap-1.5 text-compact">
             <div class="bg-slate-50 rounded px-2 py-1 min-w-0">
-                <span class="text-slate-400 block text-[10px]">الجهة / الكلية</span>
+                <span class="text-slate-400 block text-2xs">الجهة / الكلية</span>
                 <strong class="text-slate-800 block truncate">{{ $collegeName }}</strong>
             </div>
             <div class="bg-slate-50 rounded px-2 py-1 min-w-0">
-                <span class="text-slate-400 block text-[10px]">القسم / الوحدة</span>
+                <span class="text-slate-400 block text-2xs">القسم / الوحدة</span>
                 <strong class="text-slate-700 block truncate">{{ $deptName }}</strong>
             </div>
             <div class="bg-slate-50 rounded px-2 py-1 min-w-0">
-                <span class="text-slate-400 block text-[10px]">الرتبة / المسمى</span>
+                <span class="text-slate-400 block text-2xs">الرتبة / المسمى</span>
                 <strong class="text-primary block truncate">
                     @if($emp->isAcademic())
                         {{ $acadRank?->rank_name_ar ?? 'عضو هيئة تدريس' }}
@@ -81,13 +63,13 @@
             </div>
             <div class="bg-slate-50 rounded px-2 py-1 min-w-0 flex items-center justify-between gap-1">
                 <div class="min-w-0">
-                    <span class="text-slate-400 block text-[10px]">الحالة</span>
+                    <span class="text-slate-400 block text-2xs">الحالة</span>
                     <strong class="block truncate {{ $empRec?->employmentStatus?->is_active_status ? 'text-primary-dark' : 'text-slate-600' }}">
                         {{ $empRec?->employmentStatus?->status_name_ar ?? ($emp->is_active_record ? 'على رأس العمل' : 'مؤرشف') }}
                     </strong>
                 </div>
                 @if($docsCount > 0)
-                    <span class="px-1.5 py-0.5 rounded bg-white border border-primary/20 font-mono text-[10px] font-bold text-primary shrink-0">
+                    <span class="px-1.5 py-0.5 rounded bg-white border border-primary/20 font-mono text-2xs font-bold text-primary shrink-0">
                         <i class="fa-solid fa-file-pdf text-gold"></i> {{ $docsCount }}
                     </span>
                 @endif
@@ -95,30 +77,24 @@
         </div>
 
         <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-slate-100">
-            <a href="{{ route('employees.show', $emp->employee_id) }}" class="flex-1 sm:flex-initial justify-center px-3 py-1.5 bg-primary text-white hover:bg-primary-dark rounded text-xs font-bold flex items-center gap-1.5 shadow-2xs">
-                <i class="fa-solid fa-id-card text-gold text-[10px]"></i>
-                <span>ملف 360°</span>
-            </a>
-            <a href="{{ route('reports.index', ['employee_id' => $emp->employee_id]) }}" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded border border-slate-300 text-xs font-bold flex items-center gap-1">
-                <i class="fa-solid fa-print text-slate-500 text-[10px]"></i>
-                <span>بيان حالة</span>
-            </a>
-            @if(!$emp->is_active_record && (in_array(session('logged_scope_level'), ['system', 'university']) || session('logged_role_code') === 'SUPER_ADMIN'))
-                <form method="POST" action="{{ route('employees.restore', $emp->employee_id) }}" onsubmit="return confirm('هل أنت متأكد من رغبتك في إعادة تنشيط هذا الملف؟')" class="inline">
+            <x-button :href="route('employees.show', $emp->employee_id)" variant="primary" size="sm" class="flex-1 sm:flex-initial px-3 rounded shadow-2xs" icon="fa-solid fa-id-card text-gold text-2xs">
+                ملف 360°
+            </x-button>
+            <x-button :href="route('reports.index', ['employee_id' => $emp->employee_id])" variant="subtle" size="sm" class="px-3 rounded" icon="fa-solid fa-print text-slate-500 text-2xs">
+                بيان حالة
+            </x-button>
+            @if(!$emp->is_active_record && \App\Models\AppUser::current()?->isSystemOwner() && \App\Models\AppUser::canCurrent('employees.delete'))
+                <form method="POST" action="{{ route('employees.restore', $emp->employee_id) }}" data-confirm="هل أنت متأكد من رغبتك في إعادة تنشيط هذا الملف؟" class="inline">
                     @csrf
-                    <button type="submit" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold flex items-center gap-1 cursor-pointer">
-                        <i class="fa-solid fa-rotate-left text-[10px]"></i>
-                        <span>تنشيط</span>
-                    </button>
+                    <x-button type="submit" variant="success" size="sm" class="bg-emerald-600 hover:bg-emerald-700 rounded" icon="fa-solid fa-rotate-left text-2xs">
+                        تنشيط
+                    </x-button>
                 </form>
             @endif
         </div>
     </div>
 @empty
     @if(!isset($isAppend) || !$isAppend)
-        <div id="empty-mobile-records" class="py-10 text-center text-slate-400 font-medium bg-white px-4">
-            <i class="fa-solid fa-folder-open text-3xl text-slate-300 mb-2 block"></i>
-            لا توجد نتائج مطابقة لمعايير البحث.
-        </div>
+        <x-empty-state id="empty-mobile-records" icon="fa-solid fa-folder-open" title="لا توجد نتائج مطابقة لمعايير البحث." class="bg-white" />
     @endif
 @endforelse

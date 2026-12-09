@@ -1,12 +1,148 @@
 @php
     $m = $matrixData['matrices'] ?? [];
+    $canvasPrefixVal = $canvasPrefix ?? '';
+    $containerIdVal = $containerId ?? 'star1-container';
     $star1CardCls = ($noCardBorders ?? false)
-        ? 'bg-white p-2.5 lg:p-2 flex-1 lg:min-h-0 flex flex-col'
-        : 'border border-slate-200 rounded-xl bg-white p-2.5 flex-1 lg:min-h-0 flex flex-col print:border-slate-300 print:rounded';
+        ? 'bg-white p-2.5 lg:p-3 flex flex-col'
+        : 'border border-slate-200 rounded-xl bg-white p-2.5 lg:p-3 flex flex-col print:border-slate-300 print:rounded print:flex-1 print:min-h-0';
+
+    $columns = $customColumns ?? [
+        [
+            [
+                'key' => 'gender',
+                'canvas' => 'chart-gender',
+                'defaultLabel' => 'الجنس',
+                'defaultTitle' => 'احصائية عدد الذكور والاناث',
+                'headBg' => 'bg-[#244c6b]',
+                'rowBg' => 'bg-[#d9e6f2]',
+                'cellPad' => 'py-1 px-1.5',
+                'colW' => 'w-12',
+                'textSize' => 'text-xs lg:text-xs print:text-[8pt]',
+                'align' => 'items-center',
+                'chartBox' => 'w-36 h-36 sm:w-28 sm:h-28 lg:w-32 lg:h-32 print:w-20 print:h-20',
+                'chartWrap' => 'justify-center',
+                'chartCardCls' => '',
+                'titleCls' => 'text-slate-700 mb-1',
+                'cardCls' => 'justify-center',
+                'tableWrapCls' => '',
+                'cellTextCls' => '',
+            ],
+            [
+                'key' => 'ranks',
+                'canvas' => 'chart-rank',
+                'defaultLabel' => 'الرتبة العلمية',
+                'defaultTitle' => 'إحصائية بحسب الرتبة العلمية',
+                'headBg' => 'bg-[#1c6b82]',
+                'rowBg' => 'bg-[#d2ebf2]',
+                'cellPad' => 'py-0.5 px-1',
+                'colW' => 'w-11',
+                'textSize' => 'text-[11px] lg:text-xs print:text-[7.5pt]',
+                'align' => 'items-stretch',
+                'chartBox' => 'w-full h-44 sm:h-auto sm:flex-1 sm:min-h-[120px] print:h-24',
+                'chartWrap' => '',
+                'chartCardCls' => '',
+                'titleCls' => 'text-slate-700 mb-0.5',
+                'cardCls' => 'justify-center',
+                'tableWrapCls' => '',
+                'cellTextCls' => '',
+            ],
+            [
+                'key' => 'position',
+                'canvas' => 'chart-appointment',
+                'defaultLabel' => 'الموقف الوظيفي',
+                'defaultTitle' => 'احصائية بحسب الموقف الوظيفي',
+                'headBg' => 'bg-[#5c467d]',
+                'rowBg' => 'bg-[#e4ddf0]',
+                'cellPad' => 'py-0.5 px-1',
+                'colW' => 'w-11',
+                'textSize' => 'text-[11px] lg:text-xs print:text-[7.5pt]',
+                'align' => 'items-stretch',
+                'chartBox' => 'w-full h-44 sm:h-auto sm:flex-1 sm:min-h-[120px] print:h-24',
+                'chartWrap' => '',
+                'chartCardCls' => '',
+                'titleCls' => 'text-slate-700 mb-0.5',
+                'cardCls' => 'justify-center',
+                'tableWrapCls' => '',
+                'cellTextCls' => '',
+            ],
+        ],
+        [
+            [
+                'key' => 'payroll',
+                'canvas' => 'chart-payroll',
+                'defaultLabel' => 'الحالة بكشف الراتب',
+                'defaultTitle' => 'احصائية بحسب الحالة ك راتب',
+                'headBg' => 'bg-[#4d6637]',
+                'rowBg' => 'bg-[#c8deb3]',
+                'cellPad' => 'py-0.5 px-1',
+                'colW' => 'w-11',
+                'textSize' => 'text-[11px] lg:text-xs print:text-[7.5pt]',
+                'align' => 'items-stretch',
+                'chartBox' => 'w-full h-48 sm:h-auto sm:flex-1 sm:min-h-[180px] print:h-36',
+                'chartWrap' => '',
+                'chartCardCls' => 'bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#c8deb3]/60 print:border-[#b2cf97]',
+                'titleCls' => 'text-slate-800 mb-0.5',
+                'cardCls' => 'justify-center',
+                'tableWrapCls' => '',
+                'cellTextCls' => '',
+            ],
+            [
+                'key' => 'qualifications',
+                'canvas' => 'chart-qualification',
+                'defaultLabel' => 'المؤهل العلمي',
+                'defaultTitle' => 'احصائية بحسب المؤهل العلمي',
+                'headBg' => 'bg-[#6b582b]',
+                'rowBg' => 'bg-[#ded0ae]',
+                'cellPad' => 'py-0.5 px-1',
+                'colW' => 'w-11',
+                'textSize' => 'text-[11px] lg:text-xs print:text-[7.5pt]',
+                'align' => 'items-stretch',
+                'chartBox' => 'w-full h-48 sm:h-auto sm:flex-1 sm:min-h-[180px] print:h-36',
+                'chartWrap' => '',
+                'chartCardCls' => 'bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#ded0ae]/60 print:border-[#cfbe95]',
+                'titleCls' => 'text-slate-800 mb-0.5',
+                'cardCls' => 'justify-center',
+                'tableWrapCls' => '',
+                'cellTextCls' => '',
+            ],
+        ],
+        [
+            [
+                'key' => 'academicStatus',
+                'canvas' => 'chart-academic',
+                'defaultLabel' => 'الحالة الوظيفية',
+                'defaultTitle' => 'توزيع الكادر حسب الحالة الوظيفية',
+                'headBg' => 'bg-[#783636]',
+                'rowBg' => 'bg-[#f0d8d8]',
+                'cellPad' => 'py-0.5 px-1',
+                'colW' => 'w-10',
+                'textSize' => 'text-[11px] lg:text-[11px] print:text-[7pt]',
+                'align' => 'items-stretch',
+                'chartBox' => 'w-full h-64 sm:h-auto sm:flex-1 sm:min-h-[300px] print:min-h-[260px]',
+                'chartWrap' => '',
+                'chartCardCls' => 'bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#f0d8d8]/50 print:border-[#dfc2c2] sm:justify-between',
+                'titleCls' => 'text-slate-800 mb-0.5',
+                'cardCls' => 'lg:justify-between',
+                'tableWrapCls' => 'flex flex-col sm:justify-between sm:h-full print:h-full',
+                'cellTextCls' => 'text-[11px] lg:text-[11px] print:text-[6.5pt]',
+            ],
+        ],
+    ];
+
+    $isRoleScopedDashboard = isset($dashboardStaffTypes) && ! isset($customColumns);
+    if ($isRoleScopedDashboard) {
+        $staffTypes = $dashboardStaffTypes;
+        if (! in_array('all', $staffTypes, true) && ! in_array('academic', $staffTypes, true)) {
+            $columns = array_map(
+                fn ($column) => array_values(array_filter($column, fn ($block) => $block['key'] !== 'ranks')),
+                $columns
+            );
+        }
+    }
 @endphp
 
-<div id="star1-container" class="star1-print-sheet bg-white select-none flex-1 flex flex-col justify-between lg:min-h-full lg:min-h-0">
-    
+<div id="{{ $containerIdVal }}" class="star1-print-sheet bg-white select-none flex flex-col lg:h-full lg:min-h-0 print:flex-1 print:justify-between print:min-h-0">
+
     <!-- ترويسة لوحة star1 مع الشعار والعنوان المركزي -->
     <div class="border-b-2 border-slate-700 pb-2 mb-2.5 items-center justify-between gap-2 flex-col sm:flex-row print:flex-row {{ ($hideScreenHeader ?? false) ? 'hidden print:flex' : 'flex' }}">
         <div class="flex items-center gap-2.5 self-start sm:self-center">
@@ -32,232 +168,59 @@
     </div>
 
     <!-- شبكة الجداول الستة والمخططات البيانية -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-2 flex-1 lg:min-h-0 items-stretch w-full max-w-full">
-        
-        <!-- العمود الأول (الأيمن): 1. الجنس + 2. الدرجة الحالية + 3. الموقف الوظيفي -->
-        <div class="lg:col-span-4 flex flex-col justify-between gap-2.5 lg:gap-2 lg:min-h-0">
-            
-            <!-- 1. إحصائية الجنس ورسمها البياني الدائري -->
-            <div class="{{ $star1CardCls }} justify-center">
-                <div class="flex flex-col sm:flex-row print:flex-row items-center justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
-                        <table class="w-full table-fixed text-center text-xs lg:text-xs print:text-[8pt] border border-slate-400 border-collapse">
-                            <thead class="bg-[#244c6b] text-white font-bold">
-                                <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400 w-12">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['gender']['col_label'] ?? 'الجنس' }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($m['gender']['rows'] ?? [] as $row)
-                                    <tr class="bg-[#d9e6f2] font-bold text-slate-800">
-                                        <td class="py-1 px-1.5 border border-slate-400 font-mono text-xs print:text-[8pt]">{{ $row['count'] }}</td>
-                                        <td class="py-1 px-1.5 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
-                                    </tr>
-                                @endforeach
-                                <tr class="bg-[#244c6b] text-white font-bold">
-                                    <td class="py-1 px-1.5 border border-slate-400 font-mono text-xs print:text-[8pt]">{{ $m['gender']['total'] ?? 0 }}</td>
-                                    <td class="py-1 px-1.5 border border-slate-400">اجمالي</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+    @php
+        $colCount = max(1, count($columns));
+        $colSpanCls = match ($colCount) {
+            1 => 'lg:col-span-12 print:col-span-12',
+            2 => 'lg:col-span-6 print:col-span-6',
+            default => 'lg:col-span-4 print:col-span-4',
+        };
+    @endphp
+    <div class="grid grid-cols-1 lg:grid-cols-12 print:grid-cols-12 gap-2.5 lg:gap-2.5 lg:flex-1 lg:min-h-0 print:flex-1 print:min-h-0 items-stretch w-full max-w-full">
+        @foreach($columns as $colBlocks)
+            <div class="{{ $colSpanCls }} flex flex-col gap-2.5 lg:gap-2.5 lg:min-h-0 print:justify-between print:min-h-0 h-full">
+                @foreach($colBlocks as $blk)
+                    @php
+                        $data = $m[$blk['key']] ?? [];
+                        $columnLabel = $data['col_label'] ?? $data['header_label'] ?? $blk['defaultLabel'];
+                        $chartTitle = $data['chart_title'] ?? $blk['defaultTitle'];
+                    @endphp
+                    <div class="{{ $star1CardCls }} {{ $blk['cardCls'] }} dashboard-matrix-card flex-1 lg:min-h-0">
+                        <div class="flex flex-col sm:flex-row print:flex-row {{ $blk['align'] }} sm:justify-between gap-2.5 sm:gap-2 lg:flex-1 lg:min-h-0 print:h-full">
+                            <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0 {{ $blk['tableWrapCls'] }}">
+                                <table class="dashboard-matrix-table w-full table-fixed text-center {{ $blk['textSize'] }} border border-slate-400 border-collapse">
+                                    <thead class="{{ $blk['headBg'] }} text-white font-bold">
+                                        <tr>
+                                            <th class="py-1 px-1.5 border border-slate-400 {{ $blk['colW'] }}">العدد</th>
+                                            <th class="py-1 px-1.5 border border-slate-400">{{ $columnLabel }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach($data['rows'] ?? [] as $row)
+                                            <tr class="{{ $blk['rowBg'] }} font-bold text-slate-800">
+                                                <td class="{{ $blk['cellPad'] }} border border-slate-400 font-mono {{ $blk['textSize'] }}">{{ $row['count'] }}</td>
+                                                <td class="{{ $blk['cellPad'] }} border border-slate-400 truncate {{ $blk['cellTextCls'] }}" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
+                                            </tr>
+                                        @endforeach
+                                        <tr class="{{ $blk['headBg'] }} text-white font-bold">
+                                            <td class="py-1 px-1 border border-slate-400 font-mono {{ $blk['textSize'] }}">{{ $data['total'] ?? 0 }}</td>
+                                            <td class="py-1 px-1 border border-slate-400">اجمالي</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
 
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center justify-center h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-1 text-center">{{ $m['gender']['chart_title'] ?? 'احصائية عدد الذكور والاناث' }}</span>
-                        <div class="w-36 h-36 sm:w-28 sm:h-28 lg:w-32 lg:h-32 print:w-20 print:h-20 relative">
-                            <canvas id="chart-gender"></canvas>
+                            <div class="w-full sm:flex-1 print:flex-1 min-w-0 flex flex-col items-center lg:min-h-0 print:h-full {{ $blk['chartWrap'] }} {{ $blk['chartCardCls'] }}">
+                                <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold {{ $blk['titleCls'] }} text-center shrink-0">{{ $chartTitle }}</span>
+                                <div class="{{ $blk['chartBox'] }} relative">
+                                    <canvas id="{{ $canvasPrefixVal . $blk['canvas'] }}"></canvas>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                </div>
+                @endforeach
             </div>
-
-            <!-- 2. إحصائية بحسب الدرجة الحالية ورسمها البياني -->
-            <div class="{{ $star1CardCls }} justify-center">
-                <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
-                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
-                            <thead class="bg-[#1c6b82] text-white font-bold">
-                                <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['ranks']['col_label'] ?? 'الدرجة الحالية' }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($m['ranks']['rows'] ?? [] as $row)
-                                    <tr class="bg-[#d2ebf2] font-bold text-slate-800">
-                                        <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
-                                    </tr>
-                                @endforeach
-                                <tr class="bg-[#1c6b82] text-white font-bold">
-                                    <td class="py-1 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $m['ranks']['total'] ?? 0 }}</td>
-                                    <td class="py-1 px-1 border border-slate-400">اجمالي</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">{{ $m['ranks']['chart_title'] ?? 'احصائية بحسب الدرجة الحالية' }}</span>
-                        <div class="w-full flex-1 min-h-[160px] sm:min-h-[120px] print:h-24 relative">
-                            <canvas id="chart-rank"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 3. إحصائية بحسب الموقف الوظيفي ورسمها البياني -->
-            <div class="{{ $star1CardCls }} justify-center">
-                <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
-                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
-                            <thead class="bg-[#5c467d] text-white font-bold">
-                                <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['position']['col_label'] ?? 'الموقف الوظيفي' }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($m['position']['rows'] ?? [] as $row)
-                                    <tr class="bg-[#e4ddf0] font-bold text-slate-800">
-                                        <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
-                                    </tr>
-                                @endforeach
-                                <tr class="bg-[#5c467d] text-white font-bold">
-                                    <td class="py-1 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $m['position']['total'] ?? 0 }}</td>
-                                    <td class="py-1 px-1 border border-slate-400">اجمالي</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-700 mb-0.5 text-center">{{ $m['position']['chart_title'] ?? 'احصائية بحسب الموقف الوظيفي' }}</span>
-                        <div class="w-full flex-1 min-h-[160px] sm:min-h-[120px] print:h-24 relative">
-                            <canvas id="chart-appointment"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-        </div>
-
-        <!-- العمود الثاني (الأوسط): 4. الحالة بكشف الراتب + 5. المؤهل العلمي -->
-        <div class="lg:col-span-4 flex flex-col justify-between gap-2.5 lg:gap-2 lg:min-h-0">
-            
-            <!-- 4. إحصائية بحسب الحالة بكشف الراتب ورسمها البياني -->
-            <div class="{{ $star1CardCls }} justify-center">
-                <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
-                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
-                            <thead class="bg-[#4d6637] text-white font-bold">
-                                <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['payroll']['col_label'] ?? 'الحالة بكشف الراتب' }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($m['payroll']['rows'] ?? [] as $row)
-                                    <tr class="bg-[#c8deb3] font-bold text-slate-800">
-                                        <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
-                                    </tr>
-                                @endforeach
-                                <tr class="bg-[#4d6637] text-white font-bold">
-                                    <td class="py-1 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $m['payroll']['total'] ?? 0 }}</td>
-                                    <td class="py-1 px-1 border border-slate-400">اجمالي</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#c8deb3]/60 print:border-[#b2cf97] h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['payroll']['chart_title'] ?? 'احصائية بحسب الحالة ك راتب' }}</span>
-                        <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
-                            <canvas id="chart-payroll"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 5. إحصائية بحسب المؤهل العلمي ورسمها البياني -->
-            <div class="{{ $star1CardCls }} justify-center">
-                <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0">
-                        <table class="w-full table-fixed text-center text-[11px] lg:text-xs print:text-[7.5pt] border border-slate-400 border-collapse">
-                            <thead class="bg-[#6b582b] text-white font-bold">
-                                <tr>
-                                    <th class="py-1 px-1.5 border border-slate-400 w-11">العدد</th>
-                                    <th class="py-1 px-1.5 border border-slate-400">{{ $m['qualifications']['col_label'] ?? 'المؤهل العلمي' }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($m['qualifications']['rows'] ?? [] as $row)
-                                    <tr class="bg-[#ded0ae] font-bold text-slate-800">
-                                        <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 truncate" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
-                                    </tr>
-                                @endforeach
-                                <tr class="bg-[#6b582b] text-white font-bold">
-                                    <td class="py-1 px-1 border border-slate-400 font-mono text-[11px] lg:text-xs print:text-[7.5pt]">{{ $m['qualifications']['total'] ?? 0 }}</td>
-                                    <td class="py-1 px-1 border border-slate-400">اجمالي</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#ded0ae]/60 print:border-[#cfbe95] h-full">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['qualifications']['chart_title'] ?? 'احصائية بحسب المؤهل العلمي' }}</span>
-                        <div class="w-full flex-1 min-h-[180px] print:h-36 relative">
-                            <canvas id="chart-qualification"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-        </div>
-
-        <!-- العمود الثالث (الأيسر): 6. الحالة شؤون أكاديمية -->
-        <div class="lg:col-span-4 flex flex-col justify-between gap-2.5 lg:gap-2 lg:min-h-0">
-            
-            <div class="{{ $star1CardCls }} justify-between">
-                <div class="flex flex-col sm:flex-row print:flex-row items-stretch justify-between gap-2.5 sm:gap-2 h-full">
-                    <div class="w-full sm:w-[44%] print:w-[44%] shrink-0 min-w-0 flex flex-col justify-between h-full">
-                        <table class="w-full table-fixed text-center text-[11px] lg:text-[11px] print:text-[7pt] border border-slate-400 border-collapse">
-                            <thead class="bg-[#783636] text-white font-bold">
-                                <tr>
-                                    <th class="py-1 px-1 border border-slate-400 w-10">العدد</th>
-                                    <th class="py-1 px-1 border border-slate-400">{{ $m['academicStatus']['col_label'] ?? 'الحالة شؤون اكاديمية' }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($m['academicStatus']['rows'] ?? [] as $row)
-                                    <tr class="bg-[#f0d8d8] font-bold text-slate-800">
-                                        <td class="py-0.5 px-1 border border-slate-400 font-mono text-[11px] lg:text-[11px] print:text-[7pt]">{{ $row['count'] }}</td>
-                                        <td class="py-0.5 px-1 border border-slate-400 truncate text-[11px] lg:text-[11px] print:text-[6.5pt]" title="{{ $row['name'] }}">{{ $row['name'] }}</td>
-                                    </tr>
-                                @endforeach
-                                <tr class="bg-[#783636] text-white font-bold">
-                                    <td class="py-1 px-1 border border-slate-400 font-mono text-[11px] lg:text-[11px] print:text-[7pt]">{{ $m['academicStatus']['total'] ?? 0 }}</td>
-                                    <td class="py-1 px-1 border border-slate-400">اجمالي</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="w-full sm:flex-1 print:flex-1 min-w-0 overflow-hidden flex flex-col items-center bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#f0d8d8]/50 print:border-[#dfc2c2] h-full justify-between">
-                        <span class="text-xs lg:text-xs print:text-[7.5pt] font-bold text-slate-800 mb-0.5 text-center">{{ $m['academicStatus']['chart_title'] ?? 'احصائية بحسب الحالة ش اكاديمية' }}</span>
-                        <div class="w-full flex-1 relative min-h-[240px] sm:min-h-[300px] print:min-h-[260px]">
-                            <canvas id="chart-academic"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-        </div>
-
+        @endforeach
     </div>
 
 </div>

@@ -15,7 +15,7 @@ class SystemAuthSeeder extends Seeder
      */
     public function run(): void
     {
-        // 1. تعريف الأدوار المعتمدة للنظام (9 أدوار واضحة)
+        // 1. تعريف الأدوار المعتمدة للنظام (8 أدوار واضحة)
         $roles = [
             [
                 'role_id' => Str::uuid()->toString(),
@@ -34,12 +34,6 @@ class SystemAuthSeeder extends Seeder
                 'role_code' => 'FACULTY_ADMIN',
                 'role_name' => 'مسؤول الكلية',
                 'description' => 'إدارة بيانات موظفي الكلية والقرارات والأرشيف وطلبات التعديل بشكل كامل ضمن نطاق الكلية',
-            ],
-            [
-                'role_id' => Str::uuid()->toString(),
-                'role_code' => 'COLLEGE_DATA_ENTRY',
-                'role_name' => 'مدخل بيانات الكلية',
-                'description' => 'إدخال بيانات موظفي ومتعاقدي الكلية ووثائقهم ورفع طلبات التعديل للمراجعة من الجهات المختصة دون اعتماد نهائي',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
@@ -73,9 +67,12 @@ class SystemAuthSeeder extends Seeder
             ],
         ];
 
+        $rootUnitId = DB::table('organizational_units')->whereNull('parent_unit_id')->value('organizational_unit_id');
+
         foreach ($roles as $role) {
             $profile = StaffConstants::ROLE_PROFILES[$role['role_code']] ?? null;
             $defaultScope = $profile['scope_level'] ?? 'university';
+            $defaultUnitId = $defaultScope === 'university' ? $rootUnitId : null;
             $defaultTypes = $defaultScope === 'self'
                 ? []
                 : StaffConstants::normalizeStaffTypes(null, $profile['data_domain'] ?? 'all');
@@ -86,11 +83,13 @@ class SystemAuthSeeder extends Seeder
                     'role_name' => $role['role_name'],
                     'description' => $role['description'],
                     'default_scope_level' => $defaultScope,
+                    'default_scope_unit_id' => $defaultUnitId,
                     'allowed_staff_types' => json_encode($defaultTypes, JSON_UNESCAPED_UNICODE),
                 ]);
             } else {
                 DB::table('app_roles')->insert(array_merge($role, [
                     'default_scope_level' => $defaultScope,
+                    'default_scope_unit_id' => $defaultUnitId,
                     'allowed_staff_types' => json_encode($defaultTypes, JSON_UNESCAPED_UNICODE),
                 ]));
             }
@@ -159,16 +158,18 @@ class SystemAuthSeeder extends Seeder
                 'username' => 'admin',
                 'password_hash' => Hash::make($defaultPassword),
                 'is_active' => true,
-                'scope_level' => 'system',
-                'scope_unit_id' => null,
+                'scope_level' => 'university',
+                'scope_unit_id' => $rootUnitId,
+                'is_unit_manager' => false,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
         } else {
             $superUserId = $existingAdmin->user_id;
             DB::table('app_users')->where('user_id', $superUserId)->update([
-                'scope_level' => 'system',
-                'scope_unit_id' => null,
+                'scope_level' => 'university',
+                'scope_unit_id' => $rootUnitId,
+                'is_unit_manager' => false,
                 'is_active' => true,
                 'updated_at' => now(),
             ]);

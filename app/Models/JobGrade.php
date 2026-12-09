@@ -11,9 +11,13 @@ class JobGrade extends Model
     use HasUuids, InvalidatesReferenceCache;
 
     protected $table = 'job_grades';
+
     protected $primaryKey = 'job_grade_id';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     public $timestamps = false;
 
     protected $fillable = ['grade_code', 'grade_name_ar', 'grade_name_en', 'description'];

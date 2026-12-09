@@ -1,13 +1,5 @@
-<!-- نافذة تعديل بيانات الكادر الأكاديمي (academic_staff) -->
-<div id="modal-edit-academic" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-2.5 sm:p-4 backdrop-blur-xs">
-    <div class="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
-        <div class="bg-primary text-white p-3 px-4 flex justify-between items-center border-b border-primary-dark shrink-0">
-            <span class="font-bold text-xs sm:text-sm flex items-center gap-2">
-                <i class="fa-solid fa-graduation-cap text-gold"></i> {{ $employee->isAcademic() ? 'تعديل بيانات الكادر الأكاديمي' : 'تفعيل التصنيف الأكاديمي' }}
-            </span>
-            <button type="button" onclick="closeModal('modal-edit-academic')" class="text-white/80 hover:text-white text-base font-bold cursor-pointer">✕</button>
-        </div>
-        <form method="POST" action="{{ route('employees.update.academic', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs overflow-y-auto flex-1">
+<x-modal id="modal-edit-academic" :title="$employee->isAcademic() ? 'تعديل بيانات الكادر الأكاديمي' : 'تفعيل التصنيف الأكاديمي'" icon="fa-solid fa-graduation-cap" iconClass="text-gold" headerClass="bg-primary text-white border-b border-primary-dark" maxWidth="max-w-lg">
+        <form method="POST" action="{{ route('employees.update.academic', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -15,34 +7,24 @@
                     $rankMeta = app(\App\Services\CareerProgressionService::class)->rankSelectionMetaFor($employee);
                     $currentRankId = (string) ($employee->current_academic_rank?->academic_rank_id ?? '');
                 @endphp
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">الرتبة العلمية الحالية (يتدرج_برتبة)</label>
-                    <select name="academic_rank_id" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:bg-white focus:border-primary">
-                        <option value="">-- بدون تحديد الآن --</option>
-                        @foreach($ranks as $rnk)
-                            @php
-                                $rid = (string) $rnk->academic_rank_id;
-                                $isCurrentOpt = $currentRankId !== '' && $currentRankId === $rid;
-                                $isAllowed = $isCurrentOpt || in_array($rid, $rankMeta['allowed_ids'], true);
-                                $isHeld = in_array($rid, $rankMeta['held_ids'], true) && ! $isCurrentOpt;
-                                $suffix = $isCurrentOpt ? ' (الحالية)' : ($isHeld ? ' (محصلة مسبقاً)' : (! $isAllowed ? ' (يتطلب التدرج أولاً)' : ''));
-                            @endphp
-                            <option value="{{ $rnk->academic_rank_id }}" {{ $isCurrentOpt ? 'selected' : '' }} {{ ! $isAllowed ? 'disabled' : '' }}>
-                                {{ $rnk->rank_name_ar }}{{ $suffix }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
+                <x-form.select name="academic_rank_id" label="الرتبة العلمية الحالية (يتدرج_برتبة)" placeholder="-- بدون تحديد الآن --" class="font-bold">
+                    @foreach($ranks as $rnk)
+                        @php
+                            $rid = (string) $rnk->academic_rank_id;
+                            $isCurrentOpt = $currentRankId !== '' && $currentRankId === $rid;
+                            $isAllowed = $isCurrentOpt || in_array($rid, $rankMeta['allowed_ids'], true);
+                            $isHeld = in_array($rid, $rankMeta['held_ids'], true) && ! $isCurrentOpt;
+                            $suffix = $isCurrentOpt ? ' (الحالية)' : ($isHeld ? ' (محصلة مسبقاً)' : (! $isAllowed ? ' (يتطلب التدرج أولاً)' : ''));
+                        @endphp
+                        <option value="{{ $rnk->academic_rank_id }}" {{ $isCurrentOpt ? 'selected' : '' }} {{ ! $isAllowed ? 'disabled' : '' }}>
+                            {{ $rnk->rank_name_ar }}{{ $suffix }}
+                        </option>
+                    @endforeach
+                </x-form.select>
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">تاريخ بدء الرتبة الحالية</label>
-                    <input type="date" name="rank_start_date" value="{{ $employee->academicStaff?->currentRankAssignment?->start_date?->format('Y-m-d') ?? date('Y-m-d') }}" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input type="date" name="rank_start_date" label="تاريخ بدء الرتبة الحالية" :value="$employee->academicStaff?->currentRankAssignment?->start_date?->format('Y-m-d') ?? date('Y-m-d')" class="font-mono" />
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 mb-1">تاريخ التعيين الأكاديمي</label>
-                    <input type="date" name="academic_appointment_date" value="{{ $employee->academicStaff?->academic_appointment_date ? \Carbon\Carbon::parse($employee->academicStaff->academic_appointment_date)->format('Y-m-d') : '' }}" class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:bg-white focus:border-primary">
-                </div>
+                <x-form.input type="date" name="academic_appointment_date" label="تاريخ التعيين الأكاديمي" :value="$employee->academicStaff?->academic_appointment_date ? \Carbon\Carbon::parse($employee->academicStaff->academic_appointment_date)->format('Y-m-d') : ''" class="font-mono" />
 
                 <div class="flex items-end pb-1">
                     <label for="acad_is_dept_head" class="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
@@ -52,19 +34,11 @@
                 </div>
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-200">
-                @if($employee->isAcademic() && ($employee->isAdministrative() || $employee->isHourly()))
-                    <button type="submit" name="remove_subtype" value="1" onclick="return confirm('تأكيد إزالة التصنيف الأكاديمي من هذا الكادر؟')" class="text-rose-600 hover:underline font-bold text-[11px] cursor-pointer">
-                        إزالة التصنيف الأكاديمي
-                    </button>
-                @else
-                    <span></span>
-                @endif
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200">
                 <div class="flex gap-2">
-                    <button type="button" onclick="closeModal('modal-edit-academic')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-1.5 rounded text-xs font-medium cursor-pointer">إلغاء</button>
-                    <button type="submit" class="bg-primary hover:bg-primary-dark text-white font-bold px-5 py-1.5 rounded text-xs shadow-xs cursor-pointer">حفظ بيانات الأكاديمي</button>
+                    <x-button variant="subtle" size="sm" class="px-4 rounded" onclick="closeModal('modal-edit-academic')">إلغاء</x-button>
+                    <x-button type="submit" variant="primary" size="sm" class="px-5 rounded shadow-xs">حفظ بيانات الأكاديمي</x-button>
                 </div>
             </div>
         </form>
-    </div>
-</div>
+</x-modal>

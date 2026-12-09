@@ -18,12 +18,12 @@ class ValidFileSignature implements ValidationRule
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (!$value instanceof UploadedFile) {
+        if (! $value instanceof UploadedFile) {
             return;
         }
 
         $result = FileSignatureValidator::validate($value, null, $this->allowedExtensions);
-        if (!$result['valid']) {
+        if (! $result['valid']) {
             $fail($result['reason'] ?? 'محتوى الملف المرفوع لا يطابق بصمته الثنائية الرسمية.');
         }
     }

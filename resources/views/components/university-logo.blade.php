@@ -7,9 +7,10 @@
 ])
 
 @php
-    static $memoizedLogoUrl = false;
-    if ($memoizedLogoUrl === false) {
-        $cachedLogo = \Illuminate\Support\Facades\Cache::remember('uas_university_logo_url_v1', now()->addHour(), function (): string {
+    static $memoizedLogoPath = false;
+    if ($memoizedLogoPath === false) {
+        // نخزن المسار النسبي للملف فقط دون نطاق/منفذ حتى لا يتسمم الكاش بعنوان طلب سابق ويُحظر عبر CSP على أجهزة/منافذ أخرى
+        $cachedLogoPath = \Illuminate\Support\Facades\Cache::remember('uas_university_logo_path_v2', now()->addHour(), function (): string {
             $logoCandidates = [
                 'images/logo.png',
                 'images/logo.svg',
@@ -18,15 +19,17 @@
             ];
             foreach ($logoCandidates as $candidate) {
                 if (file_exists(public_path($candidate))) {
-                    return asset($candidate);
+                    return $candidate;
                 }
             }
 
             return '';
         });
-        $memoizedLogoUrl = $cachedLogo !== '' ? $cachedLogo : null;
+        $memoizedLogoPath = $cachedLogoPath !== '' ? $cachedLogoPath : null;
     }
-    $logoUrl = $memoizedLogoUrl;
+
+    $basePath = rtrim((string) request()->getBasePath(), '/');
+    $logoUrl = $memoizedLogoPath !== null ? ($basePath . '/' . ltrim($memoizedLogoPath, '/')) : null;
 @endphp
 
 <div {{ $attributes->merge(['class' => "flex items-center justify-center overflow-hidden shrink-0 " . ($class ?: 'w-10 h-10')]) }}>

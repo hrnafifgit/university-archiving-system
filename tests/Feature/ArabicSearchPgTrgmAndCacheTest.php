@@ -3,13 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\AcademicRank;
-use App\Models\ApiToken;
 use App\Models\EmployeeDecision;
 use App\Models\OrganizationalUnit;
 use App\Services\ArabicSearchService;
 use App\Services\DocumentStorageService;
 use App\Services\ReferenceCacheService;
 use App\Services\ReportMatrixService;
+use App\Services\StatisticsService;
 use App\Support\StaffConstants;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
@@ -107,7 +107,13 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         $this->get(route('employees.index', ['search' => 'ابراهيم الحداد']))
             ->assertStatus(200)
             ->assertSee($emp->full_name_ar)
-            ->assertDontSee($other->full_name_ar);
+            ->assertDontSee($other->full_name_ar)
+            ->assertSee('header-loaded-count', false)
+            ->assertSee('نتيجة', false);
+
+        $this->get(route('employees.index', ['search' => 'أ.د. إبراهيم علي الحداد']))
+            ->assertStatus(200)
+            ->assertSee($emp->full_name_ar);
 
         // 2. بحث بأرقام هندية/عربية (٩٨٤٥١٢ -> 984512)
         $this->get(route('employees.search', ['q' => '٩٨٤٥١٢']))
@@ -128,34 +134,6 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
             ->assertStatus(200)
             ->assertSee($emp->full_name_ar)
             ->assertDontSee($other->full_name_ar);
-
-        // 4. بحث عبر REST API v1 بنفس التطبيع العربي وحماية محارف LIKE الخاصة (%, _)
-        $rawToken = Str::random(64);
-        ApiToken::create([
-            'user_id' => $user->user_id,
-            'token_hash' => hash_hmac('sha256', $rawToken, (string) config('app.key')),
-            'token_name' => 'Search Test Token',
-            'abilities' => 'read,write',
-            'expires_at' => now()->addDay(),
-        ]);
-        $headers = ['Authorization' => 'Bearer '.$rawToken];
-
-        $this->withHeaders($headers)
-            ->getJson('/api/v1/employees/search?q='.urlencode("ابراهيم الحداد {$uniqueCode}"))
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.employee_id', $emp->employee_id);
-
-        $this->withHeaders($headers)
-            ->getJson('/api/v1/documents?search='.urlencode("ادارة فاطمه {$uniqueCode}"))
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'data');
-
-        // محارف % و _ المهربة يجب ألا تُطابق كل الصفوف!
-        $this->withHeaders($headers)
-            ->getJson('/api/v1/employees/search?q='.urlencode('%%__'))
-            ->assertStatus(200)
-            ->assertJsonCount(0, 'data');
     }
 
     public function test_reference_cache_and_matrix_cache_invalidate_automatically_on_changes(): void
@@ -201,7 +179,7 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         $matrixService = app(ReportMatrixService::class);
         $statsV1 = (int) Cache::get('uas_stats_version', 1);
         $matrixService->getMatrixEh5(null);
-        $key = 'uas_v'.$statsV1.'_matrix_eh5_'.md5(json_encode(null));
+        $key = 'uas_v'.$statsV1.'_population'.StatisticsService::EMPLOYEE_POPULATION_CACHE_VERSION.'_matrix_eh5_'.md5(json_encode(null));
         $this->assertTrue(Cache::has($key));
 
         StaffConstants::clearStatsCache();

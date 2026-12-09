@@ -27,15 +27,52 @@ class UnitType extends Model
         'type_name_ar',
         'type_name_en',
         'is_top_branch',
+        'is_scope_enabled',
+        'scope_level',
         'sort_order',
         'is_active',
     ];
 
     protected $casts = [
         'is_top_branch' => 'boolean',
+        'is_scope_enabled' => 'boolean',
         'sort_order' => 'integer',
         'is_active' => 'boolean',
     ];
+
+    /**
+     * رموز أنواع الوحدات المفعّل عليها تحديد النطاق المكاني حالياً (باستثناء الجذر الجامعي).
+     *
+     * @return list<string>
+     */
+    public static function scopeEnabledUnitCodes(bool $includeUniversity = true): array
+    {
+        return ReferenceCacheService::unitTypes()
+            ->filter(fn (self $ut) => (bool) ($ut->is_active ?? true)
+                && (bool) ($ut->is_scope_enabled ?? false)
+                && ($includeUniversity || strtolower((string) $ut->type_code) !== 'university'))
+            ->map(fn (self $ut) => strtolower((string) $ut->type_code))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * النطاق الهرمي الذي ينتمي إليه هذا النوع من قاعدة البيانات مباشرة.
+     */
+    public function effectiveScopeLevel(): string
+    {
+        $configured = strtolower(trim((string) ($this->scope_level ?? '')));
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        return match (strtolower((string) $this->type_code)) {
+            'university' => 'university',
+            'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
+            'department' => 'department',
+            default => 'unit',
+        };
+    }
 
     public function organizationalUnits(): HasMany
     {
@@ -88,6 +125,13 @@ class UnitType extends Model
             'type_name_ar' => $normalized,
             'type_name_en' => ucfirst($normalized),
             'is_top_branch' => in_array($normalized, ['faculty', 'college', 'center', 'institute', 'administration'], true),
+            'is_scope_enabled' => in_array($normalized, ['university', 'faculty', 'college', 'center', 'institute', 'administration'], true),
+            'scope_level' => match ($normalized) {
+                'university' => 'university',
+                'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
+                'department' => 'department',
+                default => 'unit',
+            },
             'sort_order' => ((int) static::max('sort_order')) + 1,
             'is_active' => true,
         ]);

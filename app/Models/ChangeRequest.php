@@ -214,7 +214,51 @@ class ChangeRequest extends Model
             case 'is_primary_unit':
             case 'is_current':
             case 'is_primary':
+            case 'is_highest_qualification':
+            case 'is_confidential':
                 return in_array($strVal, ['1', 'true', 'yes'], true) ? 'نعم' : 'لا';
+
+            case 'study_mode':
+                return match (strtolower($strVal)) {
+                    'internal' => 'دراسة / ابتعاث داخلي',
+                    'external' => 'ابتعاث خارجي',
+                    default => $strVal,
+                };
+
+            case 'wage_system':
+                return match (strtolower($strVal)) {
+                    'hourly' => 'بالساعة',
+                    'monthly' => 'شهري',
+                    default => $strVal,
+                };
+
+            case 'verification_status':
+                return match (strtolower($strVal)) {
+                    'verified' => 'مُصادق / معتمد',
+                    'pending' => 'قيد التحقق',
+                    'rejected' => 'مرفوض',
+                    'unknown' => 'غير محدد',
+                    default => $strVal,
+                };
+
+            case 'job_classification':
+                return StaffConstants::hourlyClassificationLabel($strVal);
+
+            case 'contract_id':
+                $cnt = ContractorContract::find($strVal);
+
+                return $cnt ? ($cnt->contract_number ?: ($cnt->contract_start_date?->format('Y-m-d') ?? $strVal)) : $strVal;
+
+            case 'qualification_id':
+                $qRow = EmployeeQualification::with('level')->find($strVal);
+
+                return $qRow ? trim(($qRow->level?->level_name_ar ? $qRow->level->level_name_ar.' — ' : '').($qRow->degree_title ?? '')) : $strVal;
+
+            case 'decision_id':
+            case 'dispatch_decision_id':
+                $decRow = EmployeeDecision::with('type')->find($strVal);
+
+                return $decRow ? trim($decRow->decision_number.($decRow->type?->type_name_ar ? ' — '.$decRow->type->type_name_ar : '')) : $strVal;
 
             case 'exact_specialization_id':
             case 'specialization_id':
@@ -335,6 +379,16 @@ class ChangeRequest extends Model
         }
 
         foreach ($requested as $key => $newVal) {
+            if ($key === '_staged_file' && is_array($newVal)) {
+                $rows[] = [
+                    'field' => 'document_file',
+                    'label' => 'الملف الرقمي المرفق',
+                    'old' => '—',
+                    'new' => (string) ($newVal['original_file_name'] ?? 'وثيقة مرفقة'),
+                ];
+
+                continue;
+            }
             $rows[] = [
                 'field' => (string) $key,
                 'label' => StaffConstants::fieldLabel((string) $key),
@@ -350,6 +404,13 @@ class ChangeRequest extends Model
     {
         if (! $user) {
             return $query->whereRaw('1 = 0');
+        }
+
+        if ($user->hasRole('LEGAL_AFFAIRS') && ! $user->isSuperAdmin()) {
+            return $query->where(function ($q) use ($user) {
+                $q->where('requested_by_user_id', $user->user_id)
+                    ->orWhere('competent_authority', 'legal_affairs');
+            });
         }
 
         if ($user->hasGlobalUnrestrictedAccess()) {
@@ -384,13 +445,6 @@ class ChangeRequest extends Model
                         $sub->whereNull('competent_authority')
                             ->whereHas('employee', fn ($eq) => $eq->visibleTo($user));
                     });
-            });
-        }
-
-        if ($user->hasRole('LEGAL_AFFAIRS')) {
-            return $query->where(function ($q) use ($user) {
-                $q->where('requested_by_user_id', $user->user_id)
-                    ->orWhere('competent_authority', 'legal_affairs');
             });
         }
 

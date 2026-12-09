@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * شاشة تشخيص صحة النظام، محرك البحث، الكاش، المهام المجدولة، والطوابير (Stage 9).
@@ -21,6 +22,7 @@ class SystemHealthController extends Controller
 {
     public function index(BackupIntegrityService $backupService)
     {
+        $this->authorizeSystemOwner();
         $dbHealth = [
             'driver' => DB::getDriverName(),
             'version' => '—',
@@ -62,7 +64,7 @@ class SystemHealthController extends Controller
         ];
 
         $storagePath = storage_path('app/private');
-        if (!is_dir($storagePath)) {
+        if (! is_dir($storagePath)) {
             $storagePath = base_path();
         }
         $freeBytes = @disk_free_space($storagePath) ?: 0;
@@ -104,6 +106,7 @@ class SystemHealthController extends Controller
 
     public function runTask(Request $request, OperationalAlertService $alertService, BackupIntegrityService $backupService)
     {
+        $this->authorizeSystemOwner();
         $validated = $request->validate([
             'task' => 'required|in:clear_cache,alerts_scan,verify_archive',
         ]);
@@ -120,7 +123,7 @@ class SystemHealthController extends Controller
 
             case 'alerts_scan':
                 $snapshot = $alertService->scanAndCache(true);
-                $message = 'تم مسح وتحديث التنبيهات التشغيلية (' . count($snapshot['items'] ?? []) . ' تنبيه).';
+                $message = 'تم مسح وتحديث التنبيهات التشغيلية ('.count($snapshot['items'] ?? []).' تنبيه).';
                 break;
 
             case 'verify_archive':
@@ -139,12 +142,19 @@ class SystemHealthController extends Controller
 
     public function retryFailed(string $id)
     {
-        if (!Schema::hasTable('failed_jobs')) {
+        $this->authorizeSystemOwner();
+        if (! Schema::hasTable('failed_jobs')) {
             return back()->with('error', 'جدول المهام الفاشلة غير متاح.');
         }
 
-        $job = DB::table('failed_jobs')->where('id', $id)->orWhere('uuid', $id)->first();
-        if (!$job) {
+        if (ctype_digit($id)) {
+            $job = DB::table('failed_jobs')->where('id', (int) $id)->first();
+        } elseif (Str::isUuid($id)) {
+            $job = DB::table('failed_jobs')->where('uuid', $id)->first();
+        } else {
+            return back()->with('error', 'معرف المهمة الفاشلة غير صالح.');
+        }
+        if (! $job) {
             return back()->with('error', 'المهمة الفاشلة غير موجودة.');
         }
 
@@ -156,6 +166,7 @@ class SystemHealthController extends Controller
 
     public function flushFailed()
     {
+        $this->authorizeSystemOwner();
         Artisan::call('queue:flush');
         AuditLogService::log('FAILED_JOBS_FLUSH', 'failed_jobs', null);
 

@@ -35,4 +35,16 @@ return [
         ],
     ],
 
+    'ai' => [
+        'url' => env('AI_SERVICE_URL', 'http://127.0.0.1:8100'),
+        'secret' => env('AI_INTERNAL_SECRET', ''),
+        'timeout' => (int) env('AI_SERVICE_TIMEOUT', 180),
+        'require_hmac' => filter_var(env('AI_REQUIRE_HMAC', false), FILTER_VALIDATE_BOOLEAN),
+        'hmac_ttl' => (int) env('AI_HMAC_TTL', 120),
+        'allowed_ips' => array_values(array_filter(array_map(
+            static fn (string $ip): string => trim($ip),
+            explode(',', (string) env('AI_INTERNAL_ALLOWED_IPS', ''))
+        ))),
+    ],
+
 ];

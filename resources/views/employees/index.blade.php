@@ -6,41 +6,89 @@
     $activeEmpFilterCount = collect(['staff_type', 'college_id', 'rank_id'])
         ->filter(fn ($k) => request()->filled($k))
         ->count();
-    $hasAnyEmpFilter = $activeEmpFilterCount > 0 || request()->filled('search');
 @endphp
 
 @section('subnav_actions')
-    <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
-        @if(in_array(session('logged_scope_level'), ['system', 'university']) || session('logged_role_code') === 'SUPER_ADMIN')
-        <div class="inline-flex rounded-md bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold shrink-0">
+    <div class="flex flex-wrap items-center justify-end gap-1.5 text-xs max-w-full min-w-0">
+        <form id="filter-form" method="GET" action="{{ route('employees.index') }}" class="contents">
+            @if(request()->has('archived'))
+                <input type="hidden" name="archived" value="{{ request('archived') }}">
+            @endif
+            <div class="relative min-w-[140px] flex-1 sm:flex-none sm:w-56">
+                <input type="text" name="search" id="filter_search" value="{{ request('search') }}" data-auto-filter
+                       placeholder="بحث بالاسم أو الرقم..."
+                       class="w-full h-[34px] bg-white border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary font-medium rounded-lg">
+                <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
+            </div>
+            <span id="header-loaded-count"
+                  class="h-[34px] min-w-[72px] px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600"
+                  aria-live="polite">
+                {{ number_format((int) $totalMatched) }} نتيجة
+            </span>
+            <x-button type="button"
+                    :variant="$activeEmpFilterCount > 0 ? 'primary-soft' : 'secondary'"
+                    size="xs"
+                    onclick="document.getElementById('employees-adv-filters').classList.toggle('hidden')"
+                    class="h-[34px] px-2.5 text-xs gap-1.5 rounded-lg {{ $activeEmpFilterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
+                <i class="fa-solid fa-sliders text-compact"></i>
+                <span>تصفية</span>
+                @if($activeEmpFilterCount > 0)
+                    <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeEmpFilterCount }}</span>
+                @endif
+            </x-button>
+        </form>
+
+        @php
+            $empIndexUser = \App\Models\AppUser::current();
+            $canSwitchArchivedView = $empIndexUser
+                ? ($empIndexUser->isUniversityScoped() || $empIndexUser->isSuperAdmin())
+                : (in_array(session('logged_scope_level'), ['system', 'university']) || session('logged_role_code') === 'SUPER_ADMIN');
+        @endphp
+        @if($canSwitchArchivedView)
             <a href="{{ route('employees.index', array_merge(request()->except('archived', 'status_filter', 'page'), ['archived' => 0])) }}"
-               class="px-2 py-0.5 rounded transition {{ empty($isArchivedView) ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900' }}">
-               النشط
+               class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] border {{ empty($isArchivedView) ? 'bg-primary text-white border-primary shadow-2xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-primary' }}">
+                <i class="fa-solid fa-user-check text-sm {{ empty($isArchivedView) ? 'text-white' : 'text-slate-500' }}"></i>
+                <span class="text-[11px] leading-tight">النشط</span>
             </a>
             <a href="{{ route('employees.index', array_merge(request()->except('archived', 'status_filter', 'page'), ['archived' => 1])) }}"
-               class="px-2 py-0.5 rounded transition {{ !empty($isArchivedView) ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900' }}">
-               الأرشيف
+               class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] border {{ !empty($isArchivedView) ? 'bg-primary text-white border-primary shadow-2xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-primary' }}"
+               title="عرض سجلات المتقاعدين">
+                <i class="fa-solid fa-box-archive text-sm {{ !empty($isArchivedView) ? 'text-white' : 'text-slate-500' }}"></i>
+                <span class="text-[11px] leading-tight">متقاعد</span>
             </a>
-        </div>
         @endif
 
-        <span class="text-xs bg-primary/5 text-slate-800 font-bold px-2 py-1 rounded-md border border-primary/20 font-mono shrink-0 flex items-center gap-1 select-none whitespace-nowrap" title="عدد الكوادر المطابقة">
-            <i class="fa-solid fa-users text-gold text-[11px]"></i>
-            <span id="header-loaded-count" class="font-bold text-primary">{{ min(15, $totalMatched) }}</span>/<span id="header-total-count" class="text-slate-600">{{ $totalMatched }}</span>
-        </span>
 
-        @if(in_array('employees.export', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
-        <div class="inline-flex items-center rounded-md overflow-hidden shrink-0 border border-emerald-800">
-            <a href="{{ route('employees.export', array_merge(request()->all(), ['format' => 'xlsx'])) }}" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2 py-1 text-xs transition flex items-center gap-1 cursor-pointer whitespace-nowrap" title="تصدير Excel (.xlsx)">
-                <i class="fa-solid fa-file-excel text-xs"></i> <span class="hidden sm:inline">Excel</span>
-            </a>
-            <a href="{{ route('employees.export', array_merge(request()->all(), ['format' => 'csv'])) }}" class="bg-emerald-800 hover:bg-emerald-900 text-emerald-100 font-bold px-1.5 py-1 text-[11px] border-r border-emerald-600 transition cursor-pointer" title="تنزيل CSV UTF-8">
-                CSV
-            </a>
-        </div>
-        <button type="button" onclick="window.print()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2 py-1 rounded-md text-xs transition border border-slate-300 flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap" title="طباعة القائمة A4">
-            <i class="fa-solid fa-print text-xs"></i>
-        </button>
+        @perm('employees.export')
+            <button type="button" id="top-emp-print-btn" onclick="window.print()"
+                    class="px-2.5 py-1.5 rounded-lg bg-white text-slate-400 border-slate-200 opacity-50 font-bold transition border inline-flex flex-col items-center justify-center gap-0.5 shrink-0 min-w-[50px] cursor-pointer whitespace-nowrap"
+                    title="طباعة القائمة A4">
+                <i class="fa-solid fa-print text-sm"></i>
+                <span class="text-[11px] leading-tight">طباعة</span>
+            </button>
+        @endperm
+
+        @if(\App\Models\AppUser::current()?->isSystemOwner())
+            <div class="h-8 w-px bg-slate-200 shrink-0 hidden sm:block mx-0.5"></div>
+            <div class="inline-flex items-center gap-1.5 shrink-0">
+                @perm('employees.delete')
+                    @if(empty($isArchivedView))
+                        <button type="button" id="top-bulk-status-btn" disabled onclick="submitBulkStatus('archive')"
+                                class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[46px] bg-white text-slate-400 border border-slate-200 opacity-40 cursor-not-allowed"
+                                title="تقاعد المحددين">
+                            <i class="fa-solid fa-box-archive text-sm"></i>
+                            <span class="text-[11px] leading-tight">متقاعد</span>
+                        </button>
+                    @else
+                        <button type="button" id="top-bulk-status-btn" disabled onclick="submitBulkStatus('restore')"
+                                class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[46px] bg-white text-slate-400 border border-slate-200 opacity-40 cursor-not-allowed"
+                                title="تنشيط المحددين">
+                            <i class="fa-solid fa-rotate-left text-sm"></i>
+                            <span class="text-[11px] leading-tight">تنشيط</span>
+                        </button>
+                    @endif
+                @endperm
+            </div>
         @endif
     </div>
 @endsection
@@ -48,174 +96,97 @@
 @section('content')
 <div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-2 lg:pb-0">
 
-    <!-- جدول السجلات المكتبي وبطاقات الهاتف المتكاملة -->
-    <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
-
-        <!-- شريط التصفية المدمج (سطر واحد + لوحة فلاتر متقدمة قابلة للطي) -->
-        <form id="filter-form" method="GET" action="{{ route('employees.index') }}" class="m-0 px-2.5 py-1.5 border-b border-slate-200 bg-slate-50/60 text-xs shrink-0 print:hidden w-full max-w-full">
-            @if(request()->has('archived'))
-                <input type="hidden" name="archived" value="{{ request('archived') }}">
-            @endif
-
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <div class="relative w-48 sm:w-60">
-                        <input type="text" name="search" id="filter_search" value="{{ request('search') }}" data-auto-filter
-                               placeholder="بحث بالاسم أو الرقم..."
-                               class="w-full bg-white border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary font-medium rounded-md">
-                        <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] pointer-events-none"></i>
+    <x-data-table
+        :url="route('employees.index')"
+        :hasMore="$employeesHasMore ?? $employees->hasMorePages()"
+        :capReached="$employeesCapReached ?? false"
+        :actualTotal="$totalMatched ?? $employees->total()"
+        searchInputSelector="#filter-form input[name='search']"
+        formId="filter-form"
+        scrollId="table-scroll-container"
+        tbodyId="employees-tbody"
+        mobileListId="employees-mobile-list"
+        spinnerId="scroll-spinner-container"
+        countId="header-loaded-count"
+        indicatorId="scroll-down-indicator"
+        scrollClass="hidden md:block print:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative"
+        tableClass="w-full min-w-[920px] text-right text-xs border-collapse">
+        <x-slot:filters>
+            <!-- لوحة التصفية المتقدمة القابلة للطي -->
+            <div id="employees-adv-filters" class="{{ $activeEmpFilterCount > 0 ? '' : 'hidden ' }}px-2.5 py-2 border-b border-slate-200 bg-slate-50/80 grid grid-cols-1 sm:grid-cols-3 gap-2 print:hidden">
+                    <div class="min-w-0">
+                        @php
+                            $empFilterUser = \App\Models\AppUser::current();
+                            $canFilterAcad = $empFilterUser?->canAccessStaffType('academic') ?? true;
+                            $canFilterAdmin = $empFilterUser?->canAccessStaffType('administrative') ?? true;
+                        @endphp
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">التصنيف الوظيفي</label>
+                        <select name="staff_type" id="filter_staff_type" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
+                            <option value="">كل الأصناف</option>
+                            @if($canFilterAcad)
+                                <option value="academic" {{ request('staff_type') == 'academic' ? 'selected' : '' }}>أكاديمي (شامل المتعاقدين)</option>
+                            @endif
+                            @if($canFilterAdmin)
+                                <option value="administrative" {{ request('staff_type') == 'administrative' ? 'selected' : '' }}>إداري (شامل المتعاقدين)</option>
+                            @endif
+                            @if($canFilterAcad || $canFilterAdmin)
+                                <option value="hourly" {{ request('staff_type') == 'hourly' ? 'selected' : '' }}>متعاقد (أكاديمي / إداري)</option>
+                            @endif
+                            @if($canFilterAcad && $canFilterAdmin)
+                                <option value="dual" {{ request('staff_type') == 'dual' ? 'selected' : '' }}>مزدوج المهام (ملاحظة)</option>
+                            @endif
+                        </select>
                     </div>
 
-                    <button type="button"
-                            onclick="document.getElementById('employees-adv-filters').classList.toggle('hidden')"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-bold cursor-pointer transition {{ $activeEmpFilterCount > 0 ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' }}">
-                        <i class="fa-solid fa-sliders text-[11px]"></i>
-                        <span>تصفية</span>
-                        @if($activeEmpFilterCount > 0)
-                            <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-[10px]">{{ $activeEmpFilterCount }}</span>
-                        @endif
-                    </button>
+                    <div class="min-w-0">
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الكلية / الجهة</label>
+                        <select name="college_id" id="filter_college" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md truncate">
+                            <option value="">كل الكليات والجهات</option>
+                            @foreach($colleges as $col)
+                                <option value="{{ $col->organizational_unit_id }}" {{ request('college_id') == $col->organizational_unit_id ? 'selected' : '' }}>
+                                    {{ $col->unit_name_ar }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                    @if($hasAnyEmpFilter)
-                        <a href="{{ route('employees.index', request()->has('archived') ? ['archived' => request('archived')] : []) }}"
-                           class="bg-white hover:bg-slate-100 text-slate-600 font-bold py-1 px-2 rounded-md text-xs transition border border-slate-300 shrink-0" title="إلغاء التصفية">
-                            <i class="fa-solid fa-rotate-left text-[11px]"></i>
-                        </a>
-                    @endif
-                </div>
+                    <div class="min-w-0">
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الرتبة العلمية</label>
+                        <select name="rank_id" id="filter_rank" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
+                            <option value="">كل الرتب</option>
+                            @foreach($ranks as $rnk)
+                                <option value="{{ $rnk->academic_rank_id }}" {{ request('rank_id') == $rnk->academic_rank_id ? 'selected' : '' }}>
+                                    {{ $rnk->rank_name_ar }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
             </div>
+        </x-slot:filters>
 
-            <!-- لوحة التصفية المتقدمة القابلة للطي -->
-            <div id="employees-adv-filters" class="{{ $activeEmpFilterCount > 0 ? '' : 'hidden ' }}pt-2 mt-1.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div class="min-w-0">
-                    <label class="block text-[10.5px] font-bold text-slate-500 mb-1">التصنيف الوظيفي</label>
-                    <select name="staff_type" id="filter_staff_type" onchange="this.form.submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                        <option value="">كل الأصناف</option>
-                        <option value="academic" {{ request('staff_type') == 'academic' ? 'selected' : '' }}>أكاديمي</option>
-                        <option value="administrative" {{ request('staff_type') == 'administrative' ? 'selected' : '' }}>إداري</option>
-                        <option value="dual" {{ request('staff_type') == 'dual' ? 'selected' : '' }}>مزدوج</option>
-                        <option value="hourly" {{ request('staff_type') == 'hourly' ? 'selected' : '' }}>متعاقد بالساعة</option>
-                    </select>
-                </div>
-
-                <div class="min-w-0">
-                    <label class="block text-[10.5px] font-bold text-slate-500 mb-1">الكلية / الجهة</label>
-                    <select name="college_id" id="filter_college" onchange="this.form.submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md truncate">
-                        <option value="">كل الكليات والجهات</option>
-                        @foreach($colleges as $col)
-                            <option value="{{ $col->organizational_unit_id }}" {{ request('college_id') == $col->organizational_unit_id ? 'selected' : '' }}>
-                                {{ $col->unit_name_ar }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="min-w-0">
-                    <label class="block text-[10.5px] font-bold text-slate-500 mb-1">الرتبة العلمية</label>
-                    <select name="rank_id" id="filter_rank" onchange="this.form.submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                        <option value="">كل الرتب</option>
-                        @foreach($ranks as $rnk)
-                            <option value="{{ $rnk->academic_rank_id }}" {{ request('rank_id') == $rnk->academic_rank_id ? 'selected' : '' }}>
-                                {{ $rnk->rank_name_ar }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-        </form>
-        
-        <!-- 1) هيكلية الهاتف: بطاقات كادر مرتبة بدون تمرير أفقي أو تكدس -->
-        <div id="employees-mobile-list" class="md:hidden divide-y divide-slate-200">
+        <x-slot:mobile>
             @include('employees._mobile_cards', ['employees' => $employees])
-        </div>
+        </x-slot:mobile>
 
-        <!-- 2) جدول السجلات المكتبي للديسكتوب والطباعة -->
-        <div id="table-scroll-container" class="hidden md:block print:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative">
-            <table class="w-full min-w-[920px] text-right text-xs border-collapse">
-                <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
-                    <tr>
-                        <th class="py-2.5 px-2 w-8 text-center print:hidden">
-                            <input type="checkbox" id="bulk-select-all" class="rounded border-slate-300 text-primary focus:ring-primary cursor-pointer" title="تحديد / إلغاء تحديد الكل">
-                        </th>
-                        <th class="py-2.5 px-2.5 w-10 text-center text-slate-500 font-mono">#</th>
-                        <th class="py-2.5 px-3 w-28 text-center font-mono text-slate-700 whitespace-nowrap">الرقم الوظيفي</th>
-                        <th class="py-2.5 px-3 text-slate-900">الاسم الرباعي</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">التصنيف</th>
-                        <th class="py-2.5 px-3 w-48 text-slate-700">الجهة / القسم</th>
-                        <th class="py-2.5 px-3 w-36 text-slate-700">الرتبة / المسمى</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
-                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">إجراءات</th>
-                    </tr>
-                </thead>
-                <tbody id="employees-tbody" class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
-                    @include('employees._rows', ['employees' => $employees, 'startIndex' => 0])
-                </tbody>
-            </table>
-        </div>
+        <x-slot:head>
+            <tr>
+                <th class="py-2.5 px-2 w-8 text-center print:hidden">
+                    <input type="checkbox" id="bulk-select-all" class="rounded border-slate-300 text-primary focus:ring-primary cursor-pointer" title="تحديد / إلغاء تحديد الكل">
+                </th>
+                <th class="py-2.5 px-2.5 w-10 text-center text-slate-500 font-mono">#</th>
+                <th class="py-2.5 px-3 w-28 text-center font-mono text-slate-700 whitespace-nowrap">الرقم الوظيفي</th>
+                <th class="py-2.5 px-3 text-slate-900">الاسم الرباعي</th>
+                <th class="py-2.5 px-3 w-24 text-center text-slate-700">التصنيف</th>
+                <th class="py-2.5 px-3 w-48 text-slate-700">الجهة / القسم</th>
+                <th class="py-2.5 px-3 w-36 text-slate-700">الرتبة / المسمى</th>
+                <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
+                <th class="py-2.5 px-3 w-24 text-center text-slate-700">إجراءات</th>
+            </tr>
+        </x-slot:head>
 
-        <!-- مؤشر التحميل المشترك للديسكتوب والهاتف -->
-        <div id="scroll-spinner-container" class="hidden py-2.5 bg-slate-50 border-t border-slate-200 text-center text-xs font-bold text-slate-600 flex items-center justify-center gap-2 shrink-0">
-            <i class="fa-solid fa-circle-notch fa-spin text-primary text-sm"></i>
-            <span>جاري التحميل...</span>
-        </div>
+        @include('employees._rows', ['employees' => $employees, 'startIndex' => 0])
+    </x-data-table>
 
-        <!-- مؤشر التمرير الهادئ (رمز ^ معكوس / v) للدلالة على توفر بيانات إضافية للتمرير -->
-        <button type="button" id="scroll-down-indicator" onclick="scrollTableDown()" 
-                class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 transition-opacity duration-200 bg-white/95 hover:bg-white text-slate-600 hover:text-primary border border-slate-200/90 rounded-full w-8 h-8 shadow-sm flex items-center justify-center cursor-pointer select-none"
-                title="توجد بيانات إضافية (انقر أو مرر للتمرير لأسفل)">
-            <i class="fa-solid fa-chevron-down text-primary text-[11px] animate-subtle-bounce"></i>
-        </button>
-
-    </div>
-
-</div>
-
-{{-- شريط العمليات الجماعية العائم (Stage 6) --}}
-<div id="employees-bulk-bar"
-     class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl bg-slate-900 text-white border border-slate-700 rounded-xl shadow-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
-    <div class="flex items-center gap-2 font-bold">
-        <span class="w-6 h-6 rounded-full bg-gold text-slate-900 font-mono font-black flex items-center justify-center text-[11px]" id="bulk-selected-count">0</span>
-        <span>كادر محدد للعمليات الجماعية</span>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-1.5">
-        @if(in_array('employees.update', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
-            <button type="button" onclick="openBulkTransferModal()"
-                    class="px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-dark text-white font-bold flex items-center gap-1 cursor-pointer transition">
-                <i class="fa-solid fa-people-arrows text-[11px]"></i>
-                <span>نقل لوحدة</span>
-            </button>
-        @endif
-
-        @if(in_array('employees.export', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
-            <button type="button" onclick="submitBulkExport('xlsx')"
-                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1 cursor-pointer transition">
-                <i class="fa-solid fa-file-excel text-[11px]"></i>
-                <span>تصدير المحددين</span>
-            </button>
-        @endif
-
-        @if(in_array('employees.delete', session('logged_permissions', [])) || session('logged_role_code') === 'SUPER_ADMIN')
-            @if(empty($isArchivedView))
-                <button type="button" onclick="submitBulkStatus('archive')"
-                        class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center gap-1 cursor-pointer transition">
-                    <i class="fa-solid fa-box-archive text-[11px]"></i>
-                    <span>أرشفة</span>
-                </button>
-            @else
-                <button type="button" onclick="submitBulkStatus('restore')"
-                        class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1 cursor-pointer transition">
-                    <i class="fa-solid fa-rotate-left text-[11px]"></i>
-                    <span>تنشيط</span>
-                </button>
-            @endif
-        @endif
-
-        <button type="button" onclick="clearBulkSelection()"
-                class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer">
-            إلغاء
-        </button>
-    </div>
 </div>
 
 {{-- نماذج الإرسال المخفية للعمليات الجماعية --}}
@@ -224,275 +195,4 @@
     <input type="hidden" name="action" id="bulk-status-action" value="archive">
     <div id="bulk-status-inputs"></div>
 </form>
-<form id="bulk-export-form" method="POST" action="{{ route('employees.bulk_export') }}" class="hidden">
-    @csrf
-    <input type="hidden" name="format" id="bulk-export-format" value="xlsx">
-    <div id="bulk-export-inputs"></div>
-</form>
-
-{{-- نافذة النقل الجماعي إلى وحدة تنظيمية --}}
-<div id="bulkTransferModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 select-none">
-    <div class="bg-white border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col rounded-xl shadow-2xl overflow-hidden">
-        <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
-            <span class="font-bold text-xs text-slate-800 flex items-center gap-2">
-                <i class="fa-solid fa-people-arrows text-primary"></i>
-                نقل وتكليف الكوادر المحددين (<span id="bulk-transfer-count" class="font-mono text-primary">0</span>)
-            </span>
-            <button type="button" onclick="document.getElementById('bulkTransferModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer">&times;</button>
-        </div>
-        <form id="bulk-transfer-form" method="POST" action="{{ route('employees.bulk_transfer') }}" class="p-4 text-xs space-y-3 overflow-y-auto flex-1">
-            @csrf
-            <div id="bulk-transfer-inputs"></div>
-
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">الوحدة التنظيمية المستهدفة: <span class="text-rose-600">*</span></label>
-                <select name="organizational_unit_id" required class="w-full bg-slate-50 border border-slate-300 p-2 rounded-md text-xs font-medium focus:outline-none focus:border-primary">
-                    <option value="">-- اختر الكلية أو القسم --</option>
-                    @foreach($unitHierarchyOptions ?? [] as $opt)
-                        <option value="{{ $opt['id'] }}" title="{{ $opt['full_path'] }}">{{ $opt['indented_label'] }}</option>
-                    @endforeach
-                </select>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">تاريخ مباشرة النقل: <span class="text-rose-600">*</span></label>
-                    <input type="date" name="start_date" required value="{{ date('Y-m-d') }}" class="w-full bg-slate-50 border border-slate-300 p-2 rounded-md text-xs font-mono focus:outline-none focus:border-primary">
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">رقم القرار الإداري (اختياري):</label>
-                    <input type="text" name="decision_number" placeholder="يُنشأ قرار مرتبط تلقائياً..." class="w-full bg-slate-50 border border-slate-300 p-2 rounded-md text-xs font-mono focus:outline-none focus:border-primary">
-                </div>
-            </div>
-
-            <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onclick="document.getElementById('bulkTransferModal').classList.add('hidden')" class="px-3 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">إلغاء</button>
-                <button type="submit" class="px-4 py-1.5 rounded-md bg-primary hover:bg-primary-dark text-white font-bold cursor-pointer">
-                    تأكيد النقل الجماعي
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- نظام التمرير اللانهائي الذكي ومؤشر التمرير الهادئ -->
-<script nonce="{{ $cspNonce ?? '' }}">
-(function () {
-    const selectedEmpIds = new Set();
-
-    function initEmployeesPage() {
-        const scrollContainer = document.getElementById('table-scroll-container');
-        if (!scrollContainer || scrollContainer.dataset.uasInit === '1') return;
-        scrollContainer.dataset.uasInit = '1';
-
-        let nextPage = 2;
-        let hasMorePages = {{ $employees->hasMorePages() ? 'true' : 'false' }};
-        let isLoading = false;
-        const mobileList = document.getElementById('employees-mobile-list');
-        const tbody = document.getElementById('employees-tbody');
-        const spinner = document.getElementById('scroll-spinner-container');
-        const headerLoadedCount = document.getElementById('header-loaded-count');
-        const scrollIndicator = document.getElementById('scroll-down-indicator');
-
-        selectedEmpIds.clear();
-
-        function updateScrollIndicator() {
-            if (!scrollIndicator || !scrollContainer) return;
-            const canScroll = scrollContainer.scrollHeight > scrollContainer.clientHeight + 10;
-            const isNearBottom = (scrollContainer.scrollTop + scrollContainer.clientHeight) >= (scrollContainer.scrollHeight - 25);
-            if (canScroll && (!isNearBottom || hasMorePages)) {
-                scrollIndicator.classList.remove('hidden');
-            } else {
-                scrollIndicator.classList.add('hidden');
-            }
-        }
-
-        window.scrollTableDown = function () {
-            if (!scrollContainer) return;
-            scrollContainer.scrollBy({ top: 220, behavior: 'smooth' });
-        };
-
-        function getFilterParams() {
-            const form = document.getElementById('filter-form') || document.querySelector('form');
-            const urlParams = form ? new URLSearchParams(new FormData(form)) : new URLSearchParams(window.location.search);
-            urlParams.set('page', nextPage);
-            urlParams.set('ajax', '1');
-            return urlParams.toString();
-        }
-
-        function checkAndFillViewport() {
-            if (!scrollContainer || !hasMorePages || isLoading) return;
-            if (scrollContainer.scrollHeight <= scrollContainer.clientHeight + 30) {
-                loadMoreEmployees();
-            }
-        }
-
-        async function loadMoreEmployees() {
-            if (!hasMorePages || isLoading) return;
-
-            isLoading = true;
-            if (spinner) spinner.classList.remove('hidden');
-
-            try {
-                const queryUrl = `{{ route('employees.index') }}?${getFilterParams()}`;
-                const response = await fetch(queryUrl, {
-                    headers: {
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'Accept': 'application/json'
-                    }
-                });
-
-                if (!response.ok) throw new Error('فشل جلب البيانات');
-
-                const data = await response.json();
-
-                if (data.html && data.html.trim().length > 0) {
-                    if (tbody) tbody.insertAdjacentHTML('beforeend', data.html);
-                    if (mobileList && data.mobile_html) mobileList.insertAdjacentHTML('beforeend', data.mobile_html);
-                    nextPage = data.nextPage;
-                    hasMorePages = data.hasMore;
-
-                    if (headerLoadedCount) headerLoadedCount.textContent = data.loadedCount;
-
-                    setTimeout(() => {
-                        checkAndFillViewport();
-                        updateScrollIndicator();
-                    }, 150);
-                } else {
-                    hasMorePages = false;
-                    updateScrollIndicator();
-                }
-            } catch (error) {
-                console.error('Error loading employees:', error);
-            } finally {
-                isLoading = false;
-                if (spinner) spinner.classList.add('hidden');
-            }
-        }
-
-        scrollContainer.addEventListener('scroll', function () {
-            const nearBottom = scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 80;
-            if (nearBottom && hasMorePages && !isLoading) {
-                loadMoreEmployees();
-            }
-            updateScrollIndicator();
-        });
-
-        window.__uasEmployeesPage = {
-            onWindowScroll: function () {
-                if (!document.getElementById('table-scroll-container')) return;
-                if (window.innerWidth >= 768) return;
-                const nearPageBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 160;
-                if (nearPageBottom && hasMorePages && !isLoading) {
-                    loadMoreEmployees();
-                }
-            },
-            onResize: updateScrollIndicator
-        };
-
-        setTimeout(() => {
-            checkAndFillViewport();
-            updateScrollIndicator();
-        }, 200);
-    }
-
-    function syncBulkUi() {
-        const bar = document.getElementById('employees-bulk-bar');
-        const countEl = document.getElementById('bulk-selected-count');
-        const selectAll = document.getElementById('bulk-select-all');
-        const checkboxes = Array.from(document.querySelectorAll('.emp-bulk-checkbox'));
-
-        checkboxes.forEach(cb => {
-            cb.checked = selectedEmpIds.has(cb.value);
-        });
-
-        if (countEl) countEl.textContent = selectedEmpIds.size;
-        if (bar) bar.classList.toggle('hidden', selectedEmpIds.size === 0);
-
-        if (selectAll && checkboxes.length > 0) {
-            const visibleIds = Array.from(new Set(checkboxes.map(cb => cb.value)));
-            selectAll.checked = visibleIds.length > 0 && visibleIds.every(id => selectedEmpIds.has(id));
-        }
-    }
-
-    function appendBulkInputs(containerId) {
-        const container = document.getElementById(containerId);
-        if (!container) return;
-        container.innerHTML = '';
-        selectedEmpIds.forEach(id => {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = 'employee_ids[]';
-            input.value = id;
-            container.appendChild(input);
-        });
-    }
-
-    window.clearBulkSelection = function () {
-        selectedEmpIds.clear();
-        syncBulkUi();
-    };
-
-    window.openBulkTransferModal = function () {
-        if (selectedEmpIds.size === 0) return;
-        appendBulkInputs('bulk-transfer-inputs');
-        const cnt = document.getElementById('bulk-transfer-count');
-        if (cnt) cnt.textContent = selectedEmpIds.size;
-        const modal = document.getElementById('bulkTransferModal');
-        if (modal) modal.classList.remove('hidden');
-    };
-
-    window.submitBulkStatus = function (action) {
-        if (selectedEmpIds.size === 0) return;
-        const msg = action === 'restore'
-            ? `تأكيد إعادة تنشيط (${selectedEmpIds.size}) ملف كادر؟`
-            : `تأكيد أرشفة وتعطيل (${selectedEmpIds.size}) ملف كادر؟`;
-        if (!confirm(msg)) return;
-        document.getElementById('bulk-status-action').value = action;
-        appendBulkInputs('bulk-status-inputs');
-        document.getElementById('bulk-status-form').submit();
-    };
-
-    window.submitBulkExport = function (fmt) {
-        if (selectedEmpIds.size === 0) return;
-        document.getElementById('bulk-export-format').value = fmt || 'xlsx';
-        appendBulkInputs('bulk-export-inputs');
-        document.getElementById('bulk-export-form').submit();
-    };
-
-    if (!window.__uasEmployeesBound) {
-        window.__uasEmployeesBound = true;
-        window.addEventListener('scroll', function () {
-            window.__uasEmployeesPage?.onWindowScroll();
-        }, { passive: true });
-        window.addEventListener('resize', function () {
-            window.__uasEmployeesPage?.onResize();
-        });
-        document.addEventListener('change', function (e) {
-            if (!document.getElementById('table-scroll-container')) return;
-            if (e.target && e.target.id === 'bulk-select-all') {
-                const checked = e.target.checked;
-                document.querySelectorAll('.emp-bulk-checkbox').forEach(cb => {
-                    if (checked) selectedEmpIds.add(cb.value);
-                    else selectedEmpIds.delete(cb.value);
-                });
-                syncBulkUi();
-                return;
-            }
-            if (e.target && e.target.classList && e.target.classList.contains('emp-bulk-checkbox')) {
-                if (e.target.checked) selectedEmpIds.add(e.target.value);
-                else selectedEmpIds.delete(e.target.value);
-                syncBulkUi();
-            }
-        });
-        document.addEventListener('uas:page-load', initEmployeesPage);
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initEmployeesPage, { once: true });
-    } else {
-        initEmployeesPage();
-    }
-})();
-</script>
 @endsection
