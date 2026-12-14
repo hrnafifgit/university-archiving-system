@@ -85,12 +85,6 @@
     } elseif ($isArchiveNavActive && $canArchive) {
         $subnavTitle = 'الأرشيف';
         $subnavIcon = 'fa-box-archive';
-        $subnavItems[] = [
-            'label' => 'المستودع',
-            'icon' => 'fa-folder-open',
-            'url' => route('archive.index'),
-            'active' => request()->routeIs('archive.index'),
-        ];
     } elseif ($isToolsNavActive) {
         $subnavTitle = 'أدوات النظام';
         $subnavIcon = 'fa-sliders';
@@ -196,29 +190,31 @@
     ];
 @endphp
 
-@if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || request()->routeIs('alerts.*'))
+@if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || request()->routeIs('alerts.*'))
 <div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 py-1.5 md:px-4 shrink-0 select-none print:hidden">
     <div id="system-subnav-content">
         <div class="flex flex-wrap items-center justify-between gap-1.5 md:gap-2">
-            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0 max-w-full">
-                @if(!empty($subnavItems))
-                    <nav class="flex items-center gap-1 sm:gap-1.5" aria-label="التنقل الفرعي">
-                        @foreach($subnavItems as $item)
-                            <a @if(!empty($item['id'])) id="{{ $item['id'] }}" @endif
-                               href="{{ $item['url'] }}"
-                               class="h-7 md:h-8 px-2.5 rounded-md font-bold transition inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap shrink-0 {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'bg-slate-100/70 md:bg-transparent text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
-                                <i class="fa-solid {{ $item['icon'] }} text-[11px] md:text-xs {{ $item['active'] ? 'text-white' : 'text-slate-500' }}"></i>
-                                <span class="text-[11px] md:text-xs leading-none">{{ $item['label'] }}</span>
-                            </a>
-                        @endforeach
-                    </nav>
-                @elseif($isMasterNavActive || $isChangesNavActive)
-                    <div class="inline-flex items-center gap-2 px-1 md:px-2.5 py-1 text-primary font-extrabold text-xs md:text-sm whitespace-nowrap">
-                        <i class="fa-solid {{ $subnavIcon }} text-slate-500"></i>
-                        <span>{{ $subnavTitle }}</span>
-                    </div>
-                @endif
-            </div>
+            @if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive)
+                <div class="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0 max-w-full">
+                    @if(!empty($subnavItems))
+                        <nav class="flex items-center gap-1 sm:gap-1.5" aria-label="التنقل الفرعي">
+                            @foreach($subnavItems as $item)
+                                <a @if(!empty($item['id'])) id="{{ $item['id'] }}" @endif
+                                   href="{{ $item['url'] }}"
+                                   class="h-7 md:h-8 px-2.5 rounded-md font-bold transition inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap shrink-0 {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'bg-slate-100/70 md:bg-transparent text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
+                                    <i class="fa-solid {{ $item['icon'] }} text-[11px] md:text-xs {{ $item['active'] ? 'text-white' : 'text-slate-500' }}"></i>
+                                    <span class="text-[11px] md:text-xs leading-none">{{ $item['label'] }}</span>
+                                </a>
+                            @endforeach
+                        </nav>
+                    @elseif($isMasterNavActive || $isChangesNavActive)
+                        <div class="inline-flex items-center gap-2 px-1 md:px-2.5 py-1 text-primary font-extrabold text-xs md:text-sm whitespace-nowrap">
+                            <i class="fa-solid {{ $subnavIcon }} text-slate-500"></i>
+                            <span>{{ $subnavTitle }}</span>
+                        </div>
+                    @endif
+                </div>
+            @endif
 
             @hasSection('subnav_actions')
                 <div @if($isMasterNavActive) id="master-data-structure-actions" @endif

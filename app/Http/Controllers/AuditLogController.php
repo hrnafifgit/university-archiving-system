@@ -138,11 +138,15 @@ class AuditLogController extends Controller
             ];
         });
 
-        $mostActiveEmployees = Cache::remember('audit_logs_most_active_employees', 60, static function () {
+        $mostActiveEmployeesData = Cache::remember('audit_logs_most_active_employees_v2', 60, static function (): array {
             return DB::table('v_most_active_employees')
                 ->limit(10)
-                ->get();
+                ->get()
+                ->map(static fn (object $row): array => (array) $row)
+                ->all();
         });
+
+        $mostActiveEmployees = collect($mostActiveEmployeesData)->map(static fn (array $row): object => (object) $row);
 
         return view('audit_logs.index', compact(
             'logs',

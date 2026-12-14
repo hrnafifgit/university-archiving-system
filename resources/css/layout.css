@@ -290,7 +290,7 @@ body.uas-app-shell .text-xs {
     }
     #system-sidebar .sidebar-icon {
         margin: 0 !important;
-        font-size: 0.95rem !important;
+        font-size: 1.425rem !important;
         width: auto !important;
         line-height: 1 !important;
     }
@@ -493,7 +493,7 @@ body.uas-app-shell .text-xs {
     }
     #system-sidebar-slot.sidebar-is-collapsed #system-sidebar .sidebar-icon {
         margin: 0 !important;
-        font-size: 0.95rem !important;
+        font-size: 1.425rem !important;
         width: auto !important;
     }
     #system-sidebar-slot.sidebar-is-collapsed #sidebar-toggle-icon {

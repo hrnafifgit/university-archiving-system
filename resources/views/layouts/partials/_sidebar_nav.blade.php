@@ -8,7 +8,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ request()->routeIs('dashboard') ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="الرئيسية">
-                <i class="sidebar-icon fa-solid fa-chart-pie text-sm {{ request()->routeIs('dashboard') ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-chart-pie text-[21px] {{ request()->routeIs('dashboard') ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate">الرئيسية</span>
             </a>
             @endif
@@ -19,7 +19,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isEmployeesNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="الكادر">
-                <i class="sidebar-icon fa-solid fa-people-group text-sm {{ $isEmployeesNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-people-group text-[21px] {{ $isEmployeesNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate">الكادر</span>
             </a>
             @endif
@@ -30,7 +30,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isDecisionsNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="الشؤون القانونية">
-                <i class="sidebar-icon fa-solid fa-scale-balanced text-sm {{ $isDecisionsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-scale-balanced text-[21px] {{ $isDecisionsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate sidebar-full-label">الشؤون القانونية</span>
                 <span class="sidebar-text truncate sidebar-short-label">القانونية</span>
             </a>
@@ -42,7 +42,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isArchiveNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="الأرشيف">
-                <i class="sidebar-icon fa-solid fa-box-archive text-sm {{ $isArchiveNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-box-archive text-[21px] {{ $isArchiveNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate">الأرشيف</span>
             </a>
             @endif
@@ -53,7 +53,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isMasterNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="الهيكل التنظيمي">
-                <i class="sidebar-icon fa-solid fa-sitemap text-sm {{ $isMasterNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-sitemap text-[21px] {{ $isMasterNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate sidebar-full-label">الهيكل التنظيمي</span>
                 <span class="sidebar-text truncate sidebar-short-label">الهيكل</span>
             </a>
@@ -65,7 +65,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isChangesNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="الاعتمادات">
-                <i class="sidebar-icon fa-solid fa-file-circle-check text-sm {{ $isChangesNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-file-circle-check text-[21px] {{ $isChangesNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate">الاعتمادات</span>
             </a>
             @endif
@@ -76,7 +76,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isReportsNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="التقارير">
-                <i class="sidebar-icon fa-solid fa-chart-column text-sm {{ $isReportsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-chart-column text-[21px] {{ $isReportsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate">التقارير</span>
             </a>
             @endif
@@ -90,7 +90,7 @@
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isToolsNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
                title="أدوات النظام">
-                <i class="sidebar-icon fa-solid fa-gears text-sm {{ $isToolsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <i class="sidebar-icon fa-solid fa-gears text-[21px] {{ $isToolsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-7 text-center shrink-0"></i>
                 <span class="sidebar-text truncate sidebar-full-label">أدوات النظام</span>
                 <span class="sidebar-text truncate sidebar-short-label">الأدوات</span>
             </a>

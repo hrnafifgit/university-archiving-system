@@ -7,7 +7,7 @@
        data-index-url="{{ route('archive.index') }}"
        class="w-full lg:w-60 xl:w-64 shrink-0 bg-white rounded-lg border border-slate-200 shadow-xs p-2 lg:h-full flex flex-col select-none">
 
-    {{-- شريط الهاتف: قائمة منسدلة واحدة مطابقة لواجهة الهيكل + زر الإحصائيات --}}
+    {{-- شريط الهاتف: قائمة منسدلة واحدة للتصفية --}}
     <div class="lg:hidden flex items-center gap-2">
         <label for="archive-mobile-unit-select" class="text-xs font-bold text-slate-600 shrink-0">الجهة:</label>
         <select id="archive-mobile-unit-select"
@@ -27,14 +27,6 @@
                 ])
             @endforeach
         </select>
-        <button type="button"
-                id="archive-mobile-stats-btn"
-                onclick="toggleArchiveMobileStats()"
-                class="px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                title="الإحصائيات">
-            <i class="fa-solid fa-chart-pie text-primary"></i>
-            <span>إحصائيات</span>
-        </button>
     </div>
 
     {{-- قائمة الكمبيوتر الجانبية: مطابقة تماماً لقائمة واجهة الهيكل (#md-sidebar-list) --}}
