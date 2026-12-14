@@ -33,20 +33,14 @@
             @endphp
 
             <section data-dashboard-panel="{{ $key }}"
-                     class="{{ $spanCls }} dashboard-unified-card border border-[#dbe3ea] rounded-xl bg-white p-2.5 flex flex-col justify-between gap-2 min-h-[165px] lg:min-h-0 lg:h-full star1-print-sheet">
-                <div class="flex items-center justify-between gap-2 shrink-0">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                        <i class="{{ $panel['icon'] }} text-primary text-xs shrink-0"></i>
+                     class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-3 flex flex-col justify-between gap-2 min-h-[165px] lg:min-h-0 lg:h-full star1-print-sheet">
+                <div class="flex items-center justify-between gap-2 shrink-0 border-b border-slate-100 pb-1.5">
+                    @if($primaryHref)
+                        <a href="{{ $primaryHref }}" class="text-xs font-extrabold text-slate-800 hover:text-primary transition truncate">{{ $panelLabel }}</a>
+                    @else
                         <h3 class="text-xs font-extrabold text-slate-800 truncate">{{ $panelLabel }}</h3>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="text-[11px] font-bold font-mono text-primary">{{ number_format($totalVal) }}</span>
-                        @if($primaryHref)
-                            <a href="{{ $primaryHref }}" class="text-slate-400 hover:text-primary transition" title="عرض التفاصيل الكاملة">
-                                <i class="fa-solid fa-arrow-up-left-from-square text-[10px]"></i>
-                            </a>
-                        @endif
-                    </div>
+                    @endif
+                    <span class="text-[11px] font-bold font-mono text-primary shrink-0">{{ number_format($totalVal) }}</span>
                 </div>
 
                 @if($key === 'employees')
@@ -78,18 +72,17 @@
                         $activePercentage = $totalEmployees > 0 ? round(($activeEmployees / $totalEmployees) * 100, 1) : 0;
                     @endphp
                     <div class="flex flex-col gap-2 flex-1 min-h-0">
-                        <h4 class="text-[11px] font-bold text-primary">توزيع الكادر حسب الفئة</h4>
                         <div class="grid grid-cols-3 gap-2 shrink-0">
-                            <div class="rounded-xl border border-[#dcfce7] bg-[#f0fdf4] px-2.5 py-1.5 text-center">
-                                <div class="text-[11px] font-semibold text-slate-600">نشط بالخدمة</div>
+                            <div class="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5 text-center">
+                                <div class="text-[11px] font-semibold text-slate-500">نشط</div>
                                 <div class="mt-0.5 text-base font-extrabold font-mono text-primary">{{ number_format($activeEmployees) }}</div>
                             </div>
-                            <div class="rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-1.5 text-center">
-                                <div class="text-[11px] font-semibold text-slate-600">غير نشط / متقاعد</div>
+                            <div class="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5 text-center">
+                                <div class="text-[11px] font-semibold text-slate-500">غير نشط</div>
                                 <div class="mt-0.5 text-base font-extrabold font-mono text-slate-800">{{ number_format($inactiveEmployees) }}</div>
                             </div>
-                            <div class="rounded-xl border border-[#dcfce7] bg-[#f0fdf4] px-2.5 py-1.5 text-center">
-                                <div class="text-[11px] font-semibold text-slate-600">نسبة النشاط</div>
+                            <div class="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5 text-center">
+                                <div class="text-[11px] font-semibold text-slate-500">نسبة النشاط</div>
                                 <div class="mt-0.5 text-base font-extrabold font-mono text-primary">{{ number_format($activePercentage, 1) }}%</div>
                             </div>
                         </div>
@@ -100,8 +93,8 @@
                                 @endphp
                                 <div data-staff-category="{{ $staffRow['key'] }}" dir="ltr" class="grid grid-cols-[72px_minmax(0,1fr)_54px] items-center gap-2.5 text-[11px]">
                                     <span dir="rtl" class="truncate text-right text-slate-600">{{ $staffRow['name'] }}</span>
-                                    <div class="h-[18px] overflow-hidden rounded-full bg-[#edf3fb]">
-                                        <div class="h-full rounded-full bg-gradient-to-r from-[#86efac] to-[#15803d]" style="width: {{ $barWidth }}%"></div>
+                                    <div class="h-2.5 overflow-hidden rounded-full bg-slate-100">
+                                        <div class="h-full rounded-full bg-primary" style="width: {{ $barWidth }}%"></div>
                                     </div>
                                     <span class="text-right font-bold font-mono tabular-nums text-slate-800">{{ number_format((int) $staffRow['count']) }}</span>
                                 </div>
@@ -114,7 +107,7 @@
                         $archiveRows = collect($m['academicStatus']['rows'] ?? [])->take(4)->values();
                         $documentTypeRows = collect($m['ranks']['rows'] ?? [])->filter(fn ($row) => (int) ($row['count'] ?? 0) > 0)->take(4)->values();
                         $documentTypeMax = max(1, (int) $documentTypeRows->max('count'));
-                        $archivePalette = ['#14532d', '#15803d', '#4ade80', '#a3e635', '#64748b'];
+                        $archivePalette = ['#14532d', '#15803d', '#86efac', '#cbd5e1', '#64748b'];
                     @endphp
                     <div class="flex flex-col gap-2 flex-1 min-h-0">
                         <div class="grid grid-cols-12 gap-2 items-center">
@@ -123,12 +116,11 @@
                                     <canvas id="exec-archive-chart"></canvas>
                                     <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                                         <strong class="font-mono text-lg font-extrabold text-slate-800">{{ number_format($totalVal) }}</strong>
-                                        <span class="text-[9px] text-slate-500">إجمالي الوثائق</span>
+                                        <span class="text-[9px] text-slate-500">الوثائق</span>
                                     </div>
                                 </div>
                             </div>
                             <div data-archive-staff-list class="col-span-6 flex flex-col gap-2">
-                                <h4 class="text-[10px] font-bold text-primary">حسب فئة الكادر</h4>
                                 @forelse($archiveRows as $row)
                                     <div class="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-1.5 text-[9px]">
                                         <span class="h-2 w-2 rounded-full" style="background-color: {{ $archivePalette[$loop->index % count($archivePalette)] }}"></span>
@@ -165,9 +157,9 @@
                         $validityRows = collect($m['gender']['rows'] ?? [])->keyBy('name');
                         $documentRows = collect($m['payroll']['rows'] ?? [])->keyBy('name');
                         $legalRows = [
-                            ['name' => 'سارٍ ونافذ', 'count' => (int) ($validityRows->get('سارٍ ونافذ')['count'] ?? 0), 'color' => '#15803d'],
-                            ['name' => 'غير سارٍ', 'count' => (int) ($validityRows->get('غير سارٍ / منتهٍ')['count'] ?? 0), 'color' => '#dc2626'],
-                            ['name' => 'موثق بوثيقة', 'count' => (int) ($documentRows->get('موثق بوثيقة')['count'] ?? 0), 'color' => '#94a3b8'],
+                            ['name' => 'سارٍ', 'count' => (int) ($validityRows->get('سارٍ ونافذ')['count'] ?? 0), 'color' => '#14532d'],
+                            ['name' => 'غير سارٍ', 'count' => (int) ($validityRows->get('غير سارٍ / منتهٍ')['count'] ?? 0), 'color' => '#64748b'],
+                            ['name' => 'موثق', 'count' => (int) ($documentRows->get('موثق بوثيقة')['count'] ?? 0), 'color' => '#cbd5e1'],
                         ];
                     @endphp
                     <div class="grid grid-cols-12 gap-2 items-center flex-1 min-h-0">
@@ -194,7 +186,7 @@
                 @elseif($key === 'change_requests')
                     @php
                         $requestRows = collect($m['gender']['rows'] ?? [])->take(4)->values();
-                        $requestPalette = ['#d97706', '#0284c7', '#15803d', '#dc2626'];
+                        $requestPalette = ['#14532d', '#15803d', '#86efac', '#94a3b8'];
                     @endphp
                     <div class="grid grid-cols-12 items-center gap-2 flex-1 min-h-0">
                         <div class="col-span-6 flex items-center justify-center">
@@ -284,8 +276,8 @@
                                 <div class="grid grid-cols-[minmax(0,94px)_30px_minmax(0,1fr)] items-center gap-2 text-[10px]">
                                     <span dir="rtl" class="truncate text-right text-slate-600" title="{{ $row['name'] }}">{{ $row['name'] }}</span>
                                     <strong class="text-center font-mono text-slate-800">{{ number_format((int) $row['count']) }}</strong>
-                                    <div class="h-3 overflow-hidden rounded-full bg-slate-100">
-                                        <div class="h-full rounded-full bg-gradient-to-r from-[#86efac] to-primary" style="width: {{ $barWidth }}%"></div>
+                                    <div class="h-2.5 overflow-hidden rounded-full bg-slate-100">
+                                        <div class="h-full rounded-full bg-primary" style="width: {{ $barWidth }}%"></div>
                                     </div>
                                 </div>
                             @empty
@@ -301,7 +293,7 @@
                                 <div class="flex h-full min-w-0 flex-col items-center justify-end gap-1">
                                     <strong class="font-mono text-[10px] text-slate-700">{{ number_format((int) $row['count']) }}</strong>
                                     <div class="flex w-full flex-1 items-end justify-center">
-                                        <div class="w-7 max-w-[70%] rounded-t-md bg-gradient-to-t from-primary to-[#4ade80]" style="height: {{ $barHeight }}%"></div>
+                                        <div class="w-7 max-w-[70%] rounded-t-md bg-primary" style="height: {{ $barHeight }}%"></div>
                                     </div>
                                     <span class="max-w-full truncate text-center text-[9px] text-slate-500" title="{{ $row['name'] }}">{{ $row['name'] }}</span>
                                 </div>

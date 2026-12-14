@@ -35,13 +35,10 @@
                     @endif
                     <x-status-badge :label="$statusName" tone="success" />
                 </div>
-                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-xs text-slate-600">
-                    <span class="min-w-0"><i class="fa-solid fa-building-columns text-primary ml-1"></i> {{ $parentUnit ? "{$parentUnit} - {$unitName}" : $unitName }}</span>
+                <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <span class="min-w-0">{{ $parentUnit ? "{$parentUnit} - {$unitName}" : $unitName }}</span>
                     @if($selfEmployee?->employee_number)
-                        <span><i class="fa-solid fa-id-badge text-primary ml-1"></i> الرقم الوظيفي: <strong class="font-mono">{{ $selfEmployee->employee_number }}</strong></span>
-                    @endif
-                    @if($selfEmployee?->national_id)
-                        <span><i class="fa-solid fa-address-card text-primary ml-1"></i> الرقم الوطني: <strong class="font-mono">{{ $selfEmployee->national_id }}</strong></span>
+                        <span>الرقم الوظيفي: <strong class="font-mono text-slate-700">{{ $selfEmployee->employee_number }}</strong></span>
                     @endif
                 </div>
             </div>
@@ -49,18 +46,18 @@
 
         <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
             @if($selfEmployee)
-                <x-button :href="route('employees.show', $selfEmployee->employee_id)" variant="primary" size="md" class="shadow-xs" icon="fa-solid fa-id-card-clip">
+                <x-button :href="route('employees.show', $selfEmployee->employee_id)" variant="primary" size="md">
                     ملفي الشخصي
                 </x-button>
-                <x-button :href="route('employees.show', ['id' => $selfEmployee->employee_id, 'tab' => 'docs'])" variant="subtle" size="md" class="text-slate-800" icon="fa-solid fa-box-archive text-primary">
+                <x-button :href="route('employees.show', ['id' => $selfEmployee->employee_id, 'tab' => 'docs'])" variant="subtle" size="md" class="text-slate-700">
                     وثائقي
                 </x-button>
-                <x-button :href="route('employees.show', ['id' => $selfEmployee->employee_id, 'tab' => 'decisions'])" variant="subtle" size="md" class="text-slate-800" icon="fa-solid fa-file-signature text-gold">
+                <x-button :href="route('employees.show', ['id' => $selfEmployee->employee_id, 'tab' => 'decisions'])" variant="subtle" size="md" class="text-slate-700">
                     قراراتي
                 </x-button>
             @endif
             @if($canSubmitRequests)
-                <x-button :href="route('change_requests.index')" variant="dark" size="md" class="shadow-xs" icon="fa-solid fa-code-pull-request">
+                <x-button :href="route('change_requests.index')" variant="subtle" size="md" class="text-slate-700">
                     طلبات التعديل
                 </x-button>
             @endif
@@ -73,31 +70,23 @@
             variant="detailed"
             label="اكتمال الملف"
             :value="($completionScore ?? 0) . '%'"
-            value-class="text-primary"
-            icon="fa-solid fa-shield-halved"
             :progress="$completionScore ?? 0"
         />
         <x-stat-card
             variant="detailed"
             label="المؤهلات"
             :value="$selfQualificationsCount ?? 0"
-            value-class="text-slate-800"
-            icon="fa-solid fa-graduation-cap"
         />
         <x-stat-card
             variant="detailed"
             label="الوثائق"
             :value="$selfDocumentsCount ?? 0"
-            value-class="text-slate-800"
-            icon="fa-solid fa-box-archive"
             :href="route('archive.index')"
         />
         <x-stat-card
             variant="detailed"
             label="القرارات"
             :value="$selfDecisionsCount ?? 0"
-            value-class="text-slate-800"
-            icon="fa-solid fa-file-signature"
             :href="$selfDecisionsHref"
         />
         @if($canSubmitRequests)
@@ -105,8 +94,6 @@
                 variant="detailed"
                 label="طلبات التعديل"
                 :value="$selfChangeRequestsCount ?? 0"
-                value-class="text-slate-800"
-                :subtitle="($selfPendingCRCount ?? 0) . ' معلق / ' . ($selfApprovedCRCount ?? 0) . ' منفذ'"
                 class="col-span-2 sm:col-span-1"
             />
         @endif
@@ -114,7 +101,7 @@
 
     <div class="grid grid-cols-1 {{ $canSubmitRequests ? 'lg:grid-cols-3' : 'lg:grid-cols-2' }} gap-3">
         {{-- أحدث القرارات الإدارية --}}
-        <x-section-card title="قراراتي الإدارية" icon="fa-solid fa-file-signature" icon-color="text-gold" :more-url="$selfDecisionsHref">
+        <x-section-card title="قراراتي الإدارية" :more-url="$selfDecisionsHref">
             @forelse($selfDecisions ?? [] as $dec)
                 @php
                     $decDoc = $dec->documents->first();
@@ -144,12 +131,12 @@
                     </div>
                 </div>
             @empty
-                <x-empty-state icon="fa-solid fa-file-signature" title="لا توجد قرارات إدارية مسجلة" />
+                <div class="py-8 text-center text-xs text-slate-400">لا توجد قرارات إدارية مسجلة</div>
             @endforelse
         </x-section-card>
 
         {{-- أحدث الوثائق المؤرشفة --}}
-        <x-section-card title="وثائقي المؤرشفة" icon="fa-solid fa-folder-open" icon-color="text-primary" :more-url="route('archive.index')">
+        <x-section-card title="وثائقي المؤرشفة" :more-url="route('archive.index')">
             @forelse($selfDocuments as $doc)
                 @php
                     $ver = $doc->currentVersion;
@@ -171,13 +158,13 @@
                     @endif
                 </div>
             @empty
-                <x-empty-state icon="fa-solid fa-file-circle-xmark" title="لا توجد وثائق مؤرشفة بعد" />
+                <div class="py-8 text-center text-xs text-slate-400">لا توجد وثائق مؤرشفة بعد</div>
             @endforelse
         </x-section-card>
 
         @if($canSubmitRequests)
             {{-- أحدث طلبات التعديل --}}
-            <x-section-card title="طلبات تعديل البيانات" icon="fa-solid fa-code-pull-request" icon-color="text-primary" :more-url="route('change_requests.index')">
+            <x-section-card title="طلبات تعديل البيانات" :more-url="route('change_requests.index')">
                 @forelse($selfChangeRequests as $cr)
                     @php
                         $tone = match($cr->status) {
@@ -198,7 +185,7 @@
                         <x-status-badge :label="$cr->status_label" :tone="$tone" />
                     </div>
                 @empty
-                    <x-empty-state icon="fa-solid fa-inbox" title="لا توجد طلبات تعديل مقدمة" />
+                    <div class="py-8 text-center text-xs text-slate-400">لا توجد طلبات تعديل مقدمة</div>
                 @endforelse
             </x-section-card>
         @endif

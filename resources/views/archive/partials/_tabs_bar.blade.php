@@ -7,7 +7,7 @@
 
 @if($activeArchiveTab === 'index')
     @section('subnav_actions')
-        <x-subnav-toolbar>
+        <x-subnav-toolbar extra-align="start">
             <x-slot:extra>
                 <x-subnav-action id="archive-hdr-versions" onclick="versionsSelectedArchiveDoc()" :disabled="true"
                                  icon="fa-solid fa-layer-group" label="إصدارات" title="سجل الإصدارات" />

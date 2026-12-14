@@ -13,16 +13,16 @@
             $execCharts = match ($mod['key']) {
                 'employees' => [],
                 'reports' => [
-                ['canvasId' => 'exec-' . $mod['key'] . '-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#94a3b8'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-' . $mod['key'] . '-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#94a3b8'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'archive' => [
-                ['canvasId' => 'exec-archive-chart', 'key' => 'academicStatus', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#4ade80', '#a3e635', '#64748b'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-archive-chart', 'key' => 'academicStatus', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#86efac', '#cbd5e1', '#64748b'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'decisions' => [
-                    ['canvasId' => 'exec-decisions-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#15803d', '#dc2626', '#94a3b8'], 'options' => ['circumference' => 180, 'rotation' => 270, 'cutout' => '64%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-decisions-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#14532d', '#64748b', '#cbd5e1'], 'options' => ['circumference' => 180, 'rotation' => 270, 'cutout' => '64%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'change_requests' => [
-                    ['canvasId' => 'exec-change_requests-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#d97706', '#0284c7', '#15803d', '#dc2626'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-change_requests-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#86efac', '#94a3b8'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'users_roles', 'master_data', 'audit_logs' => [],
                 default => [],
@@ -57,7 +57,7 @@
                     'canvasId' => $prefix . 'chart-gender',
                     'key' => $firstKey,
                     'type' => 'doughnut',
-                    'color' => ['#15803d', '#0284c7', '#0d9488', '#d97706', '#94a3b8'],
+                    'color' => ['#14532d', '#15803d', '#86efac', '#cbd5e1', '#64748b'],
                 ];
             }
             if ($secondKey) {
@@ -65,7 +65,7 @@
                     'canvasId' => $prefix . 'chart-rank',
                     'key' => $secondKey,
                     'type' => 'bar',
-                    'color' => ['#14532d', '#0284c7', '#4f46e5', '#0d9488', '#d97706', '#7c3aed', '#64748b'],
+                    'color' => ['#14532d', '#15803d', '#86efac', '#94a3b8', '#cbd5e1', '#64748b', '#475569'],
                     'options' => $key === 'archive' ? ['indexAxis' => 'y'] : [],
                 ];
             }
@@ -75,7 +75,7 @@
                     'canvasId' => $prefix . 'chart-third',
                     'key' => $thirdKey,
                     'type' => $isTrend ? 'line' : 'bar',
-                    'color' => $isTrend ? '#4f46e5' : ['#0284c7', '#15803d', '#d97706', '#4f46e5', '#64748b'],
+                    'color' => $isTrend ? '#14532d' : ['#14532d', '#15803d', '#86efac', '#94a3b8', '#cbd5e1'],
                     'options' => $isTrend ? ['fill' => true, 'tension' => 0.35] : [],
                 ];
             }
@@ -150,9 +150,7 @@
     {{-- ملء الشاشة بدون سكرول على سطح المكتب لجميع الحالات، مع تمرير طبيعي على الهاتف --}}
     @if($panelCount === 0)
         <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-600 lg:flex-1 flex flex-col items-center justify-center">
-            <i class="fa-solid fa-shield-halved text-2xl text-slate-400 mb-2 block"></i>
-            <p class="font-bold text-slate-800">لا توجد إحصائيات متاحة لصلاحياتك الحالية</p>
-            <p class="text-xs text-slate-500 mt-1">تُعرض مؤشرات كل وحدة حسب الصلاحيات الممنوحة لدورك أو لحسابك الخاص ضمن نطاقك.</p>
+            <p class="font-bold text-slate-800">لا توجد إحصائيات متاحة</p>
         </div>
     @elseif($mode === 'executive')
         @include('dashboard._executive', ['modulePanels' => $panels, 'dashboardStaffTypes' => $dashboardStaffTypes ?? ['all']])

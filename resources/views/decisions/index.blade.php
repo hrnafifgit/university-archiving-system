@@ -11,7 +11,7 @@
 @endphp
 
 @section('subnav_actions')
-    <x-subnav-toolbar>
+    <x-subnav-toolbar extra-align="start">
         <x-slot:extra>
             <span id="decisions-loaded-count" data-result-count class="hidden sm:inline-flex h-[34px] min-w-[72px] px-2.5 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600" aria-live="polite">
                 {{ number_format((int) $decisions->total()) }} نتيجة

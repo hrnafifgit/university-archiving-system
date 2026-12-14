@@ -216,7 +216,7 @@ body.uas-app-shell .text-xs {
     display: none;
 }
 
-/* وضع الهاتف والتابلت: درج منزلق فوق المحتوى بعرض مضغوط 64px */
+/* وضع الهاتف والتابلت: درج منزلق فوق المحتوى بعرض مضغوط 72px */
 @media (max-width: 1023.98px) {
     #system-sidebar-slot {
         position: fixed;
@@ -224,7 +224,7 @@ body.uas-app-shell .text-xs {
         bottom: 0;
         right: 0;
         z-index: 9940;
-        width: 64px;
+        width: 4.5rem;
         transform: translateX(0);
         will-change: transform;
         transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
@@ -240,8 +240,8 @@ body.uas-app-shell .text-xs {
         display: flex !important;
     }
     #system-sidebar {
-        width: 64px !important;
-        box-shadow: -6px 0 18px -8px rgba(15, 23, 42, 0.18);
+        width: 4.5rem !important;
+        box-shadow: none !important;
     }
     #system-sidebar > div:first-child {
         flex-direction: column !important;
@@ -457,7 +457,8 @@ body.uas-app-shell .text-xs {
 
 @media (min-width: 1024px) {
     #system-sidebar-slot.sidebar-is-collapsed #system-sidebar {
-        width: 4rem !important;
+        width: 4.5rem !important;
+        box-shadow: none !important;
     }
     #system-sidebar-slot.sidebar-is-collapsed #system-sidebar > div:first-child {
         padding-left: 0.35rem !important;

@@ -708,6 +708,50 @@
         buttons[matrixUserSearchIndex].scrollIntoView({ block: 'nearest' });
     };
 
+    let selectedUserRow = null;
+
+    function setHeaderBtnState(btn, enabled) {
+        if (!btn) return;
+        btn.disabled = !enabled;
+        btn.classList.toggle('opacity-40', !enabled);
+        btn.classList.toggle('pointer-events-none', !enabled);
+        btn.classList.toggle('cursor-not-allowed', !enabled);
+        btn.classList.toggle('cursor-pointer', enabled);
+    }
+
+    function syncUserHeaderActions(row) {
+        selectedUserRow = row || null;
+        const hasRow = !!row;
+        const isAdmin = row?.dataset.isAdmin === '1';
+        const isActive = row?.dataset.isActive === '1';
+        const isLocked = row?.dataset.isLocked === '1';
+
+        const editBtn = document.getElementById('user-header-edit-btn');
+        const permsBtn = document.getElementById('user-header-perms-btn');
+        const deleteBtn = document.getElementById('user-header-delete-btn');
+        const toggleBtn = document.getElementById('user-header-toggle-btn');
+        const lockBtn = document.getElementById('user-header-lock-btn');
+
+        setHeaderBtnState(editBtn, hasRow);
+        setHeaderBtnState(permsBtn, hasRow);
+        setHeaderBtnState(deleteBtn, hasRow && !isAdmin);
+        setHeaderBtnState(toggleBtn, hasRow && !isAdmin);
+        setHeaderBtnState(lockBtn, hasRow && !isAdmin);
+
+        if (toggleBtn) {
+            const lbl = toggleBtn.querySelector('span');
+            const ico = toggleBtn.querySelector('i');
+            if (lbl) lbl.textContent = hasRow && !isActive ? 'تفعيل' : 'تعطيل';
+            if (ico) ico.className = `fa-solid ${hasRow && !isActive ? 'fa-check' : 'fa-ban'} text-xs md:text-sm`;
+        }
+        if (lockBtn) {
+            const lbl = lockBtn.querySelector('span');
+            const ico = lockBtn.querySelector('i');
+            if (lbl) lbl.textContent = hasRow && isLocked ? 'فك القفل' : 'قفل';
+            if (ico) ico.className = `fa-solid ${hasRow && isLocked ? 'fa-lock-open' : 'fa-lock'} text-xs md:text-sm`;
+        }
+    }
+
     function initUsersMatrixUi() {
         document.querySelectorAll('[id^="modal-"]').forEach(modal => {
             if (modal.dataset.uasBackdropBound === '1') return;
@@ -722,6 +766,7 @@
         if (scopeSel) {
             window.toggleMatrixScopeUnit(scopeSel.value);
         }
+        syncUserHeaderActions(null);
     }
 
     if (!window.__uasUsersBound) {
@@ -734,6 +779,61 @@
         });
 
         document.addEventListener('click', (e) => {
+            const row = e.target.closest?.('[data-user-row]');
+            if (row && !e.target.closest('a, button, input, form')) {
+                document.querySelectorAll('[data-user-row]').forEach((el) => {
+                    el.classList.remove('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+                });
+                row.classList.add('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+                syncUserHeaderActions(row);
+                return;
+            }
+
+            if (e.target.closest?.('#user-header-edit-btn') && selectedUserRow) {
+                const editBtn = document.getElementById('user-header-edit-btn');
+                if (editBtn) {
+                    editBtn.setAttribute('data-user', selectedUserRow.dataset.user || '{}');
+                    editBtn.setAttribute('data-update-url', selectedUserRow.dataset.updateUrl || '');
+                    window.openModal?.('modal-edit-user');
+                    window.openEditUserModal?.(editBtn);
+                }
+                return;
+            }
+
+            if (e.target.closest?.('#user-header-perms-btn') && selectedUserRow?.dataset.permsUrl) {
+                window.location.href = selectedUserRow.dataset.permsUrl;
+                return;
+            }
+
+            if (e.target.closest?.('#user-header-delete-btn') && selectedUserRow && selectedUserRow.dataset.isAdmin !== '1') {
+                const form = document.getElementById('user-header-delete-form');
+                if (form) {
+                    form.action = selectedUserRow.dataset.deleteUrl || '';
+                    form.setAttribute('data-confirm', `تأكيد حذف حساب المستخدم [${selectedUserRow.dataset.username || ''}] نهائياً؟`);
+                    form.requestSubmit();
+                }
+                return;
+            }
+
+            if (e.target.closest?.('#user-header-toggle-btn') && selectedUserRow && selectedUserRow.dataset.isAdmin !== '1') {
+                const form = document.getElementById('user-header-toggle-form');
+                if (form) {
+                    form.action = selectedUserRow.dataset.toggleUrl || '';
+                    form.submit();
+                }
+                return;
+            }
+
+            if (e.target.closest?.('#user-header-lock-btn') && selectedUserRow && selectedUserRow.dataset.isAdmin !== '1') {
+                const form = document.getElementById('user-header-lock-form');
+                if (form) {
+                    const isLocked = selectedUserRow.dataset.isLocked === '1';
+                    form.action = (isLocked ? selectedUserRow.dataset.unlockUrl : selectedUserRow.dataset.lockUrl) || '';
+                    form.submit();
+                }
+                return;
+            }
+
             const box = document.getElementById('matrix-user-search-box');
             const resultsEl = document.getElementById('matrix-user-search-results');
             if (!box || !resultsEl) return;

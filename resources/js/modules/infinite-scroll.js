@@ -92,6 +92,15 @@ function initInfiniteScrollContainers() {
             ? document.getElementById(container.dataset.indicatorId)
             : null;
         const mainContainer = document.getElementById('system-main-container');
+        if (mainContainer && mainContainer.dataset.uasInfiniteMainBound !== '1') {
+            mainContainer.dataset.uasInfiniteMainBound = '1';
+            mainContainer.addEventListener('scroll', () => {
+                if (window.innerWidth >= 768) return;
+                if (mainContainer.scrollTop + mainContainer.clientHeight >= mainContainer.scrollHeight - 140) {
+                    activeInstances.forEach((inst) => inst.onMobileScroll());
+                }
+            }, { passive: true });
+        }
 
         function showBrowseCapBanner(message) {
             if (!capBanner) return;
@@ -219,6 +228,29 @@ function initInfiniteScrollContainers() {
             }, 80);
         });
 
+        let mobileObserver = null;
+        if (mobileList && 'IntersectionObserver' in window) {
+            const sentinel = document.createElement('div');
+            sentinel.className = 'md:hidden h-1 w-full pointer-events-none shrink-0';
+            sentinel.setAttribute('aria-hidden', 'true');
+            mobileList.after(sentinel);
+
+            mobileObserver = new IntersectionObserver(
+                (entries) => {
+                    if (!document.body.contains(container)) {
+                        mobileObserver?.disconnect();
+                        return;
+                    }
+                    if (window.innerWidth >= 768) return;
+                    if (entries.some((entry) => entry.isIntersecting)) {
+                        loadMore();
+                    }
+                },
+                { rootMargin: '200px 0px' }
+            );
+            mobileObserver.observe(sentinel);
+        }
+
         const instance = {
             container,
             onMobileScroll: () => {
@@ -256,16 +288,6 @@ if (!window.__uasInfiniteScrollBound) {
 
     document.addEventListener('uas:page-load', () => {
         initInfiniteScrollContainers();
-        const mainContainer = document.getElementById('system-main-container');
-        if (mainContainer && mainContainer.dataset.uasInfiniteMainBound !== '1') {
-            mainContainer.dataset.uasInfiniteMainBound = '1';
-            mainContainer.addEventListener('scroll', () => {
-                if (window.innerWidth >= 768) return;
-                if (mainContainer.scrollTop + mainContainer.clientHeight >= mainContainer.scrollHeight - 140) {
-                    activeInstances.forEach((inst) => inst.onMobileScroll());
-                }
-            });
-        }
     });
 }
 

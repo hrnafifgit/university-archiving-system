@@ -2,9 +2,9 @@
     'title',
     'rows' => [],
     'total' => 0,
-    'barClass' => 'bg-[#285642]',
-    'badgeClass' => 'bg-emerald-50 text-emerald-900 border border-emerald-200/70',
-    'icon' => 'fa-solid fa-list',
+    'barClass' => 'bg-primary',
+    'badgeClass' => 'bg-slate-50 text-slate-700 border border-slate-200',
+    'icon' => null,
     'maxRows' => 6,
 ])
 
@@ -14,13 +14,10 @@
     $safeTotal = max(1, (int) $total);
 @endphp
 
-<div {{ $attributes->merge(['class' => 'dashboard-unified-card border border-[#dbe3ea] rounded-xl bg-white p-3 flex flex-col justify-between gap-2 h-full min-h-0']) }}>
+<div {{ $attributes->merge(['class' => 'dashboard-unified-card border border-slate-200 rounded-xl bg-white p-3 flex flex-col justify-between gap-2 h-full min-h-0']) }}>
     <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 shrink-0">
-        <h3 class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5 truncate">
-            <i class="{{ $icon }} text-primary text-[11px]"></i>
-            <span class="truncate">{{ $title }}</span>
-        </h3>
-        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono {{ $badgeClass }}">{{ number_format((int) $total) }}</span>
+        <h3 class="text-xs font-extrabold text-slate-800 truncate">{{ $title }}</h3>
+        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono {{ $badgeClass }}">{{ number_format((int) $total) }}</span>
     </div>
 
     <div class="space-y-1.5 flex-1 flex flex-col justify-center min-h-0">

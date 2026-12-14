@@ -11,17 +11,11 @@
     $hasAnyUserFilter = $activeUserFilterCount > 0 || request()->filled('search');
     $roleBadgeMeta = static function (\App\Models\AppRole $role): array {
         $code = strtoupper((string) $role->role_code);
-        if ($code === 'SUPER_ADMIN') {
-            return ['cls' => 'bg-amber-50 text-amber-900 border-amber-400 ring-1 ring-amber-200/70', 'icon' => 'fa-crown text-amber-600'];
-        }
-        if (str_contains($code, 'ADMIN') || str_starts_with($code, 'UNIV_')) {
-            return ['cls' => 'bg-primary/10 text-primary border-primary/40 ring-1 ring-primary/15', 'icon' => 'fa-user-shield text-primary'];
-        }
-        if (str_contains($code, 'FACULTY') || str_contains($code, 'DEPT') || str_contains($code, 'UNIT')) {
-            return ['cls' => 'bg-sky-50 text-sky-800 border-sky-300', 'icon' => 'fa-building-user text-sky-600'];
+        if ($code === 'SUPER_ADMIN' || str_contains($code, 'ADMIN') || str_starts_with($code, 'UNIV_')) {
+            return ['cls' => 'bg-primary/5 text-primary border-primary/20', 'icon' => 'fa-user-shield text-primary'];
         }
 
-        return ['cls' => 'bg-emerald-50 text-emerald-800 border-emerald-300', 'icon' => 'fa-user-tag text-emerald-600'];
+        return ['cls' => 'bg-slate-50 text-slate-700 border-slate-200', 'icon' => 'fa-user-tag text-slate-500'];
     };
     $projectUserPayload = static function (\App\Models\AppUser $userItem): array {
         $userAttrs = $userItem->getAttributes();
@@ -67,7 +61,11 @@
     <x-subnav-toolbar :crud="!$isUsersMatrixUserMode">
         <x-slot:extra>
             @if($activeTab === 'users' && $users)
-                <span class="hidden sm:inline-flex h-[34px] min-w-[72px] px-2.5 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600">
+                @if(\App\Models\AppUser::canCurrent('users.update'))
+                    <x-subnav-action id="user-header-toggle-btn" :disabled="true" variant="secondary" icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل الحساب المحدد" />
+                    <x-subnav-action id="user-header-lock-btn" :disabled="true" variant="secondary" icon="fa-solid fa-lock" label="قفل" title="قفل أو فك قفل الحساب المحدد" />
+                @endif
+                <span class="hidden sm:inline-flex h-8 min-w-[68px] px-2.5 items-center justify-center whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600">
                     {{ number_format((int) $users->total()) }} نتيجة
                 </span>
             @endif
@@ -166,10 +164,27 @@
             @endif
         @endif
 
-        @if($activeTab === 'users' && \App\Models\AppUser::canCurrent('users.create'))
-            <x-slot:add>
-                <x-subnav-action onclick="openModal('modal-create-user')" variant="primary" icon="fa-solid fa-plus" label="إضافة" title="إضافة مستخدم جديد" />
-            </x-slot:add>
+        @if($activeTab === 'users')
+            @if(\App\Models\AppUser::canCurrent('users.update|roles.update'))
+                <x-slot:preview>
+                    <x-subnav-action id="user-header-perms-btn" :disabled="true" icon="fa-solid fa-key" label="الصلاحيات" title="إدارة الصلاحيات الاستثنائية للمستخدم المحدد" />
+                </x-slot:preview>
+            @endif
+            @if(\App\Models\AppUser::canCurrent('users.delete'))
+                <x-slot:delete>
+                    <x-subnav-action id="user-header-delete-btn" :disabled="true" variant="danger" icon="fa-solid fa-trash-can" label="حذف" title="حذف المستخدم المحدد" />
+                </x-slot:delete>
+            @endif
+            @if(\App\Models\AppUser::canCurrent('users.update'))
+                <x-slot:edit>
+                    <x-subnav-action id="user-header-edit-btn" :disabled="true" icon="fa-solid fa-pen-to-square" label="تعديل" title="تعديل المستخدم المحدد" />
+                </x-slot:edit>
+            @endif
+            @if(\App\Models\AppUser::canCurrent('users.create'))
+                <x-slot:add>
+                    <x-subnav-action onclick="openModal('modal-create-user')" variant="primary" icon="fa-solid fa-plus" label="إضافة" title="إضافة مستخدم جديد" />
+                </x-slot:add>
+            @endif
         @elseif($activeTab === 'matrix' && \App\Models\AppUser::canCurrent('roles.create'))
             <x-slot:add>
                 <x-subnav-action onclick="openModal('modal-create-role')" variant="primary" icon="fa-solid fa-plus" label="إضافة" title="إضافة دور جديد" />
@@ -199,6 +214,16 @@
         @if(request()->has('tab'))
             <input type="hidden" name="tab" value="users">
         @endif
+    </form>
+    <form id="user-header-delete-form" method="POST" action="" data-confirm="" class="hidden">
+        @csrf
+        @method('DELETE')
+    </form>
+    <form id="user-header-toggle-form" method="POST" action="" class="hidden">
+        @csrf
+    </form>
+    <form id="user-header-lock-form" method="POST" action="" class="hidden">
+        @csrf
     </form>
 
     <!-- جدول المستخدمين -->
@@ -246,7 +271,33 @@
         <!-- بطاقات الهاتف -->
         <div class="md:hidden divide-y divide-slate-100">
             @forelse($users as $u)
-                <div class="p-3 space-y-2 text-xs">
+                @php
+                    $userScopeLabel = match($u->scope_level) {
+                        'system' => 'نظام شامل',
+                        'university' => 'الجامعة',
+                        'faculty' => 'الكلية',
+                        'department' => 'القسم',
+                        'unit' => 'وحدة',
+                        default => 'ذاتي',
+                    };
+                    $userStatusLabel = $u->isLocked() ? 'مقفل' : ($u->is_active ? 'نشط' : 'معطل');
+                    $userStatusCls = ($u->isLocked() || !$u->is_active)
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-primary/5 text-primary border-primary/20';
+                @endphp
+                <div class="p-3 space-y-1.5 text-xs cursor-pointer transition hover:bg-slate-50"
+                     data-user-row
+                     data-user="{{ json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE) }}"
+                     data-username="{{ $u->username }}"
+                     data-is-admin="{{ $u->username === 'admin' ? '1' : '0' }}"
+                     data-is-active="{{ $u->is_active ? '1' : '0' }}"
+                     data-is-locked="{{ $u->isLocked() ? '1' : '0' }}"
+                     data-update-url="{{ route('users.update', $u->user_id) }}"
+                     data-delete-url="{{ route('users.destroy', $u->user_id) }}"
+                     data-toggle-url="{{ route('users.toggle', $u->user_id) }}"
+                     data-lock-url="{{ route('users.lock', $u->user_id) }}"
+                     data-unlock-url="{{ route('users.unlock', $u->user_id) }}"
+                     data-perms-url="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id]) }}">
                     <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
                             <div class="font-mono font-bold text-slate-900 flex items-center gap-1.5">
@@ -263,37 +314,22 @@
                                 @endif
                             </div>
                         </div>
-                        <span class="shrink-0" title="{{ $u->is_active ? 'نشط' : 'معطل' }}">
-                            <i class="fa-solid {{ $u->is_active ? 'fa-circle-check text-primary' : 'fa-circle-xmark text-rose-500' }} text-sm"></i>
+                        <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md border text-2xs font-bold {{ $userStatusCls }}">
+                            {{ $userStatusLabel }}
                         </span>
                     </div>
 
-                    <div class="flex flex-wrap gap-1.5">
-                        @foreach($u->roles as $role)
-                            @php $rb = $roleBadgeMeta($role); @endphp
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs-plus font-bold border {{ $rb['cls'] }}">
-                                <i class="fa-solid {{ $rb['icon'] }} text-2xs"></i>
-                                <span>{{ $role->role_name }}</span>
-                            </span>
-                        @endforeach
-                        @if($u->directPermissions->count() > 0)
-                            <span class="px-2 py-0.5 rounded-md text-2xs-plus font-semibold bg-slate-50 text-slate-600 border border-slate-200">+{{ $u->directPermissions->count() }} استثنائية</span>
-                        @endif
-                    </div>
-
-                    <div class="flex items-center justify-between text-compact text-slate-500 pt-1 border-t border-slate-100">
-                        <span>{{ match($u->scope_level) { 'system' => 'نظام شامل', 'university' => 'الجامعة', 'faculty' => 'الكلية', 'department' => 'القسم', 'unit' => 'وحدة', default => 'ذاتي' } }} · {{ $u->scopeUnit?->unit_name_ar ?? '—' }} · {{ $u->staff_types_label }}</span>
-                        <div class="flex items-center gap-1">
-                            <x-button data-update-url="{{ route('users.update', $u->user_id) }}" :data-user="json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE)" onclick="openModal('modal-edit-user'); window.openEditUserModal?.(this)" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-slate-900" icon="fa-solid fa-pen-to-square" title="تعديل" />
-                            <x-button :href="route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id])" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-slate-900" icon="fa-solid fa-key" title="إدارة الصلاحيات الاستثنائية في مصفوفة الصلاحيات" />
-                            @if($u->username !== 'admin')
-                                <form method="POST" action="{{ route('users.toggle', $u->user_id) }}" class="inline">
-                                    @csrf
-                                    <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-slate-900" icon="fa-solid {{ $u->is_active ? 'fa-ban' : 'fa-check' }}" title="{{ $u->is_active ? 'تعطيل' : 'تفعيل' }}" />
-                                </form>
-                                <x-delete-button :action="route('users.destroy', $u->user_id)" confirm="تأكيد حذف حساب المستخدم [{{ $u->username }}] نهائياً؟" title="حذف" />
-                            @endif
+                    <div class="flex items-center justify-between gap-2 text-compact text-slate-500 pt-1">
+                        <div class="flex flex-wrap items-center gap-1 min-w-0">
+                            @foreach($u->roles->take(2) as $role)
+                                @php $rb = $roleBadgeMeta($role); @endphp
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs-plus font-bold border {{ $rb['cls'] }}">
+                                    <i class="fa-solid {{ $rb['icon'] }} text-2xs"></i>
+                                    <span>{{ $role->role_name }}</span>
+                                </span>
+                            @endforeach
                         </div>
+                        <span class="truncate text-2xs text-slate-500">{{ $userScopeLabel }}{{ $u->scopeUnit ? ' · ' . $u->scopeUnit->unit_name_ar : '' }}</span>
                     </div>
                 </div>
             @empty
@@ -311,18 +347,43 @@
                     <tr>
                         <th class="py-2.5 px-3 w-10 text-center text-slate-500">#</th>
                         <th class="py-2.5 px-3 w-36 text-slate-900">اسم المستخدم</th>
-                        <th class="py-2.5 px-3 w-44 text-slate-700">الكادر المرتبط</th>
-                        <th class="py-2.5 px-3 w-44 text-slate-700">الأدوار</th>
+                        <th class="py-2.5 px-3 w-48 text-slate-700">الكادر المرتبط</th>
+                        <th class="py-2.5 px-3 w-44 text-slate-700">الدور</th>
                         <th class="py-2.5 px-3 w-28 text-slate-700">نطاق الوصول</th>
                         <th class="py-2.5 px-3 text-slate-700">الوحدة التنظيمية</th>
-                        <th class="py-2.5 px-3 w-20 text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
                         <th class="py-2.5 px-3 w-32 text-center text-slate-700">آخر دخول</th>
-                        <th class="py-2.5 px-3 w-40 text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 font-semibold text-slate-800">
                     @forelse($users as $index => $u)
-                        <tr class="hover:bg-slate-50/80 transition {{ $loop->iteration % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }}">
+                        @php
+                            $userScopeLabel = match($u->scope_level) {
+                                'system'     => 'نظام شامل',
+                                'university' => 'الجامعة',
+                                'faculty'    => 'الكلية',
+                                'department' => 'القسم',
+                                'unit'       => 'وحدة',
+                                default      => 'ذاتي'
+                            };
+                            $userStatusLabel = $u->isLocked() ? 'مقفل' : ($u->is_active ? 'نشط' : 'معطل');
+                            $userStatusCls = ($u->isLocked() || !$u->is_active)
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-primary/5 text-primary border-primary/20';
+                        @endphp
+                        <tr class="hover:bg-slate-50/80 transition cursor-pointer {{ $loop->iteration % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }}"
+                            data-user-row
+                            data-user="{{ json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE) }}"
+                            data-username="{{ $u->username }}"
+                            data-is-admin="{{ $u->username === 'admin' ? '1' : '0' }}"
+                            data-is-active="{{ $u->is_active ? '1' : '0' }}"
+                            data-is-locked="{{ $u->isLocked() ? '1' : '0' }}"
+                            data-update-url="{{ route('users.update', $u->user_id) }}"
+                            data-delete-url="{{ route('users.destroy', $u->user_id) }}"
+                            data-toggle-url="{{ route('users.toggle', $u->user_id) }}"
+                            data-lock-url="{{ route('users.lock', $u->user_id) }}"
+                            data-unlock-url="{{ route('users.unlock', $u->user_id) }}"
+                            data-perms-url="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id]) }}">
                             <td class="py-2.5 px-3 text-center text-slate-400 font-mono">{{ ($users->firstItem() ?? 1) + $loop->index }}</td>
                             <td class="py-2.5 px-3 font-mono font-bold text-slate-900 truncate">
                                 {{ $u->username }}
@@ -340,7 +401,7 @@
                                 @endif
                             </td>
                             <td class="py-2.5 px-3">
-                                <div class="flex flex-wrap gap-1">
+                                <div class="flex flex-wrap items-center gap-1">
                                     @foreach($u->roles as $role)
                                         @php $rb = $roleBadgeMeta($role); @endphp
                                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-compact font-bold border {{ $rb['cls'] }}"
@@ -350,89 +411,28 @@
                                         </span>
                                     @endforeach
                                     @if($u->directPermissions->count() > 0)
-                                        <span class="px-1.5 py-0.5 rounded-md text-2xs-plus font-medium bg-slate-50 text-slate-600 border border-slate-200" title="صلاحيات استثنائية إضافية (منح مباشر)">
-                                            +{{ $u->directPermissions->count() }} استثنائية
-                                        </span>
+                                        <span class="text-2xs font-semibold text-slate-500 px-1" title="صلاحيات استثنائية إضافية">+{{ $u->directPermissions->count() }}</span>
                                     @endif
                                 </div>
                             </td>
                             <td class="py-2.5 px-3 text-slate-700 whitespace-nowrap">
-                                {{ match($u->scope_level) {
-                                    'system'     => 'نظام شامل',
-                                    'university' => 'الجامعة',
-                                    'faculty'    => 'الكلية',
-                                    'department' => 'القسم',
-                                    'unit'       => 'وحدة',
-                                    default      => 'ذاتي'
-                                } }}
-                                <span class="block text-2xs text-slate-500 font-normal truncate" title="{{ $u->staff_types_label }}">{{ $u->staff_types_label }}</span>
+                                {{ $userScopeLabel }}
                             </td>
                             <td class="py-2.5 px-3 text-slate-700 max-w-0 truncate overflow-hidden" title="{{ $u->scopeUnit?->unit_name_ar ?? '' }}">
-                                <span>{{ $u->scopeUnit?->unit_name_ar ?? '—' }}</span>
-                                @if($u->is_unit_manager && $u->scopeUnit)
-                                    <span class="mr-1 px-1.5 py-0.5 rounded text-2xs font-bold bg-amber-50 text-amber-800 border border-amber-200">مدير الوحدة</span>
-                                @endif
+                                {{ $u->scopeUnit?->unit_name_ar ?? '—' }}
                             </td>
                             <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <i class="fa-solid {{ $u->is_active ? 'fa-circle-check text-primary' : 'fa-circle-xmark text-rose-500' }} text-sm" title="{{ $u->is_active ? 'نشط' : 'معطل' }}"></i>
-                                @if($u->isLocked())
-                                    <span class="mr-1 inline-flex items-center px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-2xs font-bold" title="مقفل حتى {{ $u->locked_until->format('Y-m-d H:i') }}">مقفل</span>
-                                @endif
-                                @if($u->two_factor_enabled)
-                                    <span class="mr-1 inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-2xs font-bold" title="المصادقة الثنائية مفعّلة">2FA</span>
-                                @endif
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md border text-2xs font-bold {{ $userStatusCls }}">
+                                    {{ $userStatusLabel }}
+                                </span>
                             </td>
                             <td class="py-2.5 px-3 text-center font-mono text-compact text-slate-500 whitespace-nowrap">
                                 {{ $u->last_login_at ? $u->last_login_at->format('Y-m-d H:i') : '—' }}
                             </td>
-                            <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                <div class="flex items-center justify-center gap-1">
-                                    @if(\App\Models\AppUser::canCurrent('users.update'))
-                                        <x-button data-update-url="{{ route('users.update', $u->user_id) }}" :data-user="json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE)" onclick="openModal('modal-edit-user'); window.openEditUserModal?.(this)" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-slate-900" icon="fa-solid fa-pen-to-square" title="تعديل المستخدم والأدوار" />
-                                    @endif
-                                    @if(\App\Models\AppUser::canCurrent('users.update|roles.update'))
-                                        <x-button :href="route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id])" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-slate-900" icon="fa-solid fa-key" title="إدارة الصلاحيات الاستثنائية في مصفوفة الصلاحيات" />
-                                    @endif
-
-                                    @if($u->username !== 'admin')
-                                        @if(\App\Models\AppUser::canCurrent('users.update'))
-                                            <form method="POST" action="{{ route('users.toggle', $u->user_id) }}" class="inline">
-                                                @csrf
-                                                <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-slate-900" icon="fa-solid {{ $u->is_active ? 'fa-ban' : 'fa-check' }}" title="{{ $u->is_active ? 'تعطيل الحساب' : 'تفعيل الحساب' }}" />
-                                            </form>
-                                            @if($u->isLocked())
-                                                <form method="POST" action="{{ route('users.unlock', $u->user_id) }}" class="inline">
-                                                    @csrf
-                                                    <x-button type="submit" variant="ghost" size="icon-xs" class="border border-rose-200 text-rose-700 hover:bg-rose-50" icon="fa-solid fa-lock-open" title="فك قفل الحساب" />
-                                                </form>
-                                            @else
-                                                <form method="POST" action="{{ route('users.lock', $u->user_id) }}" class="inline">
-                                                    @csrf
-                                                    <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-amber-700" icon="fa-solid fa-lock" title="قفل الحساب مؤقتاً" />
-                                                </form>
-                                            @endif
-                                            <form method="POST" action="{{ route('users.force_password_change', $u->user_id) }}" class="inline">
-                                                @csrf
-                                                <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-primary" icon="fa-solid fa-key-skeleton" title="إلزام تغيير كلمة المرور" />
-                                            </form>
-                                            @if($u->two_factor_enabled)
-                                                <form method="POST" action="{{ route('users.reset_2fa', $u->user_id) }}" class="inline">
-                                                    @csrf
-                                                    <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-rose-700" icon="fa-solid fa-shield-xmark" title="إعادة تعيين 2FA" />
-                                                </form>
-                                            @endif
-                                        @endif
-
-                                        @if(\App\Models\AppUser::canCurrent('users.delete'))
-                                            <x-delete-button :action="route('users.destroy', $u->user_id)" confirm="تأكيد حذف حساب المستخدم [{{ $u->username }}] نهائياً؟" title="حذف" />
-                                        @endif
-                                    @endif
-                                </div>
-                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="py-12 text-center text-slate-400 font-medium">
+                            <td colspan="8" class="py-12 text-center text-slate-400 font-medium">
                                 <i class="fa-solid fa-users text-3xl text-slate-300 mb-2 block"></i>
                                 لا توجد حسابات مطابقة لمعايير البحث.
                             </td>

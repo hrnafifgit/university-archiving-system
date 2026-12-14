@@ -1,5 +1,6 @@
 @props([
     'crud' => true,
+    'extraAlign' => 'end',
 ])
 
 @php
@@ -16,7 +17,7 @@
 @endphp
 <div {{ $attributes->merge(['class' => 'flex flex-wrap items-center justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none']) }}>
     @if($hasExtra)
-        <div class="inline-flex flex-wrap items-center gap-1 min-w-0 order-3 md:order-none">
+        <div class="inline-flex flex-wrap items-center gap-1 min-w-0 order-3 md:order-none {{ $extraAlign === 'start' ? 'md:me-auto' : '' }}">
             {{ $extra }}
         </div>
     @endif

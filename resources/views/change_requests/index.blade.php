@@ -38,22 +38,6 @@
 
 @section('subnav_actions')
     <x-subnav-toolbar :crud="false">
-        <x-slot:extra>
-            <span data-result-count
-                  class="hidden sm:inline-flex h-[34px] min-w-[72px] px-2.5 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600"
-                  aria-live="polite">
-                {{ number_format((int) $requests->total()) }} نتيجة
-            </span>
-            <x-subnav-action :href="route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'pending']))"
-                             :variant="$isPendingTab ? 'active' : 'secondary'"
-                             icon="fa-solid fa-hourglass-half" label="معلق"
-                             title="طلبات بانتظار المراجعة ({{ (int) ($stats['pending'] ?? 0) }})" />
-            <x-subnav-action :href="route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'in_review']))"
-                             :variant="$isInReviewTab ? 'active' : 'secondary'"
-                             icon="fa-solid fa-spinner" label="مراجعة"
-                             title="طلبات قيد المراجعة ({{ (int) ($stats['in_review'] ?? 0) }})" />
-        </x-slot:extra>
-
         <x-slot:search>
             <form id="cr-filter-form" method="GET" action="{{ route('change_requests.index') }}" class="m-0">
                 <input type="hidden" name="queue" value="{{ $activeQueue }}">
@@ -68,26 +52,6 @@
                 </div>
             </form>
         </x-slot:search>
-
-        <x-slot:filter>
-            <x-subnav-action onclick="document.getElementById('cr-adv-filters').classList.toggle('hidden')"
-                             :variant="$activeCrFilterCount > 0 ? 'primary-soft' : 'secondary'"
-                             :badge="$activeCrFilterCount > 0 ? $activeCrFilterCount : null"
-                             icon="fa-solid fa-sliders" label="تصفية" title="خيارات التصفية" />
-        </x-slot:filter>
-
-        @if($canApproveCr)
-            <x-slot:actions>
-                <x-subnav-action id="top-cr-reject-btn" onclick="submitCrBulk('rejected')" variant="danger" :disabled="true"
-                                 icon="fa-solid fa-ban" title="رفض المحددين">
-                    <span class="text-[11px] leading-tight">رفض <span class="cr-top-count hidden font-mono"></span></span>
-                </x-subnav-action>
-                <x-subnav-action id="top-cr-approve-btn" onclick="submitCrBulk('approved')" variant="primary" :disabled="true"
-                                 icon="fa-solid fa-check-double" title="اعتماد المحددين">
-                    <span class="text-[11px] leading-tight">اعتماد <span class="cr-top-count hidden font-mono"></span></span>
-                </x-subnav-action>
-            </x-slot:actions>
-        @endif
     </x-subnav-toolbar>
 @endsection
 
