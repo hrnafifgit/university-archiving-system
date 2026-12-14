@@ -23,13 +23,33 @@ class AcademicStaff extends Model
     protected $fillable = [
         'employee_id',
         'academic_appointment_date',
-        'is_department_head',
     ];
 
     protected $casts = [
         'academic_appointment_date' => 'date',
-        'is_department_head' => 'boolean',
     ];
+
+    public function getIsDepartmentHeadAttribute(): bool
+    {
+        $emp = $this->employee;
+        if (! $emp) {
+            return false;
+        }
+
+        $curr = $emp->currentEmployment()->with('jobTitle')->first();
+        if (! $curr) {
+            return false;
+        }
+
+        $titleName = (string) ($curr->jobTitle?->title_name_ar ?? '');
+        if ($titleName !== '' && (str_contains($titleName, 'رئيس قسم') || str_contains($titleName, 'رئيس القسم'))) {
+            return true;
+        }
+
+        $unitScope = $emp->current_unit?->effectiveScopeLevel();
+
+        return (bool) ($curr->jobTitle?->is_unique_per_unit) && $unitScope === 'department';
+    }
 
     public function employee(): BelongsTo
     {
@@ -42,14 +62,13 @@ class AcademicStaff extends Model
     public function rankHistories(): HasMany
     {
         return $this->hasMany(AcademicRankHistory::class, 'employee_id', 'employee_id')
-            ->orderByDesc('is_current')
+            ->orderByRaw('(end_date IS NULL) DESC')
             ->orderByDesc('start_date');
     }
 
     public function currentRankAssignment(): HasOne
     {
         return $this->hasOne(AcademicRankHistory::class, 'employee_id', 'employee_id')
-            ->where('is_current', true)
             ->whereNull('end_date')
             ->latest('start_date');
     }
@@ -58,5 +77,11 @@ class AcademicStaff extends Model
     {
         return $this->hasOne(AcademicRankHistory::class, 'employee_id', 'employee_id')
             ->latest('start_date');
+    }
+
+    public function initialRankAssignment(): HasOne
+    {
+        return $this->hasOne(AcademicRankHistory::class, 'employee_id', 'employee_id')
+            ->orderBy('start_date');
     }
 }

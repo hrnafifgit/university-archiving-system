@@ -43,7 +43,7 @@ class UpdateEmployeeBasicRequest extends FormRequest
             'date_of_birth' => 'nullable|date|before:today',
             'place_of_birth' => 'nullable|string|max:180',
             'first_appointment_date' => 'nullable|date',
-            'initial_appointing_entity' => 'nullable|string|max:220',
+            'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
             'exact_specialization_id' => 'nullable|exists:specializations,specialization_id',
             'appointment_qual_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
             'notes' => 'nullable|string|max:2000',

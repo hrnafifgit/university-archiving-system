@@ -219,7 +219,6 @@ class TenPhaseSecurityRemediationTest extends TestCase
         $this->post(route('change_requests.store'), [
             'employee_id' => $emp->employee_id,
             'target_table' => 'employees',
-            'change_category' => 'personal_data',
             'requested_values' => [
                 'address' => 'Updated Server Address',
             ],
@@ -255,7 +254,6 @@ class TenPhaseSecurityRemediationTest extends TestCase
         $this->post(route('change_requests.store'), [
             'employee_id' => $emp->employee_id,
             'target_table' => 'documents',
-            'change_category' => 'document_upload',
             'requested_values' => [
                 'document_type_id' => (string) $docType->document_type_id,
                 'document_title' => 'عنوان أولي للوثيقة',
@@ -371,9 +369,6 @@ class TenPhaseSecurityRemediationTest extends TestCase
             'employee_id' => $emp->employee_id,
             'requested_by_user_id' => $superAdmin->user_id,
             'request_type' => 'modification',
-            'request_channel' => 'college_office',
-            'change_category' => 'personal',
-            'competent_authority' => 'faculty_admin',
             'target_table' => 'employees',
             'target_record_id' => $emp->employee_id,
             'requested_values' => ['address' => 'موقع جديد'],
@@ -392,8 +387,14 @@ class TenPhaseSecurityRemediationTest extends TestCase
     {
         $org = $this->createOrgHierarchy();
         $this->actingAsSuperAdmin();
-        $pendingEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'pending',
+        $unapprovedReq = ChangeRequest::create([
+            'employee_id' => null,
+            'requested_by_user_id' => $this->actingAsSuperAdmin()->user_id,
+            'request_type' => 'accreditation',
+            'target_table' => 'employees',
+            'requested_values' => ['full_name_ar' => 'طلب اعتماد مرفوض غير مدرج', 'staff_type' => 'administrative'],
+            'status' => 'rejected',
+            'submitted_at' => now(),
         ]);
         $decisionType = DecisionType::first() ?? DecisionType::create([
             'type_code' => 'DEC_TEST_'.Str::upper(Str::random(4)),
@@ -407,7 +408,7 @@ class TenPhaseSecurityRemediationTest extends TestCase
             'issue_date' => now()->toDateString(),
             'effective_start_date' => now()->toDateString(),
             'issuing_authority' => 'رئاسة الجامعة',
-            'employee_ids' => [$pendingEmp->employee_id],
+            'employee_id' => $unapprovedReq->request_id,
         ])->assertSessionHasErrors('employee_id');
     }
 }

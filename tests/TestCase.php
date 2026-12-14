@@ -7,6 +7,7 @@ use App\Models\AcademicRankHistory;
 use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
+use App\Models\AppointingAuthority;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
@@ -101,6 +102,7 @@ abstract class TestCase extends BaseTestCase
         session([
             'logged_user_id' => $user->user_id,
             'logged_session_token' => $sessionToken,
+            'logged_session_issued_at' => ((int) round(microtime(true) * 1000)) + 10,
             'logged_username' => $user->username,
             'logged_role_code' => $user->roles->first()?->role_code ?? 'EMPLOYEE_SELF',
             'logged_role_codes' => $user->roles->pluck('role_code')->values()->all(),
@@ -110,6 +112,7 @@ abstract class TestCase extends BaseTestCase
             'logged_scope_unit_id' => $user->scope_unit_id,
             'logged_employee_id' => $user->employee_id,
             'logged_permissions' => $user->effectivePermissions(),
+            'logged_last_activity_at' => now()->timestamp,
         ]);
 
         if ($sessionToken) {
@@ -161,51 +164,49 @@ abstract class TestCase extends BaseTestCase
 
     protected function createOrgHierarchy(): array
     {
+        $univTypeId = UnitType::where('scope_level', 'university')->value('unit_type_id') ?? UnitType::value('unit_type_id');
+        $facTypeId = UnitType::where('is_top_branch', true)->value('unit_type_id') ?? $univTypeId;
+        $deptTypeId = UnitType::where('scope_level', 'department')->value('unit_type_id') ?? $facTypeId;
+
         $root = OrganizationalUnit::whereNull('parent_unit_id')->first()
             ?? OrganizationalUnit::create([
-                'unit_code' => 'UNIV_TEST_'.Str::upper(Str::random(4)),
                 'unit_name_ar' => 'جامعة إب الاختبارية',
-                'unit_type' => 'university',
+                'unit_type_id' => $univTypeId,
                 'is_active' => true,
             ]);
 
         $facultyA = OrganizationalUnit::create([
             'parent_unit_id' => $root->organizational_unit_id,
-            'unit_code' => 'FAC_A_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'كلية الهندسة الاختبارية '.Str::random(3),
-            'unit_type' => 'faculty',
+            'unit_type_id' => $facTypeId,
             'is_active' => true,
         ]);
 
         $deptA1 = OrganizationalUnit::create([
             'parent_unit_id' => $facultyA->organizational_unit_id,
-            'unit_code' => 'DEP_A1_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'قسم الحاسوب '.Str::random(3),
-            'unit_type' => 'department',
+            'unit_type_id' => $deptTypeId,
             'is_active' => true,
         ]);
 
         $deptA2 = OrganizationalUnit::create([
             'parent_unit_id' => $facultyA->organizational_unit_id,
-            'unit_code' => 'DEP_A2_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'قسم المدني '.Str::random(3),
-            'unit_type' => 'department',
+            'unit_type_id' => $deptTypeId,
             'is_active' => true,
         ]);
 
         $facultyB = OrganizationalUnit::create([
             'parent_unit_id' => $root->organizational_unit_id,
-            'unit_code' => 'FAC_B_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'كلية الطب الاختبارية '.Str::random(3),
-            'unit_type' => 'faculty',
+            'unit_type_id' => $facTypeId,
             'is_active' => true,
         ]);
 
         $deptB1 = OrganizationalUnit::create([
             'parent_unit_id' => $facultyB->organizational_unit_id,
-            'unit_code' => 'DEP_B1_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'قسم التشريح '.Str::random(3),
-            'unit_type' => 'department',
+            'unit_type_id' => $deptTypeId,
             'is_active' => true,
         ]);
 
@@ -244,10 +245,14 @@ abstract class TestCase extends BaseTestCase
                 'rank_order' => 3,
             ]);
 
-        $jobTitle = JobTitle::first()
+        $jobTitle = JobTitle::whereNull('allowed_unit_type_ids')
+            ->where('is_unique_per_unit', false)
+            ->first()
             ?? JobTitle::create([
-                'title_name_ar' => 'رئيس قسم اختباري',
+                'title_name_ar' => 'موظف مختص اختباري',
                 'is_active' => true,
+                'is_unique_per_unit' => false,
+                'allowed_unit_type_ids' => null,
             ]);
 
         $jobGrade = JobGrade::where('grade_code', 'G5')->first()
@@ -311,6 +316,17 @@ abstract class TestCase extends BaseTestCase
             $overrides['notes'] = Employee::appendDualNoteText($overrides['notes'] ?? null);
         }
 
+        $authority = AppointingAuthority::firstOrCreate(
+            ['name_ar' => 'جامعة إب'],
+            ['is_active' => true]
+        );
+
+        unset(
+            $overrides['initial_appointing_entity'],
+            $overrides['is_active_record'],
+            $overrides['approval_status']
+        );
+
         $employee = Employee::create(array_merge([
             'employee_number' => 'EMP'.random_int(10000, 99999).Str::upper(Str::random(2)),
             'national_id' => 'NAT'.random_int(100000, 999999).Str::upper(Str::random(2)),
@@ -318,30 +334,26 @@ abstract class TestCase extends BaseTestCase
             'gender' => 'male',
             'phone_number' => '777000111',
             'first_appointment_date' => '2020-01-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $authority->appointing_authority_id,
             'exact_specialization_id' => $lookups['spec']->specialization_id,
             'appointment_qual_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'is_active_record' => true,
         ], $overrides));
 
         if (in_array($subtype, ['academic', 'dual'], true)) {
             AcademicStaff::create([
                 'employee_id' => $employee->employee_id,
                 'academic_appointment_date' => '2024-01-01',
-                'is_department_head' => false,
             ]);
 
             AcademicRankHistory::create([
                 'employee_id' => $employee->employee_id,
                 'academic_rank_id' => $lookups['rank']->academic_rank_id,
                 'start_date' => '2024-01-01',
-                'is_current' => true,
             ]);
         } elseif ($subtype === 'administrative') {
             AdministrativeStaff::create([
                 'employee_id' => $employee->employee_id,
                 'admin_appointment_date' => '2024-01-01',
-                'contract_type' => 'تعيين ثابت',
             ]);
         } elseif ($subtype === 'hourly') {
             HourlyContractor::create([

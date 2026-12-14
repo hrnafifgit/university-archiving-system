@@ -7,6 +7,7 @@ use App\Models\AcademicRankHistory;
 use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
+use App\Models\AppointingAuthority;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
@@ -106,12 +107,25 @@ class UasDemoDatasetSeeder extends Seeder
             ->pluck('employee_id')
             ->all();
 
-        $userIds = AppUser::whereIn('username', $demoUsernames)
-            ->when(! empty($empIds), fn ($q) => $q->orWhereIn('employee_id', $empIds))
+        if (! empty($empIds)) {
+            DB::table('app_users')
+                ->where('username', 'admin')
+                ->whereIn('employee_id', $empIds)
+                ->update(['employee_id' => null]);
+        }
+
+        $userIds = AppUser::where('username', '!=', 'admin')
+            ->where(function ($q) use ($demoUsernames, $empIds): void {
+                $q->whereIn('username', $demoUsernames);
+                if (! empty($empIds)) {
+                    $q->orWhereIn('employee_id', $empIds);
+                }
+            })
             ->pluck('user_id')
             ->all();
 
         if (! empty($userIds)) {
+            DB::table('system_critical_owners')->whereIn('user_id', $userIds)->delete();
             DB::table('user_permissions')->whereIn('user_id', $userIds)->delete();
             DB::table('user_roles')->whereIn('user_id', $userIds)->delete();
             DB::table('change_request_approvals')->whereIn('approver_user_id', $userIds)->delete();
@@ -217,11 +231,34 @@ class UasDemoDatasetSeeder extends Seeder
             ['specialization_name_en' => 'English Language & Translation', 'is_active' => true]
         );
 
+        $unitsByName = OrganizationalUnit::all()->keyBy('unit_name_ar');
+        $unitCodeToName = [
+            'ENG' => 'كلية الهندسة وتكنولوجيا المعلومات',
+            'MED' => 'كلية الطب والعلوم الصحية',
+            'ENG_D1' => 'قسم علوم الحاسوب وتقنية المعلومات',
+            'ENG_D2' => 'قسم هندسة البرمجيات',
+            'ENG_D3' => 'قسم هندسة الشبكات والاتصالات',
+            'ENG_D5' => 'قسم الهندسة المدنية',
+            'MED_D1' => 'قسم الطب البشري',
+            'MED_D2' => 'قسم المختبرات الطبية',
+            'ADMIN_SCI_D1' => 'قسم إدارة الأعمال',
+            'ADMIN_SCI_D2' => 'قسم المحاسبة',
+            'ARTS_D3' => 'قسم اللغة الإنجليزية والترجمة',
+            'DENT_D1' => 'قسم جراحة الفم والفكين',
+            'EDU_D2' => 'قسم الأصول والإدارة التربوية',
+            'COMP_CENTER_D2' => 'قسم شعبة الأنظمة والبرمجيات الأكاديمية',
+            'LANG_CENTER_D1' => 'قسم شعبة اللغة الإنجليزية والترجمة',
+            'PRESIDENCY_D1' => 'قسم الإدارة العامة للشؤون الأكاديمية',
+            'PRESIDENCY_D2' => 'قسم الإدارة العامة للشؤون الإدارية',
+        ];
+        $units = collect($unitCodeToName)
+            ->map(fn (string $name): OrganizationalUnit => $unitsByName->get($name) ?? $unitsByName->first());
+
         return [
             'countries' => ['YE' => $ye, 'EG' => $eg, 'MY' => $my],
             'universities' => ['ibb' => $ibbUniv, 'cairo' => $cairoUniv, 'utm' => $utmUniv],
             'specs' => ['cs' => $specGeneralCs, 'se' => $specSe, 'ai' => $specAi, 'med' => $specMed, 'admin' => $specAdmin, 'eng' => $specEng],
-            'units' => OrganizationalUnit::all()->keyBy('unit_code'),
+            'units' => $units,
             'ranks' => AcademicRank::all()->keyBy('rank_code'),
             'grades' => JobGrade::all()->keyBy('grade_code'),
             'titles' => JobTitle::all()->keyBy('title_name_ar'),
@@ -252,6 +289,29 @@ class UasDemoDatasetSeeder extends Seeder
         $universities = $lookups['universities'];
         $countries = $lookups['countries'];
         $currMonth = now()->format('Y-m');
+        $resolveAuthorityId = static fn (string $name): int => AppointingAuthority::firstOrCreate(
+            ['name_ar' => trim($name)],
+            ['is_active' => true]
+        )->appointing_authority_id;
+
+        $pickUnitTitle = static function (string $unitId, string $preferredTitle, string $fallbackTitle) use ($titles): string {
+            $preferred = $titles[$preferredTitle] ?? null;
+            if (! $preferred) {
+                return $titles[$fallbackTitle]->job_title_id;
+            }
+            $occupied = DB::table('employment_records as er')
+                ->join('employment_statuses as es', 'es.employment_status_id', '=', 'er.employment_status_id')
+                ->join('employee_organizational_units as eou', 'eou.employee_id', '=', 'er.employee_id')
+                ->where('er.job_title_id', $preferred->job_title_id)
+                ->whereNull('er.end_date')
+                ->where('es.is_active_status', true)
+                ->whereNull('eou.end_date')
+                ->where('eou.is_primary_unit', true)
+                ->where('eou.organizational_unit_id', $unitId)
+                ->exists();
+
+            return $occupied ? $titles[$fallbackTitle]->job_title_id : $preferred->job_title_id;
+        };
 
         $employees = [];
 
@@ -267,22 +327,22 @@ class UasDemoDatasetSeeder extends Seeder
             'address' => 'إب - شارع الجامعة',
             'email' => 'a.shami@ibb.edu.ye',
             'first_appointment_date' => '2004-09-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['ai']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
             'notes' => 'رئيس قسم علوم الحاسوب وعضو مجلس الكلية',
         ]);
-        AcademicStaff::create(['employee_id' => $emp1001->employee_id, 'academic_appointment_date' => '2004-09-01', 'is_department_head' => true]);
-        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2012-01-01', 'end_date' => '2015-06-01', 'is_current' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2015-06-01', 'end_date' => '2018-06-01', 'is_current' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['PROF']->academic_rank_id, 'start_date' => '2018-06-01', 'is_current' => true]);
+        AcademicStaff::create(['employee_id' => $emp1001->employee_id, 'academic_appointment_date' => '2004-09-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2012-01-01', 'end_date' => '2015-06-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2015-06-01', 'end_date' => '2018-06-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1001->employee_id, 'academic_rank_id' => $ranks['PROF']->academic_rank_id, 'start_date' => '2018-06-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp1001->employee_id, 'organizational_unit_id' => $units['ENG_D1']->organizational_unit_id, 'start_date' => '2004-09-01', 'is_primary_unit' => true]);
-        EmploymentRecord::create(['employee_id' => $emp1001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['رئيس قسم علمي']->job_title_id, 'start_date' => '2020-01-01', 'is_primary' => true]);
-        PayrollRecord::create(['employee_id' => $emp1001->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['رئيس قسم علمي']->job_title_id]);
-        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'country_id' => $countries['YE']->country_id, 'degree_title' => 'بكالوريوس علوم الحاسوب', 'grade_or_gpa' => 'ممتاز مع مرتبة الشرف', 'study_mode' => 'internal', 'graduation_date' => '1999-07-01', 'is_highest_qualification' => false, 'verification_status' => 'verified']);
-        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['ai']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'country_id' => $countries['EG']->country_id, 'degree_title' => 'دكتوراه في الذكاء الاصطناعي', 'grade_or_gpa' => 'امتياز', 'study_mode' => 'external', 'graduation_date' => '2011-11-15', 'award_date' => '2012-01-10', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        $emp1001TitleId = $pickUnitTitle($units['ENG_D1']->organizational_unit_id, 'رئيس قسم علمي', 'عضو هيئة تدريس');
+        EmploymentRecord::create(['employee_id' => $emp1001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $emp1001TitleId, 'start_date' => '2020-01-01', 'is_primary' => true]);
+        PayrollRecord::create(['employee_id' => $emp1001->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $emp1001TitleId]);
+        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'grade_or_gpa' => 'ممتاز مع مرتبة الشرف', 'graduation_date' => '1999-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['ai']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'grade_or_gpa' => 'ممتاز', 'graduation_date' => '2007-06-15']);
+        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['ai']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'grade_or_gpa' => 'امتياز', 'graduation_date' => '2011-11-15']);
         $employees['1001'] = $emp1001;
 
         // 2. د. أمل المقطري (أكاديمية موفدة بالخارج)
@@ -297,18 +357,17 @@ class UasDemoDatasetSeeder extends Seeder
             'address' => 'إب - حي السبل',
             'email' => 'amal.maqtari@ibb.edu.ye',
             'first_appointment_date' => '2010-10-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['se']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
-        AcademicStaff::create(['employee_id' => $emp1002->employee_id, 'academic_appointment_date' => '2010-10-01', 'is_department_head' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1002->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2022-03-01', 'is_current' => true]);
+        AcademicStaff::create(['employee_id' => $emp1002->employee_id, 'academic_appointment_date' => '2010-10-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1002->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2022-03-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp1002->employee_id, 'organizational_unit_id' => $units['ENG_D2']->organizational_unit_id, 'start_date' => '2010-10-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp1002->employee_id, 'employment_status_id' => $statuses['SCHOLARSHIP_OUT']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id, 'start_date' => '2023-09-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp1002->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['SCHOLARSHIP']->payroll_status_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id]);
-        EmployeeQualification::create(['employee_id' => $emp1002->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['se']->specialization_id, 'university_id' => $universities['utm']->university_id, 'country_id' => $countries['MY']->country_id, 'degree_title' => 'ماجستير هندسة البرمجيات', 'study_mode' => 'external', 'graduation_date' => '2016-06-10', 'is_highest_qualification' => false, 'verification_status' => 'verified']);
+        EmployeeQualification::create(['employee_id' => $emp1002->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['se']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2007-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp1002->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['se']->specialization_id, 'university_id' => $universities['utm']->university_id, 'graduation_date' => '2016-06-10']);
         $employees['1002'] = $emp1002;
 
         // 3. د. فؤاد الوصابي (أكاديمي كلية الطب — حساب موظف ذاتي + وثيقة سرية + إصداران)
@@ -323,18 +382,18 @@ class UasDemoDatasetSeeder extends Seeder
             'address' => 'إب - الدائري الغربي',
             'email' => 'f.wasabi@ibb.edu.ye',
             'first_appointment_date' => '2013-02-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['med']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
-        AcademicStaff::create(['employee_id' => $emp1003->employee_id, 'academic_appointment_date' => '2013-02-01', 'is_department_head' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1003->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2019-09-01', 'is_current' => true]);
+        AcademicStaff::create(['employee_id' => $emp1003->employee_id, 'academic_appointment_date' => '2013-02-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1003->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2019-09-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp1003->employee_id, 'organizational_unit_id' => $units['MED_D1']->organizational_unit_id, 'start_date' => '2013-02-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp1003->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id, 'start_date' => '2019-09-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp1003->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id]);
-        EmployeeQualification::create(['employee_id' => $emp1003->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'country_id' => $countries['EG']->country_id, 'degree_title' => 'دكتوراه الطب الباطني', 'study_mode' => 'external', 'graduation_date' => '2019-04-01', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        EmployeeQualification::create(['employee_id' => $emp1003->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2004-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp1003->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'graduation_date' => '2012-06-01']);
+        EmployeeQualification::create(['employee_id' => $emp1003->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'graduation_date' => '2019-04-01']);
         $employees['1003'] = $emp1003;
 
         // 4. أ. طارق الحميري (تفرغ علمي + كلية العلوم الإدارية)
@@ -349,19 +408,18 @@ class UasDemoDatasetSeeder extends Seeder
             'address' => 'إب - شارع العدين',
             'email' => 't.himyari@ibb.edu.ye',
             'first_appointment_date' => '2014-09-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['admin']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
-        AcademicStaff::create(['employee_id' => $emp1004->employee_id, 'academic_appointment_date' => '2014-09-01', 'is_department_head' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1004->employee_id, 'academic_rank_id' => $ranks['TEACHING_ASST']->academic_rank_id, 'start_date' => '2014-09-01', 'end_date' => '2020-01-01', 'is_current' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1004->employee_id, 'academic_rank_id' => $ranks['LECTURER']->academic_rank_id, 'start_date' => '2020-01-01', 'is_current' => true]);
+        AcademicStaff::create(['employee_id' => $emp1004->employee_id, 'academic_appointment_date' => '2014-09-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1004->employee_id, 'academic_rank_id' => $ranks['TEACHING_ASST']->academic_rank_id, 'start_date' => '2014-09-01', 'end_date' => '2020-01-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1004->employee_id, 'academic_rank_id' => $ranks['LECTURER']->academic_rank_id, 'start_date' => '2020-01-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp1004->employee_id, 'organizational_unit_id' => $units['ADMIN_SCI_D2']->organizational_unit_id, 'start_date' => '2014-09-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp1004->employee_id, 'employment_status_id' => $statuses['SABBATICAL']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id, 'start_date' => '2025-10-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp1004->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['SABBATICAL']->payroll_status_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id]);
-        EmployeeQualification::create(['employee_id' => $emp1004->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'country_id' => $countries['YE']->country_id, 'degree_title' => 'ماجستير المحاسبة المالية', 'study_mode' => 'internal', 'graduation_date' => '2019-11-20', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        EmployeeQualification::create(['employee_id' => $emp1004->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2009-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp1004->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2019-11-20']);
         $employees['1004'] = $emp1004;
 
         // 5. أ. سارة العولقي (معيدة في الآداب — أرشيف ناقص جزئياً لاختبار الامتثال)
@@ -374,18 +432,16 @@ class UasDemoDatasetSeeder extends Seeder
             'place_of_birth' => 'إب',
             'phone_number' => '777100105',
             'first_appointment_date' => '2022-02-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['eng']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
-        AcademicStaff::create(['employee_id' => $emp1005->employee_id, 'academic_appointment_date' => '2022-02-01', 'is_department_head' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1005->employee_id, 'academic_rank_id' => $ranks['TEACHING_ASST']->academic_rank_id, 'start_date' => '2022-02-01', 'is_current' => true]);
+        AcademicStaff::create(['employee_id' => $emp1005->employee_id, 'academic_appointment_date' => '2022-02-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1005->employee_id, 'academic_rank_id' => $ranks['TEACHING_ASST']->academic_rank_id, 'start_date' => '2022-02-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp1005->employee_id, 'organizational_unit_id' => $units['ARTS_D3']->organizational_unit_id, 'start_date' => '2022-02-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp1005->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['معيد / عضو هيئة تدريس مساعد']->job_title_id, 'start_date' => '2022-02-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp1005->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['معيد / عضو هيئة تدريس مساعد']->job_title_id]);
-        EmployeeQualification::create(['employee_id' => $emp1005->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['eng']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'country_id' => $countries['YE']->country_id, 'degree_title' => 'بكالوريوس لغة إنجليزية', 'study_mode' => 'internal', 'graduation_date' => '2020-07-01', 'is_highest_qualification' => true, 'verification_status' => 'pending']);
+        EmployeeQualification::create(['employee_id' => $emp1005->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['eng']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2020-07-01']);
         $employees['1005'] = $emp1005;
 
         // 6. أ.د. يحيى الزبيري (متقاعد / مؤرشف لاختبار الأرشيف وإعادة التنشيط)
@@ -398,14 +454,12 @@ class UasDemoDatasetSeeder extends Seeder
             'place_of_birth' => 'إب - يريم',
             'phone_number' => '777100106',
             'first_appointment_date' => '1996-09-01',
-            'initial_appointing_entity' => 'جامعة إب',
-            'approval_status' => 'approved',
-            'is_active_record' => false,
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
         ]);
-        AcademicStaff::create(['employee_id' => $emp1006->employee_id, 'academic_appointment_date' => '1996-09-01', 'is_department_head' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp1006->employee_id, 'academic_rank_id' => $ranks['PROF']->academic_rank_id, 'start_date' => '2010-01-01', 'end_date' => '2025-12-31', 'is_current' => false]);
+        AcademicStaff::create(['employee_id' => $emp1006->employee_id, 'academic_appointment_date' => '1996-09-01']);
+        AcademicRankHistory::create(['employee_id' => $emp1006->employee_id, 'academic_rank_id' => $ranks['PROF']->academic_rank_id, 'start_date' => '2010-01-01', 'end_date' => '2025-12-31']);
         EmployeeUnitAssignment::create(['employee_id' => $emp1006->employee_id, 'organizational_unit_id' => $units['ENG_D5']->organizational_unit_id, 'start_date' => '1996-09-01', 'end_date' => '2025-12-31', 'is_primary_unit' => true]);
-        EmploymentRecord::create(['employee_id' => $emp1006->employee_id, 'employment_status_id' => $statuses['RETIRED']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id, 'start_date' => '2025-12-31', 'is_primary' => true]);
+        EmploymentRecord::create(['employee_id' => $emp1006->employee_id, 'employment_status_id' => $statuses['RETIRED']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['عضو هيئة تدريس']->job_title_id, 'start_date' => '2025-12-31', 'end_date' => '2025-12-31', 'is_primary' => true]);
         $employees['1006'] = $emp1006;
 
         // 7. أ. خالد الفضلي (إداري - مدير عام الموارد البشرية G3)
@@ -420,19 +474,17 @@ class UasDemoDatasetSeeder extends Seeder
             'address' => 'إب - شارع تعز',
             'email' => 'k.fadli@ibb.edu.ye',
             'first_appointment_date' => '2005-05-01',
-            'initial_appointing_entity' => 'وزارة الخدمة المدنية',
+            'appointing_authority_id' => $resolveAuthorityId('وزارة الخدمة المدنية'),
             'exact_specialization_id' => $specs['admin']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
-        AdministrativeStaff::create(['employee_id' => $emp2001->employee_id, 'admin_appointment_date' => '2005-05-01', 'contract_type' => 'تعيين دائم']);
-        AdministrativeGradeHistory::create(['employee_id' => $emp2001->employee_id, 'job_grade_id' => $grades['G5']->job_grade_id, 'start_date' => '2014-01-01', 'end_date' => '2021-01-01', 'is_current' => false]);
-        AdministrativeGradeHistory::create(['employee_id' => $emp2001->employee_id, 'job_grade_id' => $grades['G3']->job_grade_id, 'start_date' => '2021-01-01', 'is_current' => true]);
+        AdministrativeStaff::create(['employee_id' => $emp2001->employee_id, 'admin_appointment_date' => '2005-05-01']);
+        AdministrativeGradeHistory::create(['employee_id' => $emp2001->employee_id, 'job_grade_id' => $grades['G5']->job_grade_id, 'start_date' => '2014-01-01', 'end_date' => '2021-01-01']);
+        AdministrativeGradeHistory::create(['employee_id' => $emp2001->employee_id, 'job_grade_id' => $grades['G3']->job_grade_id, 'start_date' => '2021-01-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp2001->employee_id, 'organizational_unit_id' => $units['PRESIDENCY_D2']->organizational_unit_id, 'start_date' => '2005-05-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp2001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['مدير عام']->job_title_id, 'start_date' => '2021-01-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp2001->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['مدير عام']->job_title_id, 'job_grade_id' => $grades['G3']->job_grade_id]);
-        EmployeeQualification::create(['employee_id' => $emp2001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'country_id' => $countries['YE']->country_id, 'degree_title' => 'بكالوريوس إدارة أعمال', 'study_mode' => 'internal', 'graduation_date' => '2003-07-01', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        EmployeeQualification::create(['employee_id' => $emp2001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2003-07-01']);
         $employees['2001'] = $emp2001;
 
         // 8. أ. نادية السعيدي (إداري - مدير إدارة G4)
@@ -447,18 +499,17 @@ class UasDemoDatasetSeeder extends Seeder
             'address' => 'إب - شارع الدائري',
             'email' => 'n.saidi@ibb.edu.ye',
             'first_appointment_date' => '2009-03-15',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['admin']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
-        AdministrativeStaff::create(['employee_id' => $emp2002->employee_id, 'admin_appointment_date' => '2009-03-15', 'contract_type' => 'تعيين دائم']);
-        AdministrativeGradeHistory::create(['employee_id' => $emp2002->employee_id, 'job_grade_id' => $grades['G4']->job_grade_id, 'start_date' => '2020-07-01', 'is_current' => true]);
+        AdministrativeStaff::create(['employee_id' => $emp2002->employee_id, 'admin_appointment_date' => '2009-03-15']);
+        AdministrativeGradeHistory::create(['employee_id' => $emp2002->employee_id, 'job_grade_id' => $grades['G4']->job_grade_id, 'start_date' => '2020-07-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp2002->employee_id, 'organizational_unit_id' => $units['PRESIDENCY_D1']->organizational_unit_id, 'start_date' => '2009-03-15', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp2002->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['مدير إدارة']->job_title_id, 'start_date' => '2020-07-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp2002->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['مدير إدارة']->job_title_id, 'job_grade_id' => $grades['G4']->job_grade_id]);
-        EmployeeQualification::create(['employee_id' => $emp2002->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'country_id' => $countries['YE']->country_id, 'degree_title' => 'ماجستير إدارة عامة', 'study_mode' => 'internal', 'graduation_date' => '2018-06-01', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        EmployeeQualification::create(['employee_id' => $emp2002->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2006-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp2002->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2018-06-01']);
         $employees['2002'] = $emp2002;
 
         // 9. د. مازن الشرعبي (إداري يحمل دكتوراه — لاختبار تضارب المسار conflict=1)
@@ -471,19 +522,19 @@ class UasDemoDatasetSeeder extends Seeder
             'place_of_birth' => 'تعز',
             'phone_number' => '777200203',
             'first_appointment_date' => '2011-04-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['admin']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
             'notes' => 'حاصل على الدكتوراه أثناء الخدمة الإدارية',
         ]);
-        AdministrativeStaff::create(['employee_id' => $emp2003->employee_id, 'admin_appointment_date' => '2011-04-01', 'contract_type' => 'تعيين دائم']);
-        AdministrativeGradeHistory::create(['employee_id' => $emp2003->employee_id, 'job_grade_id' => $grades['G5']->job_grade_id, 'start_date' => '2021-01-01', 'is_current' => true]);
+        AdministrativeStaff::create(['employee_id' => $emp2003->employee_id, 'admin_appointment_date' => '2011-04-01']);
+        AdministrativeGradeHistory::create(['employee_id' => $emp2003->employee_id, 'job_grade_id' => $grades['G5']->job_grade_id, 'start_date' => '2021-01-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp2003->employee_id, 'organizational_unit_id' => $units['ADMIN_SCI_D1']->organizational_unit_id, 'start_date' => '2011-04-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp2003->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['أخصائي شؤون إدارية']->job_title_id, 'start_date' => '2021-01-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp2003->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['أخصائي شؤون إدارية']->job_title_id, 'job_grade_id' => $grades['G5']->job_grade_id]);
-        EmployeeQualification::create(['employee_id' => $emp2003->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'country_id' => $countries['EG']->country_id, 'degree_title' => 'دكتوراه الإدارة الاستراتيجية', 'study_mode' => 'external', 'graduation_date' => '2024-05-20', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        EmployeeQualification::create(['employee_id' => $emp2003->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2005-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp2003->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2015-06-01']);
+        EmployeeQualification::create(['employee_id' => $emp2003->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['admin']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'graduation_date' => '2024-05-20']);
         $employees['2003'] = $emp2003;
 
         // 10. أ. وليد الحداد (إداري - بدون كشف راتب للشهر الحالي وملفه فارغ من الوثائق)
@@ -495,18 +546,17 @@ class UasDemoDatasetSeeder extends Seeder
             'date_of_birth' => '1991-02-14',
             'phone_number' => '777200204',
             'first_appointment_date' => '2019-06-01',
-            'initial_appointing_entity' => 'جامعة إب',
-            'approval_status' => 'approved',
-            'is_active_record' => true,
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
         ]);
-        AdministrativeStaff::create(['employee_id' => $emp2004->employee_id, 'admin_appointment_date' => '2019-06-01', 'contract_type' => 'تعيين دائم']);
-        AdministrativeGradeHistory::create(['employee_id' => $emp2004->employee_id, 'job_grade_id' => $grades['G7']->job_grade_id, 'start_date' => '2019-06-01', 'is_current' => true]);
+        AdministrativeStaff::create(['employee_id' => $emp2004->employee_id, 'admin_appointment_date' => '2019-06-01']);
+        AdministrativeGradeHistory::create(['employee_id' => $emp2004->employee_id, 'job_grade_id' => $grades['G7']->job_grade_id, 'start_date' => '2019-06-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp2004->employee_id, 'organizational_unit_id' => $units['DENT_D1']->organizational_unit_id, 'start_date' => '2019-06-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp2004->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['أخصائي شؤون إدارية']->job_title_id, 'start_date' => '2019-06-01', 'is_primary' => true]);
         $employees['2004'] = $emp2004;
 
-        // 11. أ. سميرة الأغبري (إداري - قيد انتظار الاعتماد pending لمكتب الموارد البشرية)
-        $emp2005 = Employee::create([
+        // 11. أ. سميرة الأغبري (طلب اعتماد إداري معلق — مُرجأ الإنشاء وفق الهيكلة الجديدة)
+        $employees['pending_2005'] = [
+            'staff_type' => 'administrative',
             'employee_number' => 'EMP-2005',
             'national_id' => '0202002005',
             'full_name_ar' => 'أ. سميرة لطف عبد القادر الأغبري',
@@ -514,15 +564,13 @@ class UasDemoDatasetSeeder extends Seeder
             'date_of_birth' => '1993-07-08',
             'phone_number' => '777200205',
             'first_appointment_date' => now()->subDays(3)->toDateString(),
-            'initial_appointing_entity' => 'كلية التربية - إب',
-            'approval_status' => 'pending',
-            'is_active_record' => true,
-        ]);
-        AdministrativeStaff::create(['employee_id' => $emp2005->employee_id, 'admin_appointment_date' => now()->subDays(3)->toDateString(), 'contract_type' => 'تعيين مؤقت']);
-        AdministrativeGradeHistory::create(['employee_id' => $emp2005->employee_id, 'job_grade_id' => $grades['G6']->job_grade_id, 'start_date' => now()->subDays(3)->toDateString(), 'is_current' => true]);
-        EmployeeUnitAssignment::create(['employee_id' => $emp2005->employee_id, 'organizational_unit_id' => $units['EDU_D2']->organizational_unit_id, 'start_date' => now()->subDays(3)->toDateString(), 'is_primary_unit' => true]);
-        EmploymentRecord::create(['employee_id' => $emp2005->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['أخصائي شؤون إدارية']->job_title_id, 'start_date' => now()->subDays(3)->toDateString(), 'is_primary' => true]);
-        $employees['2005'] = $emp2005;
+            'appointing_authority_id' => $resolveAuthorityId('كلية التربية - إب'),
+            'organizational_unit_id' => $units['EDU_D2']->organizational_unit_id,
+            'job_grade_id' => $grades['G6']->job_grade_id,
+            'employment_status_id' => $statuses['ACTIVE']->employment_status_id,
+            'job_position_id' => $positions['PERMANENT']->job_position_id,
+            'job_title_id' => $titles['أخصائي شؤون إدارية']->job_title_id,
+        ];
 
         // 12. د. عادل المخلافي (مزدوج الصفة: أكاديمي + إداري، عميد كلية الهندسة)
         $emp3001 = Employee::create([
@@ -536,20 +584,21 @@ class UasDemoDatasetSeeder extends Seeder
             'address' => 'إب - حي الجامعة',
             'email' => 'a.makhlafi@ibb.edu.ye',
             'first_appointment_date' => '2007-09-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['cs']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
             'notes' => '[مزدوج: يمارس مهاماً أكاديمية وإدارية]',
         ]);
-        AcademicStaff::create(['employee_id' => $emp3001->employee_id, 'academic_appointment_date' => '2007-09-01', 'is_department_head' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp3001->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2020-02-01', 'is_current' => true]);
+        AcademicStaff::create(['employee_id' => $emp3001->employee_id, 'academic_appointment_date' => '2007-09-01']);
+        AcademicRankHistory::create(['employee_id' => $emp3001->employee_id, 'academic_rank_id' => $ranks['ASSOC_PROF']->academic_rank_id, 'start_date' => '2020-02-01']);
         EmployeeUnitAssignment::create(['employee_id' => $emp3001->employee_id, 'organizational_unit_id' => $units['ENG_D3']->organizational_unit_id, 'start_date' => '2007-09-01', 'end_date' => '2022-12-31', 'is_primary_unit' => false]);
         EmployeeUnitAssignment::create(['employee_id' => $emp3001->employee_id, 'organizational_unit_id' => $units['ENG']->organizational_unit_id, 'start_date' => '2023-01-01', 'is_primary_unit' => true]);
-        EmploymentRecord::create(['employee_id' => $emp3001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['عميد كلية']->job_title_id, 'start_date' => '2023-01-01', 'is_primary' => true]);
-        PayrollRecord::create(['employee_id' => $emp3001->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['عميد كلية']->job_title_id, 'job_grade_id' => $grades['G2']->job_grade_id]);
-        EmployeeQualification::create(['employee_id' => $emp3001->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['utm']->university_id, 'country_id' => $countries['MY']->country_id, 'degree_title' => 'دكتوراه أمن الشبكات', 'study_mode' => 'external', 'graduation_date' => '2015-08-01', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        $emp3001TitleId = $pickUnitTitle($units['ENG']->organizational_unit_id, 'عميد كلية', 'عضو هيئة تدريس');
+        EmploymentRecord::create(['employee_id' => $emp3001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $emp3001TitleId, 'start_date' => '2023-01-01', 'is_primary' => true]);
+        PayrollRecord::create(['employee_id' => $emp3001->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $emp3001TitleId, 'job_grade_id' => $grades['G2']->job_grade_id]);
+        EmployeeQualification::create(['employee_id' => $emp3001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2001-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp3001->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['utm']->university_id, 'graduation_date' => '2010-06-01']);
+        EmployeeQualification::create(['employee_id' => $emp3001->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['utm']->university_id, 'graduation_date' => '2015-08-01']);
         $employees['3001'] = $emp3001;
 
         // 13. د. ريم السقاف (مزدوجة الصفة: أكاديمية + إدارية، كلية الطب)
@@ -563,19 +612,21 @@ class UasDemoDatasetSeeder extends Seeder
             'phone_number' => '777300302',
             'email' => 'r.alsaggaf@ibb.edu.ye',
             'first_appointment_date' => '2011-10-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $resolveAuthorityId('جامعة إب'),
             'exact_specialization_id' => $specs['med']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
             'notes' => '[مزدوج: يمارس مهاماً أكاديمية وإدارية]',
         ]);
-        AcademicStaff::create(['employee_id' => $emp3002->employee_id, 'academic_appointment_date' => '2011-10-01', 'is_department_head' => false]);
-        AcademicRankHistory::create(['employee_id' => $emp3002->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2020-01-01', 'is_current' => true]);
-        EmployeeUnitAssignment::create(['employee_id' => $emp3002->employee_id, 'organizational_unit_id' => $units['MED_D2']->organizational_unit_id, 'start_date' => '2011-10-01', 'is_primary_unit' => true]);
-        EmploymentRecord::create(['employee_id' => $emp3002->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $titles['نائب عميد']->job_title_id, 'start_date' => '2024-01-01', 'is_primary' => true]);
-        PayrollRecord::create(['employee_id' => $emp3002->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $titles['نائب عميد']->job_title_id, 'job_grade_id' => $grades['G4']->job_grade_id]);
-        EmployeeQualification::create(['employee_id' => $emp3002->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'country_id' => $countries['EG']->country_id, 'degree_title' => 'دكتوراه المختبرات السريرية', 'study_mode' => 'external', 'graduation_date' => '2019-11-01', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        AcademicStaff::create(['employee_id' => $emp3002->employee_id, 'academic_appointment_date' => '2011-10-01']);
+        AcademicRankHistory::create(['employee_id' => $emp3002->employee_id, 'academic_rank_id' => $ranks['ASST_PROF']->academic_rank_id, 'start_date' => '2020-01-01']);
+        EmployeeUnitAssignment::create(['employee_id' => $emp3002->employee_id, 'organizational_unit_id' => $units['MED_D2']->organizational_unit_id, 'start_date' => '2011-10-01', 'end_date' => '2023-12-31', 'is_primary_unit' => false]);
+        EmployeeUnitAssignment::create(['employee_id' => $emp3002->employee_id, 'organizational_unit_id' => $units['MED']->organizational_unit_id, 'start_date' => '2024-01-01', 'is_primary_unit' => true]);
+        $emp3002TitleId = $pickUnitTitle($units['MED']->organizational_unit_id, 'نائب عميد', 'عضو هيئة تدريس');
+        EmploymentRecord::create(['employee_id' => $emp3002->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $emp3002TitleId, 'start_date' => '2024-01-01', 'is_primary' => true]);
+        PayrollRecord::create(['employee_id' => $emp3002->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $emp3002TitleId, 'job_grade_id' => $grades['G4']->job_grade_id]);
+        EmployeeQualification::create(['employee_id' => $emp3002->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2005-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp3002->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'graduation_date' => '2013-06-01']);
+        EmployeeQualification::create(['employee_id' => $emp3002->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['med']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'graduation_date' => '2019-11-01']);
         $employees['3002'] = $emp3002;
 
         // 14. م. حسام الجبري (متعاقد بالساعة — عقدان: قديم منتهٍ + حالي ينتهي خلال 12 يوماً)
@@ -588,11 +639,9 @@ class UasDemoDatasetSeeder extends Seeder
             'phone_number' => '777400401',
             'email' => 'h.jabri@ibb.edu.ye',
             'first_appointment_date' => '2024-09-01',
-            'initial_appointing_entity' => 'كلية الهندسة وتكنولوجيا المعلومات',
+            'appointing_authority_id' => $resolveAuthorityId('كلية الهندسة وتكنولوجيا المعلومات'),
             'exact_specialization_id' => $specs['se']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['BACHELOR']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
         HourlyContractor::create([
             'employee_id' => $emp4001->employee_id,
@@ -602,8 +651,6 @@ class UasDemoDatasetSeeder extends Seeder
         ContractorContract::create([
             'employee_id' => $emp4001->employee_id,
             'contract_number' => 'CNT-2024-018',
-            'wage_system' => 'hourly',
-            'approved_wage' => 3500.00,
             'weekly_hours' => 12,
             'contract_start_date' => '2024-09-01',
             'contract_end_date' => '2025-06-30',
@@ -612,8 +659,6 @@ class UasDemoDatasetSeeder extends Seeder
         $activeContract4001 = ContractorContract::create([
             'employee_id' => $emp4001->employee_id,
             'contract_number' => 'CNT-2026-104',
-            'wage_system' => 'hourly',
-            'approved_wage' => 4500.00,
             'weekly_hours' => 14,
             'contract_start_date' => now()->subMonths(3)->toDateString(),
             'contract_end_date' => now()->addDays(12)->toDateString(),
@@ -621,11 +666,11 @@ class UasDemoDatasetSeeder extends Seeder
         ]);
         EmployeeUnitAssignment::create(['employee_id' => $emp4001->employee_id, 'organizational_unit_id' => $units['ENG_D1']->organizational_unit_id, 'start_date' => '2024-09-01', 'is_primary_unit' => true]);
         EmploymentRecord::create(['employee_id' => $emp4001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['CONTRACT']->job_position_id, 'job_title_id' => $titles['محاضر متعاقد بالساعات']->job_title_id, 'start_date' => '2024-09-01', 'is_primary' => true]);
-        EmployeeQualification::create(['employee_id' => $emp4001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['se']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'country_id' => $countries['YE']->country_id, 'degree_title' => 'بكالوريوس هندسة البرمجيات', 'study_mode' => 'internal', 'graduation_date' => '2014-07-01', 'is_highest_qualification' => true, 'verification_status' => 'verified']);
+        EmployeeQualification::create(['employee_id' => $emp4001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['se']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2014-07-01']);
         $employees['4001'] = $emp4001;
         $employees['4001_contract'] = $activeContract4001;
 
-        // 15. أ. منى الشميري (متعاقدة أجر شهري — عقد منتهٍ منذ 10 أيام)
+        // 15. أ. منى الشميري (متعاقدة بالساعات — عقد منتهٍ منذ 10 أيام)
         $emp4002 = Employee::create([
             'employee_number' => null,
             'national_id' => '0404004002',
@@ -634,11 +679,9 @@ class UasDemoDatasetSeeder extends Seeder
             'date_of_birth' => '1989-03-04',
             'phone_number' => '777400402',
             'first_appointment_date' => '2025-01-01',
-            'initial_appointing_entity' => 'مركز اللغات والترجمة',
+            'appointing_authority_id' => $resolveAuthorityId('مركز اللغات والترجمة'),
             'exact_specialization_id' => $specs['eng']->specialization_id,
             'appointment_qual_level_id' => $qualLevels['MASTER']->qualification_level_id,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
         HourlyContractor::create([
             'employee_id' => $emp4002->employee_id,
@@ -648,8 +691,6 @@ class UasDemoDatasetSeeder extends Seeder
         ContractorContract::create([
             'employee_id' => $emp4002->employee_id,
             'contract_number' => 'CNT-2026-052',
-            'wage_system' => 'monthly',
-            'approved_wage' => 140000.00,
             'weekly_hours' => 20,
             'contract_start_date' => now()->subMonths(6)->toDateString(),
             'contract_end_date' => now()->subDays(10)->toDateString(),
@@ -659,36 +700,24 @@ class UasDemoDatasetSeeder extends Seeder
         EmploymentRecord::create(['employee_id' => $emp4002->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['CONTRACT']->job_position_id, 'job_title_id' => $titles['محاضر متعاقد بالساعات']->job_title_id, 'start_date' => '2025-01-01', 'is_primary' => true]);
         $employees['4002'] = $emp4002;
 
-        // 16. م. بلال الصبري (متعاقد فني قيد انتظار الاعتماد للموارد البشرية)
-        $emp4003 = Employee::create([
-            'employee_number' => null,
+        // 16. م. بلال الصبري (طلب اعتماد متعاقد فني معلق — مُرجأ الإنشاء وفق الهيكلة الجديدة)
+        $employees['pending_4003'] = [
+            'staff_type' => 'contractor',
             'national_id' => '0404004003',
             'full_name_ar' => 'م. بلال نجيب ثابت الصبري',
             'gender' => 'male',
             'date_of_birth' => '1994-11-12',
             'phone_number' => '777400403',
             'first_appointment_date' => now()->subDays(2)->toDateString(),
-            'initial_appointing_entity' => 'مركز الحاسوب وتقنية المعلومات',
-            'approval_status' => 'pending',
-            'is_active_record' => true,
-        ]);
-        HourlyContractor::create([
-            'employee_id' => $emp4003->employee_id,
-            'first_contract_date' => now()->subDays(2)->toDateString(),
+            'appointing_authority_id' => $resolveAuthorityId('مركز الحاسوب وتقنية المعلومات'),
+            'organizational_unit_id' => $units['COMP_CENTER_D2']->organizational_unit_id,
             'job_classification' => 'administrative',
-        ]);
-        ContractorContract::create([
-            'employee_id' => $emp4003->employee_id,
             'contract_number' => 'CNT-2026-211',
-            'wage_system' => 'monthly',
-            'approved_wage' => 110000.00,
             'weekly_hours' => 30,
             'contract_start_date' => now()->toDateString(),
             'contract_end_date' => now()->addMonths(6)->toDateString(),
             'notes' => 'دعم فني وصيانة الشبكات والخوادم',
-        ]);
-        EmployeeUnitAssignment::create(['employee_id' => $emp4003->employee_id, 'organizational_unit_id' => $units['COMP_CENTER_D2']->organizational_unit_id, 'start_date' => now()->toDateString(), 'is_primary_unit' => true]);
-        $employees['4003'] = $emp4003;
+        ];
 
         return $employees;
     }
@@ -826,54 +855,60 @@ class UasDemoDatasetSeeder extends Seeder
         $docTypes = $lookups['docTypes'];
         $year = (int) date('Y');
 
-        // 1. قرارات فردية وجماعية
-        $decAppoint1001 = EmployeeDecision::create([
-            'decision_type_id' => $decTypes['APPOINTMENT']->decision_type_id,
-            'decision_number' => "ق/ر/{$year}/101",
-            'annual_number' => '101',
-            'decision_year' => $year,
-            'issue_date' => '2020-01-01',
-            'effective_start_date' => '2020-01-01',
-            'is_valid' => true,
-            'statement' => 'تكليف أ.د. عبد الرحمن الشامي برئاسة قسم علوم الحاسوب وتقنية المعلومات',
-            'created_at' => now(),
-        ]);
-        $decAppoint1001->employees()->sync([$employees['1001']->employee_id]);
+        // 1. قرارات فردية وجماعية مرتبطة بوثائقها (في معاملة واحدة للامتثال لـ trg_require_document_for_decision)
+        [$decAppoint1001, $decDispatch1002, $decCommitteeGroup] = DB::transaction(function () use ($decTypes, $docTypes, $employees, $year) {
+            $decAppoint1001 = EmployeeDecision::create([
+                'decision_type_id' => $decTypes['APPOINTMENT']->decision_type_id,
+                'decision_number' => "ق/ر/{$year}/101",
+                'annual_number' => '101',
+                'decision_year' => $year,
+                'issue_date' => '2020-01-01',
+                'effective_start_date' => '2020-01-01',
+                'is_valid' => true,
+                'statement' => 'تكليف أ.د. عبد الرحمن الشامي برئاسة قسم علوم الحاسوب وتقنية المعلومات',
+                'created_at' => now(),
+            ]);
+            $decAppoint1001->employees()->sync([$employees['1001']->employee_id]);
+            $this->storeSamplePdfDoc($employees['1001'], $docTypes['APPOINTMENT_DECISION']->document_type_id, 'قرار التعيين الرسمي - '.$employees['1001']->full_name_ar, 'DEC-'.$employees['1001']->employee_number, $decAppoint1001->decision_id);
 
-        $decDispatch1002 = EmployeeDecision::create([
-            'decision_type_id' => $decTypes['SCHOLARSHIP']->decision_type_id,
-            'decision_number' => "ق/إيفاد/{$year}/102",
-            'annual_number' => '102',
-            'decision_year' => $year,
-            'issue_date' => '2023-08-15',
-            'effective_start_date' => '2023-09-01',
-            'effective_end_date' => now()->addDays(20)->toDateString(),
-            'is_valid' => true,
-            'statement' => 'قرار إيفاد د. أمل المقطري بالخارج وتمديد البعثة البحثية',
-            'created_at' => now(),
-        ]);
-        $decDispatch1002->employees()->sync([$employees['1002']->employee_id]);
+            $decDispatch1002 = EmployeeDecision::create([
+                'decision_type_id' => $decTypes['SCHOLARSHIP']->decision_type_id,
+                'decision_number' => "ق/إيفاد/{$year}/102",
+                'annual_number' => '102',
+                'decision_year' => $year,
+                'issue_date' => '2023-08-15',
+                'effective_start_date' => '2023-09-01',
+                'effective_end_date' => now()->addDays(20)->toDateString(),
+                'is_valid' => true,
+                'statement' => 'قرار إيفاد د. أمل المقطري بالخارج وتمديد البعثة البحثية',
+                'created_at' => now(),
+            ]);
+            $decDispatch1002->employees()->sync([$employees['1002']->employee_id]);
+            $employees['1002']->qualifications()->update(['dispatch_decision_id' => $decDispatch1002->decision_id]);
+            $this->storeSamplePdfDoc($employees['1002'], $docTypes['SCHOLARSHIP_DECISION']->document_type_id, 'وثيقة قرار الإيفاد بالخارج', 'DISP-1002', $decDispatch1002->decision_id);
 
-        $employees['1002']->qualifications()->update(['dispatch_decision_id' => $decDispatch1002->decision_id]);
+            $decCommitteeGroup = EmployeeDecision::create([
+                'decision_type_id' => $decTypes['COMMITTEES']->decision_type_id,
+                'decision_number' => "ق/لجنة/{$year}/103",
+                'annual_number' => '103',
+                'decision_year' => $year,
+                'issue_date' => now()->subDays(15)->toDateString(),
+                'effective_start_date' => now()->subDays(15)->toDateString(),
+                'effective_end_date' => now()->addMonths(4)->toDateString(),
+                'is_valid' => true,
+                'statement' => 'تشكيل لجنة تطوير المناهج والاعتماد الأكاديمي بكلية الهندسة',
+                'notes' => 'قرار جماعي يشمل عميد الكلية ورئيس القسم وأحد الإداريين',
+                'created_at' => now(),
+            ]);
+            $decCommitteeGroup->employees()->sync([
+                $employees['1001']->employee_id,
+                $employees['3001']->employee_id,
+                $employees['2001']->employee_id,
+            ]);
+            $this->storeSamplePdfDoc($employees['1001'], $docTypes['DECISION_DOC']->document_type_id, 'قرار تشكيل لجنة تطوير المناهج والاعتماد الأكاديمي', "COMM-{$year}-103", $decCommitteeGroup->decision_id);
 
-        $decCommitteeGroup = EmployeeDecision::create([
-            'decision_type_id' => $decTypes['COMMITTEES']->decision_type_id,
-            'decision_number' => "ق/لجنة/{$year}/103",
-            'annual_number' => '103',
-            'decision_year' => $year,
-            'issue_date' => now()->subDays(15)->toDateString(),
-            'effective_start_date' => now()->subDays(15)->toDateString(),
-            'effective_end_date' => now()->addMonths(4)->toDateString(),
-            'is_valid' => true,
-            'statement' => 'تشكيل لجنة تطوير المناهج والاعتماد الأكاديمي بكلية الهندسة',
-            'notes' => 'قرار جماعي يشمل عميد الكلية ورئيس القسم وأحد الإداريين',
-            'created_at' => now(),
-        ]);
-        $decCommitteeGroup->employees()->sync([
-            $employees['1001']->employee_id,
-            $employees['3001']->employee_id,
-            $employees['2001']->employee_id,
-        ]);
+            return [$decAppoint1001, $decDispatch1002, $decCommitteeGroup];
+        });
 
         // 2. وثائق وصور فعلية صالحة ببصمات SHA-256 حقيقية
         $fullCompleteKeys = ['1001', '1003', '2001', '3001'];
@@ -882,16 +917,17 @@ class UasDemoDatasetSeeder extends Seeder
             $this->storeSamplePhoto($emp);
             $this->storeSamplePdfDoc($emp, $docTypes['PERSONAL_ID']->document_type_id, 'الهوية الشخصية الرسمية - '.$emp->full_name_ar, 'ID-'.$emp->employee_number);
             $this->storeSamplePdfDoc($emp, $docTypes['DOCTORATE_CERT']->document_type_id, 'شهادة المؤهل العلمي الموثقة - '.$emp->full_name_ar, 'QUAL-'.$emp->employee_number);
-            $this->storeSamplePdfDoc($emp, $docTypes['APPOINTMENT_DECISION']->document_type_id, 'قرار التعيين الرسمي - '.$emp->full_name_ar, 'DEC-'.$emp->employee_number, $key === '1001' ? $decAppoint1001->decision_id : null);
+            if ($key !== '1001') {
+                $this->storeSamplePdfDoc($emp, $docTypes['APPOINTMENT_DECISION']->document_type_id, 'قرار التعيين الرسمي - '.$emp->full_name_ar, 'DEC-'.$emp->employee_number);
+            }
         }
 
         // وثيقة سرية بإصدارين (v1 قديم + v2 حالي) للدكتور فؤاد الوصابي
         $this->storeMultiVersionConfidentialDoc($employees['1003'], $docTypes['SERVICE_STATEMENT']->document_type_id);
 
-        // أ.د. أمل المقطري (3 أركان + قرار الإيفاد)
+        // أ.د. أمل المقطري (3 أركان + قرار الإيفاد المرفق أعلاه)
         $this->storeSamplePhoto($employees['1002']);
         $this->storeSamplePdfDoc($employees['1002'], $docTypes['PERSONAL_ID']->document_type_id, 'جواز السفر والهوية - د. أمل المقطري', 'PASS-1002');
-        $this->storeSamplePdfDoc($employees['1002'], $docTypes['SCHOLARSHIP_DECISION']->document_type_id, 'وثيقة قرار الإيفاد بالخارج', 'DISP-1002', $decDispatch1002->decision_id);
 
         // أ. سارة العولقي (ركن واحد فقط: هوية -> partial 25%)
         $this->storeSamplePdfDoc($employees['1005'], $docTypes['PERSONAL_ID']->document_type_id, 'البطاقة الشخصية - أ. سارة العولقي', 'ID-1005');
@@ -912,35 +948,29 @@ class UasDemoDatasetSeeder extends Seeder
         );
 
         // 3. طلبات التعديل والاعتماد الرقمي عبر حالات متعددة
-        // 3.1 طلب اعتماد إداري معلق (hr)
+        // 3.1 طلب اعتماد إداري معلق (مُرجأ الإنشاء)
         ChangeRequest::create([
-            'employee_id' => $employees['2005']->employee_id,
+            'employee_id' => null,
             'requested_by_user_id' => $users['eng_admin']->user_id,
             'request_type' => 'accreditation',
-            'change_category' => 'personal_data',
-            'competent_authority' => 'hr',
-            'request_channel' => 'college_office',
             'target_table' => 'employees',
-            'target_record_id' => $employees['2005']->employee_id,
-            'old_values' => ['approval_status' => 'pending'],
-            'requested_values' => ['approval_status' => 'approved'],
+            'target_record_id' => null,
+            'old_values' => null,
+            'requested_values' => $employees['pending_2005'],
             'status' => 'pending',
             'notes' => 'طلب اعتماد إدراج موظفة إدارية جديدة مرفوع للموارد البشرية',
             'submitted_at' => now()->subHours(6),
         ]);
 
-        // 3.2 طلب اعتماد متعاقد معلق (hr)
+        // 3.2 طلب اعتماد متعاقد معلق (مُرجأ الإنشاء)
         ChangeRequest::create([
-            'employee_id' => $employees['4003']->employee_id,
+            'employee_id' => null,
             'requested_by_user_id' => $users['eng_cs_head']->user_id,
             'request_type' => 'accreditation',
-            'change_category' => 'hourly_data',
-            'competent_authority' => 'hr',
-            'request_channel' => 'web_portal',
             'target_table' => 'employees',
-            'target_record_id' => $employees['4003']->employee_id,
-            'old_values' => ['approval_status' => 'pending'],
-            'requested_values' => ['approval_status' => 'approved'],
+            'target_record_id' => null,
+            'old_values' => null,
+            'requested_values' => $employees['pending_4003'],
             'status' => 'pending',
             'notes' => 'طلب اعتماد عقد متعاقد فني بمركز الحاسوب',
             'submitted_at' => now()->subHours(4),
@@ -951,9 +981,6 @@ class UasDemoDatasetSeeder extends Seeder
             'employee_id' => $employees['1004']->employee_id,
             'requested_by_user_id' => $users['eng_admin']->user_id,
             'request_type' => 'modification',
-            'change_category' => 'personal_data',
-            'competent_authority' => 'academic_affairs',
-            'request_channel' => 'phone',
             'target_table' => 'employees',
             'target_record_id' => $employees['1004']->employee_id,
             'old_values' => ['phone_number' => '777100104'],
@@ -968,9 +995,6 @@ class UasDemoDatasetSeeder extends Seeder
             'employee_id' => $employees['1005']->employee_id,
             'requested_by_user_id' => $users['eng_cs_head']->user_id,
             'request_type' => 'modification',
-            'change_category' => 'personal_data',
-            'competent_authority' => 'academic_affairs',
-            'request_channel' => 'web_portal',
             'target_table' => 'employees',
             'target_record_id' => $employees['1005']->employee_id,
             'old_values' => ['address' => null],
@@ -984,7 +1008,6 @@ class UasDemoDatasetSeeder extends Seeder
             'approver_user_id' => $users['eng_admin']->user_id,
             'approval_level' => 'faculty',
             'action' => 'approved',
-            'digital_signature' => 'eng_admin',
             'notes' => 'تمت المراجعة الأولية على مستوى الكلية',
             'acted_at' => now()->subDay(),
         ]);
@@ -994,9 +1017,6 @@ class UasDemoDatasetSeeder extends Seeder
             'employee_id' => $employees['2002']->employee_id,
             'requested_by_user_id' => $users['archivist']->user_id,
             'request_type' => 'modification',
-            'change_category' => 'personal_data',
-            'competent_authority' => 'hr',
-            'request_channel' => 'web_portal',
             'target_table' => 'employees',
             'target_record_id' => $employees['2002']->employee_id,
             'old_values' => ['address' => 'إب - وسط المدينة'],
@@ -1004,14 +1024,12 @@ class UasDemoDatasetSeeder extends Seeder
             'status' => 'applied',
             'notes' => 'اعتماد وتحديث العنوان الرسمي',
             'submitted_at' => now()->subDays(5),
-            'resolved_at' => now()->subDays(4),
         ]);
         ChangeRequestApproval::create([
             'request_id' => $crApplied->request_id,
             'approver_user_id' => $users['hr_mgr']->user_id,
             'approval_level' => 'university',
             'action' => 'approved',
-            'digital_signature' => 'hr_mgr',
             'notes' => 'اعتماد وتنفيذ التعديل عبر الموارد البشرية',
             'acted_at' => now()->subDays(4),
         ]);
@@ -1021,25 +1039,19 @@ class UasDemoDatasetSeeder extends Seeder
             'employee_id' => $employees['1003']->employee_id,
             'requested_by_user_id' => $users['med_admin']->user_id,
             'request_type' => 'modification',
-            'change_category' => 'personal_data',
-            'competent_authority' => 'academic_affairs',
-            'request_channel' => 'paper_referral',
             'target_table' => 'employees',
             'target_record_id' => $employees['1003']->employee_id,
             'old_values' => ['phone_number' => '777100103'],
             'requested_values' => ['phone_number' => '700000000'],
             'status' => 'rejected',
-            'rejection_reason' => 'يرجى إرفاق طلب خطي موقع من صاحب العلاقة لتغيير الرقم المعتمد.',
-            'notes' => 'إحالة ورقية غير مكتملة التوقيع',
+            'notes' => 'إحالة ورقية غير مكتملة التوقيع: يرجى إرفاق طلب خطي موقع من صاحب العلاقة لتغيير الرقم المعتمد.',
             'submitted_at' => now()->subDays(7),
-            'resolved_at' => now()->subDays(6),
         ]);
         ChangeRequestApproval::create([
             'request_id' => $crRejected->request_id,
             'approver_user_id' => $users['acad_mgr']->user_id,
             'approval_level' => 'university',
             'action' => 'rejected',
-            'digital_signature' => 'acad_mgr',
             'notes' => 'رفض لعدم استيفاء المسوغات',
             'acted_at' => now()->subDays(6),
         ]);
@@ -1071,11 +1083,8 @@ class UasDemoDatasetSeeder extends Seeder
             'version_number' => 1,
             'storage_key' => $storageKey,
             'original_file_name' => 'avatar_'.($employee->employee_number ?? 'staff').'.png',
-            'mime_type' => 'image/png',
-            'file_size_bytes' => strlen($pngBytes),
             'checksum_sha256' => hash('sha256', $pngBytes),
             'uploaded_at' => now(),
-            'is_current' => true,
         ]);
     }
 
@@ -1108,11 +1117,8 @@ class UasDemoDatasetSeeder extends Seeder
             'version_number' => 1,
             'storage_key' => $storageKey,
             'original_file_name' => Str::slug($autoLink ?: 'document').'.pdf',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => strlen($pdfBytes),
             'checksum_sha256' => hash('sha256', $pdfBytes),
             'uploaded_at' => now(),
-            'is_current' => true,
         ]);
 
         return $doc;
@@ -1139,11 +1145,8 @@ class UasDemoDatasetSeeder extends Seeder
             'version_number' => 1,
             'storage_key' => $v1Key,
             'original_file_name' => 'assessment_v1.pdf',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => strlen($v1Bytes),
             'checksum_sha256' => hash('sha256', $v1Bytes),
             'uploaded_at' => now()->subDays(30),
-            'is_current' => false,
         ]);
 
         $v2Bytes = $this->generateSamplePdfBytes('Confidential Assessment v2 (Final)', 'CONF-1003-V2');
@@ -1155,11 +1158,8 @@ class UasDemoDatasetSeeder extends Seeder
             'version_number' => 2,
             'storage_key' => $v2Key,
             'original_file_name' => 'assessment_v2_final.pdf',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => strlen($v2Bytes),
             'checksum_sha256' => hash('sha256', $v2Bytes),
             'uploaded_at' => now(),
-            'is_current' => true,
         ]);
     }
 

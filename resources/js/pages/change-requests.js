@@ -32,7 +32,11 @@ function syncCrBulkUi() {
         if (!btn) return;
         const isApprove = btn === topApprove;
         btn.disabled = !hasSelection;
+        btn.classList.toggle('hidden', !hasSelection);
+        btn.classList.toggle('md:inline-flex', !hasSelection);
+        btn.classList.toggle('inline-flex', hasSelection);
         btn.classList.toggle('opacity-40', !hasSelection);
+        btn.classList.toggle('pointer-events-none', !hasSelection);
         btn.classList.toggle('cursor-not-allowed', !hasSelection);
         btn.classList.toggle('cursor-pointer', hasSelection);
         btn.classList.toggle('bg-white', !hasSelection);
@@ -127,7 +131,7 @@ window.openApprovalModal = async function (btn) {
     document.getElementById('modalEmpName').textContent = empName;
     document.getElementById('modalTargetMeta').textContent = `${tgtInfo.employee_number || 'بدون رقم'} · ${tgtInfo.staff_type || '—'}`;
     document.getElementById('modalUnitName').textContent = tgtInfo.unit || details.unit_name || '—';
-    document.getElementById('modalAuthorityShort').textContent = details.competent_authority || 'تلقائي';
+    document.getElementById('modalAuthorityShort').textContent = details.category || 'تلقائي';
     document.getElementById('modalSubmittedAt').textContent = details.submitted_at || '—';
     document.getElementById('modalCategoryBadge').textContent = details.category || '';
 

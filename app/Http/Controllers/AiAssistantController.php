@@ -5,13 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\AiChatMessage;
 use App\Models\AiChatSession;
 use App\Models\AppUser;
+use App\Models\DocumentVersion;
 use App\Rules\ValidFileSignature;
 use App\Services\AiBridgeService;
 use App\Services\AuditLogService;
+use App\Services\DocumentStorageService;
+use App\Services\EncryptionAtRestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * وحدة تحكم واجهة المساعد الذكي داخل النظام (متصلة بخدمة FastAPI + Ollama).
@@ -23,6 +27,96 @@ class AiAssistantController extends Controller
     public function index()
     {
         return view('ai.chat');
+    }
+
+    public function downloadReport(Request $request)
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(401, 'انتهت الجلسة.');
+        }
+
+        return app(ReportController::class)->export($request);
+    }
+
+    public function downloadLegalSource(Request $request, string $fileName): StreamedResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(401, 'انتهت الجلسة.');
+        }
+
+        $safeName = basename(str_replace(['\\', '/'], '', urldecode($fileName)));
+        if ($safeName === '' || ! str_ends_with(strtolower($safeName), '.pdf')) {
+            abort(404, 'ملف التشريع غير موجود.');
+        }
+
+        $ragDir = realpath(base_path('../AI/RAG'));
+        $target = $ragDir ? realpath($ragDir.DIRECTORY_SEPARATOR.$safeName) : false;
+        if (! $ragDir || ! $target || ! str_starts_with($target, $ragDir.DIRECTORY_SEPARATOR) || ! is_file($target)) {
+            abort(404, 'ملف التشريع غير موجود.');
+        }
+
+        return response()->streamDownload(
+            static function () use ($target): void {
+                readfile($target);
+            },
+            $safeName,
+            [
+                'Content-Type' => 'application/pdf',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, max-age=3600',
+            ]
+        );
+    }
+
+    public function downloadAttachment(Request $request, string $versionId): StreamedResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(401, 'انتهت الجلسة.');
+        }
+
+        $version = DocumentVersion::with('document')->findOrFail($versionId);
+        if (! $version->document?->employee_id) {
+            abort(404);
+        }
+
+        $path = DocumentStorageService::resolvePhysicalPath($version);
+        if (! $path || ! is_file($path)) {
+            abort(404, 'ملف الوثيقة غير موجود في الأرشيف.');
+        }
+
+        $bytes = EncryptionAtRestService::decryptFileContents(
+            $path,
+            'document',
+            $version->checksum_sha256
+        );
+        $mimeType = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+        if ($mimeType !== 'application/pdf') {
+            abort(415, 'الملف المطلوب ليس بصيغة PDF.');
+        }
+
+        $fileName = basename(str_replace('\\', '/', (string) ($version->original_file_name ?: 'document.pdf')));
+        $fileName = preg_replace('/[\r\n\x00"]/', '_', $fileName) ?: 'document.pdf';
+        AuditLogService::log('AI_DOCUMENT_DOWNLOAD', 'documents', $version->document_id, null, [
+            'version_number' => $version->version_number,
+            'file_name' => $fileName,
+            'user_id' => $user->user_id,
+        ]);
+
+        return response()->streamDownload(
+            static function () use ($bytes): void {
+                echo $bytes;
+            },
+            $fileName,
+            [
+                'Content-Type' => 'application/pdf',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                'Pragma' => 'no-cache',
+            ]
+        );
     }
 
     public function status(): JsonResponse
@@ -44,7 +138,9 @@ class AiAssistantController extends Controller
 
     public function chat(Request $request): JsonResponse
     {
-        @set_time_limit(300);
+        if (! app()->runningUnitTests()) {
+            @set_time_limit(300);
+        }
 
         $user = AppUser::current($request);
         if (! $user) {
@@ -58,7 +154,7 @@ class AiAssistantController extends Controller
             'history.*.content' => ['required_with:history', 'string', 'max:4000'],
             'session_id' => ['nullable', 'uuid'],
             'thread_id' => ['nullable', 'string', 'max:80'],
-            'model' => ['nullable', 'string', 'in:qwen3:1.7b,qwen3.5:9b'],
+            'model' => ['nullable', 'string', 'in:qwen3:1.7b'],
         ]);
 
         $model = $validated['model'] ?? 'qwen3:1.7b';
@@ -93,6 +189,7 @@ class AiAssistantController extends Controller
         $this->saveMessage($chatSession, 'assistant', $replyText, [
             'model_used' => $data['model_used'] ?? $model,
             'tools_used' => $data['tools_used'] ?? [],
+            'attachments' => $data['attachments'] ?? [],
             'kpis' => $data['kpis'] ?? [],
             'timelines' => $data['timelines'] ?? [],
             'tables' => $data['tables'] ?? [],
@@ -120,6 +217,7 @@ class AiAssistantController extends Controller
             'reply' => $replyText,
             'model_used' => $data['model_used'] ?? '',
             'tools_used' => $data['tools_used'] ?? [],
+            'attachments' => $data['attachments'] ?? [],
             'kpis' => $data['kpis'] ?? [],
             'timelines' => $data['timelines'] ?? [],
             'tables' => $data['tables'] ?? [],
@@ -143,8 +241,8 @@ class AiAssistantController extends Controller
             'history.*.content' => ['required_with:history', 'string', 'max:4000'],
             'session_id' => ['nullable', 'uuid'],
             'thread_id' => ['nullable', 'string', 'max:80'],
-            'model' => ['nullable', 'string', 'in:qwen3:1.7b,qwen3.5:9b'],
-            'image' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120', new ValidFileSignature(['jpg', 'jpeg', 'png', 'webp'])],
+            'model' => ['nullable', 'string', 'in:qwen3:1.7b'],
+            'image' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:20480', new ValidFileSignature(['jpg', 'jpeg', 'png', 'webp', 'pdf'])],
         ]);
 
         $imageBase64 = null;
@@ -168,7 +266,16 @@ class AiAssistantController extends Controller
             $messageText
         );
 
-        $this->saveMessage($chatSession, 'user', $messageText, $imageBase64 !== null ? ['has_image' => true] : null);
+        $attachmentMetadata = null;
+        if ($request->hasFile('image')) {
+            $attachment = $request->file('image');
+            $attachmentMetadata = [
+                'has_attachment' => true,
+                'attachment_type' => $attachment?->getClientMimeType(),
+                'attachment_name' => $attachment?->getClientOriginalName(),
+            ];
+        }
+        $this->saveMessage($chatSession, 'user', $messageText, $attachmentMetadata);
 
         $started = $this->aiBridge->startTask(
             $user,
@@ -228,6 +335,7 @@ class AiAssistantController extends Controller
                         'model_used' => $data['model_used'] ?? 'qwen3:1.7b',
                         'thinking' => $data['thinking'] ?? '',
                         'tools_used' => $data['tools_used'] ?? [],
+                        'attachments' => $data['attachments'] ?? [],
                         'kpis' => $data['kpis'] ?? [],
                         'timelines' => $data['timelines'] ?? [],
                         'tables' => $data['tables'] ?? [],

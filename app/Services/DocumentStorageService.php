@@ -58,7 +58,7 @@ class DocumentStorageService
         EncryptionAtRestService::encryptUploadedFileToDisk($file, 'local', $storageKey, 'document');
 
         try {
-            $document = DB::transaction(function () use ($employee, $docTypeId, $data, $docTitle, $autoLink, $storageKey, $file, $canonicalMime, $sha256) {
+            $document = DB::transaction(function () use ($employee, $docTypeId, $data, $docTitle, $autoLink, $storageKey, $file, $sha256) {
                 $document = Document::create([
                     'employee_id' => $employee->employee_id,
                     'document_type_id' => $docTypeId,
@@ -76,11 +76,8 @@ class DocumentStorageService
                     'version_number' => 1,
                     'storage_key' => $storageKey,
                     'original_file_name' => $file->getClientOriginalName(),
-                    'mime_type' => $canonicalMime,
-                    'file_size_bytes' => $file->getSize(),
                     'checksum_sha256' => $sha256,
                     'uploaded_at' => now(),
-                    'is_current' => true,
                 ]);
 
                 return $document;
@@ -121,7 +118,7 @@ class DocumentStorageService
         EncryptionAtRestService::encryptUploadedFileToDisk($photo, 'local', $pStorageKey, 'document');
 
         try {
-            return DB::transaction(function () use ($employee, $photoDocType, $pStorageKey, $photo, $canonicalMime, $sha256) {
+            return DB::transaction(function () use ($employee, $photoDocType, $pStorageKey, $photo, $sha256) {
                 $docPhoto = Document::create([
                     'employee_id' => $employee->employee_id,
                     'document_type_id' => $photoDocType->document_type_id,
@@ -136,11 +133,8 @@ class DocumentStorageService
                     'version_number' => 1,
                     'storage_key' => $pStorageKey,
                     'original_file_name' => $photo->getClientOriginalName(),
-                    'mime_type' => $canonicalMime,
-                    'file_size_bytes' => $photo->getSize(),
                     'checksum_sha256' => $sha256,
                     'uploaded_at' => now(),
-                    'is_current' => true,
                 ]);
 
                 return $docPhoto;
@@ -173,7 +167,7 @@ class DocumentStorageService
         EncryptionAtRestService::encryptUploadedFileToDisk($file, 'local', $storageKey, 'document');
 
         try {
-            return DB::transaction(function () use ($decision, $docType, $storageKey, $file, $canonicalMime, $sha256) {
+            return DB::transaction(function () use ($decision, $docType, $storageKey, $file, $sha256) {
                 $primaryEmployeeId = $decision->employees()->orderByPivot('is_primary', 'desc')->value('employees.employee_id');
                 $document = Document::create([
                     'employee_id' => $primaryEmployeeId,
@@ -190,11 +184,8 @@ class DocumentStorageService
                     'version_number' => 1,
                     'storage_key' => $storageKey,
                     'original_file_name' => $file->getClientOriginalName(),
-                    'mime_type' => $canonicalMime,
-                    'file_size_bytes' => $file->getSize(),
                     'checksum_sha256' => $sha256,
                     'uploaded_at' => now(),
-                    'is_current' => true,
                 ]);
 
                 return $document;
@@ -223,14 +214,12 @@ class DocumentStorageService
         $storedKey = null;
 
         try {
-            $version = DB::transaction(function () use ($document, $employee, $file, $uuid, $ext, $sha256, $canonicalMime, &$storedKey) {
+            $version = DB::transaction(function () use ($document, $employee, $file, $uuid, $ext, $sha256, &$storedKey) {
                 // Serialize version creation for this document so concurrent uploads cannot choose the same number.
                 $lockedDocument = Document::query()
                     ->whereKey($document->document_id)
                     ->lockForUpdate()
                     ->firstOrFail();
-
-                DocumentVersion::where('document_id', $lockedDocument->document_id)->update(['is_current' => false]);
 
                 $nextVersionNum = (DocumentVersion::where('document_id', $lockedDocument->document_id)->max('version_number') ?? 0) + 1;
                 $folder = 'archives/'.self::resolveEmployeeFolderSegment($employee);
@@ -244,11 +233,8 @@ class DocumentStorageService
                     'version_number' => $nextVersionNum,
                     'storage_key' => $storedKey,
                     'original_file_name' => $file->getClientOriginalName(),
-                    'mime_type' => $canonicalMime,
-                    'file_size_bytes' => $file->getSize(),
                     'checksum_sha256' => $sha256,
                     'uploaded_at' => now(),
-                    'is_current' => true,
                 ]);
             });
         } catch (\Throwable $e) {
@@ -376,7 +362,7 @@ class DocumentStorageService
                 throw new \RuntimeException('يتجاوز عدد الوثائق الحد الأقصى المسموح لضغط حزمة واحدة (200 ملف).');
             }
 
-            $fileBytes = (int) ($version->file_size_bytes ?: (@filesize($physicalPath) ?: 0));
+            $fileBytes = (int) (@filesize($physicalPath) ?: 0);
             $totalPackedBytes += $fileBytes;
             if ($totalPackedBytes > self::MAX_ARCHIVE_ZIP_BYTES) {
                 throw new \RuntimeException('يتجاوز الحجم الإجمالي للوثائق الحد الأقصى المسموح لتنزيل حزمة واحدة (250 MB).');
@@ -491,9 +477,9 @@ class DocumentStorageService
      *
      * @return array{storage_key: string, original_file_name: string, mime_type: string, file_size_bytes: int, checksum_sha256: string}
      */
-    public static function stagePendingWorkflowDocument(Employee $employee, UploadedFile $file): array
+    public static function stagePendingWorkflowDocument(?Employee $employee, UploadedFile $file, array $allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'], string $inputName = 'document_file'): array
     {
-        $canonicalMime = FileSignatureValidator::assertValidOrFail($file, ['pdf', 'jpg', 'jpeg', 'png'], 'document_file');
+        $canonicalMime = FileSignatureValidator::assertValidOrFail($file, $allowedExtensions, $inputName);
 
         $uuid = (string) Str::uuid();
         $ext = strtolower($file->getClientOriginalExtension() ?: 'pdf');
@@ -556,11 +542,8 @@ class DocumentStorageService
                     'version_number' => 1,
                     'storage_key' => $targetKey,
                     'original_file_name' => (string) ($stagedMeta['original_file_name'] ?? basename($targetKey)),
-                    'mime_type' => (string) ($stagedMeta['mime_type'] ?? 'application/pdf'),
-                    'file_size_bytes' => (int) ($stagedMeta['file_size_bytes'] ?? 0),
                     'checksum_sha256' => (string) ($stagedMeta['checksum_sha256'] ?? ''),
                     'uploaded_at' => now(),
-                    'is_current' => true,
                 ]);
 
                 return $document;
@@ -577,6 +560,51 @@ class DocumentStorageService
         ]);
 
         return $document;
+    }
+
+    public static function promoteStagedPhoto(Employee $employee, array $stagedMeta): Document
+    {
+        $stagedKey = (string) ($stagedMeta['storage_key'] ?? '');
+        if (! self::isSafeRelativeStorageKey($stagedKey) || ! str_starts_with($stagedKey, 'pending_workflow_docs/') || ! Storage::disk('local')->exists($stagedKey)) {
+            throw new \RuntimeException('تعذر العثور على الصورة المؤقتة.');
+        }
+
+        $ext = strtolower(pathinfo($stagedKey, PATHINFO_EXTENSION) ?: 'jpg');
+        $targetKey = 'photos/'.self::resolveEmployeeFolderSegment($employee).'/'.Str::uuid().'.'.$ext;
+
+        $photoDocType = DocumentType::firstOrCreate(
+            ['type_code' => 'PHOTO'],
+            ['type_name_ar' => 'الصورة الشخصية الرسمية', 'applies_to' => 'employee', 'is_active' => true]
+        );
+
+        Storage::disk('local')->move($stagedKey, $targetKey);
+
+        try {
+            return DB::transaction(function () use ($employee, $photoDocType, $targetKey, $stagedMeta) {
+                $docPhoto = Document::create([
+                    'employee_id' => $employee->employee_id,
+                    'document_type_id' => $photoDocType->document_type_id,
+                    'document_title' => 'الصورة الشخصية الرسمية',
+                    'auto_link_number' => $employee->employee_number,
+                    'document_date' => now()->toDateString(),
+                    'is_confidential' => false,
+                ]);
+
+                DocumentVersion::create([
+                    'document_id' => $docPhoto->document_id,
+                    'version_number' => 1,
+                    'storage_key' => $targetKey,
+                    'original_file_name' => (string) ($stagedMeta['original_file_name'] ?? basename($targetKey)),
+                    'checksum_sha256' => (string) ($stagedMeta['checksum_sha256'] ?? ''),
+                    'uploaded_at' => now(),
+                ]);
+
+                return $docPhoto;
+            });
+        } catch (\Throwable $e) {
+            Storage::disk('local')->move($targetKey, $stagedKey);
+            throw $e;
+        }
     }
 
     public static function deleteStagedWorkflowDocument(?array $stagedMeta): void

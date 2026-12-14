@@ -56,9 +56,8 @@ class AccountSecurityAndTokensTest extends TestCase
         $this->actingAsAppUser($linkedUser);
         $this->getJson(route('users.employees_search', ['q' => 'سالم']))->assertStatus(403);
 
-        // مدير النظام يرى غير المرتبط فقط، ويرى المرتبط عند تمرير exclude_user_id
-        $admin = $this->createScopedUser('university', 'SUPER_ADMIN');
-        $this->actingAsAppUser($admin);
+        // مسؤول النظام الحساس يرى غير المرتبط فقط، ويرى المرتبط عند تمرير exclude_user_id
+        $this->actingAsSuperAdmin();
 
         $this->getJson(route('users.employees_search', ['q' => 'س']))
             ->assertStatus(200)

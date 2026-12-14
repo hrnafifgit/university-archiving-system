@@ -104,15 +104,7 @@ final class StaffConstants
                 ->filter(fn ($ut) => (bool) ($ut->is_active ?? true) && (bool) ($ut->is_scope_enabled ?? false));
 
             foreach ($unitTypes as $ut) {
-                $tier = strtolower(trim((string) ($ut->scope_level ?? '')));
-                if ($tier === '') {
-                    $tier = match (strtolower((string) $ut->type_code)) {
-                        'university' => 'university',
-                        'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
-                        'department' => 'department',
-                        default => 'unit',
-                    };
-                }
+                $tier = $ut->effectiveScopeLevel();
 
                 if ($tier === 'university') {
                     $levels['university'] = 'الجامعة ككل (وحدة الجامعة)';
@@ -175,6 +167,17 @@ final class StaffConstants
         }
 
         return ['all'];
+    }
+
+    public static function staffTypeLabel(?string $type): string
+    {
+        return match (strtolower(trim((string) $type))) {
+            'academic' => 'أكاديمي',
+            'administrative' => 'إداري',
+            'hourly', 'contractor' => 'متعاقد بالساعات',
+            'dual' => 'مزدوج الصفة',
+            default => (string) ($type ?: 'غير محدد'),
+        };
     }
 
     public static function staffTypesLabel(array $types): string
@@ -762,19 +765,16 @@ final class StaffConstants
             'address',
             'email',
             'first_appointment_date',
-            'initial_appointing_entity',
+            'appointing_authority_id',
             'exact_specialization_id',
             'appointment_qual_level_id',
-            'approval_status',
             'notes',
         ],
         'academic_staff' => [
             'academic_appointment_date',
-            'is_department_head',
         ],
         'administrative_staff' => [
             'admin_appointment_date',
-            'contract_type',
         ],
         'hourly_contractors' => [
             'first_contract_date',
@@ -782,8 +782,6 @@ final class StaffConstants
         ],
         'contractor_contracts' => [
             'contract_number',
-            'wage_system',
-            'approved_wage',
             'weekly_hours',
             'contract_start_date',
             'contract_end_date',
@@ -797,6 +795,7 @@ final class StaffConstants
         ],
         'academic_rank_histories' => [
             'academic_rank_id',
+            'decision_id',
             'start_date',
             'end_date',
             'is_current',
@@ -812,6 +811,7 @@ final class StaffConstants
         ],
         'administrative_grade_histories' => [
             'job_grade_id',
+            'decision_id',
             'start_date',
             'end_date',
             'is_current',
@@ -827,15 +827,9 @@ final class StaffConstants
             'qualification_level_id',
             'specialization_id',
             'university_id',
-            'country_id',
-            'degree_title',
             'grade_or_gpa',
-            'study_mode',
             'dispatch_decision_id',
             'graduation_date',
-            'award_date',
-            'is_highest_qualification',
-            'verification_status',
         ],
         'documents' => [
             'document_type_id',
@@ -925,7 +919,7 @@ final class StaffConstants
         'email' => 'البريد الإلكتروني',
         'phone_number' => 'رقم الهاتف',
         'first_appointment_date' => 'تاريخ التعيين أول مرة',
-        'initial_appointing_entity' => 'الجهة المعين بها أول مرة',
+        'appointing_authority_id' => 'الجهة المعين بها أول مرة',
         'exact_specialization_id' => 'التخصص الدقيق',
         'appointment_qual_level_id' => 'المؤهل عند التعيين',
         'approval_status' => 'حالة الاعتماد',

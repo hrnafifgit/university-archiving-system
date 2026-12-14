@@ -75,7 +75,8 @@ class Document extends Model
 
     public function currentVersion(): HasOne
     {
-        return $this->hasOne(DocumentVersion::class, 'document_id', 'document_id')->where('is_current', true);
+        return $this->hasOne(DocumentVersion::class, 'document_id', 'document_id')
+            ->orderByDesc('version_number');
     }
 
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
@@ -129,7 +130,7 @@ class Document extends Model
             'versionNumber' => (int) $ver->version_number,
             'mimeType' => $ver->mime_type,
             'fileName' => $ver->original_file_name,
-            'fileSizeBytes' => (int) $ver->file_size_bytes,
+            'fileSizeBytes' => $ver->file_size_bytes,
             'sha256' => $ver->checksum_sha256,
             'previewUrl' => route('archive.preview', $ver->document_version_id, false),
             'downloadUrl' => route('archive.download', $ver->document_version_id, false),

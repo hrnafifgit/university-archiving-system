@@ -69,9 +69,6 @@ class GlobalSearchTest extends TestCase
             'version_number' => 1,
             'storage_key' => 'test/pub.pdf',
             'original_file_name' => 'pub.pdf',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => 1024,
-            'is_current' => true,
         ]);
 
         $secretDoc = Document::create([
@@ -85,9 +82,6 @@ class GlobalSearchTest extends TestCase
             'version_number' => 1,
             'storage_key' => 'test/sec.pdf',
             'original_file_name' => 'sec.pdf',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => 1024,
-            'is_current' => true,
         ]);
 
         // 1. مسؤول الكلية A يرى كادر و قرار و وثيقة الكلية A العامة فقط (لا يرى الكلية B ولا الوثيقة السرية)

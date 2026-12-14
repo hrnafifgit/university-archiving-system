@@ -46,7 +46,11 @@ class GlobalSearchController extends Controller
         if ($canSearchEmployees) {
             $employees = Employee::visibleTo($user)
                 ->approvedOnly()
-                ->with(['currentUnitAssignment.organizationalUnit'])
+                ->with([
+                    'currentUnitAssignment.organizationalUnit',
+                    'latestUnitAssignment.organizationalUnit',
+                    'currentEmployment.employmentStatus',
+                ])
                 ->search($raw, false)
                 ->orderBy('full_name_ar')
                 ->limit(6)
@@ -140,7 +144,7 @@ class GlobalSearchController extends Controller
                         'title' => $doc->document_title,
                         'subtitle' => ($doc->documentType?->type_name_ar ?? 'عام')
                             .($doc->employee ? ' • '.$doc->employee->full_name_ar : ''),
-                        'badge' => $ver && $ver->file_size_bytes > 0 ? 'مؤرشف' : 'ورقي',
+                        'badge' => $ver && ! empty($ver->storage_key) ? 'مؤرشف' : 'ورقي',
                         'url' => route('archive.index', ['search' => $doc->document_title], false),
                         'viewer' => $viewerPayload,
                     ];
@@ -164,9 +168,8 @@ class GlobalSearchController extends Controller
                         return false;
                     }
                     $normName = ArabicSearchService::normalize((string) $u->unit_name_ar);
-                    $code = mb_strtolower((string) ($u->unit_code ?? ''), 'UTF-8');
 
-                    return str_contains($normName, $normQuery) || str_contains($code, $normQuery);
+                    return str_contains($normName, $normQuery);
                 })
                 ->take(5)
                 ->map(function ($u) use ($canManageEmployees, $user, $unitsById): array {
@@ -181,7 +184,7 @@ class GlobalSearchController extends Controller
                     return [
                         'id' => $u->organizational_unit_id,
                         'title' => $u->unit_name_ar,
-                        'subtitle' => ($u->unit_code ? $u->unit_code.' • ' : '').$parentName,
+                        'subtitle' => $parentName,
                         'badge' => $u->unit_type_name,
                         'url' => $targetUrl,
                     ];

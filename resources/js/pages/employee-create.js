@@ -34,6 +34,29 @@
         row.remove();
     };
 
+    window.toggleBachelorGpaField = function (selectEl) {
+        const row = selectEl?.closest('.repeater-row');
+        if (!row) return;
+        const gpaWrap = row.querySelector('.qual-gpa-wrap');
+        const gpaInp = row.querySelector('.qual-gpa-input');
+        if (!gpaWrap) return;
+        const opt = selectEl.options[selectEl.selectedIndex];
+        const isBachelor = Boolean(
+            opt && ((opt.getAttribute('data-level-code') || '').toUpperCase() === 'BACHELOR' || (opt.text || '').includes('بكالوريوس'))
+        );
+        gpaWrap.classList.toggle('hidden', !isBachelor);
+        if (!isBachelor && gpaInp) gpaInp.value = '';
+    };
+
+    window.syncQualRowCountry = function (selectEl) {
+        const row = selectEl?.closest('.repeater-row');
+        if (!row) return;
+        const countryInp = row.querySelector('.qual-country-readonly');
+        if (!countryInp) return;
+        const opt = selectEl.options[selectEl.selectedIndex];
+        countryInp.value = (opt && opt.getAttribute('data-country')) ? opt.getAttribute('data-country') : '—';
+    };
+
     window.filterCreateDeptSelect = function () {
         const facultySel = document.getElementById('create_faculty_select');
         const deptSel = document.getElementById('create_dept_select');
@@ -221,19 +244,6 @@
             }
         }
 
-        document.querySelectorAll('#qualifications-list .repeater-row').forEach(function (row) {
-            const gradEl = row.querySelector('.qual-grad-date');
-            const awardEl = row.querySelector('.qual-award-date');
-            if (gradEl && awardEl && gradEl.value && awardEl.value) {
-                if (new Date(awardEl.value) < new Date(gradEl.value)) {
-                    errors.push('تاريخ المنح أو المعادلة للمؤهل لا يمكن أن يسبق تاريخ التخرج.');
-                    awardEl.classList.add('border-rose-500');
-                } else {
-                    awardEl.classList.remove('border-rose-500');
-                }
-            }
-        });
-
         // 3. فحص التوافق بين الرتبة العلمية والمؤهل العلمي (منع إدخال دكتور كمعيد أو بكالوريوس كأستاذ)
         const staffTypeRadio = document.querySelector('input[name="staff_type"]:checked');
         const staffType = staffTypeRadio ? staffTypeRadio.value : 'academic';
@@ -252,12 +262,11 @@
             }
 
             document.querySelectorAll('#qualifications-list .repeater-row').forEach(function (row) {
-                const isHighest = row.querySelector('input[name*="[is_highest_qualification]"]')?.checked;
                 const qSel = row.querySelector('.qual-level-select');
                 if (qSel && qSel.selectedIndex > 0) {
                     const opt = qSel.options[qSel.selectedIndex];
                     const oOrder = parseInt(opt.getAttribute('data-level-order') || '0', 10);
-                    if (isHighest || oOrder > qualOrder) {
+                    if (oOrder > qualOrder) {
                         qualCode = (opt.getAttribute('data-level-code') || '').toUpperCase();
                         qualOrder = oOrder;
                         qualName = opt.text.trim();
@@ -487,6 +496,9 @@
         if (document.getElementById('main-staff-form')?.dataset?.hasValidationErrors === '1') {
             setTimeout(() => scrollToFirstInvalidField(), 150);
         }
+
+        document.querySelectorAll('#qualifications-list .qual-level-select').forEach(window.toggleBachelorGpaField);
+        document.querySelectorAll('#qualifications-list .qual-univ-select').forEach(window.syncQualRowCountry);
     }
 
     if (!window.__uasEmpCreateBound) {

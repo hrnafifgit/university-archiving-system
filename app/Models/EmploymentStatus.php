@@ -20,11 +20,14 @@ class EmploymentStatus extends Model
         'status_name_ar',
         'status_name_en',
         'is_active_status',
-        'allows_active_payroll',
     ];
 
     protected $casts = [
         'is_active_status' => 'boolean',
-        'allows_active_payroll' => 'boolean',
     ];
+
+    public function getAllowsActivePayrollAttribute(): bool
+    {
+        return (bool) $this->is_active_status;
+    }
 }

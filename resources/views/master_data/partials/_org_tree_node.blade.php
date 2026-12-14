@@ -27,7 +27,6 @@
         'id'                 => $nodeId,
         'unit_name_ar'       => $node->unit_name_ar,
         'unit_name_en'       => $node->unit_name_en,
-        'unit_code'          => $node->unit_code,
         'unit_type_id'       => $node->unit_type_id,
         'unit_type'          => $node->unit_type,
         'unit_type_name'     => $node->unit_type_name,
@@ -69,7 +68,7 @@
     @if($isTopBranch)
         data-search-text="{{ $orgSearchTextById[(string) $nodeId] ?? $node->unit_name_ar }}"
     @else
-        data-dept-text="{{ trim(implode(' ', array_filter([$node->unit_name_ar, $node->unit_name_en, $node->unit_code]))) }}"
+        data-dept-text="{{ trim(implode(' ', array_filter([$node->unit_name_ar, $node->unit_name_en]))) }}"
     @endif>
 
     <div class="{{ $isTopBranch ? 'org-row org-root-row' : 'org-dept-row org-row' }} group flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-transparent hover:bg-slate-50 transition-colors cursor-pointer select-none"

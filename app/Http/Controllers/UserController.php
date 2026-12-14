@@ -14,6 +14,7 @@ use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use App\Services\UserAccessPolicyService;
 use App\Support\StaffConstants;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -144,7 +145,7 @@ class UserController extends Controller
                     $actingUser && ! $actingUser->isSuperAdmin() && $actingUser->accessibleUnitIds() !== null,
                     fn ($q) => $q->whereIn('organizational_unit_id', $actingUser->accessibleUnitIds())
                 )
-                ->with(['unitType:unit_type_id,type_code,type_name_ar,is_scope_enabled,scope_level', 'activeManager:user_id,username,scope_unit_id'])
+                ->with(['unitType:unit_type_id,type_name_ar,type_name_en,is_scope_enabled,scope_level', 'activeManager:user_id,username,scope_unit_id'])
                 ->orderByRaw('CASE WHEN parent_unit_id IS NULL THEN 0 ELSE 1 END ASC')
                 ->orderBy('unit_name_ar')
                 ->get()
@@ -205,8 +206,7 @@ class UserController extends Controller
                 'latestUnitAssignment.organizationalUnit.parent.unitType',
                 'latestUnitAssignment.organizationalUnit.unitType',
             ])
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->visibleTo($currentUser)
             ->whereNotExists(function ($sub) use ($excludeUserId) {
                 $sub->selectRaw('1')
@@ -268,6 +268,8 @@ class UserController extends Controller
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
             'is_active' => 'nullable|boolean',
+            'force_password_change' => 'nullable|boolean',
+            'session_timeout_minutes' => 'nullable|integer|min:1|max:1440',
         ], [
             'username.regex' => 'يجب أن يحتوي اسم المستخدم على أحرف إنجليزية وأرقام ونقاط أو شرطات فقط بدون مسافات أو علامات خاصة.',
         ]);
@@ -355,6 +357,9 @@ class UserController extends Controller
             $user = AppUser::create([
                 'username' => $username,
                 'password_hash' => Hash::make($validated['password']),
+                'password_changed_at' => now(),
+                'force_password_change' => $request->boolean('force_password_change'),
+                'session_timeout_minutes' => $validated['session_timeout_minutes'] ?? null,
                 'scope_level' => $scopeLevel,
                 'scope_unit_id' => $scopeUnitId,
                 'is_unit_manager' => $isUnitManager,
@@ -434,6 +439,8 @@ class UserController extends Controller
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
             'is_active' => 'nullable|boolean',
+            'force_password_change' => 'nullable|boolean',
+            'session_timeout_minutes' => 'nullable|integer|min:1|max:1440',
         ], [
             'username.regex' => 'يجب أن يحتوي اسم المستخدم على أحرف إنجليزية وأرقام ونقاط أو شرطات فقط بدون مسافات أو علامات خاصة.',
         ]);
@@ -563,10 +570,13 @@ class UserController extends Controller
                 'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'is_active' => $isActive,
+                'force_password_change' => $request->boolean('force_password_change'),
+                'session_timeout_minutes' => $validated['session_timeout_minutes'] ?? null,
             ];
 
             if ($passwordChanged) {
                 $data['password_hash'] = Hash::make($validated['password']);
+                $data['password_changed_at'] = now();
             }
 
             if ($securityChanged) {
@@ -662,6 +672,11 @@ class UserController extends Controller
         $validated = $request->validate([
             'permissions' => 'nullable|array',
             'permissions.*' => 'exists:app_permissions,permission_id',
+            'deny_permissions' => 'nullable|array',
+            'deny_permissions.*' => 'exists:app_permissions,permission_id',
+            'permission_expires' => 'nullable|array',
+            'permission_expires.*' => 'nullable|date',
+            'default_expires_at' => 'nullable|date',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'is_unit_manager' => 'nullable|boolean',
@@ -736,14 +751,48 @@ class UserController extends Controller
             $this->policy->assertActorCanGrantPermissions($actingUser, $permissionIds);
         }
 
-        $user->directPermissions()->sync($permissionIds);
+        $denyPermissionIds = array_values(array_unique(array_filter((array) ($validated['deny_permissions'] ?? []))));
+        if ($user->isSystemOwner()) {
+            $denyPermissionIds = [];
+        }
+
+        $expiresMap = (array) ($validated['permission_expires'] ?? []);
+        $defaultExpires = ! empty($validated['default_expires_at'])
+            ? Carbon::parse((string) $validated['default_expires_at'])->endOfDay()
+            : null;
+
+        $resolveExpiry = static function ($permId) use ($expiresMap, $defaultExpires): ?Carbon {
+            $raw = $expiresMap[$permId] ?? null;
+            if (is_string($raw) && trim($raw) !== '') {
+                return Carbon::parse(trim($raw))->endOfDay();
+            }
+
+            return $defaultExpires;
+        };
+
+        $syncPayload = [];
+        foreach ($permissionIds as $pid) {
+            $syncPayload[$pid] = [
+                'effect' => 'allow',
+                'expires_at' => $resolveExpiry($pid),
+            ];
+        }
+        foreach ($denyPermissionIds as $pid) {
+            $syncPayload[$pid] = [
+                'effect' => 'deny',
+                'expires_at' => $resolveExpiry($pid),
+            ];
+        }
+
+        $user->directPermissions()->sync($syncPayload);
         AppUser::forgetAuthCache((string) $user->user_id);
         $this->policy->rotateSecurityTokensForUser($user);
         StaffConstants::clearStatsCache();
 
         AuditLogService::log('UPDATE_USER_DIRECT_PERMISSIONS', 'user_permissions', $user->user_id, null, [
             'username' => $user->username,
-            'direct_permissions_count' => count($permissionIds),
+            'direct_allow_count' => count($permissionIds),
+            'direct_deny_count' => count($denyPermissionIds),
         ]);
 
         if ($request->input('redirect_tab') === 'matrix') {
@@ -799,6 +848,89 @@ class UserController extends Controller
         $statusText = $user->is_active ? 'تفعيل' : 'تعطيل';
 
         return back()->with('success', "تم {$statusText} حساب المستخدم [{$user->username}] بنجاح.");
+    }
+
+    public function unlockAccount(string $id)
+    {
+        $user = $this->resolveManageableTargetUser($id);
+        $user->forceFill([
+            'failed_login_attempts' => 0,
+            'locked_until' => null,
+        ])->save();
+
+        AuditLogService::log('UNLOCK_APP_USER', 'app_users', $user->user_id, null, [
+            'username' => $user->username,
+        ]);
+
+        return back()->with('success', "تم فك قفل حساب المستخدم [{$user->username}] وتصفير محاولات الدخول الفاشلة.");
+    }
+
+    public function lockAccount(Request $request, string $id)
+    {
+        $user = $this->resolveManageableTargetUser($id);
+        if ($user->isSystemOwner()) {
+            abort(403, 'لا يمكن قفل حساب مسؤول النظام الحساس.');
+        }
+
+        $minutes = max(5, min(1440, (int) $request->input('minutes', 30)));
+        $lockedUntil = now()->addMinutes($minutes);
+
+        $user->forceFill([
+            'locked_until' => $lockedUntil,
+            'active_session_id' => null,
+        ])->save();
+
+        Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(30));
+
+        AuditLogService::log('LOCK_APP_USER', 'app_users', $user->user_id, null, [
+            'username' => $user->username,
+            'locked_until' => $lockedUntil->toIso8601String(),
+        ]);
+
+        return back()->with('success', "تم قفل حساب المستخدم [{$user->username}] لمدة {$minutes} دقيقة.");
+    }
+
+    public function forcePasswordReset(string $id)
+    {
+        $user = $this->resolveManageableTargetUser($id);
+        $user->forceFill(['force_password_change' => true])->save();
+
+        AuditLogService::log('FORCE_PASSWORD_CHANGE', 'app_users', $user->user_id, null, [
+            'username' => $user->username,
+        ]);
+
+        return back()->with('success', "سيتم إلزام المستخدم [{$user->username}] بتغيير كلمة المرور عند الدخول التالي.");
+    }
+
+    public function resetTwoFactor(string $id)
+    {
+        $user = $this->resolveManageableTargetUser($id);
+        $user->forceFill([
+            'two_factor_enabled' => false,
+            'two_factor_secret' => null,
+        ])->save();
+
+        AuditLogService::log('RESET_TWO_FACTOR', 'app_users', $user->user_id, null, [
+            'username' => $user->username,
+        ]);
+
+        return back()->with('success', "تمت إعادة تعيين المصادقة الثنائية للمستخدم [{$user->username}].");
+    }
+
+    private function resolveManageableTargetUser(string $id): AppUser
+    {
+        $user = AppUser::findOrFail($id);
+        $actingUser = AppUser::current();
+
+        if (! $actingUser || ($user->isSuperAdmin() && ! $actingUser->isSuperAdmin())) {
+            abort(403, 'إدارة حسابات مدير النظام محصورة بمدير النظام فقط.');
+        }
+
+        if (! $actingUser->isSuperAdmin()) {
+            $this->policy->assertActorCanManageExistingUser($actingUser, $user);
+        }
+
+        return $user;
     }
 
     public function destroy($id)

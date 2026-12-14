@@ -36,18 +36,7 @@
             </a>
             @endif
 
-            {{-- 4. التقارير --}}
-            @if($canViewReportsNav)
-            <a href="{{ route('reports.index', ['type' => 'individual']) }}"
-               class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
-                      {{ $isReportsNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
-               title="التقارير">
-                <i class="sidebar-icon fa-solid fa-chart-column text-sm {{ $isReportsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
-                <span class="sidebar-text truncate">التقارير</span>
-            </a>
-            @endif
-
-            {{-- 5. الأرشيف --}}
+            {{-- 4. الأرشيف --}}
             @if($canViewArchiveNav)
             <a href="{{ route('archive.index') }}"
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
@@ -55,6 +44,18 @@
                title="الأرشيف">
                 <i class="sidebar-icon fa-solid fa-box-archive text-sm {{ $isArchiveNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
                 <span class="sidebar-text truncate">الأرشيف</span>
+            </a>
+            @endif
+
+            {{-- 5. الهيكل التنظيمي --}}
+            @if($canViewMasterNav)
+            <a href="{{ route('master_data.index') }}"
+               class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
+                      {{ $isMasterNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
+               title="الهيكل التنظيمي">
+                <i class="sidebar-icon fa-solid fa-sitemap text-sm {{ $isMasterNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <span class="sidebar-text truncate sidebar-full-label">الهيكل التنظيمي</span>
+                <span class="sidebar-text truncate sidebar-short-label">الهيكل</span>
             </a>
             @endif
 
@@ -69,15 +70,14 @@
             </a>
             @endif
 
-            {{-- 7. الهيكل التنظيمي --}}
-            @if($canViewMasterNav)
-            <a href="{{ route('master_data.index') }}"
+            {{-- 7. التقارير --}}
+            @if($canViewReportsNav)
+            <a href="{{ route('reports.index', ['type' => 'individual']) }}"
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
-                      {{ $isMasterNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
-               title="الهيكل التنظيمي">
-                <i class="sidebar-icon fa-solid fa-sitemap text-sm {{ $isMasterNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
-                <span class="sidebar-text truncate sidebar-full-label">الهيكل التنظيمي</span>
-                <span class="sidebar-text truncate sidebar-short-label">الهيكل</span>
+                      {{ $isReportsNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
+               title="التقارير">
+                <i class="sidebar-icon fa-solid fa-chart-column text-sm {{ $isReportsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }} w-5 text-center shrink-0"></i>
+                <span class="sidebar-text truncate">التقارير</span>
             </a>
             @endif
 

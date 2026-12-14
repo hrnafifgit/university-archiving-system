@@ -10,7 +10,7 @@
                 'hourly' => ($canCustomAcad || $canCustomAdmin) ? 'متعاقد' : null,
             ], static fn ($label) => $label !== null);
             $currentCustomStaff = (string) request('staff_type', 'all');
-            $activeCustomAdvCount = collect(['faculty_id', 'approval_status', 'contract_status'])
+            $activeCustomAdvCount = collect(['faculty_id', 'contract_status'])
                 ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
                 ->count();
             $hasCustomFilter = $activeCustomAdvCount > 0 || ($currentCustomStaff !== 'all' && $currentCustomStaff !== '');
@@ -79,7 +79,7 @@
                 </div>
 
                 <!-- لوحة الفلاتر المتقدمة القابلة للطي -->
-                <div id="custom-adv-filters" class="{{ $activeCustomAdvCount > 0 ? '' : 'hidden ' }}px-3 py-2 bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <div id="custom-adv-filters" class="{{ $activeCustomAdvCount > 0 ? '' : 'hidden ' }}px-3 py-2 bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div class="min-w-0">
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الجهة / الكلية</label>
                         <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-dark font-medium focus:outline-none focus:border-primary rounded-md truncate">
@@ -92,15 +92,6 @@
                         </select>
                     </div>
 
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">حالة الاعتماد</label>
-                        <select name="approval_status" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-dark font-medium focus:outline-none focus:border-primary rounded-md">
-                            <option value="all">الكل</option>
-                            <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد رسمياً</option>
-                            <option value="pending" {{ request('approval_status') === 'pending' ? 'selected' : '' }}>قيد انتظار الاعتماد</option>
-                            <option value="under_review" {{ request('approval_status') === 'under_review' ? 'selected' : '' }}>قيد المراجعة</option>
-                        </select>
-                    </div>
 
                     <div class="min-w-0">
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1">حالة العقد</label>

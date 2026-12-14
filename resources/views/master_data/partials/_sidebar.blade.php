@@ -13,6 +13,7 @@
         ['key' => 'specializations',      'label' => 'التخصصات العلمية', 'icon' => 'fa-flask',           'count' => $lookupCounts['specializations'] ?? 0],
         ['key' => 'qualification_levels', 'label' => 'المستويات العلمية', 'icon' => 'fa-graduation-cap',  'count' => $lookupCounts['qualification_levels'] ?? 0],
         ['key' => 'countries',            'label' => 'الجامعات والدول المانحة', 'icon' => 'fa-earth-americas', 'count' => ($lookupCounts['universities'] ?? 0) + ($lookupCounts['countries'] ?? 0)],
+        ['key' => 'appointing_authorities', 'label' => 'جهات التعيين', 'icon' => 'fa-building-user', 'count' => $lookupCounts['appointing_authorities'] ?? 0],
     ];
 @endphp
 

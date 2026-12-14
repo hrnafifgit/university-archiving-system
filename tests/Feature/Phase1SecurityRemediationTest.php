@@ -117,8 +117,6 @@ class Phase1SecurityRemediationTest extends TestCase
             'employee_id' => $emp->employee_id,
             'requested_by_user_id' => $admin->user_id,
             'request_type' => 'modification',
-            'change_category' => 'personal_data',
-            'competent_authority' => 'system_admin',
             'target_table' => 'employees',
             'requested_values' => [
                 'phone_number' => '771122334',
@@ -353,8 +351,6 @@ class Phase1SecurityRemediationTest extends TestCase
             'employee_id' => $emp->employee_id,
             'requested_by_user_id' => $facultyAdmin->user_id,
             'request_type' => 'modification',
-            'change_category' => 'personal_data',
-            'competent_authority' => 'academic_affairs',
             'target_table' => null,
             'requested_values' => ['phone_number' => '770001111'],
             'status' => 'in_review',
@@ -397,21 +393,20 @@ class Phase1SecurityRemediationTest extends TestCase
         );
         $contract = ContractorContract::create([
             'employee_id' => $emp->employee_id,
-            'wage_system' => 'hourly',
+            'weekly_hours' => 12,
             'contract_start_date' => '2026-01-01',
+            'contract_end_date' => '2026-06-30',
         ]);
         if ($bachelorId = QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id')) {
             EmployeeQualification::create([
                 'employee_id' => $emp->employee_id,
                 'qualification_level_id' => $bachelorId,
                 'graduation_date' => '2016-06-01',
-                'is_highest_qualification' => false,
             ]);
         }
         $qual = EmployeeQualification::create([
             'employee_id' => $emp->employee_id,
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'is_highest_qualification' => true,
         ]);
         $doc = DocumentStorageService::storeEmployeeDocument($emp, $this->fakePdf('del_guard.pdf'), [
             'document_title' => 'وثيقة محمية',
@@ -742,11 +737,8 @@ class Phase1SecurityRemediationTest extends TestCase
             'version_number' => 1,
             'storage_key' => $htmlStorageKey,
             'original_file_name' => 'payload.html',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => strlen('<html><script>alert(1)</script></html>'),
             'checksum_sha256' => hash('sha256', '<html><script>alert(1)</script></html>'),
             'uploaded_at' => now(),
-            'is_current' => true,
         ]);
 
         $spoofPreview = $this->get(route('archive.preview', $spoofVer->document_version_id));

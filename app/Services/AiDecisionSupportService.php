@@ -57,7 +57,7 @@ class AiDecisionSupportService
             $score = 10;
             $specText = ArabicSearchService::normalize((string) ($emp->exactSpecialization?->specialization_name_ar ?? ''));
             $qualTexts = $emp->qualifications->map(fn ($q) => ArabicSearchService::normalize(
-                ($q->specialization?->specialization_name_ar ?? '').' '.($q->degree_title ?? '')
+                ($q->specialization?->specialization_name_ar ?? '').' '.($q->level?->level_name_ar ?? '')
             ))->implode(' ');
             $combined = trim($specText.' '.$qualTexts);
 
@@ -223,9 +223,7 @@ class AiDecisionSupportService
     private function computeUnitScorecard(AppUser $user, string $unitName): array
     {
         $empQuery = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true);
+            ->active();
 
         if ($unitName !== '') {
             $unit = AiAnalyticsService::resolveUnitForUser($user, $unitName);
@@ -621,9 +619,7 @@ class AiDecisionSupportService
         }
 
         $query = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -731,9 +727,7 @@ class AiDecisionSupportService
     private function loadEmployees(AppUser $user, string $unitName): array
     {
         $query = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',

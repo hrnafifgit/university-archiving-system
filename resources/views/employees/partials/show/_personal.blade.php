@@ -61,7 +61,7 @@
                 </div>
                 <div class="border-b border-slate-200 pb-2">
                     <span class="block text-compact text-slate-500">جهة التعيين</span>
-                    <span class="font-semibold text-slate-900">{{ $employee->initial_appointing_entity ?? '—' }}</span>
+                    <span class="font-semibold text-slate-900">{{ $employee->appointingAuthority?->name_ar ?? '—' }}</span>
                 </div>
                 <div class="border-b border-slate-200 pb-2">
                     <span class="block text-compact text-slate-500">الدرجة / الرتبة الحالية</span>

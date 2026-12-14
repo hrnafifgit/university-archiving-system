@@ -136,9 +136,21 @@ trait BuildsScopedEmployeeQueries
         ];
     }
 
+    private function whereEmployeeActiveSql($query, string $empAlias = 'e'): void
+    {
+        $query->whereExists(function ($q) use ($empAlias) {
+            $q->select(DB::raw(1))
+                ->from('employment_records as er_act')
+                ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
+                ->whereNull('er_act.end_date')
+                ->where('es_act.is_active_status', true);
+        });
+    }
+
     private function inactiveOrRetiredCondition(string $employeeAlias = 'e', string $employmentStatusAlias = 'es'): string
     {
-        return "({$employeeAlias}.is_active_record = false
+        return "(1 = 0
             OR COALESCE({$employmentStatusAlias}.is_active_status, false) = false
             OR EXISTS (
                 SELECT 1
@@ -184,10 +196,9 @@ trait BuildsScopedEmployeeQueries
             ->leftJoin('hourly_contractors as hrc', 'e.employee_id', '=', 'hrc.employee_id');
 
         if ($selfEmployeeId !== null) {
-            $query->where('e.employee_id', $selfEmployeeId)
-                ->where('e.approval_status', 'approved');
+            $query->where('e.employee_id', $selfEmployeeId);
             if (! $includeInactiveRecords) {
-                $query->where('e.is_active_record', true);
+                $this->applyActiveEmployeeSqlFilter($query, 'e');
             }
 
             return $query;
@@ -227,6 +238,18 @@ trait BuildsScopedEmployeeQueries
         return $query;
     }
 
+    protected function applyActiveEmployeeSqlFilter($query, string $empAlias = 'e'): void
+    {
+        $query->whereExists(function ($q) use ($empAlias): void {
+            $q->select(DB::raw(1))
+                ->from('employment_records as er_act')
+                ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
+                ->whereNull('er_act.end_date')
+                ->where('es_act.is_active_status', true);
+        });
+    }
+
     public function applyCategoryFilterToBuilder(
         $query,
         array $allowedStaffTypes,
@@ -234,11 +257,9 @@ trait BuildsScopedEmployeeQueries
         string $empAlias = 'e',
         bool $includeInactiveRecords = true
     ): void {
-        $query->where("{$empAlias}.approval_status", 'approved');
-
         if ($dataDomain === 'dispatched') {
             if (! $includeInactiveRecords) {
-                $query->where("{$empAlias}.is_active_record", true);
+                $this->applyActiveEmployeeSqlFilter($query, $empAlias);
             }
             $query->whereExists(function ($q) use ($empAlias) {
                 $q->select(DB::raw(1))
@@ -252,7 +273,7 @@ trait BuildsScopedEmployeeQueries
 
         if ($dataDomain === 'contractor') {
             if (! $includeInactiveRecords) {
-                $query->where("{$empAlias}.is_active_record", true);
+                $this->applyActiveEmployeeSqlFilter($query, $empAlias);
             }
             $query->whereExists(function ($q) use ($empAlias) {
                 $q->select(DB::raw(1))
@@ -265,7 +286,7 @@ trait BuildsScopedEmployeeQueries
 
         if ($dataDomain === 'academic_and_contractor') {
             if (! $includeInactiveRecords) {
-                $query->where("{$empAlias}.is_active_record", true);
+                $this->applyActiveEmployeeSqlFilter($query, $empAlias);
             }
             $query->where(function ($sub) use ($empAlias) {
                 $sub->whereExists(function ($s) use ($empAlias) {
@@ -290,7 +311,7 @@ trait BuildsScopedEmployeeQueries
         }
 
         if (! $includeInactiveRecords) {
-            $query->where("{$empAlias}.is_active_record", true);
+            $this->applyActiveEmployeeSqlFilter($query, $empAlias);
         }
 
         if (in_array('all', $normalized, true)) {

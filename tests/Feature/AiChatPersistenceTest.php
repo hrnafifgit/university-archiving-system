@@ -6,7 +6,6 @@ use App\Models\AiChatMessage;
 use App\Models\AiChatSession;
 use App\Models\AppUser;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AiChatPersistenceTest extends TestCase
@@ -15,20 +14,18 @@ class AiChatPersistenceTest extends TestCase
 
     private function createUser(string $username): AppUser
     {
-        return AppUser::create([
-            'username' => $username,
-            'password_hash' => Hash::make('secret123'),
-            'is_active' => true,
-            'scope_level' => 'system',
-        ]);
+        $user = $this->createScopedUser('university', 'HR_MANAGER', directPermissionCodes: ['ai_assistant.view']);
+        $user->update(['username' => $username.'_'.$user->username]);
+
+        return $user->fresh(['roles.permissions', 'directPermissions']);
     }
 
     public function test_user_can_create_list_show_update_and_delete_ai_chat_sessions(): void
     {
         $user = $this->createUser('ai_tester_1');
+        $this->actingAsAppUser($user);
 
-        $createRes = $this->withSession(['logged_user_id' => $user->user_id])
-            ->postJson('/ai-assistant/sessions', ['title' => 'جلسة اختبار']);
+        $createRes = $this->postJson('/ai-assistant/sessions', ['title' => 'جلسة اختبار']);
 
         $createRes->assertStatus(201)->assertJsonPath('ok', true);
         $sessionId = $createRes->json('session.session_id');
@@ -40,22 +37,18 @@ class AiChatPersistenceTest extends TestCase
             'created_at' => now(),
         ]);
 
-        $listRes = $this->withSession(['logged_user_id' => $user->user_id])
-            ->getJson('/ai-assistant/sessions');
+        $listRes = $this->getJson('/ai-assistant/sessions');
         $listRes->assertOk()->assertJsonFragment(['session_id' => $sessionId]);
 
-        $showRes = $this->withSession(['logged_user_id' => $user->user_id])
-            ->getJson("/ai-assistant/sessions/{$sessionId}");
+        $showRes = $this->getJson("/ai-assistant/sessions/{$sessionId}");
         $showRes->assertOk()
             ->assertJsonPath('session.session_id', $sessionId)
             ->assertJsonCount(1, 'session.messages');
 
-        $updateRes = $this->withSession(['logged_user_id' => $user->user_id])
-            ->patchJson("/ai-assistant/sessions/{$sessionId}", ['title' => 'عنوان محدث']);
+        $updateRes = $this->patchJson("/ai-assistant/sessions/{$sessionId}", ['title' => 'عنوان محدث']);
         $updateRes->assertOk()->assertJsonPath('session.title', 'عنوان محدث');
 
-        $deleteRes = $this->withSession(['logged_user_id' => $user->user_id])
-            ->deleteJson("/ai-assistant/sessions/{$sessionId}");
+        $deleteRes = $this->deleteJson("/ai-assistant/sessions/{$sessionId}");
         $deleteRes->assertOk();
 
         $this->assertDatabaseMissing('ai_chat_sessions', ['session_id' => $sessionId]);
@@ -74,12 +67,12 @@ class AiChatPersistenceTest extends TestCase
             'last_message_at' => now(),
         ]);
 
-        $this->withSession(['logged_user_id' => $other->user_id])
-            ->getJson("/ai-assistant/sessions/{$session->session_id}")
+        $this->actingAsAppUser($other);
+
+        $this->getJson("/ai-assistant/sessions/{$session->session_id}")
             ->assertStatus(404);
 
-        $this->withSession(['logged_user_id' => $other->user_id])
-            ->deleteJson("/ai-assistant/sessions/{$session->session_id}")
+        $this->deleteJson("/ai-assistant/sessions/{$session->session_id}")
             ->assertStatus(404);
     }
 }

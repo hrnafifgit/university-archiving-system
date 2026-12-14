@@ -22,12 +22,6 @@
         ];
         if ($isAdmin || in_array('employees.create', $perms)) {
             $subnavItems[] = [
-                'label' => 'إضافة',
-                'icon' => 'fa-user-plus',
-                'url' => route('employees.create'),
-                'active' => request()->routeIs('employees.create'),
-            ];
-            $subnavItems[] = [
                 'label' => 'استيراد',
                 'icon' => 'fa-file-excel',
                 'url' => route('employees.import.index'),
@@ -100,12 +94,22 @@
     } elseif ($isToolsNavActive) {
         $subnavTitle = 'أدوات النظام';
         $subnavIcon = 'fa-sliders';
-        if ($isAdmin || in_array('users.view', $perms) || in_array('roles.view', $perms)) {
+        if ($isAdmin || in_array('users.view', $perms)) {
             $subnavItems[] = [
+                'id' => 'tab-btn-users',
                 'label' => 'المستخدمون',
                 'icon' => 'fa-users-gear',
-                'url' => route('users.index'),
-                'active' => request()->routeIs('users.*'),
+                'url' => route('users.index', ['tab' => 'users']),
+                'active' => request()->routeIs('users.*') && request('tab', 'users') !== 'matrix',
+            ];
+        }
+        if ($isAdmin || in_array('roles.view', $perms) || in_array('roles.update', $perms) || in_array('users.update', $perms)) {
+            $subnavItems[] = [
+                'id' => 'tab-btn-matrix',
+                'label' => 'الصلاحيات',
+                'icon' => 'fa-table-cells',
+                'url' => route('users.index', ['tab' => 'matrix']),
+                'active' => request()->routeIs('users.*') && request('tab') === 'matrix',
             ];
         }
         if ($isAdmin || in_array('audit_logs.view', $perms)) {
@@ -131,7 +135,7 @@
     } elseif ($isChangesNavActive) {
         $subnavTitle = 'الاعتمادات';
         $subnavIcon = 'fa-code-pull-request';
-        $crHasFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('competent_authority') || request()->filled('search') || request()->filled('sla');
+        $crHasFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('search') || request()->filled('sla');
         $crQueue = request('queue', (($isSelf ?? false) || $crHasFilter) ? 'all' : 'my_turn');
         $crStatus = request('status');
 
@@ -193,22 +197,23 @@
 @endphp
 
 @if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || request()->routeIs('alerts.*'))
-<div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 sm:px-4 shrink-0 select-none print:hidden">
+<div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 py-1.5 md:px-4 shrink-0 select-none print:hidden">
     <div id="system-subnav-content">
-        <div class="min-h-12 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-            <div class="flex items-center gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar min-w-0 max-w-full">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 md:gap-2">
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0 max-w-full">
                 @if(!empty($subnavItems))
                     <nav class="flex items-center gap-1 sm:gap-1.5" aria-label="التنقل الفرعي">
                         @foreach($subnavItems as $item)
-                            <a href="{{ $item['url'] }}"
-                               class="px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[54px] {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
-                                <i class="fa-solid {{ $item['icon'] }} text-sm {{ $item['active'] ? 'text-white' : 'text-slate-500' }}"></i>
-                                <span class="text-xs leading-tight">{{ $item['label'] }}</span>
+                            <a @if(!empty($item['id'])) id="{{ $item['id'] }}" @endif
+                               href="{{ $item['url'] }}"
+                               class="h-7 md:h-8 px-2.5 rounded-md font-bold transition inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap shrink-0 {{ $item['active'] ? 'bg-primary text-white shadow-2xs' : 'bg-slate-100/70 md:bg-transparent text-slate-600 hover:bg-slate-100 hover:text-primary' }}">
+                                <i class="fa-solid {{ $item['icon'] }} text-[11px] md:text-xs {{ $item['active'] ? 'text-white' : 'text-slate-500' }}"></i>
+                                <span class="text-[11px] md:text-xs leading-none">{{ $item['label'] }}</span>
                             </a>
                         @endforeach
                     </nav>
                 @elseif($isMasterNavActive || $isChangesNavActive)
-                    <div class="inline-flex items-center gap-2 px-2.5 py-1.5 text-primary font-extrabold text-sm whitespace-nowrap">
+                    <div class="inline-flex items-center gap-2 px-1 md:px-2.5 py-1 text-primary font-extrabold text-xs md:text-sm whitespace-nowrap">
                         <i class="fa-solid {{ $subnavIcon }} text-slate-500"></i>
                         <span>{{ $subnavTitle }}</span>
                     </div>

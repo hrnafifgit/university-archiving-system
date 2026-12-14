@@ -26,6 +26,7 @@ class AuditLogService
         'active_session_id',
         'remember_token',
         'token',
+        'two_factor_secret',
         'token_hash',
         'raw_token',
         'plain_api_token',
@@ -64,10 +65,17 @@ class AuditLogService
      * @param  array<string, mixed>|null  $oldValues
      * @param  array<string, mixed>|null  $newValues
      */
-    public static function log(string $actionCode, string $entityName, ?string $entityId = null, ?array $oldValues = null, ?array $newValues = null): ?AuditLog
-    {
+    public static function log(
+        string $actionCode,
+        string $entityName,
+        ?string $entityId = null,
+        ?array $oldValues = null,
+        ?array $newValues = null,
+        string $actionResult = 'success',
+        ?string $explicitUserId = null
+    ): ?AuditLog {
         try {
-            $userId = Session::get('logged_user_id') ?? AppUser::current()?->user_id;
+            $userId = $explicitUserId ?? Session::get('logged_user_id') ?? AppUser::current()?->user_id;
 
             // التحقق من صحة وجود معرف المستخدم في جدول app_users لمنع كسر القيد المرجعي في PostgreSQL
             if ($userId) {
@@ -81,9 +89,15 @@ class AuditLogService
                 $entityId = null;
             }
 
+            $normalizedResult = strtolower(trim($actionResult));
+            if (! in_array($normalizedResult, ['success', 'failure', 'denied'], true)) {
+                $normalizedResult = 'success';
+            }
+
             return AuditLog::create([
                 'user_id' => $userId,
                 'action_code' => strtoupper($actionCode),
+                'action_result' => $normalizedResult,
                 'entity_name' => strtolower($entityName),
                 'entity_id' => $entityId,
                 'occurred_at' => now(),

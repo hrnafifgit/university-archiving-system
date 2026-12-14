@@ -7,6 +7,7 @@ use App\Models\AppUser;
 use App\Models\ChangeRequest;
 use App\Models\ContractorContract;
 use App\Models\Employee;
+use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
@@ -24,7 +25,6 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
 
         $empTech = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'م. إداري متعاقد قادم',
-            'approval_status' => 'approved',
         ], 'hourly');
         $empTech->hourlyContractor->update([
             'first_contract_date' => '2025-02-01',
@@ -33,27 +33,23 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
 
         // إنشاء عقد مستقبلي بدون إدخال رقم عقد لاختبار الترقيم التلقائي وحالة "قادم"
         $this->post(route('employees.contracts.store', $empTech->employee_id), [
-            'wage_system' => 'monthly',
-            'approved_wage' => 120000,
             'weekly_hours' => 35,
             'contract_start_date' => now()->addDays(15)->toDateString(),
             'contract_end_date' => now()->addMonths(6)->toDateString(),
         ])->assertRedirect(route('employees.show', $empTech->employee_id));
 
         $upcoming = ContractorContract::where('employee_id', $empTech->employee_id)
-            ->where('approved_wage', 120000)
+            ->where('weekly_hours', 35)
             ->firstOrFail();
 
         $this->assertNotEmpty($upcoming->contract_number);
         $this->assertStringStartsWith('CNT-', $upcoming->contract_number);
         $this->assertSame('upcoming', $upcoming->contract_status);
         $this->assertFalse($upcoming->isActive());
-        $this->assertEquals(120000.00, $upcoming->estimated_monthly_due);
 
-        // عقد نشط بالساعة لموظف في كلية ب
+        // عقد نشط لموظف في كلية ب
         $empAcad = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
             'full_name_ar' => 'د. متعاقد أكاديمي نشط',
-            'approval_status' => 'pending',
         ], 'hourly');
         $empAcad->hourlyContractor->update([
             'first_contract_date' => '2024-09-01',
@@ -62,8 +58,6 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         ContractorContract::create([
             'employee_id' => $empAcad->employee_id,
             'contract_number' => 'CNT-TEST-ACT',
-            'wage_system' => 'hourly',
-            'approved_wage' => 5000,
             'weekly_hours' => 10,
             'contract_start_date' => now()->subDays(10)->toDateString(),
             'contract_end_date' => now()->addDays(60)->toDateString(),
@@ -77,16 +71,15 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
             ->assertSee('إداري')
             ->assertDontSee('د. متعاقد أكاديمي نشط');
 
-        // التحقق من فلاتر التصنيف ونظام الأجر والاعتماد والكلية
+        // التحقق من فلاتر التصنيف والكلية والحالة في تقرير المتعاقدين
         $this->get(route('reports.contractors', [
             'faculty_id' => $org['facultyB']->organizational_unit_id,
             'job_classification' => 'academic',
-            'wage_system' => 'hourly',
-            'approval_status' => 'pending',
+            'contract_status' => 'active',
         ]))
             ->assertStatus(200)
             ->assertSee('د. متعاقد أكاديمي نشط')
-            ->assertSee('200,000.00')
+            ->assertSee('CNT-TEST-ACT')
             ->assertDontSee('م. إداري متعاقد قادم');
 
         // لا يسمح بتصدير CSV من تقرير العقود.
@@ -113,8 +106,6 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         ContractorContract::create([
             'employee_id' => $contractor->employee_id,
             'contract_number' => 'CNT-REP-901',
-            'wage_system' => 'hourly',
-            'approved_wage' => 3000,
             'weekly_hours' => 12,
             'contract_start_date' => now()->subDays(5)->toDateString(),
             'contract_end_date' => now()->addMonths(2)->toDateString(),
@@ -125,14 +116,13 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
             'type' => 'roster_19',
             'staff_type' => 'hourly',
             'format' => 'csv',
-            'columns' => ['full_name_ar', 'staff_type', 'contractor_classification', 'contract_number', 'wage_system', 'approved_wage', 'contract_status'],
+            'columns' => ['full_name_ar', 'staff_type', 'contractor_classification', 'contract_number', 'contract_status'],
         ]));
         $csvRes->assertStatus(200);
         $csv = $csvRes->streamedContent();
         $this->assertStringContainsString('تصنيف وظيفة المتعاقد', $csv);
         $this->assertStringContainsString('CNT-REP-901', $csv);
         $this->assertStringContainsString('إداري', $csv);
-        $this->assertStringContainsString('بالساعة', $csv);
 
         // 2. بيان الحالة الفردي يعرض كتلة التعاقد للمتعاقد (مع preview فوري)
         $this->get(route('reports.index', ['type' => 'individual', 'employee_id' => $contractor->employee_id, 'print' => 1]))
@@ -163,25 +153,26 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
             ['employees.create', 'change_requests.create']
         );
 
+        $targetName = 'م. متعاقد إداري نافذة '.$suffix;
         $this->actingAsAppUser($entryUser);
         $this->post(route('employees.store'), [
-            'full_name_ar' => 'م. متعاقد إداري نافذة '.$suffix,
+            'full_name_ar' => $targetName,
             'gender' => 'male',
             'staff_type' => 'hourly',
             'job_classification' => 'إداري',
-            'wage_system' => 'hourly',
-            'approved_wage' => 4000,
             'weekly_hours' => 15,
             'contract_start_date' => '2026-01-01',
             'contract_end_date' => '2026-12-01',
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
         ])->assertRedirect();
 
-        $contractor = Employee::where('full_name_ar', 'م. متعاقد إداري نافذة '.$suffix)->firstOrFail();
-        $this->assertSame('pending', $contractor->approval_status);
+        // الإنشاء المؤجل: لا يُدرج في employees إلا بعد الاعتماد النهائي
+        $this->assertNull(Employee::where('full_name_ar', $targetName)->first());
 
-        $accCr = ChangeRequest::where('employee_id', $contractor->employee_id)
+        $accCr = ChangeRequest::whereNull('employee_id')
             ->where('request_type', 'accreditation')
+            ->where('target_table', 'employees')
+            ->latest('submitted_at')
             ->firstOrFail();
         $this->assertSame('hr', $accCr->competent_authority);
 
@@ -194,7 +185,7 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         ])->assertRedirect()->assertSessionHas('error');
         $this->assertSame('pending', $accCr->fresh()->status);
 
-        // الموارد البشرية ترى المتعاقد الفني وتوافق عليه لرفعه للاعتماد النهائي
+        // الموارد البشرية ترى طلب المتعاقد الفني المؤجل وتوافق عليه لرفعه للاعتماد النهائي
         $hrRole = AppRole::where('role_code', 'HR_MANAGER')->firstOrFail();
         $hrManager = AppUser::create([
             'username' => 'hr_tech_'.Str::lower($suffix),
@@ -205,7 +196,7 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         ]);
         $hrManager->roles()->sync([$hrRole->role_id]);
 
-        $this->assertTrue($hrManager->canAccessEmployee($contractor));
+        $this->assertTrue(app(WorkflowService::class)->userCanAccessChangeRequestTarget($hrManager, $accCr));
         $this->actingAsAppUser($hrManager);
         $this->post(route('change_requests.process', $accCr->request_id), [
             'action' => 'approved',
@@ -214,9 +205,9 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         ])->assertRedirect()->assertSessionHas('success');
 
         $this->assertSame('in_review', $accCr->fresh()->status);
-        $this->assertSame('under_review', $contractor->fresh()->approval_status);
+        $this->assertNull(Employee::where('full_name_ar', $targetName)->first());
 
-        // الاعتماد النهائي الإلزامي من مدير النظام
+        // الاعتماد النهائي الإلزامي من مسؤول النظام ينشئ سجل الموظف والعقد
         $this->actingAsSuperAdmin();
         $this->post(route('change_requests.process', $accCr->request_id), [
             'action' => 'approved',
@@ -225,17 +216,14 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         ])->assertRedirect()->assertSessionHas('success');
 
         $this->assertSame('applied', $accCr->fresh()->status);
-        $this->assertSame('approved', $contractor->fresh()->approval_status);
+        $contractor = Employee::where('full_name_ar', $targetName)->firstOrFail();
 
         // 2. طلب إضافة/تعديل عقد متعاقد عبر منظومة سير العمل (contractor_contracts)
         $this->actingAsAppUser($entryUser);
         $this->post(route('change_requests.store'), [
             'employee_id' => $contractor->employee_id,
-            'change_category' => 'hourly_data',
             'target_table' => 'contractor_contracts',
             'requested_values' => [
-                'wage_system' => 'monthly',
-                'approved_wage' => 140000,
                 'weekly_hours' => 30,
                 'contract_start_date' => '2027-01-01',
                 'contract_end_date' => '2027-12-31',
@@ -266,8 +254,7 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         $this->assertSame('applied', $contractCr->fresh()->status);
         $this->assertTrue(
             ContractorContract::where('employee_id', $contractor->employee_id)
-                ->where('wage_system', 'monthly')
-                ->where('approved_wage', 140000)
+                ->where('weekly_hours', 30)
                 ->exists()
         );
     }

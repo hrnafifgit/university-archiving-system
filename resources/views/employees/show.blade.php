@@ -27,7 +27,6 @@
     $canViewReports = $authUser?->hasPermission('reports.view') ?? false;
     $canManageChangeRequests = $authUser?->hasPermission('change_requests.create') ?? false;
     $isSelf = $authUser?->isSelfOnly() ?? false;
-    $apStatus = $employee->approval_status ?? 'approved';
     $hasConflict = $employee->hasDualRoleConflict();
     $empDecisions = $employee->decisions->sortByDesc('issue_date');
 @endphp

@@ -31,11 +31,29 @@ class EnsureDesktopAuthenticated
             ->where('is_active', true)
             ->first();
 
-        if (! $user) {
+        if (! $user || $user->isLocked()) {
             $this->setPostgresAuditUser(null);
             AppUser::clearSessionState();
 
-            return $this->unauthenticated($request, 'انتهت صلاحية الجلسة أو تم تعطيل الحساب.');
+            return $this->unauthenticated(
+                $request,
+                $user?->isLocked()
+                    ? 'تم قفل هذا الحساب مؤقتاً؛ يرجى المحاولة لاحقاً أو مراجعة مدير النظام.'
+                    : 'انتهت صلاحية الجلسة أو تم تعطيل الحساب.'
+            );
+        }
+
+        $timeoutMinutes = $user->session_timeout_minutes ? (int) $user->session_timeout_minutes : null;
+        $lastActivityAt = Session::get('logged_last_activity_at');
+        if ($timeoutMinutes !== null && $timeoutMinutes > 0 && $lastActivityAt !== null) {
+            if ((now()->timestamp - (int) $lastActivityAt) > ($timeoutMinutes * 60)) {
+                $this->setPostgresAuditUser(null);
+                AppUser::clearSessionState();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return $this->unauthenticated($request, "انتهت مهلة الجلسة بعد {$timeoutMinutes} دقيقة من عدم النشاط، يرجى إعادة تسجيل الدخول.");
+            }
         }
 
         $invalidBefore = Cache::get("user_session_invalid_before:{$user->user_id}");
@@ -100,6 +118,21 @@ class EnsureDesktopAuthenticated
         }
         if ($dirty !== []) {
             Session::put($dirty);
+        }
+
+        Session::put('logged_last_activity_at', now()->timestamp);
+
+        if ($user->force_password_change && ! $request->routeIs(['account.show', 'account.password.update', 'logout'])) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'يجب تغيير كلمة المرور قبل متابعة استخدام النظام.',
+                    'force_password_change' => true,
+                    'redirect_url' => route('account.show'),
+                ], 423);
+            }
+
+            return redirect()->route('account.show')
+                ->with('warning', 'مطلوب تغيير كلمة المرور الحالية قبل متابعة استخدام النظام.');
         }
 
         return $next($request);

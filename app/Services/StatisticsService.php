@@ -144,7 +144,6 @@ class StatisticsService
         $ranksDistribution = DB::table('academic_ranks as ar')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
-                    ->where('arh.is_current', '=', true)
                     ->whereNull('arh.end_date');
             })
             ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'arh.employee_id', '=', 'se.employee_id')
@@ -207,36 +206,37 @@ class StatisticsService
             $versionQuery->where('d.created_at', '>=', $periodStart);
         }
 
-        $storageStats = (clone $versionQuery)
-            ->select(
-                DB::raw('COALESCE(SUM(dv.file_size_bytes), 0) as total_bytes'),
-                DB::raw('COALESCE(AVG(dv.file_size_bytes), 0) as avg_bytes'),
-                DB::raw('COUNT(dv.document_version_id) as total_versions')
-            )
-            ->first();
+        $totalVersions = (clone $versionQuery)->count('dv.document_version_id');
+        $totalBytes = 0.0;
+        $totalStorageMB = 0.0;
+        $totalStorageGB = 0.0;
+        $avgFileSizeKB = 0.0;
 
-        $totalBytes = (float) ($storageStats->total_bytes ?? 0);
-        $totalStorageMB = round($totalBytes / (1024 * 1024), 2);
-        $totalStorageGB = round($totalBytes / (1024 * 1024 * 1024), 3);
-        $avgFileSizeKB = round(((float) ($storageStats->avg_bytes ?? 0)) / 1024, 1);
+        $mimeBuckets = [];
+        foreach ((clone $versionQuery)->get(['dv.original_file_name', 'dv.storage_key']) as $vRow) {
+            $ext = strtolower(pathinfo((string) ($vRow->original_file_name ?? ''), PATHINFO_EXTENSION));
+            $mime = match ($ext) {
+                'pdf' => 'application/pdf',
+                'jpg', 'jpeg', 'png', 'gif', 'webp' => 'image/'.$ext,
+                default => 'application/octet-stream',
+            };
+            $mimeBuckets[$mime] = ($mimeBuckets[$mime] ?? 0) + 1;
+        }
+        arsort($mimeBuckets);
 
-        $storageByMime = (clone $versionQuery)
-            ->select(
-                DB::raw("COALESCE(NULLIF(dv.mime_type, ''), 'application/octet-stream') as mime"),
-                DB::raw('COUNT(*) as count'),
-                DB::raw('COALESCE(SUM(dv.file_size_bytes), 0) as total_bytes')
-            )
-            ->groupBy('mime')
-            ->orderByDesc('total_bytes')
-            ->get()
-            ->map(function ($row) {
-                $row->size_mb = round(((float) $row->total_bytes) / (1024 * 1024), 2);
-                $row->label = str_contains($row->mime, 'pdf')
-                    ? 'ملفات PDF'
-                    : (str_contains($row->mime, 'image') ? 'صور رقمية' : 'مستندات أخرى');
+        $storageByMime = collect($mimeBuckets)->map(function ($count, $mime) {
+            $label = str_contains($mime, 'pdf')
+                ? 'ملفات PDF'
+                : (str_contains($mime, 'image') ? 'صور رقمية' : 'مستندات أخرى');
 
-                return $row;
-            });
+            return (object) [
+                'mime' => $mime,
+                'count' => (int) $count,
+                'total_bytes' => 0,
+                'size_mb' => 0.0,
+                'label' => $label,
+            ];
+        })->values();
 
         $expiredDocumentsCount = 0;
         if (Schema::hasColumn('documents', 'expiry_date')) {
@@ -318,7 +318,6 @@ class StatisticsService
             ->leftJoin('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('e.employee_id', '=', 'arh.employee_id')
-                    ->where('arh.is_current', true)
                     ->whereNull('arh.end_date');
             })
             ->leftJoin('academic_ranks as ar', 'arh.academic_rank_id', '=', 'ar.academic_rank_id')
@@ -537,11 +536,8 @@ class StatisticsService
         $excelMatrices = $this->computeOfficialMatrices($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain);
 
         $allCollegesQuery = OrganizationalUnit::whereHas('unitType', function ($q) {
-            $q->whereIn('type_code', ['faculty', 'college', 'center', 'institute'])
-                ->orWhere(function ($customTop) {
-                    $customTop->where('is_top_branch', true)
-                        ->whereNotIn('type_code', ['university', 'administration', 'department', 'office', 'unit', 'other']);
-                });
+            $q->where('is_top_branch', true)
+                ->where('scope_level', '!=', 'university');
         });
         if ($scopeUnitIds !== null) {
             if (empty($scopeUnitIds)) {
@@ -658,7 +654,6 @@ class StatisticsService
         $rankQuery = DB::table('academic_ranks as ar')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
-                    ->where('arh.is_current', true)
                     ->whereNull('arh.end_date');
             })
             ->leftJoin('academic_staff as acs', 'arh.employee_id', '=', 'acs.employee_id')
@@ -677,7 +672,6 @@ class StatisticsService
             ->joinSub(clone $scopedEmpIdsSub, 'se', 'acs.employee_id', '=', 'se.employee_id')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('acs.employee_id', '=', 'arh.employee_id')
-                    ->where('arh.is_current', true)
                     ->whereNull('arh.end_date');
             })
             ->whereNull('arh.academic_rank_id')
@@ -782,10 +776,11 @@ class StatisticsService
 
         // 5. المؤهل العلمي (مقيد بالنطاق المكاني والنوعي)
         $highestQualifications = DB::table('employee_qualifications as eq')
+            ->join('qualification_levels as ql_h', 'ql_h.qualification_level_id', '=', 'eq.qualification_level_id')
             ->selectRaw('DISTINCT ON (eq.employee_id) eq.employee_id, eq.qualification_level_id')
             ->orderBy('eq.employee_id')
-            ->orderByDesc('eq.is_highest_qualification')
-            ->orderByDesc(DB::raw('COALESCE(eq.award_date, eq.graduation_date)'))
+            ->orderByDesc('ql_h.level_order')
+            ->orderByDesc('eq.graduation_date')
             ->orderByDesc('eq.created_at');
 
         $qualQuery = DB::table('qualification_levels as ql')

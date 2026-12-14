@@ -8,17 +8,18 @@ use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
+use App\Models\ChangeRequest;
 use App\Models\ContractorContract;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
 use App\Models\EmployeeQualification;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
-use App\Models\EmploymentStatus;
 use App\Models\HourlyContractor;
 use App\Models\PayrollRecord;
 use App\Models\QualificationLevel;
 use App\Support\StaffConstants;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -37,9 +38,9 @@ class EmployeeOnboardingService
         bool $requiresAccreditation,
         Collection $rankHistoryInputs
     ): Employee {
-        return DB::transaction(function () use ($validated, $request, $user, $requiresAccreditation, $rankHistoryInputs) {
+        return DB::transaction(function () use ($validated, $request, $user, $rankHistoryInputs) {
             $staffType = $validated['staff_type'];
-            $employee = $this->createBaseEmployeeRecord($validated, $requiresAccreditation);
+            $employee = $this->createBaseEmployeeRecord($validated);
 
             $effectiveStartDate = $validated['start_date']
                 ?? $validated['academic_appointment_date']
@@ -66,18 +67,185 @@ class EmployeeOnboardingService
                 'full_name_ar' => $employee->full_name_ar,
                 'employee_number' => $employee->employee_number,
                 'staff_type' => $staffType,
-                'approval_status' => $employee->approval_status,
             ]);
-
-            if ($requiresAccreditation && $user) {
-                $this->queueInitialAccreditationIfNeeded($employee, $user, $staffType);
-            }
 
             return $employee;
         });
     }
 
-    private function createBaseEmployeeRecord(array $validated, bool $requiresAccreditation): Employee
+    /**
+     * الإنشاء المؤجل لغير مدير النظام: لا يُدرج أي صف في employees، بل تُخزَّن البيانات والوثائق المؤقتة داخل ChangeRequest
+     */
+    public function submitDeferredEmployeeRequest(
+        StoreEmployeeRequest $request,
+        array $validated,
+        AppUser $user,
+        Collection $rankHistoryInputs
+    ): ChangeRequest {
+        $payload = $validated;
+        unset($payload['photo_file'], $payload['document_file'], $payload['documents']);
+
+        if ($rankHistoryInputs->isNotEmpty()) {
+            $payload['_rank_histories'] = $rankHistoryInputs->values()->all();
+        }
+
+        if ($request->hasFile('photo_file')) {
+            $payload['_staged_photo'] = DocumentStorageService::stagePendingWorkflowDocument(
+                null,
+                $request->file('photo_file'),
+                ['jpg', 'jpeg', 'png'],
+                'photo_file'
+            );
+        }
+
+        if ($request->hasFile('document_file')) {
+            $payload['_staged_file'] = DocumentStorageService::stagePendingWorkflowDocument(
+                null,
+                $request->file('document_file')
+            );
+        }
+
+        $stagedDocs = [];
+        foreach ($validated['documents'] ?? [] as $idx => $docItem) {
+            $docFile = $request->file("documents.{$idx}.document_file");
+            if (! $docFile) {
+                continue;
+            }
+            $stagedDocs[] = [
+                'document_type_id' => $docItem['document_type_id'] ?? null,
+                'document_title' => $docItem['document_title'] ?? ('وثيقة مرفقة #'.($idx + 1)),
+                'auto_link_number' => $docItem['auto_link_number'] ?? ($validated['decision_number'] ?? null),
+                'staged_meta' => DocumentStorageService::stagePendingWorkflowDocument(null, $docFile),
+            ];
+        }
+        if ($stagedDocs !== []) {
+            $payload['_staged_documents'] = $stagedDocs;
+        }
+
+        return WorkflowService::submitChangeRequest(
+            $user,
+            null,
+            'personal_data',
+            $payload,
+            'employees',
+            null,
+            null,
+            'طلب اعتماد إدراج كادر جديد وارد من المستخدم المخول',
+            'accreditation',
+            null,
+            $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+        );
+    }
+
+    /**
+     * تجسيد طلب إنشاء الموظف المؤجل داخل جدول employees وتوابعه عند الاعتماد النهائي فقط.
+     */
+    public function materializeApprovedEmployeeRequest(ChangeRequest $changeRequest): Employee
+    {
+        $validated = is_array($changeRequest->requested_values) ? $changeRequest->requested_values : [];
+        foreach (['national_id', 'phone_number'] as $piiKey) {
+            if (isset($validated[$piiKey]) && is_string($validated[$piiKey]) && $validated[$piiKey] !== '') {
+                try {
+                    $decrypted = EncryptionAtRestService::decryptString($validated[$piiKey], 'pii');
+                    if ($decrypted !== null) {
+                        $validated[$piiKey] = $decrypted;
+                    }
+                } catch (\Throwable) {
+                    // keep value if plaintext
+                }
+            }
+        }
+
+        $rankHistoryInputs = collect($validated['_rank_histories'] ?? [])
+            ->filter(fn ($r) => is_array($r) && ! empty($r['academic_rank_id']))
+            ->values();
+
+        return DB::transaction(function () use ($validated, $changeRequest, $rankHistoryInputs) {
+            $staffType = (string) ($validated['staff_type'] ?? 'administrative');
+            $employee = $this->createBaseEmployeeRecord($validated);
+
+            $effectiveStartDate = $validated['start_date']
+                ?? $validated['academic_appointment_date']
+                ?? $validated['admin_appointment_date']
+                ?? $validated['contract_start_date']
+                ?? now()->toDateString();
+
+            $qualification = $this->attachInitialQualifications($employee, $validated);
+            $this->attachEmployeeSubtypes($employee, $validated, $rankHistoryInputs, $effectiveStartDate);
+            $this->attachInitialAssignmentAndPayroll($employee, $validated, $changeRequest->requestedBy, $effectiveStartDate);
+
+            $decision = null;
+            if (! empty($validated['decision_number'])) {
+                $decision = EmployeeDecision::createForAssignment($employee, (string) $validated['decision_number'], [
+                    'issue_date' => $effectiveStartDate,
+                    'effective_start_date' => $effectiveStartDate,
+                    'is_valid' => true,
+                ]);
+            }
+
+            if (! empty($validated['_staged_photo']) && is_array($validated['_staged_photo'])) {
+                DocumentStorageService::promoteStagedPhoto($employee, $validated['_staged_photo']);
+            }
+
+            $decisionDocAttached = false;
+            if (! empty($validated['_staged_file']) && is_array($validated['_staged_file'])) {
+                DocumentStorageService::promoteStagedDocument($employee, $validated['_staged_file'], [
+                    'document_type_id' => $validated['document_type_id'] ?? null,
+                    'qualification_id' => $decision ? null : $qualification?->qualification_id,
+                    'decision_id' => $decision?->decision_id,
+                    'document_title' => $validated['document_title'] ?? 'مسوغ التعيين الأولي',
+                    'auto_link_number' => $validated['auto_link_number'] ?? ($validated['decision_number'] ?? null),
+                    'document_date' => $effectiveStartDate,
+                    'is_confidential' => false,
+                ]);
+                $decisionDocAttached = $decision !== null;
+            }
+
+            foreach ($validated['_staged_documents'] ?? [] as $sDoc) {
+                $stagedMeta = $sDoc['staged_meta'] ?? null;
+                if (! is_array($stagedMeta)) {
+                    continue;
+                }
+                $linkDecision = $decision && ! $decisionDocAttached;
+                DocumentStorageService::promoteStagedDocument($employee, $stagedMeta, [
+                    'document_type_id' => $sDoc['document_type_id'] ?? null,
+                    'qualification_id' => $linkDecision ? null : $qualification?->qualification_id,
+                    'decision_id' => $linkDecision ? $decision->decision_id : null,
+                    'document_title' => $sDoc['document_title'] ?? 'وثيقة مرفقة',
+                    'auto_link_number' => $sDoc['auto_link_number'] ?? ($validated['decision_number'] ?? null),
+                    'document_date' => $effectiveStartDate,
+                    'is_confidential' => false,
+                ]);
+                if ($linkDecision) {
+                    $decisionDocAttached = true;
+                }
+            }
+
+            if (! empty($validated['_activate_user_id'])) {
+                AppUser::where('user_id', $validated['_activate_user_id'])
+                    ->update([
+                        'employee_id' => $employee->employee_id,
+                        'is_active' => true,
+                    ]);
+            }
+
+            AppUser::where('employee_id', $employee->employee_id)
+                ->where('is_active', false)
+                ->get()
+                ->each(fn (AppUser $u) => $u->update(['is_active' => true]));
+
+            AuditLogService::log('EMPLOYEE_CREATE', 'employees', $employee->employee_id, null, [
+                'full_name_ar' => $employee->full_name_ar,
+                'employee_number' => $employee->employee_number,
+                'staff_type' => $staffType,
+                'via_change_request_id' => $changeRequest->request_id,
+            ]);
+
+            return $employee;
+        });
+    }
+
+    private function createBaseEmployeeRecord(array $validated): Employee
     {
         $staffType = $validated['staff_type'];
         $rawEmpNumber = trim((string) ($validated['employee_number'] ?? ''));
@@ -87,12 +255,6 @@ class EmployeeOnboardingService
             $staffType === 'hourly' => null,
             default => 'EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)),
         };
-
-        $isActiveRecord = ! $requiresAccreditation;
-        if (! $requiresAccreditation && ! empty($validated['employment_status_id'])) {
-            $status = EmploymentStatus::find($validated['employment_status_id']);
-            $isActiveRecord = $status ? (bool) $status->is_active_status : true;
-        }
 
         $generalNotes = trim((string) ($validated['notes'] ?? ''));
         $isDual = $staffType === 'dual' || ! empty($validated['is_dual_role']);
@@ -111,12 +273,10 @@ class EmployeeOnboardingService
             'address' => $validated['address'] ?? null,
             'email' => $validated['email'] ?? null,
             'first_appointment_date' => $validated['first_appointment_date'] ?? ($validated['start_date'] ?? null),
-            'initial_appointing_entity' => $validated['initial_appointing_entity'] ?? null,
+            'appointing_authority_id' => $validated['appointing_authority_id'] ?? null,
             'exact_specialization_id' => $validated['exact_specialization_id'] ?? null,
             'appointment_qual_level_id' => $validated['appointment_qual_level_id'] ?? null,
             'notes' => $generalNotes !== '' ? $generalNotes : null,
-            'approval_status' => $requiresAccreditation ? 'pending' : ($validated['approval_status'] ?? 'approved'),
-            'is_active_record' => $isActiveRecord,
         ]);
     }
 
@@ -132,7 +292,6 @@ class EmployeeOnboardingService
             AcademicStaff::create([
                 'employee_id' => $employee->employee_id,
                 'academic_appointment_date' => $validated['academic_appointment_date'] ?? ($validated['start_date'] ?? null),
-                'is_department_head' => ! empty($validated['is_department_head']),
             ]);
 
             if ($rankHistoryInputs->isNotEmpty()) {
@@ -160,7 +319,6 @@ class EmployeeOnboardingService
             AdministrativeStaff::create([
                 'employee_id' => $employee->employee_id,
                 'admin_appointment_date' => $validated['admin_appointment_date'] ?? ($validated['start_date'] ?? null),
-                'contract_type' => $validated['contract_type'] ?? null,
             ]);
 
             $gradeHistoryInputs = collect($validated['grade_histories'] ?? [])
@@ -192,31 +350,30 @@ class EmployeeOnboardingService
             $hasContractInput = ! empty($validated['contract_start_date'])
                 || ! empty($validated['contract_end_date'])
                 || ! empty($validated['weekly_hours'])
-                || ! empty($validated['contract_number'])
-                || isset($validated['approved_wage']);
+                || ! empty($validated['contract_number']);
 
             $contractStart = $hasContractInput
                 ? ($validated['contract_start_date'] ?? $effectiveStartDate)
                 : null;
+            $contractEnd = $validated['contract_end_date']
+                ?? ($contractStart ? Carbon::parse($contractStart)->addYear()->subDay()->toDateString() : null);
 
             $hourly = HourlyContractor::create([
                 'employee_id' => $employee->employee_id,
                 'first_contract_date' => $validated['first_contract_date'] ?? $contractStart,
                 'job_classification' => StaffConstants::normalizeHourlyClassification($validated['job_classification'] ?? null),
                 'contract_start_date' => $contractStart,
-                'contract_end_date' => $validated['contract_end_date'] ?? null,
+                'contract_end_date' => $contractEnd,
                 'weekly_hours' => $validated['weekly_hours'] ?? null,
             ]);
 
-            if ($hasContractInput && $contractStart) {
+            if ($hasContractInput && $contractStart && $contractEnd) {
                 $hourly->syncPrimaryContract([
                     'contract_number' => ! empty($validated['contract_number'])
                         ? $validated['contract_number']
                         : ContractorContract::nextContractNumberForDate($contractStart),
-                    'wage_system' => $validated['wage_system'] ?? 'hourly',
-                    'approved_wage' => $validated['approved_wage'] ?? null,
                     'contract_start_date' => $contractStart,
-                    'contract_end_date' => $validated['contract_end_date'] ?? null,
+                    'contract_end_date' => $contractEnd,
                     'weekly_hours' => $validated['weekly_hours'] ?? null,
                     'notes' => $validated['contract_notes'] ?? null,
                 ]);
@@ -291,33 +448,22 @@ class EmployeeOnboardingService
             ->values();
 
         if ($qualInputs->isNotEmpty()) {
-            $hasExplicitHighest = $qualInputs->contains(fn ($q) => ! empty($q['is_highest_qualification']));
             foreach ($qualInputs as $idx => $qItem) {
-                [$univId, $countryId] = $this->lookups->resolveUniversity(
+                [$univId] = $this->lookups->resolveUniversity(
                     $qItem['university_id'] ?? null,
                     null,
                     $qItem['country_id'] ?? null
                 );
-
-                $isHighest = $hasExplicitHighest
-                    ? ! empty($qItem['is_highest_qualification'])
-                    : ($idx === $qualInputs->count() - 1);
 
                 $createdQual = EmployeeQualification::create([
                     'employee_id' => $employee->employee_id,
                     'qualification_level_id' => $qItem['qualification_level_id'],
                     'specialization_id' => $qItem['specialization_id'] ?? ($validated['exact_specialization_id'] ?? null),
                     'university_id' => $univId,
-                    'country_id' => $countryId,
-                    'degree_title' => $qItem['degree_title'] ?? 'مؤهل علمي',
                     'grade_or_gpa' => $qItem['grade_or_gpa'] ?? null,
-                    'study_mode' => $qItem['study_mode'] ?? null,
                     'graduation_date' => $qItem['graduation_date'] ?? null,
-                    'award_date' => $qItem['award_date'] ?? null,
-                    'is_highest_qualification' => $isHighest,
-                    'verification_status' => $qItem['verification_status'] ?? 'verified',
                 ]);
-                $qualification = $isHighest ? $createdQual : ($qualification ?? $createdQual);
+                $qualification = $createdQual;
             }
 
             return $qualification;
@@ -340,14 +486,8 @@ class EmployeeOnboardingService
                 'qualification_level_id' => $validated['qualification_level_id'],
                 'specialization_id' => $validated['qual_specialization_id'] ?? ($validated['exact_specialization_id'] ?? null),
                 'university_id' => $univId,
-                'country_id' => $countryId,
-                'degree_title' => $validated['degree_title'] ?? ($validated['qual_title'] ?? 'مؤهل علمي'),
                 'grade_or_gpa' => $validated['grade_or_gpa'] ?? null,
-                'study_mode' => $validated['study_mode'] ?? null,
                 'graduation_date' => $gradDate,
-                'award_date' => $validated['award_date'] ?? null,
-                'is_highest_qualification' => true,
-                'verification_status' => $validated['verification_status'] ?? 'verified',
             ]);
         }
 
@@ -366,16 +506,18 @@ class EmployeeOnboardingService
             DocumentStorageService::storeEmployeePhoto($employee, $request->file('photo_file'));
         }
 
+        $decisionDocAttached = false;
         if ($request->hasFile('document_file')) {
             DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), [
                 'document_type_id' => $validated['document_type_id'] ?? null,
-                'qualification_id' => $qualification?->qualification_id,
+                'qualification_id' => $decision ? null : $qualification?->qualification_id,
                 'decision_id' => $decision?->decision_id,
                 'document_title' => $validated['document_title'] ?? 'مسوغ التعيين الأولي',
                 'auto_link_number' => $validated['auto_link_number'] ?? ($validated['decision_number'] ?? null),
                 'document_date' => $effectiveStartDate,
                 'is_confidential' => false,
             ]);
+            $decisionDocAttached = $decision !== null;
         }
 
         foreach ($validated['documents'] ?? [] as $idx => $docItem) {
@@ -383,34 +525,19 @@ class EmployeeOnboardingService
             if (! $docFile) {
                 continue;
             }
+            $linkDecision = $decision && ! $decisionDocAttached;
             DocumentStorageService::storeEmployeeDocument($employee, $docFile, [
                 'document_type_id' => $docItem['document_type_id'] ?? null,
-                'qualification_id' => $qualification?->qualification_id,
-                'decision_id' => $decision?->decision_id,
+                'qualification_id' => $linkDecision ? null : $qualification?->qualification_id,
+                'decision_id' => $linkDecision ? $decision->decision_id : null,
                 'document_title' => $docItem['document_title'] ?? ('وثيقة مرفقة #'.($idx + 1)),
                 'auto_link_number' => $docItem['auto_link_number'] ?? ($validated['decision_number'] ?? null),
                 'document_date' => $effectiveStartDate,
                 'is_confidential' => false,
             ]);
+            if ($linkDecision) {
+                $decisionDocAttached = true;
+            }
         }
-    }
-
-    private function queueInitialAccreditationIfNeeded(Employee $employee, AppUser $user, string $staffType): void
-    {
-        $authority = WorkflowService::deriveCompetentAuthority($employee, 'personal_data', 'employees');
-
-        WorkflowService::submitChangeRequest(
-            $user,
-            $employee,
-            'personal_data',
-            ['approval_status' => 'approved'],
-            'employees',
-            $employee->employee_id,
-            ['approval_status' => 'pending'],
-            'طلب اعتماد إدراج كادر جديد وارد من المستخدم المخول',
-            'accreditation',
-            $authority,
-            $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
-        );
     }
 }

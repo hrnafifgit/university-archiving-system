@@ -95,7 +95,7 @@ class UiComponentsAndDirectiveTest extends TestCase
         $employeesHtml = $this->get(route('employees.index'))->assertStatus(200)->getContent();
         $this->assertStringNotContainsString('id="top-bulk-transfer-btn"', $employeesHtml);
         $this->assertStringNotContainsString('id="bulkTransferModal"', $employeesHtml);
-        $this->assertStringContainsString('id="top-bulk-status-btn"', $employeesHtml);
+        $this->assertStringNotContainsString('id="top-bulk-status-btn"', $employeesHtml);
         $this->assertStringNotContainsString('id="employees-bulk-bar"', $employeesHtml);
 
         $usersHtml = $this->get(route('users.index'))->assertStatus(200)->getContent();

@@ -40,16 +40,14 @@ class QuickAddController extends Controller
 
     public function storeUnit(Request $request): JsonResponse
     {
-        $this->lookups->normalizeCode($request, 'unit_code');
         if ($request->filled('unit_type')) {
             $request->merge(['unit_type' => strtolower(trim((string) $request->input('unit_type')))]);
         }
 
         $validated = $request->validate([
             'unit_name_ar' => 'required|string|max:200',
-            'unit_code' => 'nullable|string|max:50|unique:organizational_units,unit_code',
             'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
-            'unit_type' => 'nullable|string|max:30|exists:unit_types,type_code',
+            'unit_type' => 'nullable|string|max:30',
             'parent_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
         ]);
 
@@ -237,12 +235,11 @@ class QuickAddController extends Controller
 
     public function storeUnitType(Request $request): JsonResponse
     {
-        $this->lookups->normalizeCode($request, 'type_code');
         $validated = $request->validate([
             'type_name_ar' => 'required|string|max:120|unique:unit_types,type_name_ar',
-            'type_code' => 'nullable|string|max:40|unique:unit_types,type_code',
             'type_name_en' => 'nullable|string|max:120',
             'is_top_branch' => 'nullable|boolean',
+            'scope_level' => 'nullable|in:university,faculty,department,unit',
             'sort_order' => 'nullable|integer|min:1|max:500',
         ]);
 
@@ -265,6 +262,20 @@ class QuickAddController extends Controller
             $this->lookups->createCountry($validated),
             'country_id',
             'country_name_ar',
+            clearRefCache: true
+        );
+    }
+
+    public function storeAppointingAuthority(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:220|unique:appointing_authorities,name_ar',
+        ]);
+
+        return $this->jsonLookupCreated(
+            $this->lookups->createAppointingAuthority($validated, isQuickAdd: true),
+            'appointing_authority_id',
+            'name_ar',
             clearRefCache: true
         );
     }

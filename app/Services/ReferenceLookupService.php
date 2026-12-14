@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AcademicRank;
+use App\Models\AppointingAuthority;
 use App\Models\Country;
 use App\Models\DecisionType;
 use App\Models\DocumentType;
@@ -85,7 +86,6 @@ class ReferenceLookupService
 
     public function createUnit(array $validated, bool $isQuickAdd = false, bool $isActive = true): OrganizationalUnit
     {
-        $code = $this->resolveCode($validated['unit_code'] ?? null, 'UNIT', 5);
         $unitTypeId = ! empty($validated['unit_type_id'])
             ? (int) $validated['unit_type_id']
             : UnitType::ensureByCode((string) ($validated['unit_type'] ?? (! empty($validated['parent_unit_id']) ? 'department' : 'faculty')))->unit_type_id;
@@ -93,7 +93,6 @@ class ReferenceLookupService
         $unit = OrganizationalUnit::create([
             'unit_name_ar' => trim((string) $validated['unit_name_ar']),
             'unit_name_en' => $validated['unit_name_en'] ?? null,
-            'unit_code' => $code,
             'unit_type_id' => $unitTypeId,
             'parent_unit_id' => $validated['parent_unit_id'] ?? null,
             'is_active' => $isActive,
@@ -112,19 +111,12 @@ class ReferenceLookupService
 
     public function createUnitType(array $validated, bool $isActive = true): UnitType
     {
-        $typeCode = strtolower($this->resolveCode($validated['type_code'] ?? null, 'UT', 4));
         $scopeLevel = strtolower(trim((string) ($validated['scope_level'] ?? '')));
         if (! in_array($scopeLevel, ['university', 'faculty', 'department', 'unit'], true)) {
-            $scopeLevel = match ($typeCode) {
-                'university' => 'university',
-                'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
-                'department' => 'department',
-                default => 'unit',
-            };
+            $scopeLevel = ! empty($validated['is_top_branch']) ? 'faculty' : 'unit';
         }
 
         $unitType = UnitType::create([
-            'type_code' => $typeCode,
             'type_name_ar' => trim((string) $validated['type_name_ar']),
             'type_name_en' => $validated['type_name_en'] ?? null,
             'is_top_branch' => (bool) ($validated['is_top_branch'] ?? false),
@@ -388,6 +380,22 @@ class ReferenceLookupService
         AuditLogService::log('COUNTRY_CREATE', 'countries', null, null, array_merge($validated, ['id' => $country->country_id]));
 
         return $country;
+    }
+
+    public function createAppointingAuthority(array $validated, bool $isQuickAdd = false, bool $isActive = true): AppointingAuthority
+    {
+        $authority = AppointingAuthority::create([
+            'name_ar' => trim((string) $validated['name_ar']),
+            'is_active' => $isActive,
+        ]);
+
+        if ($isQuickAdd) {
+            AuditLogService::log('QUICK_ADD_APPOINTING_AUTHORITY', 'appointing_authorities', null, null, $authority->toArray());
+        } else {
+            AuditLogService::log('APPOINTING_AUTHORITY_CREATE', 'appointing_authorities', null, null, array_merge($validated, ['id' => $authority->appointing_authority_id]));
+        }
+
+        return $authority;
     }
 
     /**

@@ -29,21 +29,13 @@ class EmployeeQualification extends Model
         'qualification_level_id',
         'specialization_id',
         'university_id',
-        'country_id',
-        'degree_title',
         'grade_or_gpa',
-        'study_mode',
         'dispatch_decision_id',
         'graduation_date',
-        'award_date',
-        'is_highest_qualification',
-        'verification_status',
     ];
 
     protected $casts = [
         'graduation_date' => 'date',
-        'award_date' => 'date',
-        'is_highest_qualification' => 'boolean',
     ];
 
     public function employee(): BelongsTo
@@ -66,9 +58,28 @@ class EmployeeQualification extends Model
         return $this->belongsTo(University::class, 'university_id', 'university_id');
     }
 
-    public function country(): BelongsTo
+    public function getCountryAttribute(): ?Country
     {
-        return $this->belongsTo(Country::class, 'country_id', 'country_id');
+        return $this->university?->country;
+    }
+
+    public function getCountryIdAttribute(): ?int
+    {
+        return $this->university?->country_id;
+    }
+
+    public function getIsHighestQualificationAttribute(): bool
+    {
+        $myOrder = (int) ($this->level?->level_order ?? 0);
+        if ($myOrder === 0 || ! $this->employee) {
+            return false;
+        }
+
+        $maxOrder = (int) $this->employee->qualifications()
+            ->join('qualification_levels', 'qualification_levels.qualification_level_id', '=', 'employee_qualifications.qualification_level_id')
+            ->max('qualification_levels.level_order');
+
+        return $maxOrder > 0 && $myOrder >= $maxOrder;
     }
 
     public function dispatchDecision(): BelongsTo

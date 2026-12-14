@@ -359,6 +359,10 @@
         window.setEmployeeSelection('edit', user.employee_id || '', editEmpLabel);
         const activeEl = document.getElementById('edit_is_active');
         if (activeEl) activeEl.checked = !!user.is_active;
+        const forcePwdEl = document.getElementById('edit_force_password_change');
+        if (forcePwdEl) forcePwdEl.checked = !!user.force_password_change;
+        const timeoutEl = document.getElementById('edit_session_timeout_minutes');
+        if (timeoutEl) timeoutEl.value = user.session_timeout_minutes ?? '';
 
         const primaryRoleId = (user.roles && user.roles.length > 0) ? user.roles[0].role_id : '';
         const editRoleSel = document.getElementById('edit_role_id');
@@ -557,7 +561,7 @@
             const modalPortal = document.getElementById('system-modals-portal');
             modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role').forEach(modal => modal.remove());
 
-            ['toolbar-matrix-controls', 'toolbar-matrix-actions', 'toolbar-users-actions', 'panel-matrix'].forEach(id => {
+            ['toolbar-matrix-controls', 'subnav-core-actions', 'panel-matrix'].forEach(id => {
                 const nextEl = doc.getElementById(id);
                 const currEl = document.getElementById(id);
                 if (nextEl && currEl) {

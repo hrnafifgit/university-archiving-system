@@ -80,9 +80,9 @@
             ?? $mPhd?->specialization?->specialization_name_ar
             ?? $mMaster?->specialization?->specialization_name_ar
             ?? $mBachelor?->specialization?->specialization_name_ar
-            ?? ($mBachelor?->degree_title ?? '—');
+            ?? ($mBachelor?->level?->level_name_ar ?? '—');
         $mFirstDoc = $employee->documents->first();
-        $mFirstDocVersion = $mFirstDoc?->versions?->firstWhere('is_current', true) ?? $mFirstDoc?->versions?->first();
+        $mFirstDocVersion = $mFirstDoc?->currentVersion ?? $mFirstDoc?->versions?->sortByDesc('version_number')->first();
         $mDocNum = $mFirstDoc?->auto_link_number ?? ($employee->employee_number ?: '—');
         $mGenderText = \App\Support\StaffConstants::genderLabel($employee->gender);
         $mFirstAppointDate = $employee->first_appointment_date
@@ -132,7 +132,7 @@
             <h4 class="font-black text-slate-800 border-b border-slate-100 pb-1">المؤهلات العلمية</h4>
             @foreach(['الدكتوراة' => $mPhd, 'الماجستير' => $mMaster, 'البكالوريوس' => $mBachelor] as $qHeading => $qObj)
                 <div class="bg-slate-50 rounded p-2 text-[11px]">
-                    <div class="font-bold text-primary mb-0.5">{{ $qHeading }}: {{ $qObj?->specialization?->specialization_name_ar ?? ($qObj?->degree_title ?? '—') }}</div>
+                    <div class="font-bold text-primary mb-0.5">{{ $qHeading }}: {{ $qObj?->specialization?->specialization_name_ar ?? ($qObj?->level?->level_name_ar ?? '—') }}</div>
                     <div class="text-slate-600 flex flex-wrap gap-x-3">
                         <span>الجامعة: {{ $qObj?->university?->university_name_ar ?? '—' }}</span>
                         <span>الدولة: {{ $qObj?->country?->country_name_ar ?? '—' }}</span>
@@ -154,7 +154,7 @@
                     <div><span class="text-slate-500 block">تصنيف الوظيفة:</span> <strong>{{ $mHourly ? \App\Support\StaffConstants::hourlyClassificationLabel($mHourly->job_classification) : 'غير محدد' }}</strong></div>
                     <div><span class="text-slate-500 block">أول تعاقد:</span> <strong class="font-mono">{{ $mHourly?->first_contract_date?->format('Y/m/d') ?? '—' }}</strong></div>
                     <div><span class="text-slate-500 block">رقم العقد:</span> <strong class="font-mono">{{ $mLatestContract?->contract_number ?? '—' }}</strong></div>
-                    <div><span class="text-slate-500 block">نظام الأجر / المعتمد:</span> <strong>{{ $mLatestContract?->wage_system_label ?? '—' }} ({{ $mLatestContract?->approved_wage !== null ? number_format((float) $mLatestContract->approved_wage, 2) : '—' }})</strong></div>
+                    <div><span class="text-slate-500 block">الساعات الأسبوعية:</span> <strong>{{ $mLatestContract?->weekly_hours ?? $mHourly?->weekly_hours ?? '—' }} س</strong></div>
                     <div><span class="text-slate-500 block">المدة:</span> <strong class="font-mono">{{ ($mLatestContract?->contract_start_date ?? $mHourly?->contract_start_date)?->format('Y/m/d') ?? '—' }} → {{ ($mLatestContract?->contract_end_date ?? $mHourly?->contract_end_date)?->format('Y/m/d') ?? 'مفتوح' }}</strong></div>
                     <div><span class="text-slate-500 block">حالة العقد:</span> <strong>{{ $mLatestContract?->contract_status_label ?? '—' }}</strong></div>
                 </div>
@@ -210,10 +210,10 @@
                 ?? $phd?->specialization?->specialization_name_ar
                 ?? $master?->specialization?->specialization_name_ar
                 ?? $bachelor?->specialization?->specialization_name_ar
-                ?? ($bachelor?->degree_title ?? '—');
+                ?? ($bachelor?->level?->level_name_ar ?? '—');
 
             $firstDoc = $employee->documents->first();
-            $firstDocVersion = $firstDoc?->versions?->firstWhere('is_current', true) ?? $firstDoc?->versions?->first();
+            $firstDocVersion = $firstDoc?->currentVersion ?? $firstDoc?->versions?->sortByDesc('version_number')->first();
             $docNum = $firstDoc?->auto_link_number ?? ($employee->employee_number ?: '—');
 
             $genderText = \App\Support\StaffConstants::genderLabel($employee->gender);
@@ -333,7 +333,7 @@
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">تاريخ التعيين بالوظيفة لاول مرة</td>
                     <td style="background-color: #eae5d9; border: 1px solid black; width: 14%; padding: 2.5px;">التخصص</td>
                     <td colspan="2" style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
-                        {{ $bachelor?->specialization?->specialization_name_ar ?? ($bachelor?->degree_title ?? '—') }}
+                        {{ $bachelor?->specialization?->specialization_name_ar ?? ($bachelor?->level?->level_name_ar ?? '—') }}
                     </td>
                 </tr>
 
@@ -356,7 +356,7 @@
                 </tr>
 
                 <tr>
-                    <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">{{ $employee->initial_appointing_entity ?? ($faculty?->unit_name_ar ?? '—') }}</td>
+                    <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">{{ $employee->appointingAuthority?->name_ar ?? ($faculty?->unit_name_ar ?? '—') }}</td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">الجامعة</td>
                     <td colspan="2" style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
                         {{ $bachelor?->university?->university_name_ar ?? '—' }}
@@ -382,7 +382,7 @@
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">المؤهل عند التعيين بالجامعة</td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">التخصص</td>
                     <td colspan="2" style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
-                        {{ $master?->specialization?->specialization_name_ar ?? ($master?->degree_title ?? '—') }}
+                        {{ $master?->specialization?->specialization_name_ar ?? ($master?->level?->level_name_ar ?? '—') }}
                     </td>
                 </tr>
 
@@ -433,7 +433,7 @@
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">القسم</td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">التخصص</td>
                     <td colspan="2" style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
-                        {{ $phd?->specialization?->specialization_name_ar ?? ($phd?->degree_title ?? '—') }}
+                        {{ $phd?->specialization?->specialization_name_ar ?? ($phd?->level?->level_name_ar ?? '—') }}
                     </td>
                 </tr>
 
@@ -572,10 +572,8 @@
                         <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px; font-family: monospace;">{{ $a4Contract?->contract_number ?? '—' }}</td>
                     </tr>
                     <tr>
-                        <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">نظام الأجر</td>
-                        <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">{{ $a4Contract?->wage_system_label ?? '—' }}</td>
-                        <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">الأجر / الساعات</td>
-                        <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px; font-family: monospace;">{{ $a4Contract?->approved_wage !== null ? number_format((float) $a4Contract->approved_wage, 2) : '—' }} / {{ $a4Contract?->weekly_hours ?? $a4Hourly?->weekly_hours ?? '—' }} س</td>
+                        <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">الساعات الأسبوعية</td>
+                        <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px; font-family: monospace;">{{ $a4Contract?->weekly_hours ?? $a4Hourly?->weekly_hours ?? '—' }} س</td>
                         <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">مدة وحالة العقد</td>
                         <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px; font-family: monospace;">{{ ($a4Contract?->contract_start_date ?? $a4Hourly?->contract_start_date)?->format('Y/m/d') ?? '—' }} → {{ ($a4Contract?->contract_end_date ?? $a4Hourly?->contract_end_date)?->format('Y/m/d') ?? 'مفتوح' }} ({{ $a4Contract?->contract_status_label ?? '—' }})</td>
                     </tr>

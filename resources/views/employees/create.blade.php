@@ -155,7 +155,7 @@
 {{-- قوالب التكرار الديناميكية --}}
 <template id="tpl-rank-history">
     <div class="repeater-row bg-white border border-sky-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-        <div class="lg:col-span-4">
+        <div class="lg:col-span-5">
             <label class="{{ $labelCls }}">الرتبة العلمية</label>
             <select name="rank_histories[__INDEX__][academic_rank_id]" class="{{ $inputCls }} font-bold rank-select" onchange="validateFormBusinessRules()">
                 <option value="">-- اختر الرتبة العلمية --</option>
@@ -171,14 +171,10 @@
             <input type="date" name="rank_histories[__INDEX__][start_date]" class="{{ $inputCls }} font-mono rank-start-date" onchange="validateFormBusinessRules()">
         </div>
         <div class="lg:col-span-3">
-            <label class="{{ $labelCls }}">تاريخ الانتهاء (إن وُجد)</label>
+            <label class="{{ $labelCls }}">تاريخ الانتهاء (فارغ = حالية)</label>
             <input type="date" name="rank_histories[__INDEX__][end_date]" class="{{ $inputCls }} font-mono rank-end-date" onchange="validateFormBusinessRules()">
         </div>
-        <div class="lg:col-span-2 flex items-center justify-between gap-2 pb-1">
-            <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
-                <input type="checkbox" name="rank_histories[__INDEX__][is_current]" value="1" class="rounded text-primary">
-                <span>حالية</span>
-            </label>
+        <div class="lg:col-span-1 flex items-center justify-end pb-1">
             <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs" title="حذف السجل"><i class="fa-solid fa-trash-can"></i></x-button>
         </div>
     </div>
@@ -186,7 +182,7 @@
 
 <template id="tpl-grade-history">
     <div class="repeater-row bg-white border border-amber-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-        <div class="lg:col-span-4">
+        <div class="lg:col-span-5">
             <label class="{{ $labelCls }}">الدرجة الوظيفية</label>
             <select name="grade_histories[__INDEX__][job_grade_id]" class="{{ $inputCls }} font-bold">
                 <option value="">-- اختر الدرجة الوظيفية --</option>
@@ -200,14 +196,10 @@
             <input type="date" name="grade_histories[__INDEX__][start_date]" class="{{ $inputCls }} font-mono grade-start-date" onchange="validateFormBusinessRules()">
         </div>
         <div class="lg:col-span-3">
-            <label class="{{ $labelCls }}">تاريخ الانتهاء (إن وُجد)</label>
+            <label class="{{ $labelCls }}">تاريخ الانتهاء (فارغ = حالية)</label>
             <input type="date" name="grade_histories[__INDEX__][end_date]" class="{{ $inputCls }} font-mono grade-end-date" onchange="validateFormBusinessRules()">
         </div>
-        <div class="lg:col-span-2 flex items-center justify-between gap-2 pb-1">
-            <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
-                <input type="checkbox" name="grade_histories[__INDEX__][is_current]" value="1" class="rounded text-primary">
-                <span>حالية</span>
-            </label>
+        <div class="lg:col-span-1 flex items-center justify-end pb-1">
             <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs" title="حذف السجل"><i class="fa-solid fa-trash-can"></i></x-button>
         </div>
     </div>
@@ -216,20 +208,17 @@
 <template id="tpl-qualification">
     <div class="repeater-row bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-3">
         <div class="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
-            <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                <input type="checkbox" name="qualifications[__INDEX__][is_highest_qualification]" value="1" class="rounded text-primary">
-                <span>أعلى مؤهل علمي</span>
-            </label>
+            <span class="text-xs font-bold text-slate-600">يُشتق أعلى مؤهل علمي تلقائياً من أعلى مستوى علمي مسجل</span>
             <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs py-0.5" icon="fa-solid fa-trash-can ml-1">حذف</x-button>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
                 <label class="{{ $labelCls }}">المستوى العلمي</label>
-                <select name="qualifications[__INDEX__][qualification_level_id]" class="{{ $inputCls }} font-bold qual-level-select" onchange="validateFormBusinessRules()">
+                <select name="qualifications[__INDEX__][qualification_level_id]" class="{{ $inputCls }} font-bold qual-level-select" onchange="toggleBachelorGpaField(this); validateFormBusinessRules()">
                     <option value="">-- لم يُحدد --</option>
                     @foreach($qualLevels as $ql)
                         <option value="{{ $ql->qualification_level_id }}"
-                                data-level-code="{{ $ql->level_code }}"
+                                data-level-code="{{ strtoupper((string) $ql->level_code) }}"
                                 data-level-order="{{ $ql->level_order }}">{{ $ql->level_name_ar }}</option>
                     @endforeach
                 </select>
@@ -243,55 +232,26 @@
                     @endforeach
                 </select>
             </div>
-            <div class="sm:col-span-2">
-                <label class="{{ $labelCls }}">مسمى الدرجة العلمية</label>
-                <input type="text" name="qualifications[__INDEX__][degree_title]" maxlength="200" placeholder="مثال: دكتوراه في علوم الحاسوب" class="{{ $inputCls }}">
-            </div>
             <div>
                 <label class="{{ $labelCls }}">الجامعة المانحة</label>
-                <select name="qualifications[__INDEX__][university_id]" class="{{ $inputCls }}">
-                    <option value="">-- اختر الجامعة --</option>
+                <select name="qualifications[__INDEX__][university_id]" class="{{ $inputCls }} qual-univ-select" onchange="syncQualRowCountry(this)">
+                    <option value="" data-country="—">-- اختر الجامعة --</option>
                     @foreach($universities as $univ)
-                        <option value="{{ $univ->university_id }}">{{ $univ->university_name_ar }}</option>
+                        <option value="{{ $univ->university_id }}" data-country="{{ $univ->country?->country_name_ar ?? '—' }}">{{ $univ->university_name_ar }}</option>
                     @endforeach
                 </select>
             </div>
             <div>
-                <label class="{{ $labelCls }}">دولة التخرج</label>
-                <select name="qualifications[__INDEX__][country_id]" class="{{ $inputCls }}">
-                    <option value="">-- تلقائي حسب الجامعة --</option>
-                    @foreach($countries as $ct)
-                        <option value="{{ $ct->country_id }}">{{ $ct->country_name_ar }}</option>
-                    @endforeach
-                </select>
+                <label class="{{ $labelCls }}">دولة التخرج (من الجامعة)</label>
+                <input type="text" readonly value="—" class="{{ $inputCls }} bg-slate-100 text-slate-600 qual-country-readonly">
             </div>
             <div>
                 <label class="{{ $labelCls }}">تاريخ التخرج</label>
                 <input type="date" name="qualifications[__INDEX__][graduation_date]" class="{{ $inputCls }} font-mono qual-grad-date" onchange="validateFormBusinessRules()">
             </div>
-            <div>
-                <label class="{{ $labelCls }}">تاريخ المنح / المعادلة</label>
-                <input type="date" name="qualifications[__INDEX__][award_date]" class="{{ $inputCls }} font-mono qual-award-date" onchange="validateFormBusinessRules()">
-            </div>
-            <div>
-                <label class="{{ $labelCls }}">التقدير / المعدل</label>
-                <input type="text" name="qualifications[__INDEX__][grade_or_gpa]" maxlength="100" placeholder="مثال: ممتاز / 3.85" class="{{ $inputCls }}">
-            </div>
-            <div>
-                <label class="{{ $labelCls }}">نظام الدراسة</label>
-                <select name="qualifications[__INDEX__][study_mode]" class="{{ $inputCls }}">
-                    <option value="">-- غير محدد --</option>
-                    <option value="internal">انتظام (داخلي)</option>
-                    <option value="external">انتساب / خارجي</option>
-                </select>
-            </div>
-            <div>
-                <label class="{{ $labelCls }}">حالة التحقق</label>
-                <select name="qualifications[__INDEX__][verification_status]" class="{{ $inputCls }}">
-                    <option value="verified" selected>موثق</option>
-                    <option value="pending">قيد المراجعة</option>
-                    <option value="unknown">غير معروف</option>
-                </select>
+            <div class="qual-gpa-wrap hidden">
+                <label class="{{ $labelCls }}">التقدير / المعدل (للبكالوريوس فقط)</label>
+                <input type="text" name="qualifications[__INDEX__][grade_or_gpa]" maxlength="100" placeholder="مثال: ممتاز / 3.85" class="{{ $inputCls }} qual-gpa-input">
             </div>
         </div>
     </div>

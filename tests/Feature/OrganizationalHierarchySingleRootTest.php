@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\OrganizationalUnit;
+use App\Models\UnitType;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -20,8 +21,7 @@ class OrganizationalHierarchySingleRootTest extends TestCase
 
         $this->post(route('master_data.units.store'), [
             'unit_name_ar' => 'جامعة أخرى مكررة',
-            'unit_code' => 'UNIV_DUP_'.Str::upper(Str::random(4)),
-            'unit_type' => 'university',
+            'unit_type_id' => UnitType::idForCode('university'),
             'parent_unit_id' => null,
         ])->assertSessionHasErrors('parent_unit_id');
 
@@ -35,9 +35,8 @@ class OrganizationalHierarchySingleRootTest extends TestCase
         $this->assertSame(1, $root->depth());
 
         $presidency = OrganizationalUnit::create([
-            'unit_code' => 'PRES_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'رئاسة الجامعة',
-            'unit_type' => 'administration',
+            'unit_type_id' => UnitType::idForCode('administration'),
             'is_active' => true,
         ]);
 
@@ -48,31 +47,28 @@ class OrganizationalHierarchySingleRootTest extends TestCase
 
         $college = OrganizationalUnit::create([
             'parent_unit_id' => $root->organizational_unit_id,
-            'unit_code' => 'SCI_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'كلية العلوم',
-            'unit_type' => 'faculty',
+            'unit_type_id' => UnitType::idForCode('faculty'),
             'is_active' => true,
         ]);
 
         $dept = OrganizationalUnit::create([
             'parent_unit_id' => $college->organizational_unit_id,
-            'unit_code' => 'CS_'.Str::upper(Str::random(4)),
-            'unit_name_ar' => 'قسم علوم الحاسوب',
-            'unit_type' => 'department',
+            'unit_name_ar' => 'قسم علوم الحاسوب الاختباري '.Str::random(4),
+            'unit_type_id' => UnitType::idForCode('department'),
             'is_active' => true,
         ]);
 
         $branch = OrganizationalUnit::create([
             'parent_unit_id' => $dept->organizational_unit_id,
-            'unit_code' => 'AI_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'شعبة الذكاء الاصطناعي',
-            'unit_type' => 'other',
+            'unit_type_id' => UnitType::idForCode('other'),
             'is_active' => true,
         ]);
 
         $this->assertSame(4, $branch->depth());
         $this->assertSame(
-            $root->unit_name_ar.' / كلية العلوم / قسم علوم الحاسوب / شعبة الذكاء الاصطناعي',
+            $root->unit_name_ar.' / كلية العلوم / '.$dept->unit_name_ar.' / شعبة الذكاء الاصطناعي',
             $branch->hierarchyPath()
         );
 

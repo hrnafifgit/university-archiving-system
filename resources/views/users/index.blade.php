@@ -32,6 +32,10 @@
             'full_name' => array_key_exists('full_name', $userAttrs) ? $userAttrs['full_name'] : $userItem->employee?->full_name_ar,
             'email' => array_key_exists('email', $userAttrs) ? $userAttrs['email'] : null,
             'is_active' => (bool) $userItem->is_active,
+            'force_password_change' => (bool) $userItem->force_password_change,
+            'two_factor_enabled' => (bool) $userItem->two_factor_enabled,
+            'session_timeout_minutes' => $userItem->session_timeout_minutes,
+            'is_locked' => $userItem->isLocked(),
             'scope_level' => $userItem->scope_level,
             'scope_unit_id' => $userItem->scope_unit_id,
             'is_unit_manager' => (bool) $userItem->is_unit_manager,
@@ -57,162 +61,131 @@
 @endphp
 
 @section('subnav_actions')
-    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
-        <div id="toolbar-matrix-actions" class="flex flex-wrap items-center justify-end gap-1 shrink-0 max-w-full {{ $activeTab === 'matrix' ? '' : 'hidden' }}">
-            @if(\App\Models\AppUser::canCurrent('roles.create'))
-                <button type="button" onclick="openModal('modal-create-role')"
-                        class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] border bg-white text-slate-700 border-slate-200 hover:bg-slate-50">
-                    <i class="fa-solid fa-plus text-sm text-primary"></i>
-                    <span class="text-[11px] leading-tight">إضافة دور</span>
-                </button>
+    @php
+        $isUsersMatrixUserMode = $activeTab === 'matrix' && $matrixMode !== 'roles';
+    @endphp
+    <x-subnav-toolbar :crud="!$isUsersMatrixUserMode">
+        <x-slot:extra>
+            @if($activeTab === 'users' && $users)
+                <span class="hidden sm:inline-flex h-[34px] min-w-[72px] px-2.5 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600">
+                    {{ number_format((int) $users->total()) }} نتيجة
+                </span>
             @endif
+            @if($activeTab === 'matrix' && $matrixMode === 'roles' && $activeRole && \App\Models\AppUser::canCurrent('roles.update'))
+                <x-subnav-action type="submit" form="matrix-permissions-form" variant="primary" icon="fa-solid fa-floppy-disk" label="حفظ" title="حفظ الصلاحيات" />
+            @endif
+        </x-slot:extra>
 
-            @if($matrixMode === 'roles' && $activeRole)
-                @php
-                    $canDeleteRoles = \App\Models\AppUser::canCurrent('roles.delete');
-                    $isStandardRole = array_key_exists($activeRole->role_code, \App\Support\StaffConstants::ROLE_PROFILES);
-                    $roleUsersCount = (int) ($activeRole->users_count ?? 0);
-                    $canDeleteActiveRole = $canDeleteRoles && ! $isStandardRole && $roleUsersCount === 0;
-                @endphp
-                @if(\App\Models\AppUser::canCurrent('roles.update'))
-                    <button type="button" onclick="openModal('modal-edit-role')"
-                            class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] border bg-white text-slate-700 border-slate-200 hover:bg-slate-50">
-                        <i class="fa-solid fa-pen-to-square text-sm text-slate-600"></i>
-                        <span class="text-[11px] leading-tight">تعديل الدور</span>
-                    </button>
+        <x-slot:search>
+            <div id="toolbar-users-controls" class="inline-flex items-center gap-1 {{ $activeTab === 'users' ? '' : 'hidden' }}">
+                @if($activeTab === 'users')
+                    <div class="relative w-full md:w-52">
+                        <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                        <input type="text" name="search" form="users-filter-form" value="{{ request('search') }}" data-auto-filter
+                               placeholder="بحث بالاسم أو المستخدم..."
+                               class="w-full h-8 bg-slate-50 border border-slate-200 pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
+                    </div>
                 @endif
+            </div>
+            <div id="toolbar-matrix-controls" class="order-first inline-flex items-center gap-1 {{ $activeTab === 'matrix' && $matrixMode !== 'roles' ? '' : 'hidden' }}">
+                @if($activeTab === 'matrix' && $matrixMode !== 'roles')
+                    <div id="matrix-user-search-box" class="relative w-40 sm:w-48 max-w-full">
+                        <div class="relative flex items-center">
+                            <input type="text"
+                                   id="matrix-user-search-input"
+                                   aria-label="ابحث عن مستخدم"
+                                   value=""
+                                   data-search-url="{{ route('users.matrix_search') }}"
+                                   autocomplete="off"
+                                   placeholder="ابحث بالاسم أو الدور..."
+                                   onfocus="openMatrixUserSearch(this)"
+                                   oninput="debouncedMatrixUserSearch(this)"
+                                   onkeydown="handleMatrixUserSearchKey(event)"
+                                   class="w-full h-8 bg-slate-50 border border-slate-200 rounded-md pr-2.5 pl-12 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white">
+                            <x-button type="button"
+                                    variant="plain"
+                                    size="none"
+                                    onclick="clearMatrixUserSearch()"
+                                    title="مسح البحث"
+                                    class="absolute left-7 text-slate-400 hover:text-slate-600 px-1 py-0.5">
+                                <i class="fa-solid fa-xmark text-2xs-plus"></i>
+                            </x-button>
+                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 text-slate-400 text-compact pointer-events-none"></i>
+                        </div>
+                        <div id="matrix-user-search-results"
+                             class="hidden absolute right-0 top-full mt-1 w-max min-w-full max-w-[90vw] bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto no-scrollbar z-40 divide-y divide-slate-100">
+                        </div>
+                    </div>
+                @endif
+            </div>
+            @if($activeTab === 'matrix' && $matrixMode === 'roles')
+                <div class="relative w-40 sm:w-52 opacity-40 pointer-events-none select-none">
+                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                    <input type="search" disabled tabindex="-1" placeholder="بحث..."
+                           class="w-full h-[34px] bg-slate-50 border border-slate-200 rounded-lg pr-8 pl-2 text-xs text-slate-400 placeholder-slate-400">
+                </div>
+            @endif
+        </x-slot:search>
 
-                @if($canDeleteActiveRole)
+        @if($activeTab === 'users')
+            <x-slot:filter>
+                <x-subnav-action id="users-filter-float"
+                                 onclick="toggleUsersFilters(this)"
+                                 aria-controls="users-adv-filters"
+                                 aria-expanded="{{ $activeUserFilterCount > 0 ? 'true' : 'false' }}"
+                                 :variant="$activeUserFilterCount > 0 ? 'primary-soft' : 'secondary'"
+                                 :badge="$activeUserFilterCount > 0 ? $activeUserFilterCount : null"
+                                 icon="fa-solid fa-sliders" label="تصفية"
+                                 title="تصفية المستخدمين حسب الدور والنطاق والحالة" />
+            </x-slot:filter>
+        @endif
+
+        @if($activeTab === 'matrix' && $matrixMode === 'roles' && $activeRole)
+            @php
+                $canDeleteRoles = \App\Models\AppUser::canCurrent('roles.delete');
+                $isStandardRole = array_key_exists($activeRole->role_code, \App\Support\StaffConstants::ROLE_PROFILES);
+                $roleUsersCount = (int) ($activeRole->users_count ?? 0);
+                $canDeleteActiveRole = $canDeleteRoles && ! $isStandardRole && $roleUsersCount === 0;
+            @endphp
+            @if($canDeleteActiveRole)
+                <x-slot:delete>
                     <form id="role-delete-form" method="POST"
                           action="{{ route('users.roles.destroy', $activeRole->role_id) }}"
                           data-confirm="تأكيد حذف الدور [{{ $activeRole->role_name }}] نهائياً؟"
                           class="m-0 inline-flex">
                         @csrf
                         @method('DELETE')
-                        <button type="submit"
-                                class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] border bg-white text-rose-600 border-rose-200 hover:bg-rose-50">
-                            <i class="fa-solid fa-trash-can text-sm"></i>
-                            <span class="text-[11px] leading-tight">حذف الدور</span>
-                        </button>
+                        <x-subnav-action type="submit" variant="danger" icon="fa-solid fa-trash-can" label="حذف" title="حذف الدور" />
                     </form>
+                </x-slot:delete>
+            @endif
+            @if(\App\Models\AppUser::canCurrent('roles.update'))
+                <x-slot:edit>
+                    <x-subnav-action onclick="openModal('modal-edit-role')" icon="fa-solid fa-pen-to-square" label="تعديل" title="تعديل الدور" />
+                </x-slot:edit>
+            @endif
+        @endif
+
+        @if($activeTab === 'users' && \App\Models\AppUser::canCurrent('users.create'))
+            <x-slot:add>
+                <x-subnav-action onclick="openModal('modal-create-user')" variant="primary" icon="fa-solid fa-plus" label="إضافة" title="إضافة مستخدم جديد" />
+            </x-slot:add>
+        @elseif($activeTab === 'matrix' && \App\Models\AppUser::canCurrent('roles.create'))
+            <x-slot:add>
+                <x-subnav-action onclick="openModal('modal-create-role')" variant="primary" icon="fa-solid fa-plus" label="إضافة" title="إضافة دور جديد" />
+            </x-slot:add>
+        @endif
+
+        @if($isUsersMatrixUserMode)
+            <x-slot:actions>
+                @if($activeMatrixUser && \App\Models\AppUser::canCurrent('users.update|roles.update'))
+                    <x-subnav-action type="submit" form="matrix-permissions-form" variant="primary" icon="fa-solid fa-floppy-disk" label="حفظ" title="حفظ الصلاحيات" />
                 @else
-                    <button type="button"
-                            disabled
-                            class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap min-w-[60px] border bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed"
-                            title="{{ $isStandardRole ? 'لا يمكن حذف الأدوار الأساسية المحمية' : ($roleUsersCount > 0 ? 'انقل المستخدمين المرتبطين بهذا الدور أولاً قبل حذفه' : 'ليست لديك صلاحية حذف الأدوار') }}">
-                        <i class="fa-solid fa-lock text-sm"></i>
-                        <span class="text-[11px] leading-tight">حذف الدور</span>
-                    </button>
+                    <x-subnav-action variant="primary" :disabled="true" icon="fa-solid fa-floppy-disk" label="حفظ" title="اختر مستخدماً لحفظ الصلاحيات" />
                 @endif
-            @endif
-
-            @if($activeTab === 'matrix')
-                @if(\App\Models\AppUser::current()?->hasPermission('users.create'))
-                    <button type="button" onclick="openModal('modal-create-user')"
-                            class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] border bg-primary text-white border-primary shadow-2xs">
-                        <i class="fa-solid fa-plus text-sm"></i>
-                        <span class="text-[11px] leading-tight">مستخدم</span>
-                    </button>
-                @endif
-            @endif
-        </div>
-
-        <!-- التبويبات الرئيسية -->
-        <div class="inline-flex items-center gap-1.5 shrink-0 max-w-full">
-            <button type="button" id="tab-btn-users" onclick="switchUsersTab('users')"
-                    class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] border {{ $activeTab === 'users' ? 'bg-primary text-white border-primary shadow-2xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' }}">
-                <i class="fa-solid fa-users text-sm"></i>
-                <span class="text-[11px] leading-tight">المستخدمون</span>
-            </button>
-            @if($canViewPermissionsMatrix)
-                <button type="button" id="tab-btn-matrix" onclick="switchUsersTab('matrix')"
-                        class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] border {{ $activeTab === 'matrix' ? 'bg-primary text-white border-primary shadow-2xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' }}">
-                    <i class="fa-solid fa-table-cells text-sm"></i>
-                    <span class="text-[11px] leading-tight">الصلاحيات</span>
-                </button>
-            @endif
-        </div>
-
-        <div id="toolbar-matrix-controls" class="order-first flex items-center gap-1.5 min-w-0 max-w-full {{ $activeTab === 'matrix' && $matrixMode !== 'roles' ? '' : 'hidden' }}">
-            @if($activeTab === 'matrix' && $matrixMode !== 'roles')
-                <div id="matrix-user-search-box" class="relative w-40 sm:w-48 max-w-full">
-                    <div class="relative flex items-center">
-                        <input type="text"
-                               id="matrix-user-search-input"
-                               aria-label="ابحث عن مستخدم"
-                               value=""
-                               data-search-url="{{ route('users.matrix_search') }}"
-                               autocomplete="off"
-                               placeholder="ابحث بالاسم أو الدور..."
-                               onfocus="openMatrixUserSearch(this)"
-                               oninput="debouncedMatrixUserSearch(this)"
-                               onkeydown="handleMatrixUserSearchKey(event)"
-                               class="w-full bg-slate-50 border border-slate-300 rounded-md pr-2.5 pl-12 py-1 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white">
-                        <x-button type="button"
-                                variant="plain"
-                                size="none"
-                                onclick="clearMatrixUserSearch()"
-                                title="مسح البحث"
-                                class="absolute left-7 text-slate-400 hover:text-slate-600 px-1 py-0.5">
-                            <i class="fa-solid fa-xmark text-2xs-plus"></i>
-                        </x-button>
-                        <i class="fa-solid fa-magnifying-glass absolute left-2.5 text-slate-400 text-compact pointer-events-none"></i>
-                    </div>
-                    <div id="matrix-user-search-results"
-                         class="hidden absolute right-0 top-full mt-1 w-max min-w-full max-w-[90vw] bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto no-scrollbar z-40 divide-y divide-slate-100">
-                    </div>
-                </div>
-            @endif
-        </div>
-
-        <!-- أدوات تبويب المستخدمين -->
-        <div id="toolbar-users-controls" class="flex flex-wrap items-center justify-end gap-1.5 max-w-full {{ $activeTab === 'users' ? '' : 'hidden' }}">
-            @if($activeTab === 'users')
-                <div class="relative min-w-[140px] flex-1 sm:flex-none sm:w-48">
-                    <input type="text" name="search" form="users-filter-form" value="{{ request('search') }}" data-auto-filter
-                           placeholder="بحث بالاسم أو المستخدم..."
-                           class="w-full h-[34px] bg-white border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary font-medium rounded-lg">
-                    <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-                </div>
-                @if($users)
-                    <span class="h-[34px] min-w-[72px] px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600">
-                        {{ number_format((int) $users->total()) }} نتيجة
-                    </span>
-                @endif
-            @endif
-            <x-button id="users-filter-float"
-                    type="button"
-                    :variant="$activeUserFilterCount > 0 ? 'primary-soft' : 'secondary'"
-                    size="xs"
-                    onclick="toggleUsersFilters(this)"
-                    aria-controls="users-adv-filters"
-                    aria-expanded="{{ $activeUserFilterCount > 0 ? 'true' : 'false' }}"
-                    class="h-[34px] px-2.5 text-xs gap-1.5 rounded-lg {{ $activeUserFilterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}"
-                    title="تصفية المستخدمين حسب الدور والنطاق والحالة">
-                <i class="fa-solid fa-sliders text-compact"></i>
-                <span>تصفية</span>
-                @if($activeUserFilterCount > 0)
-                    <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeUserFilterCount }}</span>
-                @endif
-            </x-button>
-        </div>
-
-        <div id="toolbar-users-actions" class="flex items-center gap-1.5 shrink-0">
-            @if($activeTab === 'users' && \App\Models\AppUser::canCurrent('users.create'))
-                <button type="button" onclick="openModal('modal-create-user')"
-                        class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] bg-primary text-white border border-primary shadow-2xs">
-                    <i class="fa-solid fa-plus text-sm"></i>
-                    <span class="text-[11px] leading-tight">مستخدم</span>
-                </button>
-            @elseif($activeTab === 'matrix' && (($matrixMode === 'roles' && $activeRole && \App\Models\AppUser::canCurrent('roles.update')) || ($matrixMode === 'users' && $activeMatrixUser && \App\Models\AppUser::canCurrent('users.update|roles.update'))))
-                <button type="submit" form="matrix-permissions-form"
-                        class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap min-w-[60px] border bg-primary text-white border-primary shadow-2xs">
-                    <i class="fa-solid fa-floppy-disk text-sm"></i>
-                    <span class="text-[11px] leading-tight">حفظ الصلاحيات</span>
-                </button>
-            @endif
-        </div>
-    </div>
+            </x-slot:actions>
+        @endif
+    </x-subnav-toolbar>
 @endsection
 
 @section('content')
@@ -402,6 +375,12 @@
                             </td>
                             <td class="py-2.5 px-3 text-center whitespace-nowrap">
                                 <i class="fa-solid {{ $u->is_active ? 'fa-circle-check text-primary' : 'fa-circle-xmark text-rose-500' }} text-sm" title="{{ $u->is_active ? 'نشط' : 'معطل' }}"></i>
+                                @if($u->isLocked())
+                                    <span class="mr-1 inline-flex items-center px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-2xs font-bold" title="مقفل حتى {{ $u->locked_until->format('Y-m-d H:i') }}">مقفل</span>
+                                @endif
+                                @if($u->two_factor_enabled)
+                                    <span class="mr-1 inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-2xs font-bold" title="المصادقة الثنائية مفعّلة">2FA</span>
+                                @endif
                             </td>
                             <td class="py-2.5 px-3 text-center font-mono text-compact text-slate-500 whitespace-nowrap">
                                 {{ $u->last_login_at ? $u->last_login_at->format('Y-m-d H:i') : '—' }}
@@ -421,6 +400,27 @@
                                                 @csrf
                                                 <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-slate-900" icon="fa-solid {{ $u->is_active ? 'fa-ban' : 'fa-check' }}" title="{{ $u->is_active ? 'تعطيل الحساب' : 'تفعيل الحساب' }}" />
                                             </form>
+                                            @if($u->isLocked())
+                                                <form method="POST" action="{{ route('users.unlock', $u->user_id) }}" class="inline">
+                                                    @csrf
+                                                    <x-button type="submit" variant="ghost" size="icon-xs" class="border border-rose-200 text-rose-700 hover:bg-rose-50" icon="fa-solid fa-lock-open" title="فك قفل الحساب" />
+                                                </form>
+                                            @else
+                                                <form method="POST" action="{{ route('users.lock', $u->user_id) }}" class="inline">
+                                                    @csrf
+                                                    <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-amber-700" icon="fa-solid fa-lock" title="قفل الحساب مؤقتاً" />
+                                                </form>
+                                            @endif
+                                            <form method="POST" action="{{ route('users.force_password_change', $u->user_id) }}" class="inline">
+                                                @csrf
+                                                <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-primary" icon="fa-solid fa-key-skeleton" title="إلزام تغيير كلمة المرور" />
+                                            </form>
+                                            @if($u->two_factor_enabled)
+                                                <form method="POST" action="{{ route('users.reset_2fa', $u->user_id) }}" class="inline">
+                                                    @csrf
+                                                    <x-button type="submit" variant="ghost" size="icon-xs" class="border border-slate-200 hover:text-rose-700" icon="fa-solid fa-shield-xmark" title="إعادة تعيين 2FA" />
+                                                </form>
+                                            @endif
                                         @endif
 
                                         @if(\App\Models\AppUser::canCurrent('users.delete'))

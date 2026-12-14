@@ -542,42 +542,55 @@ class DashboardStatisticsService
                 (object) ['name' => 'مرفوض', 'total' => (int) ($agg->rejected_count ?? 0)],
             ])->filter(fn ($r) => $r->total > 0 || (int) ($agg->total ?? 0) === 0)->values();
 
-            $categoryItems = DB::table('change_requests as cr')
+            $scopedRequests = DB::table('change_requests as cr')
                 ->whereIn('cr.request_id', clone $scopedIdsSub)
-                ->select('cr.change_category', DB::raw('COUNT(*) as total'))
-                ->groupBy('cr.change_category')
-                ->orderByDesc('total')
-                ->get()
-                ->map(fn ($r) => (object) [
-                    'name' => StaffConstants::changeRequestCategoryLabel($r->change_category),
-                    'total' => (int) $r->total,
-                ]);
+                ->get(['cr.request_id', 'cr.employee_id', 'cr.target_table', 'cr.request_type', 'cr.requested_values']);
 
-            $authorityItems = DB::table('change_requests as cr')
-                ->whereIn('cr.request_id', clone $scopedIdsSub)
-                ->select('cr.competent_authority', DB::raw('COUNT(*) as total'))
-                ->groupBy('cr.competent_authority')
-                ->orderByDesc('total')
-                ->get()
-                ->map(fn ($r) => (object) [
-                    'name' => $r->competent_authority
-                        ? StaffConstants::competentAuthorityLabel($r->competent_authority)
-                        : 'المسار الهرمي التلقائي',
-                    'total' => (int) $r->total,
-                ]);
+            $categoryCounts = [];
+            $authorityCounts = [];
+            foreach ($scopedRequests as $sr) {
+                $reqValues = is_string($sr->requested_values) ? (json_decode($sr->requested_values, true) ?? []) : [];
+                $cat = match ($sr->target_table) {
+                    'employees' => 'personal_data',
+                    'academic_staff' => 'academic_data',
+                    'administrative_staff', 'administrative_grade_histories' => 'admin_data',
+                    'hourly_contractors', 'contractor_contracts' => 'hourly_data',
+                    'academic_rank_histories' => 'rank_data',
+                    'employee_organizational_units' => 'unit_data',
+                    'employment_records' => 'employment_data',
+                    'employee_qualifications' => 'qualification',
+                    'payroll_records' => 'payroll_data',
+                    'documents' => 'document_upload',
+                    default => 'personal_data',
+                };
+                $auth = match ($sr->target_table) {
+                    'documents' => 'archive',
+                    'employee_decisions' => 'legal_affairs',
+                    'academic_staff', 'academic_rank_histories' => 'academic_affairs',
+                    'administrative_staff', 'administrative_grade_histories' => 'hr',
+                    default => (($reqValues['staff_type'] ?? null) === 'academic' ? 'academic_affairs' : 'hr'),
+                };
+                $categoryCounts[$cat] = ($categoryCounts[$cat] ?? 0) + 1;
+                $authorityCounts[$auth] = ($authorityCounts[$auth] ?? 0) + 1;
+            }
 
-            $channelItems = DB::table('change_requests as cr')
-                ->whereIn('cr.request_id', clone $scopedIdsSub)
-                ->select('cr.request_channel', DB::raw('COUNT(*) as total'))
-                ->groupBy('cr.request_channel')
-                ->orderByDesc('total')
-                ->get()
-                ->map(fn ($r) => (object) [
-                    'name' => $r->request_channel
-                        ? StaffConstants::requestChannelLabel($r->request_channel)
-                        : 'غير محدد',
-                    'total' => (int) $r->total,
-                ]);
+            arsort($categoryCounts);
+            arsort($authorityCounts);
+
+            $categoryItems = collect($categoryCounts)->map(fn ($total, $cat) => (object) [
+                'name' => StaffConstants::changeRequestCategoryLabel((string) $cat),
+                'total' => (int) $total,
+            ])->values();
+
+            $authorityItems = collect($authorityCounts)->map(fn ($total, $auth) => (object) [
+                'name' => StaffConstants::competentAuthorityLabel((string) $auth),
+                'total' => (int) $total,
+            ])->values();
+
+            $channelItems = collect([(object) [
+                'name' => 'بوابة الويب',
+                'total' => $scopedRequests->count(),
+            ]]);
 
             $unitItems = DB::table('change_requests as cr')
                 ->join('employee_organizational_units as eou', function ($j) {
@@ -947,8 +960,8 @@ class DashboardStatisticsService
             $agg = (clone $unitBase)->selectRaw("
                 COUNT(*) as total_units,
                 SUM(CASE WHEN ou.is_active THEN 1 ELSE 0 END) as active_units,
-                SUM(CASE WHEN LOWER(COALESCE(ut.type_code, '')) IN ('faculty', 'college', 'center', 'institute') THEN 1 ELSE 0 END) as branch_units,
-                SUM(CASE WHEN LOWER(COALESCE(ut.type_code, '')) = 'department' THEN 1 ELSE 0 END) as dept_units
+                SUM(CASE WHEN COALESCE(ut.is_top_branch, false) = true OR LOWER(COALESCE(ut.scope_level, '')) = 'faculty' THEN 1 ELSE 0 END) as branch_units,
+                SUM(CASE WHEN LOWER(COALESCE(ut.scope_level, '')) = 'department' THEN 1 ELSE 0 END) as dept_units
             ")->first();
 
             $byType = (clone $unitBase)

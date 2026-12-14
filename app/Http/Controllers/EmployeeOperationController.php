@@ -125,16 +125,9 @@ abstract class EmployeeOperationController extends Controller
     protected function closeCurrentAcademicRanks(string $employeeId, string $endDate): void
     {
         AcademicRankHistory::where('employee_id', $employeeId)
-            ->where('is_current', true)
             ->whereNull('end_date')
             ->update([
-                'is_current' => false,
                 'end_date' => $endDate,
             ]);
-
-        AcademicRankHistory::where('employee_id', $employeeId)
-            ->where('is_current', true)
-            ->whereNotNull('end_date')
-            ->update(['is_current' => false]);
     }
 }

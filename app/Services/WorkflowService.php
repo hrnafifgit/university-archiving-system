@@ -122,15 +122,14 @@ class WorkflowService
             }
         }
 
-        if ($table === 'employee_qualifications' && ! empty($filtered['qualification_level_id']) && ! empty($filtered['degree_title'])) {
+        if ($table === 'employee_qualifications' && ! empty($filtered['qualification_level_id'])) {
             $qualError = $careerService->validateQualificationRules(
                 $employee,
                 (int) $filtered['qualification_level_id'],
-                (string) $filtered['degree_title'],
-                ! empty($filtered['is_highest_qualification']),
+                isset($filtered['specialization_id']) ? (string) $filtered['specialization_id'] : null,
+                isset($filtered['university_id']) ? (string) $filtered['university_id'] : null,
                 ! empty($targetRecordId) ? (string) $targetRecordId : null,
                 $filtered['graduation_date'] ?? null,
-                $filtered['award_date'] ?? null
             );
             if ($qualError !== null) {
                 return ['requested_values' => $qualError];
@@ -268,19 +267,16 @@ class WorkflowService
                 'address' => 'nullable|string|max:255',
                 'email' => 'nullable|email|max:180',
                 'first_appointment_date' => 'nullable|date',
-                'initial_appointing_entity' => 'nullable|string|max:220',
+                'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
                 'exact_specialization_id' => 'nullable|uuid|exists:specializations,specialization_id',
                 'appointment_qual_level_id' => 'nullable|integer|exists:qualification_levels,qualification_level_id',
-                'approval_status' => 'nullable|in:pending,under_review,approved,rejected',
                 'notes' => 'nullable|string|max:2000',
             ],
             'academic_staff' => [
                 'academic_appointment_date' => 'nullable|date',
-                'is_department_head' => 'nullable|boolean',
             ],
             'administrative_staff' => [
                 'admin_appointment_date' => 'nullable|date',
-                'contract_type' => 'nullable|string|max:50',
             ],
             'hourly_contractors' => [
                 'first_contract_date' => 'nullable|date',
@@ -293,11 +289,9 @@ class WorkflowService
             ],
             'contractor_contracts' => [
                 'contract_number' => 'nullable|string|max:60',
-                'wage_system' => ($isNewRecord ? 'required' : 'sometimes|required').'|in:hourly,monthly',
-                'approved_wage' => 'nullable|numeric|min:0|max:99999999',
                 'weekly_hours' => 'nullable|integer|min:1|max:168',
                 'contract_start_date' => ($isNewRecord ? 'required' : 'sometimes|required').'|date',
-                'contract_end_date' => 'nullable|date|after_or_equal:contract_start_date',
+                'contract_end_date' => ($isNewRecord ? 'required' : 'sometimes|required').'|date|after_or_equal:contract_start_date',
                 'notes' => 'nullable|string|max:1000',
             ],
             'employee_organizational_units' => [
@@ -348,25 +342,20 @@ class WorkflowService
                 'qualification_level_id' => ($isNewRecord ? 'required' : 'sometimes|required').'|integer|exists:qualification_levels,qualification_level_id',
                 'specialization_id' => 'nullable|uuid|exists:specializations,specialization_id',
                 'university_id' => 'nullable|uuid|exists:universities,university_id',
-                'country_id' => 'nullable|integer|exists:countries,country_id',
-                'degree_title' => 'nullable|string|max:200',
                 'grade_or_gpa' => 'nullable|string|max:100',
-                'study_mode' => 'nullable|in:internal,external',
                 'dispatch_decision_id' => 'nullable|uuid|exists:employee_decisions,decision_id',
                 'graduation_date' => 'nullable|date',
-                'award_date' => 'nullable|date',
-                'is_highest_qualification' => 'nullable|boolean',
-                'verification_status' => 'nullable|in:unknown,verified,pending,rejected',
             ],
             default => [],
         };
     }
 
     public static function deriveCompetentAuthority(
-        Employee $employee,
+        ?Employee $employee,
         string $category,
         ?string $targetTable = null,
-        ?string $requestType = null
+        ?string $requestType = null,
+        array $requestedValues = []
     ): string {
         if (
             $targetTable === 'documents'
@@ -374,6 +363,10 @@ class WorkflowService
             || $requestType === 'document_attachment'
         ) {
             return 'archive';
+        }
+
+        if ($targetTable === 'employee_decisions') {
+            return 'legal_affairs';
         }
 
         if (
@@ -387,6 +380,20 @@ class WorkflowService
             in_array($targetTable, ['administrative_staff', 'administrative_grade_histories'], true)
             || $category === 'admin_data'
         ) {
+            return 'hr';
+        }
+
+        if ($employee === null) {
+            $staffType = strtolower((string) ($requestedValues['staff_type'] ?? ''));
+            if (in_array($staffType, ['academic', 'dual'], true)) {
+                return 'academic_affairs';
+            }
+            if ($staffType === 'hourly') {
+                return StaffConstants::normalizeHourlyClassification($requestedValues['job_classification'] ?? null) === 'academic'
+                    ? 'academic_affairs'
+                    : 'hr';
+            }
+
             return 'hr';
         }
 
@@ -410,7 +417,7 @@ class WorkflowService
 
     public static function submitChangeRequest(
         AppUser $user,
-        Employee $employee,
+        ?Employee $employee,
         string $category,
         array $requestedValues,
         ?string $targetTable = null,
@@ -430,34 +437,32 @@ class WorkflowService
 
         $resolvedAuthority = ($user->isSuperAdmin() && $competentAuthority !== null && $competentAuthority !== '')
             ? $competentAuthority
-            : self::deriveCompetentAuthority($employee, $category, $targetTable, $requestType);
+            : self::deriveCompetentAuthority($employee, $category, $targetTable, $requestType, $requestedValues);
 
         return DB::transaction(function () use ($user, $employee, $category, $requestedValues, $targetTable, $targetRecordId, $oldValues, $notes, $requestType, $resolvedAuthority, $requestChannel) {
-            // قفل صف الكادر لمنع سباق الطلبات المتزامنة (Double Submit) وإصدار طلبين متطابقين
-            Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->first();
+            if ($employee) {
+                Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->first();
 
-            if ($existingOpen = self::findIdenticalOpenRequest(
-                $employee->employee_id,
-                $user->user_id,
-                $requestType,
-                $category,
-                $targetTable,
-                $targetRecordId,
-                $requestedValues
-            )) {
-                return $existingOpen;
+                if ($existingOpen = self::findIdenticalOpenRequest(
+                    $employee->employee_id,
+                    $user->user_id,
+                    $requestType,
+                    $category,
+                    $targetTable,
+                    $targetRecordId,
+                    $requestedValues
+                )) {
+                    return $existingOpen;
+                }
             }
 
             $encryptedOldValues = self::encryptPiiFields($oldValues);
             $encryptedRequestedValues = self::encryptPiiFields($requestedValues);
 
             $changeRequest = ChangeRequest::create([
-                'employee_id' => $employee->employee_id,
+                'employee_id' => $employee?->employee_id,
                 'requested_by_user_id' => $user->user_id,
                 'request_type' => $requestType,
-                'change_category' => $category,
-                'competent_authority' => $resolvedAuthority,
-                'request_channel' => $requestChannel,
                 'target_table' => $targetTable,
                 'target_record_id' => $targetRecordId,
                 'old_values' => $encryptedOldValues,
@@ -472,7 +477,7 @@ class WorkflowService
                 'competent_authority' => $resolvedAuthority,
                 'request_channel' => $requestChannel,
                 'category' => $category,
-                'employee_id' => $employee->employee_id,
+                'employee_id' => $employee?->employee_id,
                 'requested_by' => $user->username,
             ]);
 
@@ -500,7 +505,6 @@ class WorkflowService
         $candidates = ChangeRequest::where('employee_id', $employeeId)
             ->where('requested_by_user_id', $requestedByUserId)
             ->where('request_type', $requestType)
-            ->where('change_category', $category)
             ->whereIn('status', ['pending', 'in_review'])
             ->where(function (Builder $q) use ($targetTable) {
                 if ($targetTable === null || $targetTable === '') {
@@ -594,7 +598,7 @@ class WorkflowService
             ? 'system'
             : ($actingLevel ?? ($level ?? 'dept'));
 
-        return DB::transaction(function () use ($changeRequest, $approver, $action, $resolvedLevel, $notes, $signature) {
+        return DB::transaction(function () use ($changeRequest, $approver, $action, $resolvedLevel, $notes) {
             $lockedRequest = ChangeRequest::with('employee')
                 ->where('request_id', $changeRequest->request_id)
                 ->lockForUpdate()
@@ -609,35 +613,44 @@ class WorkflowService
                 'approver_user_id' => $approver->user_id,
                 'approval_level' => $resolvedLevel,
                 'action' => $action,
-                'digital_signature' => $signature ?: $approver->username,
                 'notes' => $notes,
                 'acted_at' => now(),
             ]);
 
             if ($action === 'rejected') {
-                // الرفض من أي مستوى يوقف المسار نهائياً
+                // الرفض من أي مستوى يوقف المسار نهائياً ويحذف الملفات المؤقتة
                 $lockedRequest->update([
                     'status' => 'rejected',
-                    'rejection_reason' => $notes,
-                    'resolved_at' => now(),
                 ]);
-                if ($lockedRequest->request_type === 'accreditation') {
-                    Employee::where('employee_id', $lockedRequest->employee_id)
-                        ->update(['approval_status' => 'rejected']);
-                }
-                if (is_array($lockedRequest->requested_values) && ! empty($lockedRequest->requested_values['_staged_file'])) {
-                    DocumentStorageService::deleteStagedWorkflowDocument($lockedRequest->requested_values['_staged_file']);
+                if (is_array($lockedRequest->requested_values)) {
+                    if (! empty($lockedRequest->requested_values['_staged_file'])) {
+                        DocumentStorageService::deleteStagedWorkflowDocument($lockedRequest->requested_values['_staged_file']);
+                    }
+                    if (! empty($lockedRequest->requested_values['_staged_photo'])) {
+                        DocumentStorageService::deleteStagedWorkflowDocument($lockedRequest->requested_values['_staged_photo']);
+                    }
+                    foreach ($lockedRequest->requested_values['_staged_documents'] ?? [] as $sDoc) {
+                        if (is_array($sDoc['staged_meta'] ?? null)) {
+                            DocumentStorageService::deleteStagedWorkflowDocument($sDoc['staged_meta']);
+                        }
+                    }
                 }
             } elseif ($action === 'approved') {
                 if ($resolvedLevel === 'system') {
-                    // قفل صف الكادر لمنع تضارب وتكدس الاعتمادات المتزامنة لطلبات مختلفة لنفس الموظف
-                    $employee = Employee::where('employee_id', $lockedRequest->employee_id)
-                        ->lockForUpdate()
-                        ->first();
+                    if ($lockedRequest->request_type === 'accreditation' && $lockedRequest->employee_id === null) {
+                        $createdEmployee = app(EmployeeOnboardingService::class)->materializeApprovedEmployeeRequest($lockedRequest);
+                        $lockedRequest->update([
+                            'employee_id' => $createdEmployee->employee_id,
+                            'status' => 'applied',
+                        ]);
+                    } else {
+                        // قفل صف الكادر لمنع تضارب وتكدس الاعتمادات المتزامنة لطلبات مختلفة لنفس الموظف
+                        $employee = $lockedRequest->employee_id
+                            ? Employee::where('employee_id', $lockedRequest->employee_id)->lockForUpdate()->first()
+                            : null;
 
-                    // إعادة التحقق من قواعد البيانات والتدرج قبل الاعتماد النهائي لجميع الجداول المدعومة
-                    if (trim((string) $lockedRequest->target_table) !== '') {
-                        if ($employee) {
+                        // إعادة التحقق من قواعد البيانات والتدرج قبل الاعتماد النهائي لجميع الجداول المدعومة
+                        if (trim((string) $lockedRequest->target_table) !== '' && $employee) {
                             $valuesForValidation = is_array($lockedRequest->requested_values) ? $lockedRequest->requested_values : [];
                             foreach (['national_id', 'phone_number'] as $piiKey) {
                                 if (isset($valuesForValidation[$piiKey]) && is_string($valuesForValidation[$piiKey])) {
@@ -655,45 +668,31 @@ class WorkflowService
                                 throw new \RuntimeException(reset($payloadErrors));
                             }
                         }
-                    }
 
-                    // الاعتماد النهائي من مدير النظام → يُطبَّق على قاعدة البيانات
-                    $applied = self::applyApprovedChanges($lockedRequest);
-                    if (! $applied) {
-                        throw new \RuntimeException('تعذر تطبيق التعديلات المعتمدة على السجلات بسبب تعارض مع قيود قاعدة البيانات؛ تم التراجع عن الاعتماد.');
-                    }
-                    if ($lockedRequest->request_type === 'accreditation') {
-                        Employee::where('employee_id', $lockedRequest->employee_id)
-                            ->update([
-                                'approval_status' => 'approved',
-                                'is_active_record' => true,
-                            ]);
-
-                        AppUser::where('employee_id', $lockedRequest->employee_id)
-                            ->where('is_active', false)
-                            ->get()
-                            ->each(function (AppUser $linkedUser): void {
-                                $linkedUser->update(['is_active' => true]);
-                            });
+                        // الاعتماد النهائي من مدير النظام → يُطبَّق على قاعدة البيانات
+                        $applied = self::applyApprovedChanges($lockedRequest);
+                        if (! $applied) {
+                            throw new \RuntimeException('تعذر تطبيق التعديلات المعتمدة على السجلات بسبب تعارض مع قيود قاعدة البيانات؛ تم التراجع عن الاعتماد.');
+                        }
+                        if ($lockedRequest->request_type === 'accreditation' && $lockedRequest->employee_id) {
+                            AppUser::where('employee_id', $lockedRequest->employee_id)
+                                ->where('is_active', false)
+                                ->get()
+                                ->each(function (AppUser $linkedUser): void {
+                                    $linkedUser->update(['is_active' => true]);
+                                });
+                        }
                     }
                 } else {
                     // موافقة وسيطة → يتقدم الطلب للمرحلة التالية في التسلسل
                     $lockedRequest->update(['status' => 'in_review']);
-                    if ($lockedRequest->request_type === 'accreditation') {
-                        Employee::where('employee_id', $lockedRequest->employee_id)
-                            ->update(['approval_status' => 'under_review']);
-                    }
                 }
             } elseif ($action === 'revision_requested') {
-                // إعادة للمراجعة → يبقى الطلب مفتوحاً وتُصفَّر المراحل
+                // إعادة للمراجعة → يبقى الطلب مفتوحاً
                 $lockedRequest->update([
                     'status' => 'in_review',
                     'notes' => $notes ?: $lockedRequest->notes,
                 ]);
-                if ($lockedRequest->request_type === 'accreditation') {
-                    Employee::where('employee_id', $lockedRequest->employee_id)
-                        ->update(['approval_status' => 'under_review']);
-                }
             }
 
             AuditLogService::log('CHANGE_REQUEST_APPROVAL', 'change_requests', $lockedRequest->request_id, null, [
@@ -776,7 +775,6 @@ class WorkflowService
                                     $data['contract_number'] = ContractorContract::nextContractNumberForDate($startDate);
                                 }
                                 $hourly->syncPrimaryContract(array_merge([
-                                    'wage_system' => 'hourly',
                                     'contract_start_date' => $startDate,
                                 ], $data));
                             }
@@ -836,37 +834,31 @@ class WorkflowService
 
                         case 'academic_rank_histories':
                             if (AcademicStaff::where('employee_id', $employeeId)->exists()) {
+                                unset($data['is_current']);
                                 if (! empty($changeRequest->target_record_id)) {
-                                    if (! empty($data['is_current']) && empty($data['end_date'])) {
+                                    if (empty($data['end_date'])) {
                                         AcademicRankHistory::where('employee_id', $employeeId)
                                             ->where('rank_history_id', '!=', $changeRequest->target_record_id)
-                                            ->where('is_current', true)
                                             ->whereNull('end_date')
                                             ->update([
                                                 'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                                'is_current' => false,
                                             ]);
                                     }
                                     AcademicRankHistory::where('employee_id', $employeeId)
                                         ->where('rank_history_id', $changeRequest->target_record_id)
                                         ->update($data);
                                 } else {
-                                    $isCurrentRank = array_key_exists('is_current', $data) ? (bool) $data['is_current'] : true;
-                                    if ($isCurrentRank && empty($data['end_date'])) {
+                                    if (empty($data['end_date'])) {
                                         AcademicRankHistory::where('employee_id', $employeeId)
-                                            ->where('is_current', true)
                                             ->whereNull('end_date')
                                             ->update([
                                                 'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                                'is_current' => false,
                                             ]);
                                     }
                                     AcademicRankHistory::create(array_merge([
                                         'employee_id' => $employeeId,
                                         'start_date' => now()->toDateString(),
-                                    ], $data, [
-                                        'is_current' => $isCurrentRank,
-                                    ]));
+                                    ], $data));
                                 }
                                 $appliedToTarget = true;
                             }
@@ -911,37 +903,31 @@ class WorkflowService
 
                         case 'administrative_grade_histories':
                             if (AdministrativeStaff::where('employee_id', $employeeId)->exists()) {
+                                unset($data['is_current']);
                                 if (! empty($changeRequest->target_record_id)) {
-                                    if (! empty($data['is_current']) && empty($data['end_date'])) {
+                                    if (empty($data['end_date'])) {
                                         AdministrativeGradeHistory::where('employee_id', $employeeId)
                                             ->where('admin_grade_history_id', '!=', $changeRequest->target_record_id)
-                                            ->where('is_current', true)
                                             ->whereNull('end_date')
                                             ->update([
                                                 'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                                'is_current' => false,
                                             ]);
                                     }
                                     AdministrativeGradeHistory::where('employee_id', $employeeId)
                                         ->where('admin_grade_history_id', $changeRequest->target_record_id)
                                         ->update($data);
                                 } else {
-                                    $isCurrentGrade = array_key_exists('is_current', $data) ? (bool) $data['is_current'] : true;
-                                    if ($isCurrentGrade && empty($data['end_date'])) {
+                                    if (empty($data['end_date'])) {
                                         AdministrativeGradeHistory::where('employee_id', $employeeId)
-                                            ->where('is_current', true)
                                             ->whereNull('end_date')
                                             ->update([
                                                 'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                                'is_current' => false,
                                             ]);
                                     }
                                     AdministrativeGradeHistory::create(array_merge([
                                         'employee_id' => $employeeId,
                                         'start_date' => now()->toDateString(),
-                                    ], $data, [
-                                        'is_current' => $isCurrentGrade,
-                                    ]));
+                                    ], $data));
                                 }
                                 $appliedToTarget = true;
                             }
@@ -962,13 +948,6 @@ class WorkflowService
                             break;
 
                         case 'employee_qualifications':
-                            if (! empty($data['is_highest_qualification'])) {
-                                $qualQuery = EmployeeQualification::where('employee_id', $employeeId);
-                                if (! empty($changeRequest->target_record_id)) {
-                                    $qualQuery->where('qualification_id', '!=', $changeRequest->target_record_id);
-                                }
-                                $qualQuery->update(['is_highest_qualification' => false]);
-                            }
                             if (! empty($changeRequest->target_record_id)) {
                                 EmployeeQualification::where('employee_id', $employeeId)
                                     ->where('qualification_id', $changeRequest->target_record_id)
@@ -986,7 +965,6 @@ class WorkflowService
 
                 $changeRequest->update([
                     'status' => $appliedToTarget ? 'applied' : 'approved',
-                    'resolved_at' => now(),
                 ]);
 
                 StaffConstants::clearStatsCache();

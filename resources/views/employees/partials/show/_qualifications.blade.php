@@ -12,10 +12,9 @@
                     <table class="w-full text-right text-xs border-collapse">
                         <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">الدرجة العلمية</th>
                                 <th class="p-2.5 border-l border-slate-200">المستوى والتخصص</th>
                                 <th class="p-2.5 border-l border-slate-200">الجامعة / الدولة</th>
-                                <th class="p-2.5 border-l border-slate-200">التقدير</th>
+                                <th class="p-2.5 border-l border-slate-200">التقدير (بكالوريوس)</th>
                                 <th class="p-2.5 border-l border-slate-200">تاريخ التخرج</th>
                                 <th class="p-2.5 text-center w-24">إجراءات</th>
                             </tr>
@@ -25,12 +24,11 @@
                                 @php $qualDoc = $employee->documents->firstWhere('qualification_id', $qual->qualification_id); @endphp
                                 <tr class="hover:bg-slate-50/50">
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">
-                                        {{ $qual->degree_title }}
+                                        {{ collect([$qual->level?->level_name_ar, $qual->specialization?->specialization_name_ar])->filter()->implode(' — ') ?: '—' }}
                                         @if($qual->is_highest_qualification)
                                             <span class="text-2xs font-bold text-primary border border-gold px-1.5 py-0.5 rounded mr-1">أعلى مؤهل</span>
                                         @endif
                                     </td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ collect([$qual->level?->level_name_ar, $qual->specialization?->specialization_name_ar])->filter()->implode(' — ') ?: '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ collect([$qual->university?->university_name_ar, $qual->country?->country_name_ar])->filter()->implode(' • ') ?: '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $qual->grade_or_gpa ?? '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $qual->graduation_date ? \Carbon\Carbon::parse($qual->graduation_date)->format('Y-m-d') : '—' }}</td>

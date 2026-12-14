@@ -27,6 +27,11 @@
         </div>
     </div>
 
+    <div id="rd-rank-scope-notice" data-rank-scope-notice role="status"
+         class="hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+        لا تتوفر بيانات الكادر لهذه الرتبة ضمن نطاق صلاحياتك الحالي.
+    </div>
+
     <div id="rd-chart-wrap" class="hidden bg-primary/5 border border-primary/15 rounded-lg p-2.5 flex items-center gap-3">
         <div class="relative w-14 h-14 shrink-0 flex items-center justify-center">
             <svg id="rd-chart-graphic" class="w-16 h-16 -rotate-90" viewBox="0 0 36 36" role="img" aria-label="مقارنة">

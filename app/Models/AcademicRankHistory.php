@@ -26,6 +26,7 @@ class AcademicRankHistory extends Model
     protected $fillable = [
         'employee_id',
         'academic_rank_id',
+        'decision_id',
         'start_date',
         'end_date',
         'is_current',
@@ -45,5 +46,19 @@ class AcademicRankHistory extends Model
     public function academicRank(): BelongsTo
     {
         return $this->belongsTo(AcademicRank::class, 'academic_rank_id', 'academic_rank_id');
+    }
+
+    public function decision(): BelongsTo
+    {
+        return $this->belongsTo(EmployeeDecision::class, 'decision_id', 'decision_id');
+    }
+
+    public function getIsCurrentAttribute($value): bool
+    {
+        if (array_key_exists('end_date', $this->attributes)) {
+            return $this->attributes['end_date'] === null;
+        }
+
+        return (bool) $value;
     }
 }

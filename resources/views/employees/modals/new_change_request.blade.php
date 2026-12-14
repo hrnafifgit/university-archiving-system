@@ -26,7 +26,7 @@
         <input type="hidden" name="request_type" id="cr_hidden_request_type" value="modification">
         <input type="hidden" name="target_table" id="cr_hidden_target_table" value="employees">
         <input type="hidden" name="target_record_id" id="cr_hidden_target_record_id" value="{{ $employee->employee_id }}">
-        <input type="hidden" name="change_category" id="cr_hidden_change_category" value="personal_data">
+        <input type="hidden" id="cr_hidden_change_category" value="personal_data">
         <input type="hidden" name="proposed_changes_raw" id="cr_proposed_changes_raw">
 
         {{-- الخطوة 1: اختيار التصنيف --}}
@@ -117,8 +117,12 @@
                     <div data-cr-field-row="first_appointment_date" data-cr-label="تاريخ التعيين أول مرة" class="hidden">
                         <x-form.input type="date" id="cr_emp_first_appt" label="تاريخ التعيين أول مرة" :value="$employee->first_appointment_date?->format('Y-m-d') ?? ''" data-initial="{{ $employee->first_appointment_date?->format('Y-m-d') ?? '' }}" data-field="first_appointment_date" class="font-mono focus:border-indigo-600" />
                     </div>
-                    <div data-cr-field-row="initial_appointing_entity" data-cr-label="الجهة المعين بها أول مرة" class="hidden">
-                        <x-form.input id="cr_entity" label="الجهة المعين بها أول مرة" :value="$employee->initial_appointing_entity" data-initial="{{ $employee->initial_appointing_entity ?? '' }}" data-field="initial_appointing_entity" class="focus:border-indigo-600" />
+                    <div data-cr-field-row="appointing_authority_id" data-cr-label="الجهة المعين بها أول مرة" class="hidden">
+                        <x-form.select id="cr_entity" label="الجهة المعين بها أول مرة" placeholder="-- غير محدد --" data-initial="{{ $employee->appointing_authority_id ?? '' }}" data-field="appointing_authority_id" class="focus:border-indigo-600">
+                            @foreach($appointingAuthorities ?? [] as $auth)
+                                <option value="{{ $auth->appointing_authority_id }}" @selected((int) $employee->appointing_authority_id === (int) $auth->appointing_authority_id)>{{ $auth->name_ar }}</option>
+                            @endforeach
+                        </x-form.select>
                     </div>
                     <div data-cr-field-row="exact_specialization_id" data-cr-label="التخصص الدقيق" class="hidden">
                         <x-form.select id="cr_emp_spec_id" label="التخصص الدقيق" placeholder="-- غير محدد --" data-initial="{{ $employee->exact_specialization_id ?? '' }}" data-field="exact_specialization_id" class="focus:border-indigo-600">
@@ -148,12 +152,6 @@
                     <div data-cr-field-row="academic_appointment_date" data-cr-label="تاريخ التعيين الأكاديمي" class="hidden">
                         <x-form.input type="date" id="cr_acad_appt_date" label="تاريخ التعيين الأكاديمي" :value="$employee->academicStaff?->academic_appointment_date?->format('Y-m-d') ?? ''" data-initial="{{ $employee->academicStaff?->academic_appointment_date?->format('Y-m-d') ?? '' }}" data-field="academic_appointment_date" class="font-mono focus:border-indigo-600" />
                     </div>
-                    <div data-cr-field-row="is_department_head" data-cr-label="منصب رئيس قسم علمي" class="hidden flex items-end pb-1">
-                        <label class="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
-                            <input type="checkbox" id="cr_acad_is_dept_head" data-initial="{{ $employee->academicStaff?->is_department_head ? '1' : '0' }}" data-field="is_department_head" value="1" @checked($employee->academicStaff?->is_department_head) class="rounded border-slate-300 text-indigo-700">
-                            <span>يشغل حالياً منصب رئيس قسم علمي</span>
-                        </label>
-                    </div>
                 </div>
             </div>
             @endif
@@ -162,16 +160,9 @@
             @if($employee->isAdministrative() && $crCanAdmin)
             <div id="cr-group-admin_profile" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="edit-only">
                 <div data-cr-picker-wrap class="space-y-1.5"></div>
-                <div data-cr-fields-list class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div data-cr-fields-list class="grid grid-cols-1 gap-2.5">
                     <div data-cr-field-row="admin_appointment_date" data-cr-label="تاريخ التعيين الإداري" class="hidden">
                         <x-form.input type="date" id="cr_admin_appt_date" label="تاريخ التعيين الإداري" :value="$employee->administrativeStaff?->admin_appointment_date?->format('Y-m-d') ?? ''" data-initial="{{ $employee->administrativeStaff?->admin_appointment_date?->format('Y-m-d') ?? '' }}" data-field="admin_appointment_date" class="font-mono focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="contract_type" data-cr-label="طبيعة العقد / التعيين" class="hidden">
-                        <x-form.select id="cr_admin_contract_type" label="طبيعة العقد / التعيين" data-initial="{{ $employee->administrativeStaff?->contract_type ?? '' }}" data-field="contract_type" class="font-bold focus:border-indigo-600">
-                            <option value="تعيين ثابت" @selected(in_array($employee->administrativeStaff?->contract_type, ['تعيين ثابت', 'دائم', null], true))>تعيين ثابت / دائم</option>
-                            <option value="مؤقت" @selected($employee->administrativeStaff?->contract_type === 'مؤقت')>تعاقد مؤقت</option>
-                            <option value="انتداب" @selected($employee->administrativeStaff?->contract_type === 'انتداب')>انتداب / تكليف إداري</option>
-                        </x-form.select>
                     </div>
                 </div>
             </div>
@@ -280,11 +271,11 @@
             @if($employee->isHourly())
             <div id="cr-group-contract" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_contract_id" label="2. اختر العملية أو العقد المستهدف" onchange="hydrateCrRecordSelection(this, 'contract')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['contract_number' => '', 'wage_system' => 'hourly', 'approved_wage' => '', 'weekly_hours' => '', 'contract_start_date' => date('Y-m-d'), 'contract_end_date' => '', 'notes' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة عقد جديد</option>
+                    <option value="" data-record="{{ json_encode(['contract_number' => '', 'weekly_hours' => '', 'contract_start_date' => date('Y-m-d'), 'contract_end_date' => date('Y-m-d', strtotime('+6 months')), 'notes' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة عقد جديد</option>
                     @foreach($employee->hourlyContractor?->contracts ?? [] as $cntItem)
                         <option value="{{ $cntItem->contract_id }}"
                                 @selected($latestCrContract?->contract_id === $cntItem->contract_id)
-                                data-record="{{ json_encode(['contract_number' => $cntItem->contract_number ?? '', 'wage_system' => $cntItem->normalized_wage_system ?? 'hourly', 'approved_wage' => $cntItem->approved_wage ?? '', 'weekly_hours' => $cntItem->weekly_hours ?? '', 'contract_start_date' => $cntItem->contract_start_date?->format('Y-m-d') ?? '', 'contract_end_date' => $cntItem->contract_end_date?->format('Y-m-d') ?? '', 'notes' => $cntItem->notes ?? ''], JSON_UNESCAPED_UNICODE) }}">
+                                data-record="{{ json_encode(['contract_number' => $cntItem->contract_number ?? '', 'weekly_hours' => $cntItem->weekly_hours ?? '', 'contract_start_date' => $cntItem->contract_start_date?->format('Y-m-d') ?? '', 'contract_end_date' => $cntItem->contract_end_date?->format('Y-m-d') ?? '', 'notes' => $cntItem->notes ?? ''], JSON_UNESCAPED_UNICODE) }}">
                             تعديل العقد: {{ $cntItem->contract_number ?: $cntItem->contract_start_date?->format('Y-m-d') }}
                         </option>
                     @endforeach
@@ -294,15 +285,6 @@
                     <div data-cr-field-row="contract_number" data-cr-label="رقم العقد">
                         <x-form.input id="cr_contract_number" label="رقم العقد" :value="$latestCrContract?->contract_number ?? ''" placeholder="تلقائي عند الترك فارغاً" data-field="contract_number" class="font-mono focus:border-indigo-600" />
                     </div>
-                    <div data-cr-field-row="wage_system" data-cr-label="نظام الأجر">
-                        <x-form.select id="cr_wage_system" label="نظام الأجر" data-field="wage_system" class="font-bold focus:border-indigo-600">
-                            <option value="hourly" @selected(($latestCrContract?->normalized_wage_system ?? 'hourly') === 'hourly')>بالساعة</option>
-                            <option value="monthly" @selected(($latestCrContract?->normalized_wage_system ?? '') === 'monthly')>شهري</option>
-                        </x-form.select>
-                    </div>
-                    <div data-cr-field-row="approved_wage" data-cr-label="الأجر المعتمد">
-                        <x-form.input type="number" step="0.01" min="0" id="cr_approved_wage" label="الأجر المعتمد" :value="$latestCrContract?->approved_wage ?? ''" data-field="approved_wage" class="font-mono focus:border-indigo-600" />
-                    </div>
                     <div data-cr-field-row="weekly_hours" data-cr-label="الساعات الأسبوعية">
                         <x-form.input type="number" min="1" max="168" id="cr_weekly_hours" label="الساعات الأسبوعية" :value="$latestCrContract?->weekly_hours ?? ''" data-field="weekly_hours" class="font-mono focus:border-indigo-600" />
                     </div>
@@ -310,7 +292,7 @@
                         <x-form.input type="date" id="cr_contract_start_date" label="تاريخ بدء العقد" :value="$latestCrContract?->contract_start_date?->format('Y-m-d') ?? date('Y-m-d')" data-field="contract_start_date" class="font-mono focus:border-indigo-600" />
                     </div>
                     <div data-cr-field-row="contract_end_date" data-cr-label="تاريخ انتهاء العقد">
-                        <x-form.input type="date" id="cr_contract_end_date" label="تاريخ انتهاء العقد" :value="$latestCrContract?->contract_end_date?->format('Y-m-d') ?? ''" data-field="contract_end_date" class="font-mono focus:border-indigo-600" />
+                        <x-form.input type="date" id="cr_contract_end_date" label="تاريخ انتهاء العقد" :value="$latestCrContract?->contract_end_date?->format('Y-m-d') ?? date('Y-m-d', strtotime('+6 months'))" data-field="contract_end_date" class="font-mono focus:border-indigo-600" />
                     </div>
                     <div data-cr-field-row="notes" data-cr-label="ملاحظات العقد" class="sm:col-span-2">
                         <x-form.textarea id="cr_contract_notes" label="ملاحظات العقد" :value="$latestCrContract?->notes ?? ''" data-field="notes" rows="2" class="focus:border-indigo-600" />
@@ -413,11 +395,11 @@
             {{-- 6. المؤهلات العلمية --}}
             <div id="cr-group-qualification" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_qual_id" label="2. اختر العملية أو المؤهل المستهدف" onchange="hydrateCrRecordSelection(this, 'qualification')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['qualification_level_id' => '', 'degree_title' => '', 'specialization_id' => '', 'university_id' => '', 'country_id' => '', 'grade_or_gpa' => '', 'study_mode' => 'internal', 'dispatch_decision_id' => '', 'graduation_date' => '', 'award_date' => '', 'is_highest_qualification' => false], JSON_UNESCAPED_UNICODE) }}">+ إضافة مؤهل علمي جديد</option>
+                    <option value="" data-record="{{ json_encode(['qualification_level_id' => '', 'specialization_id' => '', 'university_id' => '', 'grade_or_gpa' => '', 'dispatch_decision_id' => '', 'graduation_date' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة مؤهل علمي جديد</option>
                     @foreach($employee->qualifications as $q)
                         <option value="{{ $q->qualification_id }}"
-                                data-record="{{ json_encode(['qualification_level_id' => (string) ($q->qualification_level_id ?? ''), 'degree_title' => $q->degree_title ?? '', 'specialization_id' => $q->specialization_id ?? '', 'university_id' => $q->university_id ?? '', 'country_id' => (string) ($q->country_id ?? ''), 'grade_or_gpa' => $q->grade_or_gpa ?? '', 'study_mode' => $q->study_mode ?? 'internal', 'dispatch_decision_id' => $q->dispatch_decision_id ?? '', 'graduation_date' => $q->graduation_date?->format('Y-m-d') ?? '', 'award_date' => $q->award_date?->format('Y-m-d') ?? '', 'is_highest_qualification' => (bool) $q->is_highest_qualification], JSON_UNESCAPED_UNICODE) }}">
-                            تعديل: {{ $q->level?->level_name_ar ?? 'مؤهل' }} — {{ $q->degree_title }}
+                                data-record="{{ json_encode(['qualification_level_id' => (string) ($q->qualification_level_id ?? ''), 'specialization_id' => $q->specialization_id ?? '', 'university_id' => $q->university_id ?? '', 'grade_or_gpa' => $q->grade_or_gpa ?? '', 'dispatch_decision_id' => $q->dispatch_decision_id ?? '', 'graduation_date' => $q->graduation_date?->format('Y-m-d') ?? ''], JSON_UNESCAPED_UNICODE) }}">
+                            تعديل: {{ $q->level?->level_name_ar ?? 'مؤهل' }} — {{ $q->specialization?->specialization_name_ar ?? ($q->university?->university_name_ar ?? '') }}
                         </option>
                     @endforeach
                 </x-form.select>
@@ -429,9 +411,6 @@
                                 <option value="{{ $ql->qualification_level_id }}">{{ $ql->level_name_ar }}</option>
                             @endforeach
                         </x-form.select>
-                    </div>
-                    <div data-cr-field-row="degree_title" data-cr-label="عنوان الدرجة العلمية">
-                        <x-form.input id="cr_qual_degree_title" label="عنوان الدرجة العلمية" placeholder="مثال: دكتوراه في الهندسة" data-field="degree_title" class="font-bold focus:border-indigo-600" />
                     </div>
                     <div data-cr-field-row="specialization_id" data-cr-label="التخصص العلمي الدقيق">
                         <x-form.select id="cr_qual_spec_id" label="التخصص العلمي الدقيق" placeholder="-- غير محدد --" data-field="specialization_id" class="focus:border-indigo-600">
@@ -447,40 +426,18 @@
                             @endforeach
                         </x-form.select>
                     </div>
-                    <div data-cr-field-row="country_id" data-cr-label="الدولة">
-                        <x-form.select id="cr_qual_country_id" label="الدولة" placeholder="-- غير محدد --" data-field="country_id" class="focus:border-indigo-600">
-                            @foreach($countries as $co)
-                                <option value="{{ $co->country_id }}">{{ $co->country_name_ar }}</option>
-                            @endforeach
-                        </x-form.select>
-                    </div>
-                    <div data-cr-field-row="grade_or_gpa" data-cr-label="التقدير / المعدل">
-                        <x-form.input id="cr_qual_gpa" label="التقدير / المعدل" placeholder="امتياز / 92%" data-field="grade_or_gpa" class="focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="study_mode" data-cr-label="نمط الدراسة">
-                        <x-form.select id="cr_qual_study_mode" label="نمط الدراسة" data-field="study_mode" class="focus:border-indigo-600">
-                            <option value="internal">دراسة داخلية</option>
-                            <option value="external">ابتعاث خارجي</option>
-                        </x-form.select>
+                    <div data-cr-field-row="grade_or_gpa" data-cr-label="التقدير / المعدل (بكالوريوس)">
+                        <x-form.input id="cr_qual_gpa" label="التقدير / المعدل (بكالوريوس)" placeholder="امتياز / جيد جداً" data-field="grade_or_gpa" class="focus:border-indigo-600" />
                     </div>
                     <div data-cr-field-row="dispatch_decision_id" data-cr-label="قرار الابتعاث">
                         <x-form.select id="cr_qual_dispatch_dec_id" label="قرار الابتعاث (إن وجد)" placeholder="-- بدون --" data-field="dispatch_decision_id" class="focus:border-indigo-600">
                             @foreach($employee->decisions as $decItem)
-                                <option value="{{ $decItem->decision_id }}">{{ $decItem->decision_number }} — {{ $decItem->type?->type_name_ar ?? 'قرار' }}</option>
+                                <option value="{{ $decItem->decision_id }}">{{ $decItem->decision_number ?: ($decItem->annual_number.'/'.$decItem->decision_year) }} — {{ $decItem->type?->type_name_ar ?? 'قرار' }}</option>
                             @endforeach
                         </x-form.select>
                     </div>
                     <div data-cr-field-row="graduation_date" data-cr-label="تاريخ التخرج">
                         <x-form.input type="date" id="cr_qual_grad_date" label="تاريخ التخرج" data-field="graduation_date" class="font-mono focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="award_date" data-cr-label="تاريخ المنح / المعادلة">
-                        <x-form.input type="date" id="cr_qual_award_date" label="تاريخ المنح / المعادلة" data-field="award_date" class="font-mono focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="is_highest_qualification" data-cr-label="اعتماد كأعلى مؤهل علمي" class="sm:col-span-2">
-                        <label class="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
-                            <input type="checkbox" id="cr_qual_is_highest" value="1" data-field="is_highest_qualification" class="rounded border-slate-300 text-indigo-700">
-                            <span>اعتماد كأعلى مؤهل علمي للكادر</span>
-                        </label>
                     </div>
                 </div>
             </div>
@@ -562,7 +519,7 @@
                     <div data-cr-field-row="qualification_id" data-cr-label="مرتبطة بمؤهل">
                         <x-form.select id="cr_doc_qual_id" label="مرتبطة بمؤهل (اختياري)" placeholder="-- غير مرتبط --" data-field="qualification_id" class="focus:border-indigo-600">
                             @foreach($employee->qualifications as $qItem)
-                                <option value="{{ $qItem->qualification_id }}">{{ $qItem->level?->level_name_ar ?? 'مؤهل' }} — {{ $qItem->degree_title }}</option>
+                                <option value="{{ $qItem->qualification_id }}">{{ $qItem->level?->level_name_ar ?? 'مؤهل' }}{{ $qItem->specialization ? ' — ' . $qItem->specialization->specialization_name_ar : '' }}</option>
                             @endforeach
                         </x-form.select>
                     </div>

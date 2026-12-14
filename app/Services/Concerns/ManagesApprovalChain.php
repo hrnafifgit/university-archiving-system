@@ -160,6 +160,34 @@ trait ManagesApprovalChain
         return $candidates;
     }
 
+    public static function userCanAccessChangeRequestTarget(AppUser $user, ChangeRequest $cr): bool
+    {
+        if ($cr->employee) {
+            return $user->canAccessEmployee($cr->employee);
+        }
+
+        if ($user->hasGlobalUnrestrictedAccess()) {
+            return true;
+        }
+
+        $requested = is_array($cr->requested_values) ? $cr->requested_values : [];
+        $targetUnitId = (string) ($requested['organizational_unit_id'] ?? '');
+        if ($targetUnitId !== '' && ! $user->canAccessUnit($targetUnitId)) {
+            return false;
+        }
+
+        $staffType = (string) ($requested['staff_type'] ?? '');
+        if ($staffType !== '') {
+            if ($staffType === 'dual') {
+                return $user->canAccessStaffType('academic') && $user->canAccessStaffType('administrative');
+            }
+
+            return $user->canAccessStaffType($staffType, $requested['job_classification'] ?? null);
+        }
+
+        return $targetUnitId !== '' || $user->isUniversityScoped();
+    }
+
     /**
      * تحديد ما إذا كان هناك معتمد فعلي متاح عند مرحلة محددة لهذا الطلب (غير مقدم الطلب).
      *
@@ -170,8 +198,7 @@ trait ManagesApprovalChain
         string $level,
         ?Collection $candidates = null
     ): bool {
-        $employee = $cr->employee;
-        if (! $employee) {
+        if (! $cr->employee && $cr->request_type !== 'accreditation') {
             return false;
         }
 
@@ -198,7 +225,7 @@ trait ManagesApprovalChain
             if (self::actingApprovalLevel($candidate) !== $level) {
                 continue;
             }
-            if (! $candidate->canAccessEmployee($employee)) {
+            if (! self::userCanAccessChangeRequestTarget($candidate, $cr)) {
                 continue;
             }
             if ($reqDepth !== null && $level === 'dept' && $candidate->scopeUnit) {
@@ -239,8 +266,6 @@ trait ManagesApprovalChain
             'employee_id' => $employee->employee_id,
             'requested_by_user_id' => $requester->user_id,
             'request_type' => $requestType ?: 'modification',
-            'change_category' => $category,
-            'competent_authority' => $authority,
             'target_table' => $targetTable,
             'status' => 'pending',
         ]);
@@ -425,7 +450,7 @@ trait ManagesApprovalChain
             return false;
         }
 
-        if (! $cr->employee || ! $user->canAccessEmployee($cr->employee)) {
+        if (! self::userCanAccessChangeRequestTarget($user, $cr)) {
             return false;
         }
 
@@ -453,7 +478,7 @@ trait ManagesApprovalChain
         string $action,
         string $level
     ): ?array {
-        if (! $cr->employee || ! $user->canAccessEmployee($cr->employee)) {
+        if (! self::userCanAccessChangeRequestTarget($user, $cr)) {
             return ['code' => 403, 'message' => 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.'];
         }
 
@@ -532,7 +557,7 @@ trait ManagesApprovalChain
             if (self::actingApprovalLevel($candidate) !== $actingLevel) {
                 continue;
             }
-            if ($cr->employee && ! $candidate->canAccessEmployee($cr->employee)) {
+            if (! self::userCanAccessChangeRequestTarget($candidate, $cr)) {
                 continue;
             }
             if (self::competentAuthorityError($candidate, $cr) !== null) {

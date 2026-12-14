@@ -1,34 +1,62 @@
 @php
+    $activeUnitId = (string) request('unit_id', '');
     $allUnitsUrl = route('archive.index', request()->except(['unit_id', 'page', 'view']));
 @endphp
-<div id="archive-folder-explorer"
-     data-summary-url="{{ route('archive.summary') }}"
-     data-index-url="{{ route('archive.index') }}"
-     class="w-full lg:w-56 xl:w-72 shrink-0 bg-white rounded-lg border border-slate-200/80 flex flex-col overflow-hidden max-h-64 lg:max-h-none lg:h-full select-none">
+<aside id="archive-folder-explorer"
+       data-summary-url="{{ route('archive.summary') }}"
+       data-index-url="{{ route('archive.index') }}"
+       class="w-full lg:w-60 xl:w-64 shrink-0 bg-white rounded-lg border border-slate-200 shadow-xs p-2 lg:h-full flex flex-col select-none">
 
-    {{-- شريط الأدوات العلوي (مطابق تماماً لشريط واجهة الهيكل) --}}
-    <div class="px-2.5 py-2 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
-        <div class="flex items-center gap-1.5 text-xs min-w-0">
-            <i class="fa-solid fa-building-columns text-primary text-sm shrink-0"></i>
-            <span class="font-extrabold text-slate-800 truncate">الوحدات التنظيمية</span>
-            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-2xs-plus shrink-0">{{ $faculties->count() }} جهة</span>
-            <a href="{{ $allUnitsUrl }}" data-archive-all-units class="text-xs font-bold text-primary hover:underline shrink-0" title="عرض كافة الجهات">الكل</a>
-        </div>
-
-        <div class="w-full sm:w-auto sm:flex-1 min-w-[150px] flex items-center">
-            <div class="relative w-full">
-                <input type="text" id="archive-tree-search" placeholder="بحث في الوحدات..."
-                       oninput="filterArchiveTree(this.value)"
-                       class="w-full bg-slate-50 border border-slate-300 rounded-md pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white">
-                <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-            </div>
-        </div>
+    {{-- شريط الهاتف: قائمة منسدلة واحدة مطابقة لواجهة الهيكل + زر الإحصائيات --}}
+    <div class="lg:hidden flex items-center gap-2">
+        <label for="archive-mobile-unit-select" class="text-xs font-bold text-slate-600 shrink-0">الجهة:</label>
+        <select id="archive-mobile-unit-select"
+                onchange="navigateArchiveUnitFromSelect(this)"
+                class="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
+            <option value="" data-unit-name="الأرشيف" {{ $activeUnitId === '' ? 'selected' : '' }}>
+                كافة الجهات ({{ number_format($totalDocsCount) }})
+            </option>
+            @foreach($faculties as $fac)
+                @include('archive.partials._folder_tree_node', [
+                    'node'                 => $fac,
+                    'depth'                => 2,
+                    'renderAsSelectOption' => true,
+                    'archiveUnitsByParent' => $archiveUnitsByParent ?? collect(),
+                    'staffCountsByUnit'    => $staffCountsByUnit,
+                    'docCountsByUnit'      => $docCountsByUnit,
+                ])
+            @endforeach
+        </select>
+        <button type="button"
+                id="archive-mobile-stats-btn"
+                onclick="toggleArchiveMobileStats()"
+                class="px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                title="الإحصائيات">
+            <i class="fa-solid fa-chart-pie text-primary"></i>
+            <span>إحصائيات</span>
+        </button>
     </div>
 
-    {{-- الشجرة المتداخلة المضمنة (نفس هيكل الفتح + / − في واجهة الهيكل) --}}
-    <div class="flex-1 overflow-y-auto no-scrollbar px-2.5 py-2 text-xs" id="archive-tree-list">
+    {{-- قائمة الكمبيوتر الجانبية: مطابقة تماماً لقائمة واجهة الهيكل (#md-sidebar-list) --}}
+    <div id="archive-tree-list" class="hidden lg:flex flex-col gap-0.5 flex-1 overflow-y-auto no-scrollbar">
+        <a href="{{ $allUnitsUrl }}"
+           data-archive-all-units
+           data-archive-unit-id=""
+           data-archive-unit-name="الأرشيف"
+           data-archive-unit-row
+           data-unit-id=""
+           class="w-full shrink-0 whitespace-nowrap text-right px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center justify-between gap-2 transition-colors {{ $activeUnitId === '' ? 'bg-primary text-white' : 'text-slate-700 hover:bg-slate-50' }}">
+            <span class="flex flex-1 items-center gap-2 min-w-0">
+                <i class="fa-solid fa-layer-group text-compact w-4 text-center shrink-0 opacity-80"></i>
+                <span class="flex-1 min-w-0 truncate text-right">كافة الجهات</span>
+            </span>
+            <span class="archive-unit-count w-9 px-1.5 py-0.5 rounded text-2xs font-mono text-center shrink-0 {{ $activeUnitId === '' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500' }}">
+                {{ number_format($totalDocsCount) }}
+            </span>
+        </a>
+
         @if($faculties->count() > 0)
-            <ul class="space-y-0.5">
+            <ul class="space-y-0.5 mt-0.5">
                 @foreach($faculties as $fac)
                     @include('archive.partials._folder_tree_node', [
                         'node'                 => $fac,
@@ -40,7 +68,7 @@
                 @endforeach
             </ul>
         @else
-            <x-empty-state title="لا توجد وحدات تنظيمية متاحة" />
+            <x-empty-state title="لا توجد كليات أو وحدات تنظيمية مسجلة" />
         @endif
     </div>
-</div>
+</aside>

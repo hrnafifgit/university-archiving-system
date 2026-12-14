@@ -63,7 +63,6 @@ class EmployeeCreationValidationGuardrailsTest extends TestCase
                 [
                     'academic_rank_id' => $teachingAsstRank->academic_rank_id,
                     'start_date' => '2020-01-01',
-                    'is_current' => 1,
                 ],
             ],
         ]);
@@ -118,7 +117,6 @@ class EmployeeCreationValidationGuardrailsTest extends TestCase
                     'academic_rank_id' => $teachingAsstRank->academic_rank_id,
                     'start_date' => '2022-01-01',
                     'end_date' => '2020-01-01', // قبل البدء
-                    'is_current' => 1,
                 ],
             ],
         ]);
@@ -148,7 +146,6 @@ class EmployeeCreationValidationGuardrailsTest extends TestCase
                 [
                     'academic_rank_id' => $asstProfRank->academic_rank_id,
                     'start_date' => '2020-01-01',
-                    'is_current' => 1,
                 ],
             ],
         ]);

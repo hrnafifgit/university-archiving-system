@@ -21,21 +21,21 @@
             <h2 class="text-sm font-black text-slate-800 leading-tight">
                 {{ $version->document->document_title ?? $version->original_file_name }}
             </h2>
-            <p class="text-xs font-mono font-bold text-slate-500 mt-1">
+            <p class="text-xs font-mono font-bold text-slate-500 mt-1 break-all">
                 اسم الملف: {{ $version->original_file_name }}
             </p>
         </div>
 
-        <div class="bg-slate-50 border border-slate-200 p-3 rounded text-right text-soft space-y-1 text-slate-700 font-medium">
-            <div class="flex justify-between">
+        <div class="bg-slate-50 border border-slate-200 p-3 rounded text-right text-soft space-y-1.5 text-slate-700 font-medium">
+            <div class="flex flex-wrap justify-between gap-2">
                 <span class="text-slate-500">رقم الوثيقة / القيد:</span>
                 <span class="font-mono font-bold text-slate-900">{{ $version->document->document_number ?? 'غير مسجل' }}</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex flex-wrap justify-between gap-2">
                 <span class="text-slate-500">تاريخ التسجيل:</span>
                 <span class="font-mono">{{ $version->created_at ? $version->created_at->format('Y-m-d') : '-' }}</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex flex-wrap justify-between gap-2">
                 <span class="text-slate-500">الحالة الأرشيفية:</span>
                 <span class="text-emerald-700 font-bold">مقيد في السجل الورقي</span>
             </div>

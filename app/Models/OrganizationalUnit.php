@@ -35,7 +35,6 @@ class OrganizationalUnit extends Model
 
     protected $fillable = [
         'parent_unit_id',
-        'unit_code',
         'unit_name_ar',
         'unit_name_en',
         'unit_type_id',
@@ -77,7 +76,7 @@ class OrganizationalUnit extends Model
         if ($this->relationLoaded('unitType')) {
             $rel = $this->getRelation('unitType');
             if ($rel) {
-                return $rel->type_code;
+                return $rel->semanticKey();
             }
         }
 
@@ -140,7 +139,14 @@ class OrganizationalUnit extends Model
         }
 
         $ids = ReferenceCacheService::unitTypes()
-            ->filter(fn (UnitType $ut) => in_array(strtolower((string) $ut->type_code), $codes, true))
+            ->filter(function (UnitType $ut) use ($codes): bool {
+                $en = strtolower(trim((string) ($ut->type_name_en ?? '')));
+                $scope = strtolower(trim((string) ($ut->scope_level ?? '')));
+
+                return in_array($en, $codes, true)
+                    || in_array($scope, $codes, true)
+                    || (in_array('college', $codes, true) && ($en === 'faculty' || $scope === 'faculty'));
+            })
             ->pluck('unit_type_id')
             ->all();
 
@@ -148,7 +154,7 @@ class OrganizationalUnit extends Model
             return $query->whereIn($this->getTable().'.unit_type_id', $ids);
         }
 
-        return $query->whereHas('unitType', fn (Builder $q) => $q->whereIn('type_code', $codes));
+        return $query->whereHas('unitType', fn (Builder $q) => $q->whereIn('scope_level', $codes));
     }
 
     public function scopeTopBranch(Builder $query): Builder
@@ -328,10 +334,9 @@ class OrganizationalUnit extends Model
                 SELECT
                     u.organizational_unit_id,
                     u.parent_unit_id,
-                    u.unit_code,
                     u.unit_name_ar,
                     u.unit_type_id,
-                    COALESCE(ut.type_code, 'other')::text AS unit_type,
+                    COALESCE(LOWER(NULLIF(ut.type_name_en, '')), ut.scope_level, 'other')::text AS unit_type,
                     COALESCE(ut.type_name_ar, '')::text AS unit_type_name_ar,
                     COALESCE(ut.is_top_branch, false) AS is_top_branch,
                     u.is_active,
@@ -344,10 +349,9 @@ class OrganizationalUnit extends Model
                 SELECT
                     u.organizational_unit_id,
                     u.parent_unit_id,
-                    u.unit_code,
                     u.unit_name_ar,
                     u.unit_type_id,
-                    COALESCE(ut.type_code, 'other')::text AS unit_type,
+                    COALESCE(LOWER(NULLIF(ut.type_name_en, '')), ut.scope_level, 'other')::text AS unit_type,
                     COALESCE(ut.type_name_ar, '')::text AS unit_type_name_ar,
                     COALESCE(ut.is_top_branch, false) AS is_top_branch,
                     u.is_active,

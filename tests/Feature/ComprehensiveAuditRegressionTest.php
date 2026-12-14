@@ -7,7 +7,10 @@ use App\Models\AppRole;
 use App\Models\ContractorContract;
 use App\Models\Document;
 use App\Models\EmployeeDecision;
+use App\Models\EmploymentRecord;
+use App\Models\EmploymentStatus;
 use App\Models\OrganizationalUnit;
+use App\Models\UnitType;
 use App\Services\AiAnalyticsService;
 use App\Services\AiDataQualityService;
 use App\Services\StatisticsService;
@@ -26,9 +29,7 @@ class ComprehensiveAuditRegressionTest extends TestCase
         $org = $this->createOrgHierarchy();
         $lookups = $this->ensureLookupFixtures();
 
-        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-        ], 'academic');
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
 
         $decision = EmployeeDecision::createForAssignment(
             $emp,
@@ -98,17 +99,15 @@ class ComprehensiveAuditRegressionTest extends TestCase
         $lookups = $this->ensureLookupFixtures();
 
         $contractor = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'job_classification' => 'أكاديمي',
         ], 'hourly');
 
         $contract = ContractorContract::create([
             'employee_id' => $contractor->employee_id,
             'contract_number' => 'CNT-SEC-'.Str::upper(Str::random(4)),
-            'wage_system' => 'hourly',
-            'approved_wage' => 5000,
             'weekly_hours' => 10,
             'contract_start_date' => '2025-01-01',
+            'contract_end_date' => '2026-01-01',
         ]);
 
         $decision = EmployeeDecision::createForAssignment(
@@ -126,8 +125,7 @@ class ComprehensiveAuditRegressionTest extends TestCase
             'employee_id' => $contractor->employee_id,
             'document_type_id' => $lookups['docType']->document_type_id,
             'decision_id' => $decision->decision_id,
-            'contract_id' => $contract->contract_id,
-            'document_title' => 'وثيقة عامة مرئية',
+            'document_title' => 'وثيقة قرار عامة مرئية',
             'document_date' => '2025-01-01',
             'is_confidential' => false,
         ]);
@@ -136,8 +134,25 @@ class ComprehensiveAuditRegressionTest extends TestCase
             'employee_id' => $contractor->employee_id,
             'document_type_id' => $lookups['docType']->document_type_id,
             'decision_id' => $decision->decision_id,
+            'document_title' => 'مرفق قرار سري للغاية لا يظهر',
+            'document_date' => '2025-01-01',
+            'is_confidential' => true,
+        ]);
+
+        Document::create([
+            'employee_id' => $contractor->employee_id,
+            'document_type_id' => $lookups['docType']->document_type_id,
             'contract_id' => $contract->contract_id,
-            'document_title' => 'مرفق سري للغاية لا يظهر',
+            'document_title' => 'وثيقة عقد عامة مرئية',
+            'document_date' => '2025-01-01',
+            'is_confidential' => false,
+        ]);
+
+        Document::create([
+            'employee_id' => $contractor->employee_id,
+            'document_type_id' => $lookups['docType']->document_type_id,
+            'contract_id' => $contract->contract_id,
+            'document_title' => 'مرفق عقد سري للغاية لا يظهر',
             'document_date' => '2025-01-01',
             'is_confidential' => true,
         ]);
@@ -182,19 +197,20 @@ class ComprehensiveAuditRegressionTest extends TestCase
         $org = $this->createOrgHierarchy();
         $uniqueTag = 'تستفريد'.Str::lower(Str::random(6));
         $empOne = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'gender' => 'male',
             'full_name_ar' => 'موظف معتمد '.$uniqueTag,
         ], 'academic');
         $empTwo = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'gender' => 'female',
             'full_name_ar' => 'موظفة ثانية ذاتية',
         ], 'academic');
         $pendingEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'pending',
-            'full_name_ar' => 'موظف معلق '.$uniqueTag,
+            'full_name_ar' => 'موظف غير نشط '.$uniqueTag,
         ], 'academic');
+        $retiredStatusId = EmploymentStatus::where('is_active_status', false)->value('employment_status_id');
+        EmploymentRecord::where('employee_id', $pendingEmp->employee_id)->update([
+            'employment_status_id' => $retiredStatusId,
+        ]);
 
         $selfUserOne = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empOne, 'all', ['ai_assistant.view']);
         $selfUserTwo = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empTwo, 'all', ['ai_assistant.view']);
@@ -265,14 +281,13 @@ class ComprehensiveAuditRegressionTest extends TestCase
         $org = $this->createOrgHierarchy();
         $subSection = OrganizationalUnit::create([
             'parent_unit_id' => $org['deptA1']->organizational_unit_id,
-            'unit_code' => 'SUB_STAT_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'وحدة إحصاء عميقة',
-            'unit_type' => 'department',
+            'unit_type_id' => UnitType::idForCode('department'),
             'is_active' => true,
         ]);
 
-        $this->createEmployeeInUnit($subSection->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
-        $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, ['approval_status' => 'approved'], 'administrative');
+        $this->createEmployeeInUnit($subSection->organizational_unit_id, [], 'academic');
+        $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [], 'administrative');
 
         /** @var StatisticsService $statsService */
         $statsService = app(StatisticsService::class);
@@ -323,7 +338,7 @@ class ComprehensiveAuditRegressionTest extends TestCase
         Cache::forget('uas_active_approver_candidate_ids_v3');
         request()->attributes->remove('_uas_active_approvers');
 
-        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
         $reqUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp);
 
         $changeReq = WorkflowService::submitChangeRequest(
@@ -351,7 +366,7 @@ class ComprehensiveAuditRegressionTest extends TestCase
         );
 
         // Fallback: deptA2 has NO designated unit manager -> peer manager still allowed.
-        $empTwo = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
+        $empTwo = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id, [], 'academic');
         $reqUserTwo = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empTwo);
 
         $changeReqTwo = WorkflowService::submitChangeRequest(
@@ -373,7 +388,7 @@ class ComprehensiveAuditRegressionTest extends TestCase
     public function test_unit_assignment_request_blocks_out_of_scope_target_unit(): void
     {
         $org = $this->createOrgHierarchy();
-        $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
+        $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
 
         $facAdmin = $this->createScopedUser(
             'faculty',

@@ -114,6 +114,10 @@ class MasterDataTreeExplorerTest extends TestCase
                 $this->assertStringContainsString('lazy-reference-root', $html);
                 $this->assertStringContainsString('id="org-tree-search"', $html);
             }
+            if ($tab === 'ranks') {
+                $this->assertStringContainsString('data-rank-scope-notice', $html);
+                $this->assertStringContainsString('لا تتوفر بيانات الكادر لهذه الرتبة ضمن نطاق صلاحياتك الحالي.', $html);
+            }
             if ($tab === 'countries') {
                 $this->assertStringContainsString('lazy-reference-root', $html);
                 $this->assertStringContainsString('master-data/tree/nodes', $html);
@@ -133,8 +137,8 @@ class MasterDataTreeExplorerTest extends TestCase
         }
 
         $hiddenMasterDataFields = [
-            'org_units' => ['unit_code', 'unit_name_en'],
-            'unit_types' => ['type_code', 'type_name_en'],
+            'org_units' => ['unit_name_en'],
+            'unit_types' => ['type_name_en'],
             'ranks' => ['rank_code', 'rank_name_en'],
             'grades' => ['grade_code', 'grade_name_en'],
             'statuses' => ['status_code', 'status_name_en'],
@@ -160,17 +164,14 @@ class MasterDataTreeExplorerTest extends TestCase
         $this->post(route('master_data.units.store'), [
             'unit_name_ar' => 'كلية الاختبار '.$suffix,
             'unit_name_en' => 'Test Faculty '.$suffix,
-            'unit_type' => 'faculty',
+            'unit_type_id' => UnitType::idForCode('faculty'),
         ])->assertRedirect();
         $unit = OrganizationalUnit::where('unit_name_ar', 'كلية الاختبار '.$suffix)->firstOrFail();
-        $generatedUnitCode = $unit->unit_code;
-        $this->assertNotEmpty($generatedUnitCode);
 
         $this->put(route('master_data.units.update', $unit->organizational_unit_id), [
             'unit_name_ar' => 'كلية المعدلة '.$suffix,
-            'unit_type' => 'college',
+            'unit_type_id' => UnitType::idForCode('college'),
         ])->assertRedirect();
-        $this->assertSame($generatedUnitCode, $unit->fresh()->unit_code);
         $this->assertSame('Test Faculty '.$suffix, $unit->fresh()->unit_name_en);
 
         $this->post(route('master_data.unit_types.store'), [
@@ -178,12 +179,9 @@ class MasterDataTreeExplorerTest extends TestCase
             'type_name_en' => 'Test Unit Type '.$suffix,
         ])->assertRedirect();
         $unitType = UnitType::where('type_name_ar', 'نوع وحدة اختباري '.$suffix)->firstOrFail();
-        $generatedUnitTypeCode = $unitType->type_code;
-        $this->assertNotEmpty($generatedUnitTypeCode);
         $this->put(route('master_data.unit_types.update', $unitType->unit_type_id), [
             'type_name_ar' => 'نوع وحدة معدل '.$suffix,
         ])->assertRedirect();
-        $this->assertSame($generatedUnitTypeCode, $unitType->fresh()->type_code);
         $this->assertSame('Test Unit Type '.$suffix, $unitType->fresh()->type_name_en);
 
         // 2. Job Positions (جديد وفق المخطط)
@@ -342,15 +340,12 @@ class MasterDataTreeExplorerTest extends TestCase
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
         $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'gender' => 'male',
         ]);
         $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'gender' => 'female',
         ]);
         $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'gender' => null,
         ]);
 
@@ -423,19 +418,12 @@ class MasterDataTreeExplorerTest extends TestCase
             'type_name_ar' => 'نوع قرار إحصائي '.$suffix,
             'is_active' => true,
         ]);
-        $activeEmployee = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-        ]);
-        $inactiveEmployee = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id, [
-            'approval_status' => 'approved',
-            'is_active_record' => false,
-        ]);
+        $activeEmployee = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
+        $inactiveEmployee = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id);
         EmploymentRecord::where('employee_id', $inactiveEmployee->employee_id)->update([
             'employment_status_id' => EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id'),
         ]);
-        $outsideEmployee = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-        ], 'administrative');
+        $outsideEmployee = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [], 'administrative');
         $employeeIds = [
             $activeEmployee->employee_id,
             $inactiveEmployee->employee_id,
@@ -562,9 +550,9 @@ class MasterDataTreeExplorerTest extends TestCase
     public function test_org_units_sidebar_count_uses_total_units_on_every_tab(): void
     {
         $org = $this->createOrgHierarchy();
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'administrative');
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'hourly');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'administrative');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'hourly');
 
         $user = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER', directPermissionCodes: ['master_data.view']);
         $user->update(['allowed_staff_types' => ['academic']]);
@@ -593,16 +581,14 @@ class MasterDataTreeExplorerTest extends TestCase
         $org = $this->createOrgHierarchy();
         $smallUnit = OrganizationalUnit::create([
             'parent_unit_id' => $org['deptA1']->organizational_unit_id,
-            'unit_code' => 'ICON_UNIT_'.Str::upper(Str::random(5)),
             'unit_name_ar' => 'وحدة أيقونة اختبارية',
-            'unit_type' => 'unit',
+            'unit_type_id' => UnitType::idForCode('unit'),
             'is_active' => true,
         ]);
         OrganizationalUnit::create([
             'parent_unit_id' => $smallUnit->organizational_unit_id,
-            'unit_code' => 'ICON_OFFICE_'.Str::upper(Str::random(5)),
             'unit_name_ar' => 'مكتب أيقونة اختباري',
-            'unit_type' => 'office',
+            'unit_type_id' => UnitType::idForCode('office'),
             'is_active' => true,
         ]);
 
@@ -807,25 +793,21 @@ class MasterDataTreeExplorerTest extends TestCase
         $suffix = Str::upper(Str::random(5));
         $employee = $this->createEmployeeInUnit(
             $org['deptA1']->organizational_unit_id,
-            ['approval_status' => 'approved'],
         );
         $smallUnit = OrganizationalUnit::create([
             'parent_unit_id' => $org['deptA1']->organizational_unit_id,
-            'unit_code' => 'ICON_UNIT_'.Str::upper(Str::random(5)),
             'unit_name_ar' => 'وحدة صغيرة '.$suffix,
-            'unit_type' => 'unit',
+            'unit_type_id' => UnitType::idForCode('unit'),
             'is_active' => true,
         ]);
         $smallOffice = OrganizationalUnit::create([
             'parent_unit_id' => $smallUnit->organizational_unit_id,
-            'unit_code' => 'ICON_OFFICE_'.Str::upper(Str::random(5)),
             'unit_name_ar' => 'مكتب صغير '.$suffix,
-            'unit_type' => 'office',
+            'unit_type_id' => UnitType::idForCode('office'),
             'is_active' => true,
         ]);
         $this->createEmployeeInUnit(
             $smallOffice->organizational_unit_id,
-            ['approval_status' => 'approved'],
         );
         $documentType = DocumentType::create([
             'type_code' => 'REF_TREE_'.$suffix,
@@ -853,7 +835,7 @@ class MasterDataTreeExplorerTest extends TestCase
         ]);
         $decision->employees()->attach($employee->employee_id, ['is_primary' => true]);
         $references = [
-            'unit_types' => UnitType::query()->where('type_code', 'faculty')->value('unit_type_id'),
+            'unit_types' => UnitType::idForCode('faculty'),
             'ranks' => $lookups['rank']->academic_rank_id,
             'grades' => $lookups['jobGrade']->job_grade_id,
             'statuses' => $lookups['status']->employment_status_id,
@@ -971,7 +953,6 @@ class MasterDataTreeExplorerTest extends TestCase
         ]);
         $employee = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'موظف الشجرة '.$suffix,
-            'approval_status' => 'approved',
             'exact_specialization_id' => $precise->specialization_id,
         ]);
         $bachelor = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
@@ -980,9 +961,6 @@ class MasterDataTreeExplorerTest extends TestCase
             'qualification_level_id' => $bachelor->qualification_level_id,
             'specialization_id' => $precise->specialization_id,
             'university_id' => $university->university_id,
-            'country_id' => $country->country_id,
-            'study_mode' => 'internal',
-            'is_highest_qualification' => true,
         ]);
 
         $universityRoots = $this->getJson(route('master_data.tree.nodes', [
@@ -1080,18 +1058,19 @@ class MasterDataTreeExplorerTest extends TestCase
         $this->assertSame('qualification_level', $bachelorNode['entity_type']);
         $this->assertSame('fa-graduation-cap', $bachelorNode['icon']);
         $this->assertSame('بكالوريوس', $bachelorNode['name']);
-        $this->assertSame(0, $bachelorNode['children_count']);
+        $this->assertSame(1, $bachelorNode['children_count']);
         $this->assertSame(1, $bachelorNode['members_count']);
         $this->assertSame(1, collect($bachelorNode['statistics'])->firstWhere('label', 'سجلات المؤهل')['value']);
         $this->assertSame(1, $bachelorNode['chart']['value']);
         $this->assertSame(1, $bachelorNode['chart']['total']);
 
-        $this->getJson(route('master_data.tree.nodes', [
+        $employeeNodes = $this->getJson(route('master_data.tree.nodes', [
             'tab' => 'countries',
             'level' => 'employees',
             'parent_id' => $bachelor->qualification_level_id,
             'university_id' => $university->university_id,
-        ]))->assertNotFound();
+        ]))->assertOk()->json('items');
+        $this->assertSame([$employee->employee_id], collect($employeeNodes)->pluck('id')->all());
 
         $allCountryRoots = $this->getJson(route('master_data.tree.nodes', ['tab' => 'countries']))
             ->assertOk()->json('items');

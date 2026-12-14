@@ -782,6 +782,7 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                     tables: data.tables || [],
                     charts: data.charts || [],
                     tools_used: data.tools_used || [],
+                    attachments: data.attachments || [],
                     suggestions: data.suggestions || [],
                     duration_ms: data.duration_ms || 0,
                     model_used: data.model_used || '',
@@ -815,19 +816,28 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
     imageInput?.addEventListener('change', () => {
         const file = imageInput.files?.[0];
         if (!file) return;
-        if (file.size > 5 * 1024 * 1024) {
-            alert('حجم الصورة يتجاوز الحد الأقصى (5 ميجابايت).');
+        if (file.size > 20 * 1024 * 1024) {
+            alert('حجم المرفق يتجاوز الحد الأقصى (20 ميجابايت).');
+            clearAttachedImage();
+            return;
+        }
+        if (!['image/png', 'image/jpeg', 'image/webp', 'application/pdf'].includes(file.type)) {
+            alert('الملفات المدعومة هي الصور وملفات PDF فقط.');
             clearAttachedImage();
             return;
         }
         attachedImageFile = file;
         if (imageNameEl) imageNameEl.textContent = file.name;
         if (imagePreview) imagePreview.classList.remove('hidden');
-        const reader = new FileReader();
-        reader.onload = () => {
-            if (imageThumb) imageThumb.src = String(reader.result || '');
-        };
-        reader.readAsDataURL(file);
+        if (file.type === 'application/pdf') {
+            if (imageThumb) imageThumb.src = '';
+        } else {
+            const reader = new FileReader();
+            reader.onload = () => {
+                if (imageThumb) imageThumb.src = String(reader.result || '');
+            };
+            reader.readAsDataURL(file);
+        }
         updateSendState();
     });
 

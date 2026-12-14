@@ -15,6 +15,7 @@ const QUICK_ADD_CONFIG = {
     job_title: { routeKey: 'jobtitle', buildPayload: (name) => ({ title_name_ar: name }) },
     university: { routeKey: 'university', buildPayload: (name) => ({ university_name_ar: name }) },
     decision_type: { routeKey: 'decisiontype', buildPayload: (name) => ({ type_name_ar: name }) },
+    appointing_authority: { routeKey: 'appointingauthority', buildPayload: (name) => ({ name_ar: name }) },
 };
 
 window.openQuickAdd = function (entityType, targetSelectId, labelText, titleText, parentId = null) {

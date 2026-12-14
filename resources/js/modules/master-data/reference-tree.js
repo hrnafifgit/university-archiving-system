@@ -95,6 +95,16 @@ window.selectReferenceTreeNode = function (row) {
         decision_types: 'fa-gavel',
     };
     const entityType = node.entity_type || '';
+    const rankScopeNotice = document.getElementById('rd-rank-scope-notice');
+    const hasRankBranches = Number(node.children_count || 0) > 0;
+    const hasVisibleRankStaff = Number(node.members_count || 0) > 0;
+    if (rankScopeNotice) {
+        rankScopeNotice.classList.toggle('hidden', entityType !== 'ranks' || hasRankBranches);
+        rankScopeNotice.textContent = hasVisibleRankStaff
+            ? 'لا توجد كليات أو وحدات مرتبطة بالكادر الظاهر بهذه الرتبة.'
+            : 'لا تتوفر بيانات الكادر لهذه الرتبة ضمن نطاق صلاحياتك الحالي.';
+    }
+
     const usageLabel = usageLabels[node.usage_label] || 'استخدامات';
     setText('rd-name', node.name);
     setText('rd-type', typeLabels[entityType] || 'سجل');
@@ -245,7 +255,6 @@ function lazyNodePayload(item, level, context = {}) {
         id: item.id,
         unit_name_ar: item.name,
         unit_name_en: item.name_en || null,
-        unit_code: item.code || null,
         parent_name: context.parentName || '—',
         is_active: item.is_active !== false,
         children_count: Number(item.children_count || 0),

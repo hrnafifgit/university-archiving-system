@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreEmployeeRequest;
 use App\Models\AcademicRank;
 use App\Models\Employee;
+use App\Models\EmploymentRecord;
+use App\Models\EmploymentStatus;
 use App\Models\OrganizationalUnit;
 use App\Models\University;
 use App\Services\AuditLogService;
@@ -43,8 +45,8 @@ class EmployeeController extends Controller
             ->approvedOnly()
             ->withCount('documents')
             ->with([
-                'currentUnitAssignment.organizationalUnit.parent',
-                'latestUnitAssignment.organizationalUnit.parent',
+                'currentUnitAssignment.organizationalUnit.parent.parent.parent',
+                'latestUnitAssignment.organizationalUnit.parent.parent.parent',
                 'academicStaff.currentRankAssignment.academicRank',
                 'academicStaff.latestRankAssignment.academicRank',
                 'administrativeStaff.currentGradeAssignment.jobGrade',
@@ -56,12 +58,14 @@ class EmployeeController extends Controller
                 'latestEmployment.jobTitle',
                 'qualifications.level',
                 'photoDocument.currentVersion',
+                'appointingAuthority',
             ]);
 
         $this->applyDirectoryFilters($query, $request);
 
         $paged = BrowseLimitService::paginate(
-            $query->orderByDesc('is_active_record')->orderBy('full_name_ar'),
+            $query->orderByRaw('EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.is_active_status = true) DESC')
+                ->orderBy('full_name_ar'),
             $request,
             15
         );
@@ -84,6 +88,7 @@ class EmployeeController extends Controller
         $colleges = OrganizationalUnit::accessibleTopBranches($unitIds);
 
         $ranks = ReferenceCacheService::academicRanks();
+        $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($unitIds, onlyActive: true);
 
         return view('employees.index', compact(
@@ -91,6 +96,7 @@ class EmployeeController extends Controller
             'colleges',
             'unitHierarchyOptions',
             'ranks',
+            'appointingAuthorities',
             'isArchivedView',
             'totalMatched',
             'employeesHasMore',
@@ -162,6 +168,7 @@ class EmployeeController extends Controller
         $universities = ReferenceCacheService::universities();
         $countries = ReferenceCacheService::countries();
         $documentTypes = ReferenceCacheService::documentTypes();
+        $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
 
@@ -178,7 +185,8 @@ class EmployeeController extends Controller
             'payrollStatuses',
             'universities',
             'countries',
-            'documentTypes'
+            'documentTypes',
+            'appointingAuthorities'
         ));
     }
 
@@ -271,11 +279,23 @@ class EmployeeController extends Controller
         $requiresAccreditation = $user && ! $user->isSuperAdmin();
 
         try {
+            if ($requiresAccreditation) {
+                $changeRequest = $this->onboarding->submitDeferredEmployeeRequest(
+                    $request,
+                    $validated,
+                    $user,
+                    $rankHistoryInputs
+                );
+
+                return redirect()->route('change_requests.index')
+                    ->with('success', "تم رفع طلب اعتماد إنشاء ملف كادر جديد (#{$changeRequest->reference_code})؛ لن يُدرج الموظف في السجل الرسمي إلا بعد الاعتماد النهائي.");
+            }
+
             $employee = $this->onboarding->createEmployeeProfile(
                 $request,
                 $validated,
                 $user,
-                $requiresAccreditation,
+                false,
                 $rankHistoryInputs
             );
         } catch (QueryException $e) {
@@ -296,9 +316,7 @@ class EmployeeController extends Controller
         StaffConstants::clearStatsCache();
 
         return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', $requiresAccreditation
-                ? 'تم تسجيل الملف بانتظار المراجعة وإرسال طلب الاعتماد إلى الجهة المختصة.'
-                : 'تم فتح ملف الكادر وإنشاء جميع السجلات والروابط بنجاح.');
+            ->with('success', 'تم فتح ملف الكادر وإنشاء جميع السجلات والروابط بنجاح.');
     }
 
     /**
@@ -336,6 +354,7 @@ class EmployeeController extends Controller
 
         $employee->load([
             'photoDocument' => fn ($q) => tap($q, $visibleDocsScope)->with('currentVersion'),
+            'appointingAuthority',
             'exactSpecialization',
             'appointmentQualLevel',
             'unitAssignments.organizationalUnit.parent',
@@ -365,9 +384,8 @@ class EmployeeController extends Controller
             'latestPayroll.jobTitle',
             'latestPayroll.jobGrade',
             'qualifications.level',
-            'qualifications.university',
+            'qualifications.university.country',
             'qualifications.specialization',
-            'qualifications.country',
             'qualifications.dispatchDecision.type',
             'documents' => fn ($q) => tap($q, $visibleDocsScope)->with(['currentVersion', 'versions', 'documentType', 'qualification.level', 'decision.type', 'contract']),
             'decisions.type',
@@ -391,6 +409,7 @@ class EmployeeController extends Controller
         $docTypes = ReferenceCacheService::documentTypes();
         $universities = ReferenceCacheService::universities()->where('is_active', true)->values();
         $countries = ReferenceCacheService::countries();
+        $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
 
@@ -409,7 +428,8 @@ class EmployeeController extends Controller
             'qualLevels',
             'docTypes',
             'universities',
-            'countries'
+            'countries',
+            'appointingAuthorities'
         ));
     }
 
@@ -421,9 +441,15 @@ class EmployeeController extends Controller
         $user = $this->authorizeSystemOwner();
 
         $employee = $this->findVisibleEmployeeOrFail($id);
-        $old = ['is_active_record' => $employee->is_active_record];
+        $old = ['is_active_record' => (bool) $employee->is_active_record];
 
-        $employee->update(['is_active_record' => false]);
+        DB::transaction(function () use ($employee) {
+            EmploymentRecord::where('employee_id', $employee->employee_id)
+                ->whereNull('end_date')
+                ->update([
+                    'end_date' => now()->toDateString(),
+                ]);
+        });
 
         AuditLogService::log('EMPLOYEE_ARCHIVE', 'employees', $employee->employee_id, $old, [
             'is_active_record' => false,
@@ -442,9 +468,11 @@ class EmployeeController extends Controller
         $user = $this->authorizeSystemOwner();
 
         $employee = $this->findVisibleEmployeeOrFail($id);
-        $old = ['is_active_record' => $employee->is_active_record];
+        $old = ['is_active_record' => (bool) $employee->is_active_record];
 
-        $employee->update(['is_active_record' => true]);
+        DB::transaction(function () use ($employee) {
+            $this->reactivateEmployeeRecords($employee);
+        });
 
         AuditLogService::log('EMPLOYEE_RESTORE', 'employees', $employee->employee_id, $old, [
             'is_active_record' => true,
@@ -480,9 +508,16 @@ class EmployeeController extends Controller
 
         $activeFlag = $validated['action'] === 'restore';
 
-        DB::transaction(function () use ($employees, $activeFlag) {
-            Employee::whereIn('employee_id', $employees->pluck('employee_id')->all())
-                ->update(['is_active_record' => $activeFlag]);
+        DB::transaction(function () use ($employees, $empIds, $activeFlag) {
+            if (! $activeFlag) {
+                EmploymentRecord::whereIn('employee_id', $empIds)
+                    ->whereNull('end_date')
+                    ->update(['end_date' => now()->toDateString()]);
+            } else {
+                foreach ($employees as $emp) {
+                    $this->reactivateEmployeeRecords($emp);
+                }
+            }
         });
 
         AuditLogService::log('EMPLOYEE_BULK_STATUS', 'employees', null, null, [
@@ -532,7 +567,7 @@ class EmployeeController extends Controller
         if ($request->filled('rank_id')) {
             $rankId = $request->input('rank_id');
             $query->whereHas('academicStaff.rankHistories', function (Builder $r) use ($rankId) {
-                $r->where('is_current', true)->where('academic_rank_id', $rankId);
+                $r->whereNull('end_date')->where('academic_rank_id', $rankId);
             });
         }
 
@@ -559,8 +594,8 @@ class EmployeeController extends Controller
             $query->whereHas('latestPayroll', fn (Builder $p) => $p->where('payroll_status_id', $payrollStatusId));
         }
 
-        if ($request->filled('approval_status')) {
-            $query->where('approval_status', $request->input('approval_status'));
+        if ($request->filled('appointing_authority_id')) {
+            $query->where('appointing_authority_id', (int) $request->input('appointing_authority_id'));
         }
 
         if ($request->boolean('conflict')) {
@@ -573,13 +608,56 @@ class EmployeeController extends Controller
         }
 
         if ($request->has('archived')) {
-            $query->where('is_active_record', ! $request->boolean('archived'));
+            if ($request->boolean('archived')) {
+                $query->whereDoesntHave('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
+            } else {
+                $query->active();
+            }
         } elseif ($request->filled('active')) {
             if ($request->input('active') === '1') {
-                $query->where('is_active_record', true);
+                $query->active();
             } elseif ($request->input('active') === '0') {
-                $query->where('is_active_record', false);
+                $query->whereDoesntHave('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
             }
+        }
+    }
+
+    private function reactivateEmployeeRecords(Employee $employee): void
+    {
+        if ($employee->is_active_record) {
+            return;
+        }
+
+        $latestPrimary = EmploymentRecord::with('employmentStatus')
+            ->where('employee_id', $employee->employee_id)
+            ->orderByDesc('is_primary')
+            ->orderByDesc('start_date')
+            ->first();
+
+        if ($latestPrimary && $latestPrimary->employmentStatus?->is_active_status) {
+            $latestPrimary->update([
+                'end_date' => null,
+                'is_primary' => true,
+            ]);
+
+            return;
+        }
+
+        $activeStatus = EmploymentStatus::where('is_active_status', true)->first()
+            ?? EmploymentStatus::first();
+
+        if ($activeStatus) {
+            EmploymentRecord::where('employee_id', $employee->employee_id)
+                ->where('is_primary', true)
+                ->update(['is_primary' => false]);
+
+            EmploymentRecord::create([
+                'employee_id' => $employee->employee_id,
+                'employment_status_id' => $activeStatus->employment_status_id,
+                'start_date' => now()->toDateString(),
+                'is_primary' => true,
+                'notes' => 'إعادة تنشيط ملف الكادر',
+            ]);
         }
     }
 }

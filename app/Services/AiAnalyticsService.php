@@ -42,9 +42,8 @@ class AiAnalyticsService
         $limit = min(30, max(1, (int) ($filters['limit'] ?? 15)));
 
         $query = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->when($user->isSelfOnly(), fn ($q) => $q->visibleTo($user))
+            ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -54,7 +53,7 @@ class AiAnalyticsService
                 'appointmentQualLevel',
                 'qualifications.level',
                 'qualifications.specialization',
-                'qualifications.country',
+                'qualifications.university.country',
                 'qualifications.university',
                 'academicStaff.currentRankAssignment.academicRank',
                 'academicStaff.latestRankAssignment.academicRank',
@@ -110,7 +109,7 @@ class AiAnalyticsService
         }
 
         if ($country !== '') {
-            $query->whereHas('qualifications.country', fn ($c) => ArabicSearchService::whereNormalizedMatch($c, 'country_name_ar', $country));
+            $query->whereHas('qualifications.university.country', fn ($c) => ArabicSearchService::whereNormalizedMatch($c, 'country_name_ar', $country));
         }
 
         if ($university !== '') {
@@ -119,7 +118,7 @@ class AiAnalyticsService
 
         if ($rank !== '') {
             $query->whereHas('academicStaff.rankHistories', function ($rh) use ($rank) {
-                $rh->where('is_current', true)
+                $rh->whereNull('end_date')
                     ->whereHas('academicRank', fn ($ar) => ArabicSearchService::whereNormalizedMatch($ar, 'rank_name_ar', $rank));
             });
         }
@@ -197,8 +196,7 @@ class AiAnalyticsService
                 $summary = "لا يوجد حالياً موظف مسجّل بمسمى «{$jobTitle}»{$unitScopeLabel} في قاعدة البيانات.";
                 if ($resolvedUnit && ! empty($resolvedUnitIds)) {
                     $leaders = Employee::query()
-                        ->visibleTo($user)
-                        ->where('is_active_record', true)
+                        ->active()
                         ->where(function ($q) use ($resolvedUnitIds) {
                             $q->whereHas('currentUnitAssignment', fn ($u) => $u->whereIn('organizational_unit_id', $resolvedUnitIds))
                                 ->orWhereHas('latestUnitAssignment', fn ($u) => $u->whereIn('organizational_unit_id', $resolvedUnitIds));
@@ -270,9 +268,7 @@ class AiAnalyticsService
     private function computeExecutiveDiagnostic(AppUser $user): array
     {
         $scopedEmpIds = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->select('employee_id');
 
         $agg = DB::table('employees as e')
@@ -538,7 +534,7 @@ class AiAnalyticsService
         $uQuery = OrganizationalUnit::query()
             ->where('is_active', true)
             ->with('unitType');
-        $accessible = $user->accessibleUnitIds();
+        $accessible = null;
         if ($accessible !== null) {
             $uQuery->whereIn('organizational_unit_id', $accessible);
         }

@@ -8,6 +8,7 @@ use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\AuditLog;
+use App\Models\ChangeRequest;
 use App\Models\DocumentType;
 use App\Services\DocumentStorageService;
 use App\Services\EncryptionAtRestService;
@@ -46,9 +47,18 @@ class SecurityHardeningFivePhaseTest extends TestCase
             'national_id' => '0987654321',
             'phone_number' => '777888999',
         ]);
-        $pending = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'full_name_ar' => 'موظف غير معتمد للتقرير',
-            'approval_status' => 'pending',
+        $pending = ChangeRequest::create([
+            'employee_id' => null,
+            'requested_by_user_id' => $this->actingAsSuperAdmin()->user_id,
+            'request_type' => 'accreditation',
+            'target_table' => 'employees',
+            'requested_values' => [
+                'full_name_ar' => 'موظف غير معتمد للتقرير',
+                'staff_type' => 'academic',
+                'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
+            ],
+            'status' => 'pending',
+            'submitted_at' => now(),
         ]);
 
         // مستخدم يملك reports.view و reports.export فقط دون employees.view ودون صلاحية الاطلاع على غير المعتمدين
@@ -79,7 +89,6 @@ class SecurityHardeningFivePhaseTest extends TestCase
         $res = $this->get(route('reports.export', [
             'type' => 'roster_19',
             'format' => 'csv',
-            'approval_status' => 'pending',
             'columns' => ['full_name_ar', 'national_id', 'phone_number'],
         ]));
 

@@ -1,50 +1,39 @@
 @forelse($logs as $log)
-    <div class="p-3 space-y-2 text-xs">
-        <div class="flex items-start justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                <span class="font-mono text-slate-400 font-bold text-compact">#{{ $log->audit_log_id }}</span>
-                <span class="text-compact font-bold {{ $log->actionBadgeClass() }}" title="{{ $log->action_code }}">
+    <div class="px-3 py-2.5 space-y-1 text-xs">
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                <span class="text-compact font-bold shrink-0 {{ $log->actionBadgeClass() }}" title="{{ $log->action_code }}">
                     {{ $log->actionLabel() }}
                 </span>
-                <span class="font-medium text-slate-800 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-2xs-plus" title="{{ $log->entity_name }}">
+                <span class="text-slate-300">·</span>
+                <span class="font-medium text-slate-800 truncate" title="{{ $log->entity_name }}">
                     {{ $log->entityLabel() }}
                 </span>
             </div>
-            <span class="font-mono text-2xs-plus text-slate-500 shrink-0" dir="ltr">{{ $log->ip_address ?: '127.0.0.1' }}</span>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 text-compact">
-            <div class="min-w-0 truncate">
-                @if($log->user)
-                    <strong class="text-slate-900">{{ $log->user->username }}</strong>
-                    @if($log->user->employee)
-                        <span class="text-slate-500">({{ $log->user->employee->full_name_ar }})</span>
-                    @endif
-                @else
-                    <span class="text-slate-400 italic"><i class="fa-solid fa-robot text-2xs ml-1"></i>النظام التلقائي</span>
-                @endif
-            </div>
-            <span class="font-mono text-2xs-plus text-slate-500 shrink-0" dir="ltr">
-                {{ $log->occurred_at ? $log->occurred_at->format('Y-m-d H:i') : '—' }}
+            <span class="px-1.5 py-0.5 rounded border text-2xs font-bold shrink-0 {{ $log->actionResultBadgeClass() }}">
+                {{ $log->actionResultLabel() }}
             </span>
         </div>
 
-        @if($log->entity_id || $log->old_values || $log->new_values)
-            <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-                <span class="font-mono text-2xs-plus text-slate-400 truncate" dir="ltr">{{ $log->entity_id ? 'ID: ' . Str::limit($log->entity_id, 16) : '' }}</span>
-                @if($log->old_values || $log->new_values)
-                    <x-button type="button"
-                            variant="subtle"
-                            size="xs"
-                            data-audit-payload="{{ json_encode($log->payloadMeta(), JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT) }}"
-                            onclick="openPayloadModalFromBtn(this)"
-                            class="px-2.5 border-slate-200 hover:bg-primary-surface hover:text-primary rounded"
-                            icon="fa-solid fa-code-compare text-2xs">
-                        استعراض التغييرات
-                    </x-button>
+        <div class="flex items-center justify-between gap-2 text-2xs-plus text-slate-500">
+            <div class="min-w-0 truncate">
+                @if($log->user)
+                    <strong class="text-slate-700">{{ $log->user->username }}</strong>
+                @else
+                    <span class="text-slate-400">النظام التلقائي</span>
                 @endif
+                <span>·</span>
+                <span class="font-mono text-slate-400" dir="ltr">{{ $log->occurred_at ? $log->occurred_at->format('m-d H:i') : '—' }}</span>
             </div>
-        @endif
+            @if($log->old_values || $log->new_values)
+                <button type="button"
+                        data-audit-payload="{{ json_encode($log->payloadMeta(), JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT) }}"
+                        onclick="openPayloadModalFromBtn(this)"
+                        class="text-primary font-bold hover:underline shrink-0 cursor-pointer">
+                    التفاصيل
+                </button>
+            @endif
+        </div>
     </div>
 @empty
     @if(!request()->ajax() && request()->get('ajax') != '1')

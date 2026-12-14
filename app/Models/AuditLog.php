@@ -20,6 +20,7 @@ class AuditLog extends Model
     protected $fillable = [
         'user_id',
         'action_code',
+        'action_result',
         'entity_name',
         'entity_id',
         'occurred_at',
@@ -33,6 +34,26 @@ class AuditLog extends Model
         'old_values' => 'array',
         'new_values' => 'array',
     ];
+
+    public const ACTION_RESULT_LABELS = [
+        'success' => 'ناجحة',
+        'failure' => 'فاشلة',
+        'denied' => 'مرفوضة',
+    ];
+
+    public function actionResultLabel(): string
+    {
+        return self::ACTION_RESULT_LABELS[$this->action_result ?? 'success'] ?? ($this->action_result ?: 'ناجحة');
+    }
+
+    public function actionResultBadgeClass(): string
+    {
+        return match ($this->action_result ?? 'success') {
+            'failure' => 'bg-rose-50 text-rose-700 border-rose-200',
+            'denied' => 'bg-amber-50 text-amber-800 border-amber-200',
+            default => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        };
+    }
 
     public const ACTION_LABELS = [
         // المصادقة والحسابات

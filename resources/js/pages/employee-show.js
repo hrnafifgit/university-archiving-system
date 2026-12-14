@@ -32,8 +32,6 @@ window.openContractModal = function (btn = null) {
         methodInput.value = 'PUT';
         titleEl.textContent = 'تعديل بيانات العقد';
         document.getElementById('contract_number_field').value = c.contract_number || '';
-        document.getElementById('contract_wage_system_field').value = c.wage_system || 'hourly';
-        document.getElementById('contract_approved_wage_field').value = c.approved_wage ?? '';
         document.getElementById('contract_weekly_hours_field').value = c.weekly_hours ?? '';
         document.getElementById('contract_start_date_field').value = c.contract_start_date ? c.contract_start_date.substring(0, 10) : '';
         document.getElementById('contract_end_date_field').value = c.contract_end_date ? c.contract_end_date.substring(0, 10) : '';
@@ -43,8 +41,6 @@ window.openContractModal = function (btn = null) {
         methodInput.value = 'POST';
         titleEl.textContent = 'إضافة عقد متعاقد جديد';
         document.getElementById('contract_number_field').value = '';
-        document.getElementById('contract_wage_system_field').value = 'hourly';
-        document.getElementById('contract_approved_wage_field').value = '';
         document.getElementById('contract_weekly_hours_field').value = '';
         document.getElementById('contract_start_date_field').value = cfg.today || '';
         document.getElementById('contract_end_date_field').value = '';
@@ -59,24 +55,17 @@ window.editQual = function (btnOrQual) {
     const actionUrl = isEl ? btnOrQual.getAttribute('data-update-url') : '';
     if (actionUrl) document.getElementById('form-edit-qual').action = actionUrl;
     document.getElementById('edit_qual_level_id').value = qual.qualification_level_id || '';
-    document.getElementById('edit_qual_degree_title').value = qual.degree_title || '';
     const specEl = document.getElementById('edit_qual_specialization_id');
     if (specEl) specEl.value = qual.specialization_id || '';
     const univEl = document.getElementById('edit_qual_university_id');
     if (univEl) univEl.value = qual.university_id || '';
-    const countryEl = document.getElementById('edit_qual_country_id');
-    if (countryEl) countryEl.value = qual.country_id || '';
     document.getElementById('edit_qual_graduation_date').value = qual.graduation_date ? qual.graduation_date.substring(0, 10) : '';
-    const awardEl = document.getElementById('edit_qual_award_date');
-    if (awardEl) awardEl.value = qual.award_date ? qual.award_date.substring(0, 10) : '';
-    const studyEl = document.getElementById('edit_qual_study_mode');
-    if (studyEl) studyEl.value = qual.study_mode || '';
     const dispatchEl = document.getElementById('edit_qual_dispatch_decision_id');
     if (dispatchEl) dispatchEl.value = qual.dispatch_decision_id || '';
     document.getElementById('edit_qual_grade_or_gpa').value = qual.grade_or_gpa || '';
-    const verEl = document.getElementById('edit_qual_verification_status');
-    if (verEl) verEl.value = qual.verification_status || 'unknown';
-    document.getElementById('edit_is_highest').checked = !!qual.is_highest_qualification;
+    if (typeof window.syncEditQualDerivedUI === 'function') {
+        window.syncEditQualDerivedUI();
+    }
     window.openModal('modal-edit-qual');
 };
 
@@ -93,6 +82,8 @@ window.openEditDocMetaModal = function (btn) {
     if (qualEl) qualEl.value = doc.qualification_id || '';
     const decEl = document.getElementById('edit_doc_meta_dec_id');
     if (decEl) decEl.value = doc.decision_id || '';
+    const cntEl = document.getElementById('edit_doc_meta_contract_id');
+    if (cntEl) cntEl.value = doc.contract_id || '';
     document.getElementById('edit_doc_meta_confidential').checked = Boolean(doc.is_confidential);
     window.openModal('modal-edit-doc-meta');
 };
@@ -198,9 +189,10 @@ window.openRankModal = function (btn) {
         methodInput.value = 'PUT';
         title.textContent = 'تعديل سجل الرتبة العلمية';
         rankSelect.value = rh.academic_rank_id || '';
+        const decEl = document.getElementById('rank_modal_decision_id');
+        if (decEl) decEl.value = rh.decision_id || '';
         document.getElementById('rank_modal_start_date').value = rh.start_date ? rh.start_date.substring(0, 10) : '';
         document.getElementById('rank_modal_end_date').value = rh.end_date ? rh.end_date.substring(0, 10) : '';
-        document.getElementById('rank_modal_is_current').checked = !!rh.is_current;
     } else {
         Array.from(rankSelect.options).forEach((opt) => {
             opt.disabled = opt.getAttribute('data-allowed') === '0';
@@ -210,9 +202,10 @@ window.openRankModal = function (btn) {
         form.action = cfg.ranksStoreUrl || '';
         methodInput.value = 'POST';
         title.textContent = 'إضافة رتبة علمية جديدة';
+        const decEl = document.getElementById('rank_modal_decision_id');
+        if (decEl) decEl.value = '';
         document.getElementById('rank_modal_start_date').value = cfg.today || '';
         document.getElementById('rank_modal_end_date').value = '';
-        document.getElementById('rank_modal_is_current').checked = true;
     }
     window.openModal('modal-rank-history');
 };
@@ -467,8 +460,6 @@ window.hydrateCrRecordSelection = function (selectEl, groupKey) {
         setFieldVal('cr_grade_is_current', rec.is_current);
     } else if (groupKey === 'contract') {
         setFieldVal('cr_contract_number', rec.contract_number);
-        setFieldVal('cr_wage_system', rec.wage_system || 'hourly');
-        setFieldVal('cr_approved_wage', rec.approved_wage);
         setFieldVal('cr_weekly_hours', rec.weekly_hours);
         setFieldVal('cr_contract_start_date', rec.contract_start_date);
         setFieldVal('cr_contract_end_date', rec.contract_end_date);
@@ -488,16 +479,11 @@ window.hydrateCrRecordSelection = function (selectEl, groupKey) {
         setFieldVal('cr_emp_rec_notes', rec.notes);
     } else if (groupKey === 'qualification') {
         setFieldVal('cr_qual_level_id', rec.qualification_level_id);
-        setFieldVal('cr_qual_degree_title', rec.degree_title);
         setFieldVal('cr_qual_spec_id', rec.specialization_id);
         setFieldVal('cr_qual_university_id', rec.university_id);
-        setFieldVal('cr_qual_country_id', rec.country_id);
         setFieldVal('cr_qual_gpa', rec.grade_or_gpa);
-        setFieldVal('cr_qual_study_mode', rec.study_mode || 'internal');
         setFieldVal('cr_qual_dispatch_dec_id', rec.dispatch_decision_id);
         setFieldVal('cr_qual_grad_date', rec.graduation_date);
-        setFieldVal('cr_qual_award_date', rec.award_date);
-        setFieldVal('cr_qual_is_highest', rec.is_highest_qualification);
     } else if (groupKey === 'payroll') {
         setFieldVal('cr_payroll_month', rec.payroll_month);
         setFieldVal('cr_payroll_status_id', rec.payroll_status_id);
@@ -707,15 +693,11 @@ window.prepareChangeRequest = function (event) {
         const targetSel = document.getElementById('cr_target_contract_id');
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
         const cNum = document.getElementById('cr_contract_number')?.value.trim();
-        const ws = document.getElementById('cr_wage_system')?.value;
-        const wage = document.getElementById('cr_approved_wage')?.value.trim();
         const hrs = document.getElementById('cr_weekly_hours')?.value.trim();
         const sDate = document.getElementById('cr_contract_start_date')?.value;
         const eDate = document.getElementById('cr_contract_end_date')?.value;
         const notes = document.getElementById('cr_contract_notes')?.value.trim();
         if (cNum) payload.contract_number = cNum;
-        if (ws) payload.wage_system = ws;
-        if (wage !== '' && wage !== undefined) payload.approved_wage = wage;
         if (hrs !== '' && hrs !== undefined) payload.weekly_hours = hrs;
         if (sDate) payload.contract_start_date = sDate;
         if (eDate) payload.contract_end_date = eDate;
@@ -752,27 +734,17 @@ window.prepareChangeRequest = function (event) {
         const targetSel = document.getElementById('cr_target_qual_id');
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
         const lvl = document.getElementById('cr_qual_level_id')?.value;
-        const deg = document.getElementById('cr_qual_degree_title')?.value.trim();
         const spec = document.getElementById('cr_qual_spec_id')?.value;
         const univ = document.getElementById('cr_qual_university_id')?.value;
-        const cntry = document.getElementById('cr_qual_country_id')?.value;
         const gpa = document.getElementById('cr_qual_gpa')?.value.trim();
-        const mode = document.getElementById('cr_qual_study_mode')?.value;
         const disp = document.getElementById('cr_qual_dispatch_dec_id')?.value;
         const gd = document.getElementById('cr_qual_grad_date')?.value;
-        const ad = document.getElementById('cr_qual_award_date')?.value;
-        const high = document.getElementById('cr_qual_is_highest')?.checked ? 1 : 0;
         if (lvl) payload.qualification_level_id = lvl;
-        if (deg) payload.degree_title = deg;
         if (spec) payload.specialization_id = spec;
         if (univ) payload.university_id = univ;
-        if (cntry) payload.country_id = cntry;
         if (gpa) payload.grade_or_gpa = gpa;
-        if (mode) payload.study_mode = mode;
         if (disp) payload.dispatch_decision_id = disp;
         if (gd) payload.graduation_date = gd;
-        if (ad) payload.award_date = ad;
-        payload.is_highest_qualification = high;
     } else if (cat === 'payroll') {
         const targetSel = document.getElementById('cr_target_payroll_id');
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';

@@ -3,44 +3,43 @@
 @section('title', 'جامعة إب - سجل التدقيق والرقابة الأمنية')
 
 @php
-    $activeAuditFilterCount = collect(['action_code', 'entity_name'])
+    $activeAuditFilterCount = collect(['action_code', 'entity_name', 'action_result'])
         ->filter(fn ($k) => request()->filled($k))
         ->count();
     $hasAnyAuditFilter = $activeAuditFilterCount > 0 || request()->filled('search');
 @endphp
 
 @section('subnav_actions')
-    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
-        <form id="audit-filter-form" method="GET" action="{{ route('audit_logs.index') }}" class="m-0 flex items-center gap-1 flex-1 min-w-[180px] sm:flex-initial sm:min-w-0">
-            <div class="relative flex-1 min-w-[120px] sm:flex-none sm:w-48 xl:w-52">
-                <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                    placeholder="بحث بالرمز، الكيان، IP..."
-                    class="w-full text-xs pr-2.5 pl-8 py-1 bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary focus:bg-white font-medium">
-                <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-            </div>
-            <span data-result-count class="h-[30px] min-w-[72px] px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600" aria-live="polite">
+    <x-subnav-toolbar :crud="false">
+        <x-slot:extra>
+            <span data-result-count class="hidden sm:inline-flex h-[34px] min-w-[72px] px-2.5 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600" aria-live="polite">
                 {{ number_format((int) $logs->total()) }} نتيجة
             </span>
+        </x-slot:extra>
 
-            <x-button type="button"
-                    :variant="$activeAuditFilterCount > 0 ? 'primary-soft' : 'secondary'"
-                    size="xs"
-                    onclick="document.getElementById('audit-adv-filters')?.classList.toggle('hidden')"
-                    class="rounded-md text-xs shrink-0 {{ $activeAuditFilterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}"
-                    title="تصفية حسب العملية أو الكيان">
-                <i class="fa-solid fa-sliders text-2xs-plus"></i>
-                <span>تصفية</span>
-                @if($activeAuditFilterCount > 0)
-                    <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeAuditFilterCount }}</span>
-                @endif
-            </x-button>
+        <x-slot:search>
+            <form id="audit-filter-form" method="GET" action="{{ route('audit_logs.index') }}" class="m-0">
+                <div class="relative w-full md:w-52">
+                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                    <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                        placeholder="بحث بالرمز، الكيان، IP..."
+                        class="w-full h-8 text-xs pr-8 pl-2 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-primary focus:bg-white font-medium text-slate-800 placeholder-slate-400">
+                </div>
+            </form>
+        </x-slot:search>
 
-            @if($hasAnyAuditFilter)
-                <x-button :href="route('audit_logs.index')" variant="secondary" size="xs" class="px-1.5 rounded-md text-slate-600 hover:bg-slate-100 shrink-0" title="إعادة الضبط" icon="fa-solid fa-rotate-left text-2xs-plus" />
-            @endif
-        </form>
+        <x-slot:filter>
+            <x-subnav-action onclick="document.getElementById('audit-adv-filters')?.classList.toggle('hidden')"
+                             :variant="$activeAuditFilterCount > 0 ? 'primary-soft' : 'secondary'"
+                             :badge="$activeAuditFilterCount > 0 ? $activeAuditFilterCount : null"
+                             icon="fa-solid fa-sliders" label="تصفية" title="تصفية حسب العملية أو الكيان" />
+        </x-slot:filter>
 
-    </div>
+        <x-slot:actions>
+            <x-subnav-action :href="route('audit_logs.index')" :disabled="!$hasAnyAuditFilter"
+                             icon="fa-solid fa-rotate-left" label="إعادة" title="إعادة ضبط التصفية" />
+        </x-slot:actions>
+    </x-subnav-toolbar>
 @endsection
 
 @section('content')
@@ -48,7 +47,7 @@
 
     {{-- ملخص إحصائيات العمليات --}}
     @if(!empty($auditStats))
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs shrink-0">
+        <div id="audit-stats-cards" class="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs shrink-0">
             <div class="bg-white border border-slate-200 rounded-lg px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
                 <div>
                     <div class="text-2xs-plus font-bold text-slate-500">إجمالي الحركات</div>
@@ -88,6 +87,54 @@
         </div>
     @endif
 
+    {{-- تقرير أكثر الموظفين نشاطاً (v_most_active_employees) --}}
+    @if(!empty($mostActiveEmployees) && $mostActiveEmployees->isNotEmpty())
+        <details class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
+            <summary class="px-3.5 py-2 cursor-pointer flex items-center justify-between text-xs font-extrabold text-slate-800 bg-slate-50/70 hover:bg-slate-100/70 select-none">
+                <span class="flex items-center gap-2">
+                    <i class="fa-solid fa-ranking-star text-primary"></i>
+                    <span>الموظفون الأكثر نشاطاً في النظام (أعلى {{ $mostActiveEmployees->count() }})</span>
+                </span>
+                <span class="text-2xs font-semibold text-slate-500">انقر للعرض / الإخفاء</span>
+            </summary>
+            <div class="p-2.5 border-t border-slate-200 overflow-x-auto">
+                <table class="w-full text-right text-xs border-collapse">
+                    <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-2xs-plus">
+                        <tr>
+                            <th class="p-2">#</th>
+                            <th class="p-2">الموظف</th>
+                            <th class="p-2">اسم المستخدم</th>
+                            <th class="p-2 text-center">إجمالي الحركات</th>
+                            <th class="p-2 text-center">الناجحة</th>
+                            <th class="p-2 text-center">الفاشلة / المرفوضة</th>
+                            <th class="p-2">آخر نشاط</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach($mostActiveEmployees as $idx => $activeEmp)
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="p-2 font-mono text-slate-400">{{ $idx + 1 }}</td>
+                                <td class="p-2 font-bold text-slate-800">
+                                    <a href="{{ route('employees.show', $activeEmp->employee_id) }}" class="hover:text-primary hover:underline">
+                                        {{ $activeEmp->employee_name_ar }}
+                                    </a>
+                                    @if(!empty($activeEmp->employee_number))
+                                        <span class="font-mono text-2xs text-slate-400">({{ $activeEmp->employee_number }})</span>
+                                    @endif
+                                </td>
+                                <td class="p-2 font-mono text-slate-600" dir="ltr">{{ $activeEmp->username }}</td>
+                                <td class="p-2 text-center font-mono font-bold text-slate-900">{{ number_format((int) $activeEmp->total_actions) }}</td>
+                                <td class="p-2 text-center font-mono text-emerald-700 font-semibold">{{ number_format((int) $activeEmp->successful_actions) }}</td>
+                                <td class="p-2 text-center font-mono {{ (int) $activeEmp->failed_actions > 0 ? 'text-rose-700 font-bold' : 'text-slate-400' }}">{{ number_format((int) $activeEmp->failed_actions) }}</td>
+                                <td class="p-2 font-mono text-2xs text-slate-500" dir="ltr">{{ $activeEmp->last_activity_at ? \Carbon\Carbon::parse($activeEmp->last_activity_at)->format('Y-m-d H:i') : '—' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    @endif
+
     <x-data-table
         :url="route('audit_logs.index')"
         :hasMore="$auditHasMore ?? $logs->hasMorePages()"
@@ -101,12 +148,12 @@
         spinnerId="audit-scroll-spinner"
         countId="audit-loaded-count"
         scrollClass="hidden md:block flex-1 overflow-auto no-scrollbar min-h-0 relative"
-        tableClass="w-full min-w-[820px] text-right border-collapse text-xs"
+        tableClass="w-full min-w-[900px] text-right border-collapse text-xs"
         theadClass="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-700 font-bold select-none z-10"
         tbodyClass="divide-y divide-slate-100 font-medium text-slate-700">
         <x-slot:filters>
             {{-- لوحة التصفية المتقدمة القابلة للطي --}}
-            <div id="audit-adv-filters" class="hidden px-3 py-2 border-b border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs shrink-0">
+            <div id="audit-adv-filters" class="hidden px-3 py-2 border-b border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs shrink-0">
                 <div class="min-w-0">
                     <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نوع العملية</label>
                     <select name="action_code" form="audit-filter-form" onchange="this.form.requestSubmit()" class="w-full text-xs py-1 px-2 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
@@ -130,6 +177,16 @@
                         @endforeach
                     </select>
                 </div>
+
+                <div class="min-w-0">
+                    <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نتيجة العملية</label>
+                    <select name="action_result" form="audit-filter-form" onchange="this.form.requestSubmit()" class="w-full text-xs py-1 px-2 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
+                        <option value="">جميع النتائج</option>
+                        <option value="success" {{ request('action_result') === 'success' ? 'selected' : '' }}>ناجحة</option>
+                        <option value="failure" {{ request('action_result') === 'failure' ? 'selected' : '' }}>فاشلة</option>
+                        <option value="denied" {{ request('action_result') === 'denied' ? 'selected' : '' }}>مرفوضة</option>
+                    </select>
+                </div>
             </div>
         </x-slot:filters>
         <x-slot:mobile>
@@ -141,6 +198,7 @@
                 <th class="p-2.5 w-44">التاريخ والوقت</th>
                 <th class="p-2.5 w-44">المستخدم / الفاعل</th>
                 <th class="p-2.5 w-36">نوع العملية</th>
+                <th class="p-2.5 w-24">النتيجة</th>
                 <th class="p-2.5 w-40">الكيان المتأثر</th>
                 <th class="p-2.5 w-32">معرف الكيان</th>
                 <th class="p-2.5 w-32">عنوان IP</th>

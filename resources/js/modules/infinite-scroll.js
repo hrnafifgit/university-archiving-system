@@ -204,6 +204,21 @@ function initInfiniteScrollContainers() {
             indicator.addEventListener('click', () => container.scrollBy({ top: 220, behavior: 'smooth' }));
         }
 
+        container.addEventListener('uas:infinite-reset', (event) => {
+            nextPage = 2;
+            hasMorePages = Boolean(event.detail?.hasMore);
+            isLoading = false;
+            container.scrollTop = 0;
+            if (capBanner && !event.detail?.browseCapReached) {
+                capBanner.dataset.capReached = '0';
+                capBanner.classList.add('hidden');
+            }
+            setTimeout(() => {
+                checkViewportFill();
+                updateScrollIndicator();
+            }, 80);
+        });
+
         const instance = {
             container,
             onMobileScroll: () => {

@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\ScanOperationalAlertsJob;
+use App\Models\Alert;
 use App\Models\AppUser;
 use App\Services\OperationalAlertService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -51,6 +53,17 @@ class AlertController extends Controller
 
         $canScan = ! $user->isSelfOnly() && $user->hasPermission('dashboard.view');
 
+        $selectedPersistedType = (string) $request->query('alert_type', 'all');
+        $selectedPersistedStatus = (string) $request->query('status', 'open_all');
+        $activeTab = (string) $request->query('tab', 'all');
+        $persistedData = $this->alertService->persistedAlertsForUser(
+            $user,
+            $selectedPersistedType,
+            $selectedPersistedStatus,
+            $searchQuery,
+            15
+        );
+
         return view('alerts.index', [
             'alerts' => $filteredAlerts,
             'totalActiveCount' => (int) ($alertsData['unread_count'] ?? $allAlerts->count()),
@@ -62,6 +75,13 @@ class AlertController extends Controller
             'selectedSeverity' => $selectedSeverity,
             'searchQuery' => $searchQuery,
             'canScan' => $canScan,
+            'persistedAlerts' => $persistedData['paginator'],
+            'persistedTypeCounts' => $persistedData['type_counts'],
+            'persistedStatusCounts' => $persistedData['status_counts'],
+            'persistedOpenCount' => $persistedData['open_count'],
+            'selectedPersistedType' => $selectedPersistedType,
+            'selectedPersistedStatus' => $selectedPersistedStatus,
+            'activeTab' => $activeTab,
         ]);
     }
 
@@ -96,6 +116,7 @@ class AlertController extends Controller
             ScanOperationalAlertsJob::dispatch();
         } else {
             $this->alertService->scanAndCache(true);
+            $this->alertService->scanMonthlyPersistedAlerts();
         }
 
         if ($request->expectsJson()) {
@@ -145,5 +166,34 @@ class AlertController extends Controller
         }
 
         return back()->with('success', 'تمت استعادة كافة التنبيهات المتاحة.');
+    }
+
+    /**
+     * تحديث حالة تنبيه دوري محفوظ في جدول alerts
+     */
+    public function updateStatus(Request $request, string $id): JsonResponse|RedirectResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'status' => 'required|string|in:open,in_progress,resolved,dismissed',
+        ]);
+
+        $alert = $this->alertService->updatePersistedAlertStatus($user, $id, (string) $validated['status']);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'alert_id' => $alert->alert_id,
+                'status' => $alert->status,
+                'status_label' => Alert::STATUS_LABELS[$alert->status] ?? $alert->status,
+                'handled_by' => $alert->handledBy?->employee?->full_name_ar ?? $alert->handledBy?->username,
+                'handled_at' => $alert->handled_at?->format('Y-m-d H:i'),
+            ]);
+        }
+
+        return back()->with('success', 'تم تحديث حالة التنبيه بنجاح.');
     }
 }

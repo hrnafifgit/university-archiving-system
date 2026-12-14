@@ -16,7 +16,18 @@
                 <x-form.input type="date" name="date_of_birth" label="تاريخ الميلاد" :value="$employee->date_of_birth ? $employee->date_of_birth->format('Y-m-d') : ''" max="{{ date('Y-m-d') }}" class="font-mono" />
                 <x-form.input name="place_of_birth" label="محل الميلاد" :value="$employee->place_of_birth" maxlength="100" />
                 <x-form.input type="date" name="first_appointment_date" label="التعيين الأول" :value="$employee->first_appointment_date ? $employee->first_appointment_date->format('Y-m-d') : ''" class="font-mono" />
-                <x-form.input name="initial_appointing_entity" label="جهة التعيين الأولى" :value="$employee->initial_appointing_entity" maxlength="150" />
+                <x-form.select name="appointing_authority_id" id="edit_basic_appointing_authority_id" label="جهة التعيين الأولى" placeholder="-- اختر جهة التعيين --">
+                    @if(\App\Models\AppUser::canCurrent('master_data.create'))
+                        <x-slot:labelActions>
+                            <x-button variant="subtle" size="xs" class="px-1.5 py-0.5 border-0 text-2xs font-medium text-slate-600 hover:text-primary" icon="fa-solid fa-plus text-micro" onclick="openQuickAdd('appointing_authority', 'edit_basic_appointing_authority_id', 'اسم جهة التعيين الجديدة:', 'إضافة جهة تعيين')">إضافة</x-button>
+                        </x-slot:labelActions>
+                    @endif
+                    @foreach($appointingAuthorities ?? [] as $auth)
+                        <option value="{{ $auth->appointing_authority_id }}" @selected((int) $employee->appointing_authority_id === (int) $auth->appointing_authority_id)>
+                            {{ $auth->name_ar }}
+                        </option>
+                    @endforeach
+                </x-form.select>
                 <x-form.select name="exact_specialization_id" label="التخصص الدقيق" placeholder="--">
                     @foreach($specializations as $sp)
                         <option value="{{ $sp->specialization_id }}" @selected($employee->exact_specialization_id === $sp->specialization_id)>

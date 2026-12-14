@@ -23,23 +23,20 @@ class Phase5ReportsAndExportTest extends TestCase
         $lookups = $this->ensureLookupFixtures();
         $this->actingAsSuperAdmin();
 
-        // 1. موظف إداري يحمل دكتوراه (تعارض أدوار) وحالته بانتظار الاعتماد
+        // 1. موظف إداري يحمل دكتوراه (تعارض أدوار)
         $conflictEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'د. فحص التصدير المتعارض',
-            'approval_status' => 'pending',
         ], 'administrative');
 
         EmployeeQualification::create([
             'employee_id' => $conflictEmp->employee_id,
             'qualification_level_id' => QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail()->qualification_level_id,
             'specialization_id' => $lookups['spec']->specialization_id,
-            'study_mode' => 'internal',
         ]);
         EmployeeQualification::create([
             'employee_id' => $conflictEmp->employee_id,
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
             'specialization_id' => $lookups['spec']->specialization_id,
-            'study_mode' => 'internal',
         ]);
 
         $this->assertFalse(Route::has('employees.export'));
@@ -48,20 +45,17 @@ class Phase5ReportsAndExportTest extends TestCase
         $repCsvRes = $this->get(route('reports.export', [
             'type' => 'roster_19',
             'format' => 'csv',
-            'approval_status' => 'pending',
-            'columns' => ['full_name_ar', 'approval_status', 'dual_role_conflict'],
+            'columns' => ['full_name_ar', 'dual_role_conflict'],
         ]));
         $repCsvRes->assertStatus(200);
         $repCsv = $repCsvRes->streamedContent();
-        $this->assertStringContainsString('حالة الاعتماد', $repCsv);
         $this->assertStringContainsString('تعارض الأدوار', $repCsv);
         $this->assertStringContainsString('د. فحص التصدير المتعارض', $repCsv);
 
         $this->get(route('reports.export', [
             'type' => 'roster_19',
             'format' => 'xlsx',
-            'approval_status' => 'pending',
-            'columns' => ['full_name_ar', 'approval_status', 'dual_role_conflict'],
+            'columns' => ['full_name_ar', 'dual_role_conflict'],
         ]))->assertNotFound();
 
         $this->get(route('reports.export', [

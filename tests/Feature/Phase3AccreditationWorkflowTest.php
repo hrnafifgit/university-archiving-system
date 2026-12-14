@@ -24,25 +24,26 @@ class Phase3AccreditationWorkflowTest extends TestCase
         $collegeEntryUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $this->actingAsAppUser($collegeEntryUser);
 
+        $targetName = 'د. مرشح اعتماد '.$suffix;
         $this->post(route('employees.store'), [
-            'full_name_ar' => 'د. مرشح اعتماد '.$suffix,
+            'full_name_ar' => $targetName,
             'gender' => 'male',
             'staff_type' => 'academic',
-            'approval_status' => 'pending',
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
         ])->assertRedirect();
 
-        $employee = Employee::where('full_name_ar', 'د. مرشح اعتماد '.$suffix)->firstOrFail();
-        $this->assertSame('pending', $employee->approval_status);
+        // الإنشاء المؤجل: لا يُنشأ صف في employees قبل الاعتماد النهائي
+        $this->assertNull(Employee::where('full_name_ar', $targetName)->first());
 
-        $accreditationReq = ChangeRequest::where('employee_id', $employee->employee_id)
+        $accreditationReq = ChangeRequest::whereNull('employee_id')
             ->where('request_type', 'accreditation')
+            ->where('target_table', 'employees')
+            ->latest('submitted_at')
             ->firstOrFail();
         $this->assertSame('academic_affairs', $accreditationReq->competent_authority);
-        $this->assertSame('college_office', $accreditationReq->request_channel);
         $this->assertSame('pending', $accreditationReq->status);
 
-        // 2. الشؤون الأكاديمية تراجع وتؤكد الطلب (مستوى جامعة) -> يتحول الموظف إلى under_review والطلب إلى in_review
+        // 2. الشؤون الأكاديمية تراجع وتؤكد الطلب (مستوى جامعة) -> يتحول الطلب إلى in_review (لا يزال مؤجل الإنشاء)
         $acadRole = AppRole::where('role_code', 'ACADEMIC_AFFAIRS_MANAGER')->firstOrFail();
         $acadManager = AppUser::create([
             'username' => 'acad_rev_'.Str::lower($suffix),
@@ -61,9 +62,9 @@ class Phase3AccreditationWorkflowTest extends TestCase
         ])->assertRedirect();
 
         $this->assertSame('in_review', $accreditationReq->fresh()->status);
-        $this->assertSame('under_review', $employee->fresh()->approval_status);
+        $this->assertNull(Employee::where('full_name_ar', $targetName)->first());
 
-        // 3. إدارة النظام (Super Admin) تعتمد الإدراج الرسمي النهائي -> applied + approved
+        // 3. إدارة النظام (Super Admin) تعتمد الإدراج الرسمي النهائي -> applied + إنشاء الموظف وربطه بالطلب
         $superAdmin = $this->actingAsSuperAdmin();
         $this->post(route('change_requests.process', $accreditationReq->request_id), [
             'action' => 'approved',
@@ -71,13 +72,15 @@ class Phase3AccreditationWorkflowTest extends TestCase
             'notes' => 'اعتماد الإدراج الرسمي',
         ])->assertRedirect();
 
-        $this->assertSame('applied', $accreditationReq->fresh()->status);
-        $this->assertSame('approved', $employee->fresh()->approval_status);
+        $freshReq = $accreditationReq->fresh();
+        $this->assertSame('applied', $freshReq->status);
+        $employee = Employee::where('full_name_ar', $targetName)->firstOrFail();
+        $this->assertSame($employee->employee_id, $freshReq->employee_id);
 
         // التحقق من واجهة شاشة طلبات الاعتماد والتعديل وطباعتها
         $this->get(route('change_requests.index', ['request_type' => 'accreditation', 'competent_authority' => 'academic_affairs']))
             ->assertStatus(200)
-            ->assertSee('د. مرشح اعتماد '.$suffix);
+            ->assertSee($targetName);
 
         $this->get(route('change_requests.print', $accreditationReq->request_id))
             ->assertStatus(200)

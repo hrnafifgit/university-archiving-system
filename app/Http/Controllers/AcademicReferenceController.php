@@ -270,7 +270,7 @@ class AcademicReferenceController extends MasterDataMutationController
             Country::class,
             $id,
             fn ($rec, $id) => University::where('country_id', $id)->exists()
-                || EmployeeQualification::where('country_id', $id)->exists(),
+                || EmployeeQualification::whereHas('university', fn ($q) => $q->where('country_id', $id))->exists(),
             'لا يمكن حذف هذه الدولة لارتباطها بسجلات جامعات أو مؤهلات علمية.',
             'country_name_ar',
             'countries',

@@ -38,7 +38,7 @@
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">
                                         <span>{{ $doc->document_title }}</span>
                                         @if($doc->auto_link_number) <span class="text-2xs text-slate-500 mr-1">#{{ $doc->auto_link_number }}</span> @endif
-                                        @if($doc->qualification) <span class="text-2xs px-1.5 py-0.5 rounded border border-slate-300 text-primary mr-1">تثبت مؤهلاً: {{ $doc->qualification->level?->level_name_ar ?? $doc->qualification->degree_title }}</span> @endif
+                                        @if($doc->qualification) <span class="text-2xs px-1.5 py-0.5 rounded border border-slate-300 text-primary mr-1">تثبت مؤهلاً: {{ $doc->qualification->level?->level_name_ar ?? 'مؤهل' }}</span> @endif
                                         @if($doc->decision) <span class="text-2xs px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 mr-1">تثبت قراراً: {{ $doc->decision->decision_number }}</span> @endif
                                         @if($doc->contract) <span class="text-2xs px-1.5 py-0.5 rounded border border-slate-300 text-primary mr-1">تثبت عقداً: {{ $doc->contract->contract_number ?: $doc->contract->contract_start_date?->format('Y-m-d') }}</span> @endif
                                     </td>

@@ -29,9 +29,7 @@ class CareerProgressionGuardrailsTest extends TestCase
         EmployeeQualification::create([
             'employee_id' => $emp->employee_id,
             'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس',
             'graduation_date' => '2016-06-01',
-            'is_highest_qualification' => true,
         ]);
 
         $teachingAsst = AcademicRank::where('rank_code', 'TEACHING_ASST')->firstOrFail();
@@ -44,89 +42,74 @@ class CareerProgressionGuardrailsTest extends TestCase
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $prof->academic_rank_id,
             'start_date' => '2024-01-01',
-            'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
 
         // 2. Valid initial rank (TEACHING_ASST) succeeds
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $teachingAsst->academic_rank_id,
             'start_date' => '2020-01-01',
-            'is_current' => 1,
         ])->assertRedirect();
 
         // 3. Re-granting already-held rank is blocked
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $teachingAsst->academic_rank_id,
             'start_date' => '2021-01-01',
-            'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
 
         // 4. Skipping from TEACHING_ASST (5) straight to PROF (1) or ASST_PROF (3) is blocked
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $prof->academic_rank_id,
             'start_date' => '2022-01-01',
-            'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
 
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $asstProf->academic_rank_id,
             'start_date' => '2022-01-01',
-            'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
 
         // 5. Sequential progression: TEACHING_ASST -> LECTURER (with Master) -> ASST_PROF (with Doctorate) -> ASSOC_PROF -> PROF
         EmployeeQualification::create([
             'employee_id' => $emp->employee_id,
             'qualification_level_id' => $master->qualification_level_id,
-            'degree_title' => 'ماجستير',
             'graduation_date' => '2020-06-01',
-            'is_highest_qualification' => true,
         ]);
 
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $lecturer->academic_rank_id,
             'start_date' => '2021-01-01',
-            'is_current' => 1,
         ])->assertRedirect();
 
         // Demotion back to TEACHING_ASST is blocked
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $teachingAsst->academic_rank_id,
             'start_date' => '2022-01-01',
-            'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
 
         EmployeeQualification::create([
             'employee_id' => $emp->employee_id,
             'qualification_level_id' => $doctorate->qualification_level_id,
-            'degree_title' => 'دكتوراه',
             'graduation_date' => '2022-05-01',
-            'is_highest_qualification' => true,
         ]);
 
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $asstProf->academic_rank_id,
             'start_date' => '2022-06-01',
-            'is_current' => 1,
         ])->assertRedirect();
 
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $assocProf->academic_rank_id,
             'start_date' => '2024-06-01',
-            'is_current' => 1,
         ])->assertRedirect();
 
         // Chronological guard: start_date earlier than current rank start_date is blocked
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $prof->academic_rank_id,
             'start_date' => '2023-01-01',
-            'is_current' => 1,
         ])->assertSessionHasErrors('academic_rank_id');
 
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $prof->academic_rank_id,
             'start_date' => '2026-06-01',
-            'is_current' => 1,
         ])->assertRedirect();
 
         $this->assertSame($prof->academic_rank_id, $emp->fresh()->current_academic_rank?->academic_rank_id);
@@ -166,7 +149,6 @@ class CareerProgressionGuardrailsTest extends TestCase
         // Employee starts at ASST_PROF (3); requesting PROF (1) via workflow must be rejected
         $this->post(route('change_requests.store'), [
             'employee_id' => $emp->employee_id,
-            'request_category' => 'academic_rank_update',
             'target_table' => 'academic_rank_histories',
             'requested_values' => [
                 'academic_rank_id' => $prof->academic_rank_id,
@@ -186,39 +168,29 @@ class CareerProgressionGuardrailsTest extends TestCase
         $master = QualificationLevel::where('level_code', 'MASTER')->firstOrFail();
         $bachelor = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
 
-        // Grant BACHELOR first (prerequisite)
+        // Grant BACHELOR -> MASTER -> DOCTORATE sequentially per DB hierarchy rules
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس علوم الحاسوب',
             'graduation_date' => '2014-06-01',
-            'is_highest' => 1,
+        ])->assertRedirect();
+
+        $this->post(route('employees.qualifications.store', $emp->employee_id), [
+            'qualification_level_id' => $master->qualification_level_id,
+            'graduation_date' => '2017-06-01',
         ])->assertRedirect();
 
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $phd->qualification_level_id,
-            'degree_title' => 'دكتوراه علوم الحاسوب',
             'graduation_date' => '2020-06-01',
-            'award_date' => '2020-07-01',
-            'is_highest' => 1,
         ])->assertRedirect();
 
-        // Cannot mark MASTER as highest when DOCTORATE already exists
-        $this->post(route('employees.qualifications.store', $emp->employee_id), [
-            'qualification_level_id' => $master->qualification_level_id,
-            'degree_title' => 'ماجستير علوم الحاسوب',
-            'graduation_date' => '2017-06-01',
-            'is_highest' => 1,
-        ])->assertSessionHasErrors('qualification_level_id');
+        $highestBeforeDelete = $emp->fresh()->qualifications()
+            ->join('qualification_levels', 'qualification_levels.qualification_level_id', '=', 'employee_qualifications.qualification_level_id')
+            ->orderByDesc('qualification_levels.level_order')
+            ->value('employee_qualifications.qualification_level_id');
+        $this->assertSame($phd->qualification_level_id, $highestBeforeDelete);
 
-        // Adding MASTER with is_highest=0 succeeds
-        $this->post(route('employees.qualifications.store', $emp->employee_id), [
-            'qualification_level_id' => $master->qualification_level_id,
-            'degree_title' => 'ماجستير علوم الحاسوب',
-            'graduation_date' => '2017-06-01',
-            'is_highest' => 0,
-        ])->assertRedirect();
-
-        // Deleting DOCTORATE auto-promotes MASTER to highest
+        // Deleting DOCTORATE dynamically updates highest qualification to MASTER
         $phdRow = EmployeeQualification::where('employee_id', $emp->employee_id)
             ->where('qualification_level_id', $phd->qualification_level_id)
             ->firstOrFail();
@@ -226,11 +198,11 @@ class CareerProgressionGuardrailsTest extends TestCase
         $this->delete(route('employees.qualifications.destroy', [$emp->employee_id, $phdRow->qualification_id]))
             ->assertRedirect();
 
-        $masterRow = EmployeeQualification::where('employee_id', $emp->employee_id)
-            ->where('qualification_level_id', $master->qualification_level_id)
-            ->firstOrFail();
-
-        $this->assertTrue((bool) $masterRow->is_highest_qualification);
+        $highestAfterDelete = $emp->fresh()->qualifications()
+            ->join('qualification_levels', 'qualification_levels.qualification_level_id', '=', 'employee_qualifications.qualification_level_id')
+            ->orderByDesc('qualification_levels.level_order')
+            ->value('employee_qualifications.qualification_level_id');
+        $this->assertSame($master->qualification_level_id, $highestAfterDelete);
     }
 
     public function test_admin_grade_blocks_demotion(): void

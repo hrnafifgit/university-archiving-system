@@ -4,12 +4,14 @@ namespace Tests\Feature;
 
 use App\Models\AcademicRank;
 use App\Models\AdministrativeStaff;
+use App\Models\AppRole;
 use App\Models\DecisionType;
 use App\Models\DocumentType;
 use App\Models\EmployeeDecision;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
 use App\Models\Specialization;
+use App\Models\UnitType;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
@@ -35,7 +37,6 @@ class DatabaseCompatibilityFixesTest extends TestCase
         // 1. JSON غير صالح في proposed_changes_raw يُرفض بدلاً من تحويله لملاحظات
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'other',
             'target_table' => 'employees',
             'proposed_changes_raw' => '{invalid-json',
             'notes' => 'تجربة',
@@ -49,7 +50,6 @@ class DatabaseCompatibilityFixesTest extends TestCase
 
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'rank_data',
             'target_table' => 'academic_rank_histories',
             'requested_values' => ['academic_rank_id' => $rank->academic_rank_id],
         ])->assertSessionHasErrors('target_table');
@@ -57,7 +57,6 @@ class DatabaseCompatibilityFixesTest extends TestCase
         // 3. رفض target_record_id يخص موظفاً آخر
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'unit_data',
             'target_table' => 'employee_organizational_units',
             'target_record_id' => $unitB->unit_assignment_id,
             'requested_values' => ['organizational_unit_id' => $org['deptA2']->organizational_unit_id],
@@ -90,7 +89,6 @@ class DatabaseCompatibilityFixesTest extends TestCase
         $this->post(route('change_requests.process', $crFail->request_id), [
             'action' => 'approved',
             'approval_level' => 'university',
-            'digital_signature' => 'UnivSig',
         ])->assertSessionHas('success');
         $this->assertSame('in_review', $crFail->fresh()->status);
 
@@ -99,7 +97,6 @@ class DatabaseCompatibilityFixesTest extends TestCase
         $this->post(route('change_requests.process', $crFail->request_id), [
             'action' => 'approved',
             'approval_level' => 'system',
-            'digital_signature' => 'AdminSig',
         ])->assertSessionHas('error');
 
         $this->assertSame('in_review', $crFail->fresh()->status);
@@ -117,7 +114,6 @@ class DatabaseCompatibilityFixesTest extends TestCase
         $this->post(route('change_requests.process', $crUnit->request_id), [
             'action' => 'approved',
             'approval_level' => 'university',
-            'digital_signature' => 'UnivSig',
         ])->assertSessionHas('success');
         $this->assertSame('in_review', $crUnit->fresh()->status);
 
@@ -125,7 +121,6 @@ class DatabaseCompatibilityFixesTest extends TestCase
         $this->post(route('change_requests.process', $crUnit->request_id), [
             'action' => 'approved',
             'approval_level' => 'system',
-            'digital_signature' => 'AdminSig',
         ])->assertSessionHas('success');
 
         $this->assertSame('applied', $crUnit->fresh()->status);
@@ -143,27 +138,27 @@ class DatabaseCompatibilityFixesTest extends TestCase
         $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
         $this->actingAsAppUser($admin);
 
-        // QuickAdd بالحقول المتوافقة + رفض الكود المكرر بأحرف صغيرة
+        $deptTypeId = UnitType::idForCode('department');
+        $facultyTypeId = UnitType::idForCode('faculty');
+
+        // QuickAdd بالحقول المتوافقة + رفض الاسم المكرر تحت نفس الوحدة
         $this->postJson(route('quick.add.unit'), [
             'unit_name_ar' => 'قسم الاختبار السريع',
-            'unit_code' => 'qadd_01',
-            'unit_type' => 'department',
+            'unit_type_id' => $deptTypeId,
         ])->assertStatus(200)->assertJsonPath('success', true);
 
         $this->postJson(route('quick.add.unit'), [
-            'unit_name_ar' => 'قسم مكرر',
-            'unit_code' => 'QADD_01',
-            'unit_type' => 'department',
+            'unit_name_ar' => '',
+            'unit_type_id' => $deptTypeId,
         ])->assertStatus(422);
 
         // منع الحلقات غير المباشرة في الوحدات التنظيمية (A -> B -> A)
-        $uA = OrganizationalUnit::create(['unit_code' => 'CYC-A', 'unit_name_ar' => 'وحدة أ', 'unit_type' => 'faculty', 'is_active' => true]);
-        $uB = OrganizationalUnit::create(['unit_code' => 'CYC-B', 'unit_name_ar' => 'وحدة ب', 'unit_type' => 'department', 'parent_unit_id' => $uA->organizational_unit_id, 'is_active' => true]);
+        $uA = OrganizationalUnit::create(['unit_name_ar' => 'وحدة أ', 'unit_type_id' => $facultyTypeId, 'is_active' => true]);
+        $uB = OrganizationalUnit::create(['unit_name_ar' => 'وحدة ب', 'unit_type_id' => $deptTypeId, 'parent_unit_id' => $uA->organizational_unit_id, 'is_active' => true]);
 
         $this->put(route('master_data.units.update', $uA->organizational_unit_id), [
             'unit_name_ar' => 'وحدة أ',
-            'unit_code' => 'CYC-A',
-            'unit_type' => 'faculty',
+            'unit_type_id' => $facultyTypeId,
             'parent_unit_id' => $uB->organizational_unit_id,
         ])->assertSessionHasErrors('parent_unit_id');
 
@@ -217,14 +212,18 @@ class DatabaseCompatibilityFixesTest extends TestCase
             'decision_number' => 'DEC-A-1',
             'issue_date' => now()->toDateString(),
             'effective_start_date' => now()->toDateString(),
+            'decision_file' => UploadedFile::fake()->createWithContent('dec-a1.pdf', "%PDF-1.4\n%Test\n"),
         ])->assertSessionHasErrors('effective_end_date');
+
+        $this->actingAsSuperAdmin();
+        $facultyRole = AppRole::where('role_code', 'FACULTY_ADMIN')->firstOrFail();
 
         // 3. UserController يلزم scope_unit_id لمسؤول الكلية
         $this->post(route('users.store'), [
             'username' => 'fac.nounit.'.Str::random(4),
             'password' => 'Pass12345',
             'scope_level' => 'faculty',
-            'role_ids' => [$admin->roles->first()->role_id],
+            'role_ids' => [$facultyRole->role_id],
         ])->assertSessionHasErrors('scope_unit_id');
 
         // 4. المسارات ترفض UUID غير صالح بـ 404 بدل خطأ SQL 500

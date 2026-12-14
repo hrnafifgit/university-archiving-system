@@ -165,8 +165,8 @@
                     </button>
                 </div>
                 <form id="ai-page-form" class="gpt-composer">
-                    <input id="ai-image-input" type="file" accept="image/png,image/jpeg,image/webp" class="hidden">
-                    <button id="ai-image-btn" type="button" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-[#3a3a3a] hover:text-white cursor-pointer" title="إرفاق صورة قرار أو وثيقة للتحليل (OCR)">
+                    <input id="ai-image-input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="hidden">
+                    <button id="ai-image-btn" type="button" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-[#3a3a3a] hover:text-white cursor-pointer" title="إرفاق صورة أو ملف PDF للتحليل بالـOCR">
                         <i class="fa-solid fa-paperclip text-sm"></i>
                     </button>
                     <textarea

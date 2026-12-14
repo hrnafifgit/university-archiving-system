@@ -158,11 +158,11 @@
                         <textarea name="notes" rows="4" class="w-full bg-white border border-slate-300 px-3 py-2.5 text-xs focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-lg" placeholder="ملاحظات إضافية اختيارية">{{ old('notes') }}</textarea>
                     </div>
                     <div>
-                        <label class="block font-bold mb-1 text-slate-700">وثيقة القرار</label>
+                        <label class="block font-bold mb-1 text-slate-700">وثيقة القرار الموقعة <span class="text-rose-600">*</span></label>
                         <div class="border border-dashed border-slate-300 rounded-lg p-2 bg-slate-50/60">
                             <i class="fa-solid fa-file-arrow-up text-primary text-lg block mb-2"></i>
-                            <input type="file" name="decision_file" accept="application/pdf,image/*" class="w-full text-2xs file:py-1.5 file:px-2.5 file:ml-2 file:bg-primary file:text-white file:border-0 file:rounded-md file:text-2xs rounded-lg">
-                            <p class="text-2xs-plus text-slate-500 mt-1.5">PDF أو صورة</p>
+                            <input type="file" name="decision_file" required accept="application/pdf,image/*" class="w-full text-2xs file:py-1.5 file:px-2.5 file:ml-2 file:bg-primary file:text-white file:border-0 file:rounded-md file:text-2xs rounded-lg">
+                            <p class="text-2xs-plus text-slate-500 mt-1.5">إلزامي: نسخة PDF أو صورة موقعة</p>
                         </div>
                     </div>
                 </div>

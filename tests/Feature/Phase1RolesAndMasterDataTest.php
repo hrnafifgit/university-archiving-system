@@ -112,19 +112,13 @@ class Phase1RolesAndMasterDataTest extends TestCase
             'employee_id' => $acadEmp->employee_id,
             'qualification_level_id' => QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id'),
             'specialization_id' => $lookups['spec']->specialization_id,
-            'study_mode' => 'internal',
-            'is_highest_qualification' => false,
-            'verification_status' => 'verified',
         ]);
 
         EmployeeQualification::create([
             'employee_id' => $acadEmp->employee_id,
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
             'specialization_id' => $lookups['spec']->specialization_id,
-            'study_mode' => 'external',
             'dispatch_decision_id' => $dispatchDec->decision_id,
-            'is_highest_qualification' => true,
-            'verification_status' => 'verified',
         ]);
 
         $docType = DocumentType::where('type_code', 'PERSONAL_ID')->firstOrFail();

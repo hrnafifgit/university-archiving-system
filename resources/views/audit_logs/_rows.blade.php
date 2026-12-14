@@ -34,6 +34,11 @@
         </span>
     </td>
     <td class="p-2.5">
+        <span class="inline-flex items-center px-2 py-0.5 rounded border text-2xs font-bold {{ $log->actionResultBadgeClass() }}">
+            {{ $log->actionResultLabel() }}
+        </span>
+    </td>
+    <td class="p-2.5">
         <span class="font-medium text-slate-800 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-compact" title="{{ $log->entity_name }}">
             {{ $log->entityLabel() }}
         </span>
@@ -62,6 +67,6 @@
 </tr>
 @empty
 @if(!request()->ajax() && request()->get('ajax') != '1')
-    <x-empty-state colspan="8" icon="fa-solid fa-clipboard-list" title="لا توجد عمليات مسجلة في سجل التدقيق حالياً" />
+    <x-empty-state colspan="9" icon="fa-solid fa-clipboard-list" title="لا توجد عمليات مسجلة في سجل التدقيق حالياً" />
 @endif
 @endforelse

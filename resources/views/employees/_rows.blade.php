@@ -9,11 +9,11 @@
         $empRec = $emp->active_employment;
         $acadRank = $emp->current_academic_rank;
     @endphp
-    <tr class="hover:bg-slate-50/80 transition cursor-pointer {{ $rowNum % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }}"
-        onclick="window.location='{{ route('employees.show', $emp->employee_id) }}'">
-        <td class="py-2.5 px-2 text-center print:hidden" onclick="event.stopPropagation()">
-            <input type="checkbox" value="{{ $emp->employee_id }}" class="emp-bulk-checkbox rounded border-slate-300 text-primary focus:ring-primary cursor-pointer" aria-label="تحديد {{ $emp->full_name_ar }}">
-        </td>
+    <tr class="employee-row hover:bg-slate-50/80 transition cursor-pointer select-none {{ $rowNum % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }}"
+        onclick="selectEmployeeRow(this, event)"
+        ondblclick="openSelectedEmployeeRow(this, event)"
+        data-emp-id="{{ $emp->employee_id }}"
+        data-show-url="{{ route('employees.show', $emp->employee_id) }}">
         <td class="py-2.5 px-2.5 text-center text-slate-400 font-mono text-xs">{{ $rowNum }}</td>
         <td class="py-2.5 px-2.5 font-mono font-bold text-slate-800 text-center text-xs whitespace-nowrap">
             {{ $emp->employee_number ?? '—' }}
@@ -59,21 +59,9 @@
                 :tone="$isEmpActive ? 'success' : 'neutral'"
                 class="select-none" />
         </td>
-        <td class="py-2.5 px-2.5 text-center whitespace-nowrap" onclick="event.stopPropagation()">
-            <div class="inline-flex items-center justify-center gap-1">
-                <x-button :href="route('employees.show', $emp->employee_id)" variant="secondary" size="icon-xs" class="border-slate-200 text-slate-600 hover:text-primary hover:bg-slate-100" icon="fa-solid fa-eye" title="عرض ملف الكادر" />
-                @if(!$emp->is_active_record && \App\Models\AppUser::current()?->isSystemOwner() && \App\Models\AppUser::canCurrent('employees.delete'))
-                    <form method="POST" action="{{ route('employees.restore', $emp->employee_id) }}" data-confirm="هل أنت متأكد من رغبتك في إعادة تنشيط هذا الملف؟" class="inline">
-                        @csrf
-                        <x-button type="submit" variant="secondary" size="icon-xs" class="border-slate-200 text-primary hover:bg-primary/5" icon="fa-solid fa-rotate-left" title="تنشيط الملف" />
-                    </form>
-                @endif
-                <x-button :href="route('reports.index', ['employee_id' => $emp->employee_id])" variant="secondary" size="icon-xs" class="border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100" icon="fa-solid fa-print" title="طباعة بيان الحالة" />
-            </div>
-        </td>
     </tr>
 @empty
     @if(!isset($isAppend) || !$isAppend)
-        <x-empty-state id="empty-records-row" colspan="9" icon="fa-solid fa-folder-open" title="لا توجد نتائج مطابقة لمعايير البحث." />
+        <x-empty-state id="empty-records-row" colspan="7" icon="fa-solid fa-folder-open" title="لا توجد نتائج مطابقة لمعايير البحث." />
     @endif
 @endforelse

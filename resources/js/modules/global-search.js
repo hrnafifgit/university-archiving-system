@@ -226,6 +226,27 @@ if (!window.__uasGlobalSearchBound) {
             if (!res.ok) throw new Error('Search HTTP ' + res.status);
             const data = await res.json();
             renderResults(resultsEl, data);
+
+            if (wrapper.id === 'mobile-global-search-wrapper') {
+                const pageInput = document.querySelector('#system-subnav-header input[type="search"]:not([disabled]), #system-subnav-header input[name="search"]:not([disabled])');
+                if (pageInput) {
+                    const localBtn = document.createElement('button');
+                    localBtn.type = 'button';
+                    localBtn.className = 'w-full text-right px-3 py-2 rounded-lg bg-primary/5 hover:bg-primary/10 border border-primary/20 text-xs font-bold text-primary flex items-center justify-between gap-2 cursor-pointer transition';
+                    localBtn.innerHTML = '<span class="flex items-center gap-1.5 min-w-0 truncate"><i class="fa-solid fa-filter text-2xs shrink-0"></i><span class="truncate"></span></span><span class="text-2xs-plus shrink-0">تطبيق</span>';
+                    localBtn.querySelector('span.truncate').textContent = `تصفية الصفحة الحالية: "${clean}"`;
+                    localBtn.addEventListener('click', function () {
+                        pageInput.value = clean;
+                        window.closeMobileGlobalSearch?.();
+                        if (pageInput.form) {
+                            pageInput.form.requestSubmit();
+                        } else {
+                            pageInput.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                    });
+                    resultsEl.prepend(localBtn);
+                }
+            }
         } catch (err) {
             if (err.name === 'AbortError') return;
             renderEmptyPrompt(resultsEl, 'تعذر إتمام البحث الفوري حالياً.', 'حاول مجدداً أو استخدم البحث في الصفحة.');

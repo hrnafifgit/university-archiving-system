@@ -33,6 +33,7 @@ class AuditAndSecurityFixesTest extends TestCase
             'rank_code' => 'TEST_RNK_1_'.Str::upper(Str::random(4)),
             'rank_name_ar' => 'رتبة اختبارية أولى '.Str::random(4),
             'rank_order' => 42,
+            'is_entry_rank' => true,
         ]);
         $rankTwo = AcademicRank::create([
             'academic_rank_id' => 'bbbbbbbb-2222-4222-8222-'.bin2hex(random_bytes(6)),
@@ -159,7 +160,7 @@ class AuditAndSecurityFixesTest extends TestCase
         $this->actingAsAppUser($leadership);
         $this->postJson(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'personal_data',
+            'target_table' => 'employees',
             'requested_values' => ['phone_number' => '779888777'],
         ])->assertStatus(403);
 
@@ -168,14 +169,12 @@ class AuditAndSecurityFixesTest extends TestCase
         $this->actingAsAppUser($facultySubmitter);
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'personal_data',
             'target_table' => 'employees',
             'requested_values' => ['phone_number' => '779888777'],
         ])->assertRedirect();
 
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'personal_data',
             'target_table' => 'employees',
             'requested_values' => ['phone_number' => '779888778'],
         ])->assertRedirect();

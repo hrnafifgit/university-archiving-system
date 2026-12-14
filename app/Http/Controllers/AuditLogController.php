@@ -29,6 +29,10 @@ class AuditLogController extends Controller
             $query->where('entity_name', $request->entity_name);
         }
 
+        if ($request->filled('action_result')) {
+            $query->where('action_result', (string) $request->action_result);
+        }
+
         if ($request->filled('search')) {
             $s = trim((string) $request->search);
             $pattern = ArabicSearchService::likePattern($s);
@@ -122,7 +126,7 @@ class AuditLogController extends Controller
                     COUNT(*) as total_logs,
                     SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
                     SUM(CASE WHEN UPPER(action_code) LIKE '%CREATE%' OR UPPER(action_code) LIKE '%INSERT%' OR UPPER(action_code) LIKE '%STORE%' OR UPPER(action_code) LIKE '%UPDATE%' OR UPPER(action_code) LIKE '%UPLOAD%' OR UPPER(action_code) LIKE '%APPROVE%' THEN 1 ELSE 0 END) as mutation_logs,
-                    SUM(CASE WHEN UPPER(action_code) LIKE '%DELETE%' OR UPPER(action_code) LIKE '%DESTROY%' OR UPPER(action_code) LIKE '%REVOKE%' OR UPPER(action_code) LIKE '%REJECT%' OR UPPER(action_code) LIKE '%FAILED%' THEN 1 ELSE 0 END) as critical_logs
+                    SUM(CASE WHEN UPPER(action_code) LIKE '%DELETE%' OR UPPER(action_code) LIKE '%DESTROY%' OR UPPER(action_code) LIKE '%REVOKE%' OR UPPER(action_code) LIKE '%REJECT%' OR UPPER(action_code) LIKE '%FAILED%' OR action_result <> 'success' THEN 1 ELSE 0 END) as critical_logs
                 ", [$todayStart])
                 ->first();
 
@@ -134,6 +138,12 @@ class AuditLogController extends Controller
             ];
         });
 
+        $mostActiveEmployees = Cache::remember('audit_logs_most_active_employees', 60, static function () {
+            return DB::table('v_most_active_employees')
+                ->limit(10)
+                ->get();
+        });
+
         return view('audit_logs.index', compact(
             'logs',
             'auditHasMore',
@@ -141,7 +151,8 @@ class AuditLogController extends Controller
             'auditActualTotal',
             'actionCodes',
             'entityNames',
-            'auditStats'
+            'auditStats',
+            'mostActiveEmployees'
         ));
     }
 }

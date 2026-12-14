@@ -146,7 +146,7 @@ class DualScopeEnforcementTest extends TestCase
         $acadA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'د. أكاديمي نطاق'], 'academic');
         $admA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'م. إداري نطاق'], 'administrative');
 
-        $retired = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'د. متقاعد نطاق', 'is_active_record' => false], 'academic');
+        $retired = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'د. متقاعد نطاق'], 'academic');
         $retiredStatus = EmploymentStatus::where('status_code', 'RETIRED')->firstOrFail();
         EmploymentRecord::where('employee_id', $retired->employee_id)->update([
             'employment_status_id' => $retiredStatus->employment_status_id,
@@ -189,7 +189,7 @@ class DualScopeEnforcementTest extends TestCase
         $admA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'م. كلية أ إداري'], 'administrative');
         $acadB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, ['full_name_ar' => 'د. كلية ب أكاديمي'], 'academic');
 
-        $retiredA = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id, ['full_name_ar' => 'د. كلية أ متقاعد', 'is_active_record' => false], 'academic');
+        $retiredA = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id, ['full_name_ar' => 'د. كلية أ متقاعد'], 'academic');
         $retiredStatus = EmploymentStatus::where('status_code', 'RETIRED')->firstOrFail();
         EmploymentRecord::where('employee_id', $retiredA->employee_id)->update([
             'employment_status_id' => $retiredStatus->employment_status_id,

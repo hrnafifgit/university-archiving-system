@@ -44,10 +44,6 @@ class DecisionController extends Controller
             $decisionsQuery->where('decision_type_id', $request->input('type_id'));
         }
 
-        if ($request->filled('search')) {
-            $this->applyDecisionSearchFilter($query, (string) $request->input('search'), $user);
-        }
-
         if ($request->filled('decision_year') && is_numeric($request->input('decision_year'))) {
             $decisionsQuery->where('decision_year', (int) $request->input('decision_year'));
         }
@@ -61,7 +57,8 @@ class DecisionController extends Controller
         $decisionsHasMore = $paged['hasMore'];
         $decisionsCapReached = $paged['capReached'];
         $decisionsActualTotal = $paged['actualTotal'];
-        $canManageDecisions = $user?->hasPermission('decisions.create|decisions.update') ?? false;
+        $canUpdateDecisions = $user?->hasPermission('decisions.update') ?? false;
+        $canManageDecisions = $canUpdateDecisions || ($user?->hasPermission('decisions.create') ?? false);
         $canDeleteDecisions = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('decisions.delete') ?? false);
 
         if ($request->ajax() || $request->boolean('ajax')) {
@@ -71,6 +68,7 @@ class DecisionController extends Controller
             $html = $isEmptyAppendPage ? '' : view('decisions._rows', [
                 'decisions' => $decisions,
                 'startIndex' => $startIndex,
+                'canUpdateDecisions' => $canUpdateDecisions,
                 'canManageDecisions' => $canManageDecisions,
                 'canDeleteDecisions' => $canDeleteDecisions,
             ])->render();
@@ -78,6 +76,7 @@ class DecisionController extends Controller
             $mobileHtml = $isEmptyAppendPage ? '' : view('decisions._mobile_cards', [
                 'decisions' => $decisions,
                 'startIndex' => $startIndex,
+                'canUpdateDecisions' => $canUpdateDecisions,
                 'canManageDecisions' => $canManageDecisions,
                 'canDeleteDecisions' => $canDeleteDecisions,
             ])->render();
@@ -96,6 +95,7 @@ class DecisionController extends Controller
             'decisionsCapReached',
             'decisionsActualTotal',
             'decisionTypes',
+            'canUpdateDecisions',
             'canManageDecisions',
             'canDeleteDecisions'
         ));
@@ -144,14 +144,15 @@ class DecisionController extends Controller
 
         $members = Employee::whereIn('employee_id', $memberIds)->get();
         foreach ($members as $member) {
-            if (in_array($member->approval_status, ['pending', 'rejected'], true)) {
-                return back()->withInput()->withErrors([
-                    'employee_id' => 'لا يمكن إصدار قرار إداري لكادر قيد المراجعة أو مرفوض الاعتماد.',
-                ]);
-            }
             $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بإصدار قرار إداري لكادر خارج نطاق وحدتك الإدارية.');
         }
         $employee = $members->first();
+
+        if (! $request->hasFile('decision_file') && empty($validated['existing_document_id'])) {
+            return back()->withInput()->withErrors([
+                'decision_file' => 'لا يمكن إصدار قرار إداري دون إرفاق الوثيقة الموقعة للقرار (ملف جديد أو وثيقة أرشيفية غير مرتبطة بكيان آخر).',
+            ]);
+        }
 
         if ($redirectResp = $this->authorizeDecisionDocumentAttachment($request, $validated, $memberIds)) {
             return $redirectResp;
@@ -164,14 +165,25 @@ class DecisionController extends Controller
             ]);
         }
 
-        $decision = DB::transaction(function () use ($employee, $validated, $request, $memberIds) {
-            $generated = EmployeeDecision::resolveNumbering(
-                $validated['decision_number'] ?? null,
-                $validated['annual_number'] ?? null,
-                isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
-                $validated['issue_date'] ?? null
-            );
+        $generated = EmployeeDecision::resolveNumbering(
+            $validated['decision_number'] ?? null,
+            $validated['annual_number'] ?? null,
+            isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
+            $validated['issue_date'] ?? null
+        );
 
+        if (! empty($generated['annual_number']) && ! empty($generated['decision_year'])) {
+            $duplicateAnnual = EmployeeDecision::where('decision_year', (int) $generated['decision_year'])
+                ->where('annual_number', (string) $generated['annual_number'])
+                ->exists();
+            if ($duplicateAnnual) {
+                return back()->withInput()->withErrors([
+                    'annual_number' => 'الرقم السنوي للقرار مستخدم مسبقاً في نفس السنة ('.$generated['decision_year'].').',
+                ]);
+            }
+        }
+
+        $decision = DB::transaction(function () use ($employee, $validated, $request, $memberIds, $generated) {
             $decision = EmployeeDecision::create([
                 'decision_type_id' => $validated['decision_type_id'],
                 'decision_number' => $generated['decision_number'],
@@ -266,11 +278,6 @@ class DecisionController extends Controller
         if (! empty($validated['employee_ids'])) {
             $members = Employee::whereIn('employee_id', $validated['employee_ids'])->get();
             foreach ($members as $member) {
-                if (in_array($member->approval_status, ['pending', 'rejected'], true)) {
-                    return back()->withInput()->withErrors([
-                        'employee_ids' => 'لا يمكن ربط قرار إداري بكادر قيد المراجعة أو مرفوض الاعتماد.',
-                    ]);
-                }
                 $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بربط قرار بكادر خارج نطاق وحدتك الإدارية.');
             }
             $memberIds = $validated['employee_ids'];
@@ -453,7 +460,7 @@ class DecisionController extends Controller
             'employee.hourlyContractor',
             'employee.currentUnitAssignment.organizationalUnit.parent',
             'employee.latestUnitAssignment.organizationalUnit.parent',
-        ])->whereHas('employee', fn ($q) => $q->visibleTo($user)->where('is_active_record', true));
+        ])->whereHas('employee', fn ($q) => $q->visibleTo($user)->active());
 
         $query = clone $baseQuery;
 
@@ -469,19 +476,6 @@ class DecisionController extends Controller
         if ($request->filled('job_classification') && $request->input('job_classification') !== 'all') {
             $cls = StaffConstants::normalizeHourlyClassification((string) $request->input('job_classification'));
             $query->whereHas('employee', fn ($e) => $e->ofStaffTypeFilter($cls === 'academic' ? 'hourly_academic' : 'hourly_administrative'));
-        }
-
-        if ($request->filled('wage_system') && $request->input('wage_system') !== 'all') {
-            $ws = $request->input('wage_system');
-            if ($ws === 'monthly') {
-                $query->whereIn('wage_system', ['monthly', 'شهري', 'أجر شهري']);
-            } elseif ($ws === 'hourly') {
-                $query->whereIn('wage_system', ['hourly', 'ساعة', 'بالساعة']);
-            }
-        }
-
-        if ($request->filled('approval_status') && $request->input('approval_status') !== 'all') {
-            $query->whereHas('employee', fn ($e) => $e->where('approval_status', $request->input('approval_status')));
         }
 
         if ($request->filled('contract_year') && is_numeric($request->input('contract_year'))) {
@@ -531,23 +525,21 @@ class DecisionController extends Controller
         $thresholdDate = now()->addDays(30)->toDateString();
         $aggRow = ContractorContract::query()
             ->join('employees as e', 'e.employee_id', '=', 'contractor_contracts.employee_id')
-            ->whereIn('e.employee_id', Employee::visibleTo($user)->where('is_active_record', true)->select('employee_id'))
-            ->selectRaw("
+            ->whereIn('e.employee_id', Employee::visibleTo($user)->active()->select('employee_id'))
+            ->selectRaw('
                 COUNT(*) as total_count,
                 SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND (contract_end_date IS NULL OR contract_end_date >= ?) THEN 1 ELSE 0 END) as active_count,
                 SUM(CASE WHEN contract_end_date IS NOT NULL AND contract_end_date < ? THEN 1 ELSE 0 END) as expired_count,
                 SUM(CASE WHEN contract_start_date IS NOT NULL AND contract_start_date > ? AND (contract_end_date IS NULL OR contract_end_date >= ?) THEN 1 ELSE 0 END) as upcoming_count,
                 SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND contract_end_date IS NOT NULL AND contract_end_date >= ? AND contract_end_date <= ? THEN 1 ELSE 0 END) as expiring_soon_count,
-                SUM(CASE WHEN COALESCE(e.approval_status, 'approved') <> 'approved' THEN 1 ELSE 0 END) as pending_approval_count,
-                SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND (contract_end_date IS NULL OR contract_end_date >= ?) AND LOWER(TRIM(COALESCE(wage_system, ''))) IN ('monthly', 'شهري', 'أجر شهري') AND approved_wage IS NOT NULL THEN approved_wage ELSE 0 END) as active_monthly_due,
-                SUM(CASE WHEN (contract_start_date IS NULL OR contract_start_date <= ?) AND (contract_end_date IS NULL OR contract_end_date >= ?) AND LOWER(TRIM(COALESCE(wage_system, ''))) IN ('hourly', 'ساعة', 'بالساعة') AND approved_wage IS NOT NULL AND weekly_hours IS NOT NULL AND weekly_hours > 0 THEN approved_wage * weekly_hours * 4 ELSE 0 END) as active_hourly_due
-            ", [
+                0 as pending_approval_count,
+                0 as active_monthly_due,
+                0 as active_hourly_due
+            ', [
                 $today, $today,
                 $today,
                 $today, $today,
                 $today, $today, $thresholdDate,
-                $today, $today,
-                $today, $today,
             ])
             ->first();
 
@@ -576,7 +568,7 @@ class DecisionController extends Controller
         };
         $availableYears = ContractorContract::query()
             ->whereNotNull('contract_start_date')
-            ->whereHas('employee', fn ($q) => $q->visibleTo($user)->where('is_active_record', true))
+            ->whereHas('employee', fn ($q) => $q->visibleTo($user)->active())
             ->selectRaw("{$yearExpr} as contract_year")
             ->groupByRaw($yearExpr)
             ->orderByDesc('contract_year')
@@ -624,6 +616,11 @@ class DecisionController extends Controller
             if (! $existingDoc || ! in_array($existingDoc->employee_id, $memberIds, true)) {
                 return back()->withInput()->withErrors([
                     'existing_document_id' => 'الوثيقة المحددة غير موجودة أو لا تخص أعضاء هذا القرار.',
+                ]);
+            }
+            if ($existingDoc->qualification_id !== null || $existingDoc->contract_id !== null || $existingDoc->decision_id !== null) {
+                return back()->withInput()->withErrors([
+                    'existing_document_id' => 'الوثيقة المحددة مرتبطة مسبقاً بكيان آخر ولا يمكن ربطها بأكثر من كيان واحد.',
                 ]);
             }
             if (! $currentUser || (! $currentUser->isSuperAdmin() && ! $currentUser->hasPermission('archive.update'))) {

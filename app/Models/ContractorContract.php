@@ -24,8 +24,6 @@ class ContractorContract extends Model
     protected $fillable = [
         'employee_id',
         'contract_number',
-        'wage_system',
-        'approved_wage',
         'weekly_hours',
         'contract_start_date',
         'contract_end_date',
@@ -33,7 +31,6 @@ class ContractorContract extends Model
     ];
 
     protected $casts = [
-        'approved_wage' => 'decimal:2',
         'weekly_hours' => 'integer',
         'contract_start_date' => 'date',
         'contract_end_date' => 'date',

@@ -26,7 +26,6 @@ class ChangeRequestApproval extends Model
         'approver_user_id',
         'approval_level', // dept, faculty, university, system
         'action', // approved, rejected, revision_requested, forwarded
-        'digital_signature',
         'notes',
         'acted_at',
     ];

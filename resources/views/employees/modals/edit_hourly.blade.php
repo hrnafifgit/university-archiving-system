@@ -19,18 +19,11 @@
 
                 <x-form.input name="contract_number" label="رقم العقد" :value="$latestC?->contract_number ?? ''" placeholder="مثال: CNT-2026-01" class="font-mono" />
 
-                <x-form.select name="wage_system" label="نظام الأجر" class="font-bold">
-                    <option value="hourly" {{ ($latestC?->wage_system ?? 'hourly') === 'hourly' ? 'selected' : '' }}>بالساعة</option>
-                    <option value="monthly" {{ ($latestC?->wage_system ?? '') === 'monthly' ? 'selected' : '' }}>شهري</option>
-                </x-form.select>
-
-                <x-form.input type="number" step="0.01" min="0" name="approved_wage" label="الأجر المعتمد (بالساعة أو الشهري)" :value="$latestC?->approved_wage ?? ''" placeholder="0.00" class="font-mono" />
-
                 <x-form.input type="number" min="1" max="168" name="weekly_hours" label="الساعات الأسبوعية" :value="$latestC?->weekly_hours ?? $employee->hourlyContractor?->weekly_hours ?? 6" class="font-mono font-bold" />
 
                 <x-form.input type="date" name="contract_start_date" label="تاريخ بدء العقد" required :value="($latestC?->contract_start_date ?? $employee->hourlyContractor?->contract_start_date) ? \Carbon\Carbon::parse($latestC?->contract_start_date ?? $employee->hourlyContractor->contract_start_date)->format('Y-m-d') : date('Y-m-d')" class="font-mono" />
 
-                <x-form.input type="date" name="contract_end_date" label="تاريخ انتهاء العقد" :value="($latestC?->contract_end_date ?? $employee->hourlyContractor?->contract_end_date) ? \Carbon\Carbon::parse($latestC?->contract_end_date ?? $employee->hourlyContractor->contract_end_date)->format('Y-m-d') : ''" class="font-mono" />
+                <x-form.input type="date" name="contract_end_date" label="تاريخ انتهاء العقد" required :value="($latestC?->contract_end_date ?? $employee->hourlyContractor?->contract_end_date) ? \Carbon\Carbon::parse($latestC?->contract_end_date ?? $employee->hourlyContractor->contract_end_date)->format('Y-m-d') : date('Y-m-d', strtotime('+6 months'))" class="font-mono" />
 
                 <x-form.textarea name="notes" label="ملاحظات العقد" :value="$latestC?->notes ?? ''" rows="2" wrapperClass="sm:col-span-2" class="px-2.5 py-1.5" />
             </div>

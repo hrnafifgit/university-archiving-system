@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -45,6 +47,13 @@ class AppUser extends Model
         'active_session_id',
         'last_login_ip',
         'last_user_agent',
+        'failed_login_attempts',
+        'locked_until',
+        'password_changed_at',
+        'force_password_change',
+        'two_factor_enabled',
+        'two_factor_secret',
+        'session_timeout_minutes',
     ];
 
     public const UNIVERSITY_ADMIN_ROLES = [
@@ -89,6 +98,7 @@ class AppUser extends Model
         'active_session_id',
         'last_login_ip',
         'last_user_agent',
+        'two_factor_secret',
     ];
 
     protected $casts = [
@@ -96,7 +106,27 @@ class AppUser extends Model
         'is_unit_manager' => 'boolean',
         'last_login_at' => 'datetime',
         'allowed_staff_types' => 'array',
+        'failed_login_attempts' => 'integer',
+        'locked_until' => 'datetime',
+        'password_changed_at' => 'datetime',
+        'force_password_change' => 'boolean',
+        'two_factor_enabled' => 'boolean',
+        'session_timeout_minutes' => 'integer',
     ];
+
+    public function isLocked(): bool
+    {
+        return $this->locked_until !== null && $this->locked_until->isFuture();
+    }
+
+    public function decryptedTwoFactorSecret(): ?string
+    {
+        if (empty($this->two_factor_secret)) {
+            return null;
+        }
+
+        return EncryptionAtRestService::decryptString((string) $this->two_factor_secret, '2fa');
+    }
 
     public function employee(): BelongsTo
     {
@@ -118,7 +148,8 @@ class AppUser extends Model
      */
     public function directPermissions(): BelongsToMany
     {
-        return $this->belongsToMany(AppPermission::class, 'user_permissions', 'user_id', 'permission_id');
+        return $this->belongsToMany(AppPermission::class, 'user_permissions', 'user_id', 'permission_id')
+            ->withPivot(['expires_at', 'effect']);
     }
 
     public function criticalOwnerAssignment(): HasOne
@@ -140,6 +171,11 @@ class AppUser extends Model
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class, 'user_id', 'user_id');
+    }
+
+    public function handledAlerts(): HasMany
+    {
+        return $this->hasMany(Alert::class, 'handled_by_user_id', 'user_id');
     }
 
     public function aiChatSessions(): HasMany
@@ -218,12 +254,36 @@ class AppUser extends Model
                 }
             }
 
-            $directPerms = $this->directPermissions
-                ->pluck('permission_code')
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
+            $now = now();
+            $directAllowPerms = [];
+            $directDenyPerms = [];
+            $directEntries = [];
+            foreach ($this->directPermissions as $perm) {
+                $code = (string) $perm->permission_code;
+                if ($code === '') {
+                    continue;
+                }
+                $expiresRaw = $perm->pivot?->expires_at;
+                $expiresAt = $expiresRaw ? Carbon::parse($expiresRaw) : null;
+                $effect = strtolower((string) ($perm->pivot?->effect ?? 'allow'));
+                $effect = $effect === 'deny' ? 'deny' : 'allow';
+
+                $directEntries[] = [
+                    'code' => $code,
+                    'effect' => $effect,
+                    'expires_ts' => $expiresAt?->timestamp,
+                ];
+
+                if ($expiresAt !== null && $expiresAt->lte($now)) {
+                    continue;
+                }
+
+                if ($effect === 'deny') {
+                    $directDenyPerms[] = $code;
+                } else {
+                    $directAllowPerms[] = $code;
+                }
+            }
 
             $normalizedRoleStaffTypes = [];
             if (in_array('all', $roleStaffTypes, true)) {
@@ -237,7 +297,9 @@ class AppUser extends Model
                 'primary_role_name' => $primaryRole?->role_name ?? 'مستخدم نظام',
                 'primary_role_code' => $primaryRole?->role_code ?? 'EMPLOYEE_SELF',
                 'role_permission_codes' => array_values(array_unique($rolePerms)),
-                'direct_permission_codes' => $directPerms,
+                'direct_permission_codes' => array_values(array_unique($directAllowPerms)),
+                'direct_deny_permission_codes' => array_values(array_unique($directDenyPerms)),
+                'direct_permission_entries' => $directEntries,
                 'role_staff_types' => $normalizedRoleStaffTypes,
                 'scope_level' => $this->scope_level ?? 'self',
                 'scope_unit_id' => $this->scope_unit_id,
@@ -347,28 +409,71 @@ class AppUser extends Model
 
     public function directPermissionCodes(): array
     {
+        return $this->activeDirectCodesByEffect('allow');
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function directDenyPermissionCodes(): array
+    {
+        return $this->activeDirectCodesByEffect('deny');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function activeDirectCodesByEffect(string $targetEffect): array
+    {
+        $now = now();
         if ($this->relationLoaded('directPermissions')) {
-            return $this->directPermissions->pluck('permission_code')->unique()->values()->all();
+            return $this->directPermissions
+                ->filter(function ($perm) use ($targetEffect, $now): bool {
+                    $expiresRaw = $perm->pivot?->expires_at;
+                    if ($expiresRaw !== null && Carbon::parse($expiresRaw)->lte($now)) {
+                        return false;
+                    }
+                    $effect = strtolower((string) ($perm->pivot?->effect ?? 'allow'));
+
+                    return ($effect === 'deny' ? 'deny' : 'allow') === $targetEffect;
+                })
+                ->pluck('permission_code')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
         }
 
-        return $this->hydratedAuthPayload()['direct_permission_codes'];
+        $entries = $this->hydratedAuthPayload()['direct_permission_entries'] ?? [];
+        $nowTs = $now->timestamp;
+        $codes = [];
+        foreach ($entries as $entry) {
+            if (($entry['effect'] ?? 'allow') !== $targetEffect) {
+                continue;
+            }
+            if (($entry['expires_ts'] ?? null) !== null && (int) $entry['expires_ts'] <= $nowTs) {
+                continue;
+            }
+            $codes[] = (string) $entry['code'];
+        }
+
+        return array_values(array_unique($codes));
     }
 
     public function effectivePermissions(): array
     {
-        if ($this->isSuperAdmin()) {
-            return StaffConstants::ALL_PERMISSIONS;
-        }
+        $base = $this->isSuperAdmin()
+            ? StaffConstants::ALL_PERMISSIONS
+            : array_merge($this->rolePermissionCodes(), $this->directPermissionCodes());
 
-        return array_values(array_unique(array_merge(
-            $this->rolePermissionCodes(),
-            $this->directPermissionCodes()
-        )));
+        $denied = $this->isSystemOwner() ? [] : $this->directDenyPermissionCodes();
+
+        return array_values(array_unique(array_diff($base, $denied)));
     }
 
     public function hasPermission(string $permissionCode): bool
     {
-        if ($this->isSuperAdmin()) {
+        if ($this->isSystemOwner()) {
             return true;
         }
 
@@ -381,6 +486,14 @@ class AppUser extends Model
             }
 
             return false;
+        }
+
+        if (in_array($permissionCode, $this->directDenyPermissionCodes(), true)) {
+            return false;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return true;
         }
 
         $effective = $this->effectivePermissions();

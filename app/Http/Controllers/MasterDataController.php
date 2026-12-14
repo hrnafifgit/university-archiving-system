@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AppointingAuthority;
 use App\Models\DocumentType;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
@@ -22,7 +23,7 @@ class MasterDataController extends Controller
         $allowedTabs = [
             'org_units', 'unit_types', 'ranks', 'grades', 'statuses', 'job_positions',
             'payroll_statuses', 'doc_types', 'job_titles', 'decision_types',
-            'specializations', 'qualification_levels', 'countries',
+            'specializations', 'qualification_levels', 'countries', 'appointing_authorities',
         ];
         $requestedTab = (string) $request->query('tab', 'org_units');
         $tab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'org_units';
@@ -42,6 +43,7 @@ class MasterDataController extends Controller
             "SELECT 'specializations' AS lookup_key, COUNT(*) AS total FROM specializations",
             "SELECT 'qualification_levels' AS lookup_key, COUNT(*) AS total FROM qualification_levels",
             "SELECT 'countries' AS lookup_key, COUNT(*) AS total FROM countries",
+            "SELECT 'appointing_authorities' AS lookup_key, COUNT(*) AS total FROM appointing_authorities",
         ];
         $lookupCounts = collect(DB::select(implode(' UNION ALL ', $countQueries)))
             ->mapWithKeys(fn (object $row): array => [$row->lookup_key => (int) $row->total])
@@ -85,6 +87,9 @@ class MasterDataController extends Controller
         $jobTitles = $tab === 'job_titles' ? JobTitle::orderBy('title_name_ar')->get() : $emptyCollection;
         $decisionTypes = $tab === 'decision_types' ? ReferenceCacheService::decisionTypes() : $emptyCollection;
         $countries = $tab === 'countries' ? ReferenceCacheService::countries() : $emptyCollection;
+        $appointingAuthorities = $tab === 'appointing_authorities'
+            ? AppointingAuthority::withCount('employees')->orderBy('name_ar')->get()
+            : $emptyCollection;
         $countryUniversityRankTree = collect();
         $specializations = $tab === 'specializations'
             ? Specialization::with('parent')->orderBy('specialization_type')->orderBy('specialization_name_ar')->get()
@@ -117,6 +122,7 @@ class MasterDataController extends Controller
             'jobTitles',
             'decisionTypes',
             'countries',
+            'appointingAuthorities',
             'specializations',
             'generalSpecializations',
             'qualificationLevels',

@@ -97,7 +97,7 @@ class EnterpriseV2VerificationTest extends TestCase
         // 4. الشؤون الأكاديمية على مستوى الجامعة: تشمل كليات الجامعة كافة للأكاديميين ولا تملك صلاحية manage_users
         $univAdmin = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER');
         $this->actingAsAppUser($univAdmin);
-        $this->get(route('employees.index'))->assertStatus(200)->assertSee($empB1->full_name_ar);
+        $this->get(route('employees.index', ['search' => $empB1->full_name_ar]))->assertStatus(200)->assertSee($empB1->full_name_ar);
         $this->getJson(route('users.index'))->assertStatus(403);
     }
 
@@ -115,18 +115,15 @@ class EnterpriseV2VerificationTest extends TestCase
         $this->actingAsAppUser($selfUser);
         $this->post(route('change_requests.store'), [
             'employee_id' => $empB1->employee_id,
-            'change_category' => 'personal_data',
             'proposed_changes_raw' => json_encode(['phone_number' => '779999999']),
-        ])->assertRedirect()->assertSessionHas('error');
+        ])->assertStatus(403);
         $this->assertDatabaseMissing('change_requests', ['employee_id' => $empB1->employee_id]);
 
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA1->employee_id,
-            'change_category' => 'personal_data',
             'target_table' => 'employees',
             'proposed_changes_raw' => json_encode([
                 'phone_number' => '771112223',
-                'is_active_record' => false,
                 'employee_id' => (string) Str::uuid(),
             ]),
             'notes' => 'تحديث رقم التواصل الشخصي',
@@ -146,7 +143,6 @@ class EnterpriseV2VerificationTest extends TestCase
         $this->post(route('change_requests.process', $req->request_id), [
             'action' => 'approved',
             'approval_level' => 'faculty',
-            'digital_signature' => 'FAC_A_SIG',
         ])->assertRedirect();
         $this->assertEquals('in_review', $req->fresh()->status);
 
@@ -154,7 +150,6 @@ class EnterpriseV2VerificationTest extends TestCase
         $this->post(route('change_requests.process', $req->request_id), [
             'action' => 'approved',
             'approval_level' => 'university',
-            'digital_signature' => 'UNIV_SIG',
         ])->assertRedirect();
         $this->assertEquals('in_review', $req->fresh()->status);
 
@@ -163,14 +158,13 @@ class EnterpriseV2VerificationTest extends TestCase
         $this->post(route('change_requests.process', $req->request_id), [
             'action' => 'approved',
             'approval_level' => 'system',
-            'digital_signature' => 'ADMIN_FINAL',
         ])->assertRedirect();
 
         $req->refresh();
         $empA1->refresh();
         $this->assertEquals('applied', $req->status);
         $this->assertEquals('771112223', $empA1->phone_number);
-        $this->assertTrue((bool) $empA1->is_active_record);
+        $this->assertTrue($empA1->is_active_record);
         $this->assertCount(3, $req->approvals);
     }
 
@@ -182,20 +176,39 @@ class EnterpriseV2VerificationTest extends TestCase
 
         $this->actingAsSuperAdmin();
 
-        $respIndividual = $this->get(route('reports.index', ['type' => 'individual', 'employee_id' => $empFemale->employee_id]));
+        $respIndividual = $this->get(route('reports.index', [
+            'type' => 'individual',
+            'employee_id' => $empFemale->employee_id,
+            'search_emp' => $empFemale->full_name_ar,
+            'print' => 1,
+        ]));
         $respIndividual->assertStatus(200)->assertSee($empFemale->full_name_ar);
 
-        $respRosterMale = $this->get(route('reports.index', ['type' => 'roster_19', 'gender' => 'male']));
+        $respRosterMale = $this->get(route('reports.index', [
+            'type' => 'roster_19',
+            'gender' => 'male',
+            'faculty_id' => $org['facultyA']->organizational_unit_id,
+            'print' => 1,
+        ]));
         $respRosterMale->assertStatus(200)->assertSee($empMale->full_name_ar)->assertDontSee($empFemale->full_name_ar);
 
-        $respRosterFemale = $this->get(route('reports.index', ['type' => 'roster_19', 'gender' => 'female']));
+        $respRosterFemale = $this->get(route('reports.index', [
+            'type' => 'roster_19',
+            'gender' => 'female',
+            'faculty_id' => $org['facultyA']->organizational_unit_id,
+            'print' => 1,
+        ]));
         $respRosterFemale->assertStatus(200)->assertSee($empFemale->full_name_ar)->assertDontSee($empMale->full_name_ar);
 
         foreach (['star1', 'eh1', 'eh2', 'eh3', 'eh4', 'eh5', 'eh6', 'eh7', 'eh8'] as $matrix) {
             $this->get(route('reports.index', ['type' => 'matrices', 'matrix' => $matrix]))->assertStatus(200);
         }
 
-        $this->get(route('reports.index', ['type' => 'custom_builder', 'faculty_id' => $org['facultyA']->organizational_unit_id]))
+        $this->get(route('reports.index', [
+            'type' => 'custom_builder',
+            'faculty_id' => $org['facultyA']->organizational_unit_id,
+            'print' => 1,
+        ]))
             ->assertStatus(200)
             ->assertSee($empFemale->full_name_ar);
 
@@ -209,7 +222,9 @@ class EnterpriseV2VerificationTest extends TestCase
         $this->assertStringContainsString($empMale->full_name_ar, $csvContent);
         $this->assertStringContainsString($empFemale->full_name_ar, $csvContent);
         $this->assertStringContainsString('مثبت', $csvContent);
-        $this->assertStringContainsString('مستمر', $csvContent);
+        $expectedPayrollStatus = (string) $empFemale->payrollRecords()->with('payrollStatus')->first()?->payrollStatus?->status_name_ar;
+        $this->assertNotSame('', $expectedPayrollStatus);
+        $this->assertStringContainsString($expectedPayrollStatus, $csvContent);
 
         $this->assertFalse(Route::has('reports.matrix.export'));
         $this->assertFalse(Route::has('employees.export'));

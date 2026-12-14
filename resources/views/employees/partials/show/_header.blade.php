@@ -21,11 +21,6 @@
                                 {{ $employee->employee_number }}
                             </span>
                         @endif
-                        @if($apStatus !== 'approved')
-                            <span class="text-xs font-bold text-slate-700 border border-slate-300 px-2 py-0.5 rounded">
-                                {{ $employee->approval_status_label }}
-                            </span>
-                        @endif
                     </div>
                     <p class="text-xs text-slate-600 flex flex-wrap items-center gap-x-2.5 gap-y-1">
                         <span class="font-bold text-primary">{{ $acadRank?->rank_name_ar ?? $curr?->jobTitle?->title_name_ar ?? $employee->staff_type_label }}</span>

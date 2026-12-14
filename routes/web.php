@@ -38,6 +38,8 @@ use Illuminate\Support\Facades\Route;
 // مسارات المصادقة وتسجيل الدخول وإنشاء الحساب مع حماية Throttling
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login.post');
+Route::get('/login/two-factor', [AuthController::class, 'showTwoFactorChallenge'])->name('auth.2fa.show');
+Route::post('/login/two-factor', [AuthController::class, 'verifyTwoFactorChallenge'])->middleware('throttle:login')->name('auth.2fa.verify');
 Route::post('/login/quick-role', [AuthController::class, 'quickLogin'])->middleware('throttle:login')->name('login.quick_role');
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register')->name('register.post');
@@ -68,6 +70,8 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::get('/my-profile', [EmployeeController::class, 'myProfile'])->name('profile.self');
     Route::get('/account', [AccountSecurityController::class, 'show'])->name('account.show');
     Route::post('/account/password', [AccountSecurityController::class, 'updatePassword'])->middleware('throttle:account-security')->name('account.password.update');
+    Route::post('/account/two-factor/enable', [AccountSecurityController::class, 'enableTwoFactor'])->middleware('throttle:account-security')->name('account.2fa.enable');
+    Route::post('/account/two-factor/disable', [AccountSecurityController::class, 'disableTwoFactor'])->middleware('throttle:account-security')->name('account.2fa.disable');
 
     // دليل وسجلات الكادر (CRUD) واستيراد Excel
     Route::get('/employees', [EmployeeController::class, 'index'])->middleware([EnsureHasPermission::class.':employees.view', 'throttle:browse-search'])->name('employees.index');
@@ -161,6 +165,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/master-data/specializations', [AcademicReferenceController::class, 'storeSpecialization'])->name('master_data.specializations.store');
         Route::post('/master-data/qual-levels', [AcademicReferenceController::class, 'storeQualificationLevel'])->name('master_data.quallevels.store');
         Route::post('/master-data/countries', [AcademicReferenceController::class, 'storeCountry'])->name('master_data.countries.store');
+        Route::post('/master-data/appointing-authorities', [PersonnelReferenceController::class, 'storeAppointingAuthority'])->name('master_data.appointing_authorities.store');
     });
 
     Route::middleware([EnsureHasPermission::class.':master_data.update'])->group(function () {
@@ -178,6 +183,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::put('/master-data/specializations/{id}', [AcademicReferenceController::class, 'updateSpecialization'])->whereUuid('id')->name('master_data.specializations.update');
         Route::put('/master-data/qual-levels/{id}', [AcademicReferenceController::class, 'updateQualificationLevel'])->whereNumber('id')->name('master_data.quallevels.update');
         Route::put('/master-data/countries/{id}', [AcademicReferenceController::class, 'updateCountry'])->whereNumber('id')->name('master_data.countries.update');
+        Route::put('/master-data/appointing-authorities/{id}', [PersonnelReferenceController::class, 'updateAppointingAuthority'])->whereNumber('id')->name('master_data.appointing_authorities.update');
     });
 
     Route::middleware([EnsureHasPermission::class.':master_data.delete', EnsureSystemOwner::class])->group(function () {
@@ -195,6 +201,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::delete('/master-data/specializations/{id}', [AcademicReferenceController::class, 'destroySpecialization'])->whereUuid('id')->name('master_data.specializations.destroy');
         Route::delete('/master-data/qual-levels/{id}', [AcademicReferenceController::class, 'destroyQualificationLevel'])->whereNumber('id')->name('master_data.quallevels.destroy');
         Route::delete('/master-data/countries/{id}', [AcademicReferenceController::class, 'destroyCountry'])->whereNumber('id')->name('master_data.countries.destroy');
+        Route::delete('/master-data/appointing-authorities/{id}', [PersonnelReferenceController::class, 'destroyAppointingAuthority'])->whereNumber('id')->name('master_data.appointing_authorities.destroy');
     });
 
     // القرارات الإدارية
@@ -228,6 +235,10 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/users', [UserController::class, 'store'])->middleware([EnsureHasPermission::class.':users.create', EnsureSystemOwner::class])->name('users.store');
     Route::put('/users/{id}', [UserController::class, 'update'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.update');
     Route::post('/users/{id}/toggle', [UserController::class, 'toggleStatus'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.toggle');
+    Route::post('/users/{id}/unlock', [UserController::class, 'unlockAccount'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.unlock');
+    Route::post('/users/{id}/lock', [UserController::class, 'lockAccount'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.lock');
+    Route::post('/users/{id}/force-password-change', [UserController::class, 'forcePasswordReset'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.force_password_change');
+    Route::post('/users/{id}/reset-2fa', [UserController::class, 'resetTwoFactor'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.reset_2fa');
     Route::post('/users/{id}/direct-permissions', [UserController::class, 'updateDirectPermissions'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update|roles.update', EnsureSystemOwner::class])->name('users.direct_permissions.update');
     Route::delete('/users/{id}', [UserController::class, 'destroy'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.delete', EnsureSystemOwner::class])->name('users.destroy');
 
@@ -261,10 +272,16 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         ->name('alerts.scan');
     Route::post('/alerts/dismiss', [AlertController::class, 'dismiss'])->name('alerts.dismiss');
     Route::post('/alerts/reset', [AlertController::class, 'reset'])->name('alerts.reset');
+    Route::post('/alerts/{id}/status', [AlertController::class, 'updateStatus'])->name('alerts.status.update');
 
     // المساعد الذكي للموارد البشرية (Ollama + Qwen)
     Route::middleware([EnsureHasPermission::class.':ai_assistant.view'])->group(function () {
         Route::get('/ai-assistant', [AiAssistantController::class, 'index'])->name('ai_assistant.index');
+        Route::get('/ai-assistant/files/report', [AiAssistantController::class, 'downloadReport'])->name('ai_assistant.files.report');
+        Route::get('/ai-assistant/files/legal/{fileName}', [AiAssistantController::class, 'downloadLegalSource'])->name('ai_assistant.files.legal');
+        Route::get('/ai-assistant/files/{versionId}', [AiAssistantController::class, 'downloadAttachment'])
+            ->whereUuid('versionId')
+            ->name('ai_assistant.files.download');
         Route::get('/ai-assistant/status', [AiAssistantController::class, 'status'])->name('ai_assistant.status');
         Route::get('/ai-assistant/sessions', [AiAssistantController::class, 'sessions'])->name('ai_assistant.sessions.index');
         Route::post('/ai-assistant/sessions', [AiAssistantController::class, 'createSession'])->name('ai_assistant.sessions.store');
@@ -293,6 +310,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/quick-add/decision-type', [QuickAddController::class, 'storeDecisionType'])->name('quick.add.decisiontype');
         Route::post('/quick-add/unit-type', [QuickAddController::class, 'storeUnitType'])->name('quick-add.unit-type');
         Route::post('/quick-add/country', [QuickAddController::class, 'storeCountry'])->name('quick-add.country');
+        Route::post('/quick-add/appointing-authority', [QuickAddController::class, 'storeAppointingAuthority'])->name('quick.add.appointing_authority');
     });
 
 });

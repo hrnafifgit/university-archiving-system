@@ -24,12 +24,11 @@ class StoreEmployeeRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $staffType = $this->input('staff_type');
-        $academicFields = ['academic_rank_id', 'academic_appointment_date', 'is_department_head', 'rank_histories'];
-        $adminFields = ['admin_appointment_date', 'contract_type', 'job_grade_id', 'grade_histories'];
+        $academicFields = ['academic_rank_id', 'academic_appointment_date', 'rank_histories'];
+        $adminFields = ['admin_appointment_date', 'job_grade_id', 'grade_histories'];
         $hourlyFields = [
             'first_contract_date', 'job_classification', 'contract_number',
-            'wage_system', 'approved_wage', 'weekly_hours',
-            'contract_start_date', 'contract_end_date', 'contract_notes',
+            'weekly_hours', 'contract_start_date', 'contract_end_date', 'contract_notes',
         ];
         $payrollFields = ['payroll_month', 'payroll_status_id', 'payroll_job_title_id', 'payroll_job_grade_id', 'payroll_notes'];
 
@@ -76,10 +75,9 @@ class StoreEmployeeRequest extends FormRequest
             'date_of_birth' => 'nullable|date|before:today',
             'place_of_birth' => 'nullable|string|max:180',
             'first_appointment_date' => 'nullable|date',
-            'initial_appointing_entity' => 'nullable|string|max:220',
+            'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
             'exact_specialization_id' => 'nullable|exists:specializations,specialization_id',
             'appointment_qual_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
-            'approval_status' => 'nullable|in:pending,under_review,approved,rejected',
             'notes' => 'nullable|string|max:2000',
             'contract_notes' => 'nullable|string|max:1000',
             'staff_type' => 'required|in:academic,administrative,hourly,dual',
@@ -100,31 +98,25 @@ class StoreEmployeeRequest extends FormRequest
             // بيانات المسار الأكاديمي (academic_staff + يتدرج_برتبة)
             'academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
             'academic_appointment_date' => 'nullable|date',
-            'is_department_head' => 'nullable|boolean',
             'rank_histories' => 'nullable|array',
             'rank_histories.*.academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
             'rank_histories.*.start_date' => 'nullable|date',
             'rank_histories.*.end_date' => 'nullable|date|after_or_equal:rank_histories.*.start_date',
-            'rank_histories.*.is_current' => 'nullable|boolean',
 
             // بيانات المسار الإداري (administrative_staff)
             'admin_appointment_date' => 'nullable|date',
-            'contract_type' => 'nullable|string|max:50',
             'grade_histories' => 'nullable|array',
             'grade_histories.*.job_grade_id' => 'nullable|exists:job_grades,job_grade_id',
             'grade_histories.*.start_date' => 'nullable|date',
             'grade_histories.*.end_date' => 'nullable|date|after_or_equal:grade_histories.*.start_date',
-            'grade_histories.*.is_current' => 'nullable|boolean',
 
             // بيانات المتعاقد (hourly_contractors + عقد متعاقد contractor_contracts)
             'first_contract_date' => 'nullable|date',
             'job_classification' => 'nullable|in:academic,administrative',
             'contract_number' => 'nullable|string|max:60',
-            'wage_system' => 'nullable|in:hourly,monthly',
-            'approved_wage' => 'nullable|numeric|min:0',
             'weekly_hours' => 'nullable|integer|min:1|max:168',
             'contract_start_date' => 'nullable|date',
-            'contract_end_date' => 'nullable|date|after_or_equal:contract_start_date',
+            'contract_end_date' => 'required_with:contract_start_date,contract_number|nullable|date|after_or_equal:contract_start_date',
 
             // كشف الراتب الأولي (payroll_records)
             'payroll_month' => 'nullable|string|max:20',
@@ -138,26 +130,14 @@ class StoreEmployeeRequest extends FormRequest
             'qualifications.*.qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
             'qualifications.*.specialization_id' => 'nullable|exists:specializations,specialization_id',
             'qualifications.*.university_id' => 'nullable|exists:universities,university_id',
-            'qualifications.*.country_id' => 'nullable|exists:countries,country_id',
-            'qualifications.*.degree_title' => 'nullable|string|max:200',
             'qualifications.*.grade_or_gpa' => 'nullable|string|max:100',
-            'qualifications.*.study_mode' => 'nullable|in:internal,external',
             'qualifications.*.graduation_date' => 'nullable|date',
-            'qualifications.*.award_date' => 'nullable|date|after_or_equal:qualifications.*.graduation_date',
-            'qualifications.*.verification_status' => 'nullable|in:unknown,verified,pending,rejected',
-            'qualifications.*.is_highest_qualification' => 'nullable|boolean',
             'qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
             'qual_specialization_id' => 'nullable|exists:specializations,specialization_id',
-            'degree_title' => 'nullable|string|max:200',
-            'qual_title' => 'nullable|string|max:200',
             'graduation_date' => 'nullable|date',
             'graduation_year' => 'nullable|integer|min:1940|max:2100',
-            'award_date' => 'nullable|date',
-            'study_mode' => 'nullable|in:internal,external',
-            'verification_status' => 'nullable|in:unknown,verified,pending,rejected',
             'university_id' => 'nullable|exists:universities,university_id',
             'university_name' => 'nullable|string|max:200',
-            'country_id' => 'nullable|exists:countries,country_id',
             'grade_or_gpa' => 'nullable|string|max:100',
 
             // المرفقات والصور (documents)
@@ -233,12 +213,7 @@ class StoreEmployeeRequest extends FormRequest
 
                 if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
                     $qualRows = collect($data['qualifications'])->filter(fn ($q) => is_array($q) && ! empty($q['qualification_level_id']));
-                    $explicitHighest = $qualRows->firstWhere('is_highest_qualification', '1')
-                        ?? $qualRows->firstWhere('is_highest_qualification', true);
-
-                    if ($explicitHighest) {
-                        $highestQualLevelId = $explicitHighest['qualification_level_id'];
-                    } elseif ($qualRows->isNotEmpty()) {
+                    if ($qualRows->isNotEmpty()) {
                         // البحث عن أعلى مستوى علمي بناءً على ترتيب المستوى
                         $levelIds = $qualRows->pluck('qualification_level_id')->unique()->all();
                         $highestQualLevelId = QualificationLevel::whereIn('qualification_level_id', $levelIds)
@@ -253,8 +228,7 @@ class StoreEmployeeRequest extends FormRequest
                 $rankId = $data['academic_rank_id'] ?? null;
                 if (! $rankId && ! empty($data['rank_histories']) && is_array($data['rank_histories'])) {
                     $rankRows = collect($data['rank_histories'])->filter(fn ($r) => is_array($r) && ! empty($r['academic_rank_id']));
-                    $currentRankRow = $rankRows->firstWhere('is_current', '1')
-                        ?? $rankRows->firstWhere('is_current', true)
+                    $currentRankRow = $rankRows->first(fn ($r) => empty($r['end_date']))
                         ?? $rankRows->last();
                     $rankId = $currentRankRow['academic_rank_id'] ?? null;
                 }
@@ -272,6 +246,30 @@ class StoreEmployeeRequest extends FormRequest
                     }
                 }
             }
+
+            // 3. منع إنشاء قرار تعيين دون إرفاق وثيقة موقعة (البند 6.2)
+            if (! empty($data['decision_number'])) {
+                $hasMainDoc = $this->hasFile('document_file');
+                $hasMultiDocs = collect((array) $this->file('documents', []))->filter()->isNotEmpty();
+                if (! $hasMainDoc && ! $hasMultiDocs) {
+                    $validator->errors()->add('document_file', 'لا يمكن تسجيل قرار تعيين دون إرفاق الوثيقة الموقعة الخاصة بالقرار.');
+                }
+            }
+
+            // 4. قصر حقل التقدير/المعدل (grade_or_gpa) على مستوى البكالوريوس فقط
+            if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
+                $bachelorIds = QualificationLevel::whereRaw("UPPER(COALESCE(level_code, '')) = 'BACHELOR'")
+                    ->orWhere('level_name_ar', 'like', '%بكالوريوس%')
+                    ->pluck('qualification_level_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+                foreach ($data['qualifications'] as $qIdx => $qual) {
+                    if (! empty($qual['grade_or_gpa']) && ! empty($qual['qualification_level_id'])
+                        && ! in_array((int) $qual['qualification_level_id'], $bachelorIds, true)) {
+                        $validator->errors()->add("qualifications.{$qIdx}.grade_or_gpa", 'حقل التقدير / المعدل مخصص لمؤهل البكالوريوس فقط.');
+                    }
+                }
+            }
         });
     }
 
@@ -282,7 +280,7 @@ class StoreEmployeeRequest extends FormRequest
             'date_of_birth.before' => 'تاريخ الميلاد يجب أن يكون تاريخاً سابقاً لتاريخ اليوم.',
             'rank_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الرتبة العلمية يجب أن يكون بعد أو مساوياً لتاريخ الحصول عليها.',
             'grade_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الدرجة الوظيفية يجب أن يكون بعد أو مساوياً لتاريخ استحقاقها.',
-            'qualifications.*.award_date.after_or_equal' => 'تاريخ المنح أو المعادلة للمؤهل يجب أن يكون بعد أو مساوياً لتاريخ التخرج.',
+            'contract_end_date.required_with' => 'تاريخ انتهاء العقد إلزامي للمتعاقد بالساعات.',
             'contract_end_date.after_or_equal' => 'تاريخ انتهاء العقد يجب أن يكون بعد أو مساوياً لتاريخ بدء العقد.',
         ];
     }

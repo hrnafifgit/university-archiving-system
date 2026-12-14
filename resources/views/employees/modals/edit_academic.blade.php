@@ -27,10 +27,7 @@
                 <x-form.input type="date" name="academic_appointment_date" label="تاريخ التعيين الأكاديمي" :value="$employee->academicStaff?->academic_appointment_date ? \Carbon\Carbon::parse($employee->academicStaff->academic_appointment_date)->format('Y-m-d') : ''" class="font-mono" />
 
                 <div class="flex items-end pb-1">
-                    <label for="acad_is_dept_head" class="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
-                        <input type="checkbox" name="is_department_head" value="1" id="acad_is_dept_head" {{ $employee->academicStaff?->is_department_head ? 'checked' : '' }} class="rounded border-slate-300 text-primary focus:ring-primary">
-                        <span>يشغل حالياً منصب رئيس قسم علمي</span>
-                    </label>
+                    <span class="text-2xs-plus text-slate-500">صفة رئيس القسم تُشتق تلقائياً من السجل الوظيفي والمسمى القيادي.</span>
                 </div>
             </div>
 

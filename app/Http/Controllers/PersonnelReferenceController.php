@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\AcademicRank;
 use App\Models\AcademicRankHistory;
 use App\Models\AdministrativeGradeHistory;
+use App\Models\AppointingAuthority;
 use App\Models\Document;
+use App\Models\Employee;
 use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
 use App\Models\JobGrade;
@@ -351,15 +353,19 @@ class PersonnelReferenceController extends MasterDataMutationController
             'title_name_en' => 'nullable|string|max:180',
             'is_active' => 'nullable|boolean',
             'is_unique_per_unit' => 'nullable|boolean',
-            'allowed_unit_type_codes' => 'nullable|array',
-            'allowed_unit_type_codes.*' => 'string|exists:unit_types,type_code',
+            'allowed_unit_type_ids' => 'nullable|array',
+            'allowed_unit_type_ids.*' => 'integer|exists:unit_types,unit_type_id',
         ]);
+
+        $allowedIds = ! empty($validated['allowed_unit_type_ids'])
+            ? array_values(array_map('intval', $validated['allowed_unit_type_ids']))
+            : null;
 
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
         $jt = $this->lookups->createJobTitle($validated, isQuickAdd: false, isActive: $isActive);
         $jt->update([
             'is_unique_per_unit' => $request->boolean('is_unique_per_unit'),
-            'allowed_unit_type_codes' => $validated['allowed_unit_type_codes'] ?? null,
+            'allowed_unit_type_ids' => $allowedIds,
         ]);
 
         return redirect()->route('master_data.index', ['tab' => 'job_titles'])->with('success', 'تم إضافة المسمى الوظيفي بنجاح.');
@@ -373,8 +379,8 @@ class PersonnelReferenceController extends MasterDataMutationController
             'title_name_en' => 'nullable|string|max:180',
             'is_active' => 'nullable|boolean',
             'is_unique_per_unit' => 'nullable|boolean',
-            'allowed_unit_type_codes' => 'nullable|array',
-            'allowed_unit_type_codes.*' => 'string|exists:unit_types,type_code',
+            'allowed_unit_type_ids' => 'nullable|array',
+            'allowed_unit_type_ids.*' => 'integer|exists:unit_types,unit_type_id',
         ]);
 
         $old = ['title_name_ar' => $jt->title_name_ar];
@@ -385,9 +391,9 @@ class PersonnelReferenceController extends MasterDataMutationController
             'is_unique_per_unit' => $request->has('is_unique_per_unit')
                 ? $request->boolean('is_unique_per_unit')
                 : $jt->is_unique_per_unit,
-            'allowed_unit_type_codes' => array_key_exists('allowed_unit_type_codes', $validated)
-                ? ($validated['allowed_unit_type_codes'] ?: null)
-                : $jt->allowed_unit_type_codes,
+            'allowed_unit_type_ids' => array_key_exists('allowed_unit_type_ids', $validated)
+                ? (! empty($validated['allowed_unit_type_ids']) ? array_values(array_map('intval', $validated['allowed_unit_type_ids'])) : null)
+                : $jt->allowed_unit_type_ids,
         ]);
 
         return $this->finishLookupMutation('job_titles', 'JOBTITLE_UPDATE', 'job_titles', $jt->job_title_id, $old, $validated, 'تم تعديل المسمى الوظيفي بنجاح.');
@@ -414,4 +420,65 @@ class PersonnelReferenceController extends MasterDataMutationController
     // ------------------------------------------------------------------
     // 9. أنواع القرارات الإدارية (Decision Types)
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // 10. جهات التعيين (Appointing Authorities)
+    // ------------------------------------------------------------------
+
+    public function storeAppointingAuthority(Request $request)
+    {
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:220|unique:appointing_authorities,name_ar',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+        $this->lookups->createAppointingAuthority($validated, isQuickAdd: false, isActive: $isActive);
+
+        return redirect()->route('master_data.index', ['tab' => 'appointing_authorities'])
+            ->with('success', 'تم إضافة جهة التعيين بنجاح.');
+    }
+
+    public function updateAppointingAuthority(Request $request, $id)
+    {
+        $authority = AppointingAuthority::findOrFail($id);
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:220|unique:appointing_authorities,name_ar,'.$authority->appointing_authority_id.',appointing_authority_id',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $old = ['name_ar' => $authority->name_ar, 'is_active' => $authority->is_active];
+        $authority->update([
+            'name_ar' => trim($validated['name_ar']),
+            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $authority->is_active,
+        ]);
+
+        return $this->finishLookupMutation(
+            'appointing_authorities',
+            'APPOINTING_AUTHORITY_UPDATE',
+            'appointing_authorities',
+            null,
+            $old,
+            $authority->toArray(),
+            'تم تحديث جهة التعيين بنجاح.',
+            clearRefCache: true
+        );
+    }
+
+    public function destroyAppointingAuthority($id)
+    {
+        return $this->destroyLookupRecord(
+            AppointingAuthority::class,
+            $id,
+            fn ($rec, $id) => Employee::where('appointing_authority_id', $id)->exists(),
+            'لا يمكن حذف جهة التعيين لارتباطها بسجلات كوادر قائمة.',
+            'name_ar',
+            'appointing_authorities',
+            'APPOINTING_AUTHORITY_DELETE',
+            'appointing_authorities',
+            logUuidColumn: false,
+            clearRefCache: true,
+            successMessage: 'تم حذف جهة التعيين بنجاح.'
+        );
+    }
 }

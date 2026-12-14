@@ -3,34 +3,30 @@
 @section('title', 'جامعة إب - مراقبة صحة النظام')
 
 @section('subnav_actions')
-    <div class="flex flex-wrap items-center justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
-        <span class="sr-only">مراقب صحة النظام</span>
-        @if(\App\Models\AppUser::canCurrent('audit_logs.create'))
-            <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
-                @csrf
-                <input type="hidden" name="task" value="verify_archive">
-                <x-button type="submit" variant="secondary" size="xs" class="text-xs px-2.5 py-1 rounded-md" icon="fa-solid fa-fingerprint text-primary text-compact">
-                    فحص الأرشيف
-                </x-button>
-            </form>
+    <x-subnav-toolbar :crud="false">
+        <x-slot:actions>
+            <span class="sr-only">مراقب صحة النظام</span>
+            @if(\App\Models\AppUser::canCurrent('audit_logs.create'))
+                <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
+                    @csrf
+                    <input type="hidden" name="task" value="verify_archive">
+                    <x-subnav-action type="submit" icon="fa-solid fa-fingerprint text-primary" label="الأرشيف" title="فحص الأرشيف" />
+                </form>
 
-            <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
-                @csrf
-                <input type="hidden" name="task" value="clear_cache">
-                <x-button type="submit" variant="dark" size="xs" class="text-xs px-2.5 py-1 rounded-md hover:bg-slate-900" icon="fa-solid fa-broom text-compact">
-                    تحديث الكاش
-                </x-button>
-            </form>
+                <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
+                    @csrf
+                    <input type="hidden" name="task" value="clear_cache">
+                    <x-subnav-action type="submit" icon="fa-solid fa-broom" label="الكاش" title="تحديث الكاش" />
+                </form>
 
-            <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
-                @csrf
-                <input type="hidden" name="task" value="alerts_scan">
-                <x-button type="submit" variant="primary" size="xs" class="text-xs px-2.5 py-1 rounded-md" icon="fa-solid fa-bell text-compact">
-                    فحص التنبيهات
-                </x-button>
-            </form>
-        @endif
-    </div>
+                <form method="POST" action="{{ route('maintenance.system.run') }}" class="inline m-0">
+                    @csrf
+                    <input type="hidden" name="task" value="alerts_scan">
+                    <x-subnav-action type="submit" variant="primary" icon="fa-solid fa-bell" label="التنبيهات" title="فحص التنبيهات" />
+                </form>
+            @endif
+        </x-slot:actions>
+    </x-subnav-toolbar>
 @endsection
 
 @section('content')

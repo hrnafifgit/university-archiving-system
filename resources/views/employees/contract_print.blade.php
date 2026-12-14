@@ -39,8 +39,6 @@
     @php
         $unit = $employee->current_unit;
         $parentUnit = $unit?->hierarchyPath();
-        $wageSystemLabel = $contract->normalized_wage_system === 'monthly' ? 'أجر شهري مقطوع' : 'أجر بالساعة التدريسية/العملية';
-        $estimatedMonthlyDue = $contract->estimated_monthly_due;
     @endphp
 
     <div class="sheet">
@@ -88,19 +86,9 @@
                 <td>{{ $employee->hourlyContractor?->first_contract_date?->format('Y-m-d') ?? $contract->contract_start_date?->format('Y-m-d') ?? '—' }}</td>
             </tr>
             <tr>
-                <th>نظام الأجر والأجر المعتمد</th>
-                <td>{{ $wageSystemLabel }} — <strong>{{ $contract->approved_wage !== null ? number_format((float) $contract->approved_wage, 2) : 'يُحدد وفق اللائحة المالية' }}</strong></td>
-            </tr>
-            <tr>
                 <th>العبء / الساعات الأسبوعية</th>
                 <td>{{ $contract->weekly_hours ? $contract->weekly_hours . ' ساعة أسبوعياً' : 'وفق الجدول المعتمد' }}</td>
             </tr>
-            @if($estimatedMonthlyDue !== null)
-            <tr>
-                <th>المستحق الشهري {{ $contract->normalized_wage_system === 'monthly' ? 'المقطوع' : 'التقديري (4 أسابيع)' }}</th>
-                <td><strong>{{ number_format($estimatedMonthlyDue, 2) }}</strong></td>
-            </tr>
-            @endif
             <tr>
                 <th>مدة سريان العقد</th>
                 <td>من تاريخ <strong>{{ $contract->contract_start_date?->format('Y-m-d') ?? '—' }}</strong> إلى تاريخ <strong>{{ $contract->contract_end_date?->format('Y-m-d') ?? 'مفتوح / غير محدد' }}</strong></td>

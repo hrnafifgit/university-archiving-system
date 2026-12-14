@@ -219,8 +219,8 @@
                 </x-button>
 
                 <a href="{{ $homeRoute }}" class="flex items-center gap-1.5 min-w-0 shrink-0" title="{{ ($isSelf && ! $canViewDashboard) ? 'ملفي الشخصي' : 'الرئيسية' }}">
-                    <span class="font-black text-gray-900 flex items-center gap-1.5 shrink-0">
-                        <span class="text-lg leading-none">جامعة إب</span>
+                    <span class="font-black text-gray-900 flex items-center gap-1 shrink-0">
+                        <span class="text-sm leading-none">جامعة إب</span>
                         <span class="text-nano bg-primary/10 text-primary px-1 py-0.2 rounded font-bold">UAS</span>
                     </span>
                 </a>
@@ -314,6 +314,7 @@
             'jobtitle' => route('quick.add.jobtitle'),
             'university' => route('quick.add.university'),
             'decisiontype' => route('quick.add.decisiontype'),
+            'appointingauthority' => route('quick.add.appointing_authority'),
         ];
     @endphp
     <div id="globalQuickAddModal" data-quick-add-routes='@json($quickAddRoutes)' onclick="if (event.target === this) closeQuickAdd()" class="hidden fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-3 select-none" style="display: none; z-index: 99999;">

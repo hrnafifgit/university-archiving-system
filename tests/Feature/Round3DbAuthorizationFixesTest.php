@@ -36,17 +36,15 @@ class Round3DbAuthorizationFixesTest extends TestCase
         // 1. Cross-unit transfer request via change_requests.store must return 403
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'unit_data',
             'target_table' => 'employee_organizational_units',
             'requested_values' => [
                 'organizational_unit_id' => $org['deptB1']->organizational_unit_id,
             ],
         ])->assertStatus(403);
 
-        // 2. Non-SUPER_ADMIN cannot submit approval_status mutation via modification change request
+        // 2. Non-SUPER_ADMIN cannot submit arbitrary dropped/unauthorized columns via modification change request
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'personal_data',
             'target_table' => 'employees',
             'requested_values' => [
                 'approval_status' => 'approved',
@@ -59,10 +57,9 @@ class Round3DbAuthorizationFixesTest extends TestCase
 
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'hourly_data',
             'target_table' => 'contractor_contracts',
             'requested_values' => [
-                'wage_system' => 'hourly',
+                'weekly_hours' => 12,
                 'contract_start_date' => now()->toDateString(),
             ],
         ])->assertStatus(403);
@@ -132,7 +129,6 @@ class Round3DbAuthorizationFixesTest extends TestCase
         $newUnivName = 'جامعة غير مصرح بها '.Str::upper(Str::random(5));
         $this->post(route('employees.qualifications.store', $empA->employee_id), [
             'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس حاسوب',
             'university_name' => $newUnivName,
         ])->assertSessionHasErrors(['university_name']);
         $this->assertFalse(University::where('university_name_ar', $newUnivName)->exists());
@@ -140,13 +136,13 @@ class Round3DbAuthorizationFixesTest extends TestCase
         // 2. Cannot link dispatch_decision_id belonging to another employee
         $this->post(route('employees.qualifications.store', $empA->employee_id), [
             'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس حاسوب',
             'dispatch_decision_id' => $decB->decision_id,
         ])->assertSessionHasErrors(['dispatch_decision_id']);
 
-        // 3. Non-SUPER_ADMIN cannot force verification_status = verified in workflow payload
+        // 3. Dropped/disallowed qualification fields are stripped from workflow payload
         $this->post(route('employees.qualifications.store', $empA->employee_id), [
             'qualification_level_id' => $bachelor->qualification_level_id,
+            'graduation_date' => '2020-07-01',
             'degree_title' => 'بكالوريوس حاسوب معتمد مزور',
             'verification_status' => 'verified',
         ])->assertRedirect();
@@ -155,7 +151,8 @@ class Round3DbAuthorizationFixesTest extends TestCase
             ->where('target_table', 'employee_qualifications')
             ->latest('submitted_at')
             ->firstOrFail();
-        $this->assertSame('pending', $cr->requested_values['verification_status'] ?? null);
+        $this->assertArrayNotHasKey('verification_status', $cr->requested_values);
+        $this->assertArrayNotHasKey('degree_title', $cr->requested_values);
 
         // 4. Excel import by user without master_data.create must not insert new master rows
         $xlsxService = app(XlsxSpreadsheetService::class);
@@ -252,6 +249,7 @@ class Round3DbAuthorizationFixesTest extends TestCase
             'staff_type' => 'administrative',
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
             'decision_number' => 'DEC-EMP-BLOCK',
+            'document_file' => $this->fakePdf('dec_block.pdf'),
         ])->assertSessionHasErrors(['decision_number']);
 
         $this->post(route('employees.store'), [

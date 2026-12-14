@@ -101,7 +101,7 @@ class ReportController extends Controller
             $faculties = OrganizationalUnit::accessibleTopBranches($scopeUnitIds);
 
             if ($reportType === 'roster_19') {
-                $departmentsQuery = OrganizationalUnit::whereHas('unitType', fn (Builder $q) => $q->where('type_code', '!=', 'university')->where('is_top_branch', false))
+                $departmentsQuery = OrganizationalUnit::whereHas('unitType', fn (Builder $q) => $q->where('scope_level', '!=', 'university')->where('is_top_branch', false))
                     ->where('is_active', true)
                     ->when($scopeUnitIds !== null, function (Builder $q) use ($scopeUnitIds) {
                         if (empty($scopeUnitIds)) {
@@ -250,9 +250,6 @@ class ReportController extends Controller
                     'hourly' => 'متعاقد',
                     default => 'الكل',
                 },
-                'حالة الاعتماد' => $request->filled('approval_status') && $request->input('approval_status') !== 'all'
-                    ? StaffConstants::approvalStatusLabel($request->input('approval_status'))
-                    : 'الكل',
                 'الجنس' => $request->filled('gender') ? StaffConstants::genderLabel($request->input('gender')) : 'الكل',
             ];
         } elseif ($reportType === 'custom_builder') {
@@ -431,7 +428,7 @@ class ReportController extends Controller
         if ($request->filled('rank_id')) {
             $rankId = $request->input('rank_id');
             $query->whereHas('academicStaff.rankHistories', function (Builder $r) use ($rankId) {
-                $r->where('is_current', true)->where('academic_rank_id', $rankId);
+                $r->whereNull('end_date')->where('academic_rank_id', $rankId);
             });
         }
 
@@ -486,15 +483,6 @@ class ReportController extends Controller
             $query->ofStaffTypeFilter((string) $request->input('staff_type'));
         }
 
-        $canViewUnapproved = $user && ($user->isSuperAdmin() || $user->hasPermission('employees.update|change_requests.approve'));
-        if ($canViewUnapproved && $request->filled('approval_status')) {
-            if ($request->input('approval_status') !== 'all') {
-                $query->where('approval_status', $request->input('approval_status'));
-            }
-        } else {
-            $query->approvedOnly();
-        }
-
         if ($request->filled('contract_status') && $request->input('contract_status') !== 'all') {
             $today = now()->toDateString();
             $cs = $request->input('contract_status');
@@ -547,10 +535,10 @@ class ReportController extends Controller
             'latestPayroll.jobGrade',
             'exactSpecialization',
             'appointmentQualLevel',
+            'appointingAuthority',
             'qualifications.level',
             'qualifications.specialization',
-            'qualifications.university',
-            'qualifications.country',
+            'qualifications.university.country',
             'decisions.type',
             'documents' => fn ($q) => tap($q, $visibleDocsScope)->with(['versions', 'documentType']),
             'photoDocument' => fn ($q) => tap($q, $visibleDocsScope)->with('currentVersion'),
@@ -599,7 +587,7 @@ class ReportController extends Controller
             'payroll_job_title' => 'الوظيفة بكشف الراتب',
             'payroll_job_grade' => 'الدرجة بكشف الراتب',
             'first_appointment_date' => 'تاريخ التعيين أول مرة',
-            'initial_appointing_entity' => 'الجهة المعين بها',
+            'appointing_authority' => 'الجهة المعين بها',
             'academic_appointment_date' => 'تاريخ التعيين الأكاديمي',
             'qualification_at_appointment' => 'المؤهل عند التعيين',
             'initial_rank' => 'الرتبة عند التعيين',
@@ -619,14 +607,10 @@ class ReportController extends Controller
             'contractor_classification' => 'تصنيف وظيفة المتعاقد',
             'first_contract_date' => 'تاريخ التعاقد الأول',
             'contract_number' => 'رقم آخر عقد',
-            'wage_system' => 'نظام الأجر',
-            'approved_wage' => 'الأجر المعتمد',
             'weekly_hours' => 'ساعات التعاقد/أسبوع',
             'contract_start_date' => 'بداية العقد',
             'contract_end_date' => 'نهاية العقد',
             'contract_status' => 'حالة العقد',
-            'estimated_monthly_due' => 'المستحق الشهري التقديري',
-            'approval_status' => 'حالة الاعتماد',
             'dual_role_conflict' => 'تعارض الأدوار',
         ];
     }
@@ -702,7 +686,7 @@ class ReportController extends Controller
             'first_appointment_date' => $emp->first_appointment_date
                 ? $emp->first_appointment_date->format('Y-m-d')
                 : ($empRec?->start_date ? $empRec->start_date->format('Y-m-d') : '—'),
-            'initial_appointing_entity' => $emp->initial_appointing_entity ?? ($faculty?->unit_name_ar ?? '—'),
+            'appointing_authority' => $emp->appointingAuthority?->name_ar ?? ($faculty?->unit_name_ar ?? '—'),
             'academic_appointment_date' => $emp->academicStaff?->academic_appointment_date
                 ? $emp->academicStaff->academic_appointment_date->format('Y-m-d')
                 : '—',
@@ -725,14 +709,10 @@ class ReportController extends Controller
             'contractor_classification' => $hourly ? $hourly->classification_label : '—',
             'first_contract_date' => $hourly?->first_contract_date?->format('Y-m-d') ?? '—',
             'contract_number' => $latestContract?->contract_number ?? '—',
-            'wage_system' => $latestContract?->wage_system_label ?? '—',
-            'approved_wage' => $latestContract?->approved_wage !== null ? number_format((float) $latestContract->approved_wage, 2) : '—',
             'weekly_hours' => $latestContract?->weekly_hours ?? $hourly?->weekly_hours ?? '—',
             'contract_start_date' => ($latestContract?->contract_start_date ?? $hourly?->contract_start_date)?->format('Y-m-d') ?? '—',
             'contract_end_date' => ($latestContract?->contract_end_date ?? $hourly?->contract_end_date)?->format('Y-m-d') ?? '—',
             'contract_status' => $latestContract?->contract_status_label ?? '—',
-            'estimated_monthly_due' => $latestContract?->estimated_monthly_due !== null ? number_format((float) $latestContract->estimated_monthly_due, 2) : '—',
-            'approval_status' => StaffConstants::approvalStatusLabel($emp->approval_status ?? 'approved'),
             'dual_role_conflict' => $emp->hasDualRoleConflict() ? 'نعم — تعارض أدوار' : 'لا',
         ];
     }

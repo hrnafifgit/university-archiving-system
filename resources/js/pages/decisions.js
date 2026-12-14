@@ -1,8 +1,96 @@
 /**
- * Decisions index edit modal handler.
+ * Decisions index selection, header action bar, and edit modal handler.
  */
 if (!window.__uasDecisionsPageBound) {
     window.__uasDecisionsPageBound = true;
+
+    function setDecisionHeaderBtnState(el, enabled) {
+        if (!el) return;
+        el.classList.toggle('hidden', !enabled);
+        el.classList.toggle('md:inline-flex', !enabled);
+        el.classList.toggle('inline-flex', enabled);
+        el.classList.toggle('opacity-40', !enabled);
+        el.classList.toggle('pointer-events-none', !enabled);
+        el.classList.toggle('cursor-pointer', enabled);
+        if (el.tagName === 'BUTTON') {
+            el.disabled = !enabled;
+        } else {
+            el.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+            if (!enabled) el.setAttribute('tabindex', '-1');
+            else el.removeAttribute('tabindex');
+        }
+    }
+
+    function updateDecisionsHeaderActions(row) {
+        const previewBtn = document.getElementById('dec-hdr-preview');
+        const downloadLink = document.getElementById('dec-hdr-download');
+        const editBtn = document.getElementById('dec-hdr-edit');
+        const deleteForm = document.getElementById('dec-hdr-delete-form');
+        const deleteBtn = document.getElementById('dec-hdr-delete');
+
+        const hasRow = Boolean(row);
+        const canPreview = hasRow && Boolean(row.dataset.previewUrl || (row.dataset.viewer && row.dataset.viewer !== 'null'));
+        const dlUrl = hasRow ? (row.dataset.downloadUrl || '') : '';
+        const updateUrl = hasRow ? (row.dataset.updateUrl || '') : '';
+        const delUrl = hasRow ? (row.dataset.deleteUrl || '') : '';
+
+        setDecisionHeaderBtnState(previewBtn, canPreview);
+
+        if (downloadLink) {
+            downloadLink.href = dlUrl || '#';
+            setDecisionHeaderBtnState(downloadLink, Boolean(dlUrl));
+        }
+
+        setDecisionHeaderBtnState(editBtn, Boolean(hasRow && updateUrl));
+
+        if (deleteForm) {
+            deleteForm.action = delUrl;
+        }
+        setDecisionHeaderBtnState(deleteBtn, Boolean(delUrl));
+    }
+
+    window.selectDecisionRow = function (row, event) {
+        if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
+
+        document.querySelectorAll('.decision-row').forEach((item) => {
+            item.classList.remove('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
+        });
+        window.__selectedDecisionRow = row;
+        row.classList.add('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
+        updateDecisionsHeaderActions(row);
+    };
+
+    window.previewSelectedDecisionRow = function (row, event) {
+        if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
+        window.selectDecisionRow(row);
+
+        const viewerAttr = row.dataset.viewer || '';
+        if (viewerAttr && viewerAttr !== 'null' && typeof window.openDocumentViewer === 'function') {
+            try {
+                window.openDocumentViewer(JSON.parse(viewerAttr));
+                return;
+            } catch (_) {
+                // Fall through to preview URL fallback
+            }
+        }
+
+        const previewUrl = row.dataset.previewUrl || '';
+        if (previewUrl) {
+            window.open(previewUrl, '_blank', 'noopener');
+        }
+    };
+
+    window.previewSelectedDecision = function () {
+        if (window.__selectedDecisionRow) {
+            window.previewSelectedDecisionRow(window.__selectedDecisionRow);
+        }
+    };
+
+    window.editSelectedDecision = function () {
+        if (window.__selectedDecisionRow) {
+            window.editDecision(window.__selectedDecisionRow);
+        }
+    };
 
     window.editDecision = function (btnOrDec) {
         const isEl = btnOrDec instanceof HTMLElement;
@@ -33,4 +121,12 @@ if (!window.__uasDecisionsPageBound) {
             document.getElementById('editDecisionModal')?.classList.remove('hidden');
         }
     };
+
+    function resetDecisionsSelection() {
+        window.__selectedDecisionRow = null;
+        updateDecisionsHeaderActions(null);
+    }
+
+    document.addEventListener('uas:page-load', resetDecisionsSelection);
+    resetDecisionsSelection();
 }

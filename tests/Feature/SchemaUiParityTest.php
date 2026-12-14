@@ -15,8 +15,11 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\OrganizationalUnit;
 use App\Models\PayrollStatus;
+use App\Models\QualificationLevel;
+use App\Models\UnitType;
 use App\Models\University;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -38,7 +41,7 @@ class SchemaUiParityTest extends TestCase
         // 1. شاشة الدول والجنسيات تعرض التبويب والجدول الكامل
         $this->get(route('master_data.index', ['tab' => 'countries']))
             ->assertStatus(200)
-            ->assertSee('دليل الدول والجنسيات')
+            ->assertSee('الجامعات والدول المانحة')
             ->assertSee('modal-add-country');
 
         // إنشاء دولة
@@ -80,12 +83,11 @@ class SchemaUiParityTest extends TestCase
         $this->post(route('master_data.units.store'), [
             'unit_name_ar' => 'كلية الحوسبة '.$suffix,
             'unit_name_en' => 'College of Computing '.$suffix,
-            'unit_code' => 'CMP_'.$suffix,
-            'unit_type' => 'faculty',
+            'unit_type_id' => UnitType::idForCode('faculty'),
             'is_active' => '0',
         ])->assertRedirect();
 
-        $unit = OrganizationalUnit::where('unit_code', 'CMP_'.$suffix)->firstOrFail();
+        $unit = OrganizationalUnit::where('unit_name_en', 'College of Computing '.$suffix)->firstOrFail();
         $this->assertSame('College of Computing '.$suffix, $unit->unit_name_en);
         $this->assertFalse((bool) $unit->is_active);
 
@@ -157,10 +159,10 @@ class SchemaUiParityTest extends TestCase
             ->assertStatus(200)
             ->assertSee('value="academic"', false)
             ->assertSee('value="administrative"', false)
-            ->assertSee('value="dual"', false)
+            ->assertSee('name="is_dual_role"', false)
             ->assertSee('value="hourly"', false)
             ->assertSee('full_name_ar')
-            ->assertSee('approval_status')
+            ->assertDontSee('approval_status')
             ->assertSee('panel-academic')
             ->assertSee('panel-administrative')
             ->assertSee('panel-hourly')
@@ -169,15 +171,14 @@ class SchemaUiParityTest extends TestCase
             ->assertSee('first_contract_date')
             ->assertSee('job_classification')
             ->assertSee('contract_number')
-            ->assertSee('wage_system')
-            ->assertSee('approved_wage')
+            ->assertSee('weekly_hours')
             ->assertSee('organizational_unit_id')
             ->assertSee('employment_status_id')
             ->assertSee('payroll_status_id')
             ->assertSee('qualification_level_id')
             ->assertDontSee('dual_role_notes');
 
-        // إنشاء كادر مزدوج (أكاديمي وإداري) مع حالة اعتماد pending وتسكين تنظيمي
+        // إنشاء كادر مزدوج (أكاديمي وإداري) مع تسكين تنظيمي
         $minNum = 'MIN-DUAL-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
             'staff_type' => 'dual',
@@ -186,7 +187,6 @@ class SchemaUiParityTest extends TestCase
             'employee_number' => $minNum,
             'email' => 'nabil@ibb.edu.ye',
             'address' => 'إب',
-            'approval_status' => 'pending',
             'academic_appointment_date' => '2024-01-15',
             'academic_rank_id' => $lookups['rank']->academic_rank_id,
             'admin_appointment_date' => '2024-02-01',
@@ -196,10 +196,8 @@ class SchemaUiParityTest extends TestCase
 
         $minEmp = Employee::where('employee_number', $minNum)->firstOrFail();
         $this->assertTrue($minEmp->isAcademic());
-        $this->assertTrue($minEmp->isAdministrative());
-        $this->assertSame('pending', $minEmp->approval_status);
+        $this->assertTrue($minEmp->hasDualNote());
         $this->assertSame($lookups['rank']->academic_rank_id, $minEmp->current_academic_rank?->academic_rank_id);
-        $this->assertSame($lookups['jobGrade']->job_grade_id, $minEmp->current_job_grade?->job_grade_id);
         $this->assertCount(0, $minEmp->qualifications);
         $this->assertCount(1, $minEmp->unitAssignments);
         $this->assertCount(0, $minEmp->employmentRecords);
@@ -212,8 +210,6 @@ class SchemaUiParityTest extends TestCase
             'first_contract_date' => '2026-01-01',
             'job_classification' => 'أكاديمي',
             'contract_number' => 'CNT-TEST-99',
-            'wage_system' => 'hourly',
-            'approved_wage' => '3500.50',
             'weekly_hours' => 10,
             'contract_start_date' => '2026-02-01',
             'contract_end_date' => '2026-12-31',
@@ -222,36 +218,51 @@ class SchemaUiParityTest extends TestCase
         $minHourly = Employee::where('full_name_ar', 'أ. طلال المتعاقد')->firstOrFail();
         $this->assertNull($minHourly->employee_number);
         $this->assertTrue($minHourly->isHourly());
-        $this->assertSame('أكاديمي', $minHourly->hourlyContractor->job_classification);
+        $this->assertSame('academic', $minHourly->hourlyContractor->job_classification);
         $contract = $minHourly->hourlyContractor->latestContract;
         $this->assertNotNull($contract);
         $this->assertSame('CNT-TEST-99', $contract->contract_number);
-        $this->assertSame('hourly', $contract->wage_system);
-        $this->assertSame('3500.50', (string) $contract->approved_wage);
+        $this->assertSame(10, (int) $contract->weekly_hours);
 
-        // إضافة مؤهل بحالة تحقق "قيد المراجعة" ثم تحديثها إلى "موثق"
+        // إضافة مؤهلات متسلسلة (بكالوريوس -> ماجستير -> دكتوراه) ثم تحديث تاريخ التخرج
+        $bachelorLevel = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
+        $masterLevel = QualificationLevel::where('level_code', 'MASTER')->firstOrFail();
+        $university = University::firstOrFail();
+        EmployeeQualification::create([
+            'employee_id' => $emp->employee_id,
+            'qualification_level_id' => $bachelorLevel->qualification_level_id,
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2016-06-01',
+        ]);
+        EmployeeQualification::create([
+            'employee_id' => $emp->employee_id,
+            'qualification_level_id' => $masterLevel->qualification_level_id,
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2019-06-01',
+        ]);
+
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه هندسة البرمجيات',
             'specialization_id' => $lookups['spec']->specialization_id,
-            'verification_status' => 'pending',
-            'is_highest' => '1',
+            'university_id' => $university->university_id,
+            'graduation_date' => '2023-06-01',
         ])->assertRedirect(route('employees.show', $emp->employee_id));
 
         $qual = EmployeeQualification::where('employee_id', $emp->employee_id)
-            ->where('degree_title', 'دكتوراه هندسة البرمجيات')
+            ->where('qualification_level_id', $lookups['qualLevelPhd']->qualification_level_id)
             ->firstOrFail();
-        $this->assertSame('pending', $qual->verification_status);
 
         $this->put(route('employees.qualifications.update', [$emp->employee_id, $qual->qualification_id]), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه هندسة البرمجيات',
-            'verification_status' => 'verified',
-            'is_highest' => '1',
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2024-06-15',
         ])->assertRedirect(route('employees.show', $emp->employee_id));
-        $this->assertSame('verified', $qual->fresh()->verification_status);
+        $this->assertSame('2024-06-15', $qual->fresh()->graduation_date?->format('Y-m-d'));
 
-        // إصدار قرار إداري من داخل ملف الكادر 360° والعودة لتبويب القرارات
+        // إصدار قرار إداري مرفق بوثيقة من داخل ملف الكادر 360° والعودة لتبويب القرارات
         $this->post(route('decisions.store'), [
             'employee_id' => $emp->employee_id,
             'decision_type_id' => $lookups['decType']->decision_type_id,
@@ -261,20 +272,20 @@ class SchemaUiParityTest extends TestCase
             'effective_end_date' => '2027-05-01',
             'is_valid' => '1',
             'notes' => 'قرار اختباري من تبويب الكادر',
+            'decision_file' => UploadedFile::fake()->createWithContent('dec360.pdf', "%PDF-1.4\n%Test\n"),
             'redirect_to' => 'employee',
         ])->assertRedirect(route('employees.show', ['id' => $emp->employee_id, 'tab' => 'decisions']));
 
         $this->assertDatabaseHas('employee_decisions', [
-            'employee_id' => $emp->employee_id,
             'decision_number' => 'DEC-360-99',
         ]);
+        $this->assertTrue($emp->decisions()->where('decision_number', 'DEC-360-99')->exists());
 
         // التحقق من عرض التبويب والشارات في ملف الكادر 360°
         $this->get(route('employees.show', $emp->employee_id))
             ->assertStatus(200)
             ->assertSee('content-tab-decisions')
             ->assertSee('DEC-360-99')
-            ->assertSee('موثق ومطابق')
             ->assertSee('openEditDocMetaModal');
     }
 
@@ -286,19 +297,21 @@ class SchemaUiParityTest extends TestCase
         $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
         $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id);
 
+        $bachelorLevel = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
+        $university = University::firstOrFail();
         $qualA = EmployeeQualification::create([
             'employee_id' => $empA->employee_id,
-            'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه ربط',
-            'is_highest_qualification' => true,
-            'verification_status' => 'verified',
+            'qualification_level_id' => $bachelorLevel->qualification_level_id,
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2018-06-01',
         ]);
         $qualB = EmployeeQualification::create([
             'employee_id' => $empB->employee_id,
-            'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه لكادر آخر',
-            'is_highest_qualification' => true,
-            'verification_status' => 'verified',
+            'qualification_level_id' => $bachelorLevel->qualification_level_id,
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2018-06-01',
         ]);
         $decA = EmployeeDecision::create([
             'employee_id' => $empA->employee_id,
@@ -308,6 +321,7 @@ class SchemaUiParityTest extends TestCase
             'effective_start_date' => '2026-01-01',
             'is_valid' => true,
         ]);
+        $decA->employees()->sync([$empA->employee_id => ['is_primary' => true]]);
 
         $doc = Document::create([
             'employee_id' => $empA->employee_id,
@@ -323,36 +337,61 @@ class SchemaUiParityTest extends TestCase
             'version_number' => 1,
             'storage_key' => 'archives/dummy/test_v1.pdf',
             'original_file_name' => 'test.pdf',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => 1024,
             'checksum_sha256' => hash('sha256', 'dummy'),
             'uploaded_at' => now(),
-            'is_current' => true,
         ]);
 
-        // منع ربط وثيقة كادر بمؤهل يعود لكادر آخر
+        $docForDecision = Document::create([
+            'employee_id' => $empA->employee_id,
+            'document_type_id' => $lookups['docType']->document_type_id,
+            'document_title' => 'وثيقة قرار قبل التعديل',
+            'document_date' => '2026-01-01',
+            'is_confidential' => false,
+            'created_at' => now(),
+        ]);
+        DocumentVersion::create([
+            'document_id' => $docForDecision->document_id,
+            'version_number' => 1,
+            'storage_key' => 'archives/dummy/test_dec_v1.pdf',
+            'original_file_name' => 'test_dec.pdf',
+            'checksum_sha256' => hash('sha256', 'dummy-dec'),
+            'uploaded_at' => now(),
+        ]);
+
+        // منع ربط وثيقة كادر بمؤهل يعود لكادر آخر أو الدمج بين المؤهل والقرار في نفس الوثيقة
         $this->put(route('archive.update_metadata', $doc->document_id), [
             'document_type_id' => $lookups['docType']->document_type_id,
             'document_title' => 'محاولة ربط خاطئة',
             'qualification_id' => $qualB->qualification_id,
         ])->assertSessionHasErrors('qualification_id');
 
-        // تحديث البيانات الوصفية والربط وسرية الوثيقة بنجاح
+        // تحديث البيانات الوصفية والربط الأحادي (مؤهل لوثيقة وقرار لوثيقة أخرى) وسرية الوثيقة بنجاح
         $this->put(route('archive.update_metadata', $doc->document_id), [
             'document_type_id' => $lookups['docType']->document_type_id,
             'document_title' => 'وثيقة محدثة ومربوطة',
             'auto_link_number' => 'LINK-101',
             'document_date' => '2026-06-15',
             'qualification_id' => $qualA->qualification_id,
+            'is_confidential' => '1',
+            'redirect_to' => 'employee',
+        ])->assertRedirect(route('employees.show', ['id' => $empA->employee_id, 'tab' => 'docs']));
+
+        $this->put(route('archive.update_metadata', $docForDecision->document_id), [
+            'document_type_id' => $lookups['docType']->document_type_id,
+            'document_title' => 'وثيقة قرار مربوطة',
+            'auto_link_number' => 'LINK-101',
+            'document_date' => '2026-06-15',
             'decision_id' => $decA->decision_id,
             'is_confidential' => '1',
             'redirect_to' => 'employee',
         ])->assertRedirect(route('employees.show', ['id' => $empA->employee_id, 'tab' => 'docs']));
 
         $doc->refresh();
+        $docForDecision->refresh();
         $this->assertSame('وثيقة محدثة ومربوطة', $doc->document_title);
         $this->assertSame($qualA->qualification_id, $doc->qualification_id);
-        $this->assertSame($decA->decision_id, $doc->decision_id);
+        $this->assertNull($doc->decision_id);
+        $this->assertSame($decA->decision_id, $docForDecision->decision_id);
         $this->assertTrue((bool) $doc->is_confidential);
 
         $this->assertDatabaseHas('audit_logs', [

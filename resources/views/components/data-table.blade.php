@@ -10,7 +10,7 @@
     'tbodyId',
     'mobileListId',
     'spinnerId',
-    'countId',
+    'countId' => '',
     'indicatorId' => null,
     'extraParams' => null,
     'scrollClass' => 'hidden md:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative',

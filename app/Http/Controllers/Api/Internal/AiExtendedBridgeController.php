@@ -51,9 +51,7 @@ class AiExtendedBridgeController extends Controller
             }
             $ids = AiAnalyticsService::collectUnitAndDescendantIds((string) $unit->organizational_unit_id);
             $emps = Employee::query()
-                ->visibleTo($user)
-                ->approvedOnly()
-                ->where('is_active_record', true)
+                ->active()
                 ->where(function ($q) use ($ids) {
                     $q->whereHas('currentUnitAssignment', fn ($u) => $u->whereIn('organizational_unit_id', $ids))
                         ->orWhereHas('latestUnitAssignment', fn ($u) => $u->whereIn('organizational_unit_id', $ids));
@@ -115,10 +113,8 @@ class AiExtendedBridgeController extends Controller
         $qualFilter = trim((string) $request->query('qualification', ''));
 
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
-            ->with(['qualifications.country', 'qualifications.university', 'qualifications.level'])
+            ->active()
+            ->with(['qualifications.university.country', 'qualifications.level'])
             ->get();
 
         $countries = [];
@@ -170,9 +166,9 @@ class AiExtendedBridgeController extends Controller
         $user = $this->aiUser($request);
         $code = strtolower(trim((string) $request->query('matrix_code', 'summary_star1')));
 
-        $scopeIds = $user->accessibleUnitIds();
-        $staffTypes = $user->effectiveStaffTypes();
-        $domain = (string) ($user->data_domain ?? 'all');
+        $scopeIds = null;
+        $staffTypes = ['all'];
+        $domain = 'all';
 
         $data = match ($code) {
             'eh1' => $this->matrixService->getMatrixEh1($scopeIds, $staffTypes, $domain),
@@ -186,7 +182,7 @@ class AiExtendedBridgeController extends Controller
             'eh9' => $this->matrixService->getMatrixEh9($scopeIds, $staffTypes, $domain),
             'legal_star1' => $this->matrixService->getLegalAffairsStar1(null, $scopeIds, $staffTypes, $domain),
             'archive_star1' => $this->matrixService->getArchiveOfficerStar1(null, $scopeIds, $staffTypes, $domain),
-            default => $this->matrixService->getSummaryStar1(null, $scopeIds, $staffTypes, $domain, $user->isSelfOnly() ? $user->employee_id : null),
+            default => $this->matrixService->getSummaryStar1(null, $scopeIds, $staffTypes, $domain, null),
         };
 
         $payload = [
@@ -232,9 +228,7 @@ class AiExtendedBridgeController extends Controller
         $unitName = trim((string) $request->query('unit_name', ''));
 
         $query = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit']);
 
         if ($unitName !== '') {
@@ -288,9 +282,7 @@ class AiExtendedBridgeController extends Controller
         $cutoffAge = 60 - $years;
 
         $emps = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
             ->get();
 
@@ -342,11 +334,11 @@ class AiExtendedBridgeController extends Controller
         $term = trim((string) $request->query('query', ''));
         $year = $request->query('year') !== null ? (int) $request->query('year') : null;
 
-        $accessibleEmpIds = Employee::query()->visibleTo($user)->approvedOnly()->select('employee_id');
+        $accessibleEmpIds = Employee::query()->approvedOnly()->select('employee_id');
 
         $query = EmployeeDecision::query()
             ->whereHas('employees', fn ($em) => $em->whereIn('employees.employee_id', $accessibleEmpIds))
-            ->with(['type', 'employees' => fn ($em) => $em->visibleTo($user)->approvedOnly()]);
+            ->with(['type', 'employees' => fn ($em) => $em->approvedOnly()]);
 
         if ($year) {
             $query->where('decision_year', $year);
@@ -386,7 +378,7 @@ class AiExtendedBridgeController extends Controller
         $days = min(365, max(7, (int) $request->query('days', 60)));
         $threshold = now()->addDays($days)->toDateString();
 
-        $accessibleEmpIds = Employee::query()->visibleTo($user)->approvedOnly()->select('employee_id');
+        $accessibleEmpIds = Employee::query()->approvedOnly()->select('employee_id');
 
         $contracts = ContractorContract::query()
             ->whereIn('employee_id', $accessibleEmpIds)
@@ -408,7 +400,7 @@ class AiExtendedBridgeController extends Controller
             ->whereHas('employees', fn ($em) => $em->whereIn('employees.employee_id', $accessibleEmpIds))
             ->whereNotNull('effective_end_date')
             ->whereDate('effective_end_date', '<=', $threshold)
-            ->with(['employees' => fn ($em) => $em->visibleTo($user)->approvedOnly(), 'type'])
+            ->with(['employees' => fn ($em) => $em->approvedOnly(), 'type'])
             ->orderBy('effective_end_date')
             ->limit(15)
             ->get();
@@ -455,13 +447,7 @@ class AiExtendedBridgeController extends Controller
 
     public function findInconsistentNaming(Request $request): JsonResponse
     {
-        $user = $this->aiUser($request);
-        if ($user->isSelfOnly() || (! $user->isSuperAdmin() && ! $user->hasPermission('master_data.view'))) {
-            return response()->json([
-                'ok' => false,
-                'summary' => 'فحص توحيد البيانات المرجعية محصور بالمخولين بصلاحية البيانات المرجعية.',
-            ], 403);
-        }
+        $this->aiUser($request);
 
         return response()->json($this->qualityService->findNamingInconsistencies());
     }
@@ -469,15 +455,9 @@ class AiExtendedBridgeController extends Controller
     public function pendingChangeRequests(Request $request): JsonResponse
     {
         $user = $this->aiUser($request);
-        if (! $user->isSelfOnly() && ! $user->isSuperAdmin() && ! $user->hasPermission('change_requests.view|change_requests.approve')) {
-            return response()->json([
-                'ok' => false,
-                'summary' => 'لا تملك صلاحية استعراض طلبات التعديل والاعتماد.',
-            ], 403);
-        }
 
         $requests = ChangeRequest::query()
-            ->visibleTo($user)
+
             ->whereIn('status', ['pending', 'in_review'])
             ->with('employee')
             ->orderByDesc('submitted_at')

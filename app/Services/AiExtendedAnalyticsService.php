@@ -19,9 +19,7 @@ class AiExtendedAnalyticsService
     public function hiringTimeline(AppUser $user): array
     {
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->get(['employee_id', 'first_appointment_date']);
 
         $byYear = [];
@@ -79,9 +77,7 @@ class AiExtendedAnalyticsService
     public function unitCompositionStacked(AppUser $user): array
     {
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -135,7 +131,7 @@ class AiExtendedAnalyticsService
      */
     public function contractWageAnalytics(AppUser $user): array
     {
-        $accessibleEmpIds = Employee::query()->visibleTo($user)->approvedOnly()->select('employee_id');
+        $accessibleEmpIds = Employee::query()->approvedOnly()->select('employee_id');
         $contracts = ContractorContract::query()
             ->whereIn('employee_id', $accessibleEmpIds)
             ->with('employee')
@@ -147,7 +143,7 @@ class AiExtendedAnalyticsService
         $expired = 0;
         $hoursSum = 0;
         $hoursCount = 0;
-        $byWageSystem = [];
+        $byClass = [];
 
         foreach ($contracts as $c) {
             if ($c->contract_end_date && $c->contract_end_date->lt($today)) {
@@ -159,8 +155,8 @@ class AiExtendedAnalyticsService
                 $hoursSum += (int) $c->weekly_hours;
                 $hoursCount++;
             }
-            $ws = $c->wage_system ?: 'غير محدد';
-            $byWageSystem[$ws] = ($byWageSystem[$ws] ?? 0) + 1;
+            $clsLabel = $c->employee?->hourlyContractor?->classification_label ?? 'غير محدد';
+            $byClass[$clsLabel] = ($byClass[$clsLabel] ?? 0) + 1;
         }
         $avgHours = $hoursCount > 0 ? round($hoursSum / $hoursCount, 1) : 0;
 
@@ -175,17 +171,17 @@ class AiExtendedAnalyticsService
             ],
             'chart' => [
                 'type' => 'column',
-                'title' => 'توزيع العقود حسب نظام الأجر',
-                'labels' => array_keys($byWageSystem),
-                'values' => array_values($byWageSystem),
+                'title' => 'توزيع العقود حسب تصنيف المتعاقد',
+                'labels' => array_keys($byClass),
+                'values' => array_values($byClass),
             ],
             'table' => [
                 'title' => 'سجل عقود المتعاقدين',
-                'columns' => ['رقم العقد', 'الموظف', 'نظام الأجر', 'الساعات', 'انتهاء العقد'],
+                'columns' => ['رقم العقد', 'الموظف', 'التصنيف', 'الساعات', 'انتهاء العقد'],
                 'rows' => $contracts->take(20)->map(fn ($c) => [
                     $c->contract_number ?? '-',
                     $c->employee?->full_name_ar ?? '-',
-                    $c->wage_system ?? '-',
+                    $c->employee?->hourlyContractor?->classification_label ?? '-',
                     (string) ($c->weekly_hours ?? '-'),
                     $c->contract_end_date?->format('Y-m-d') ?? 'مفتوح',
                 ])->values()->all(),
@@ -228,9 +224,7 @@ class AiExtendedAnalyticsService
         $searchTerms = array_values(array_unique(array_filter($searchTerms)));
 
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -247,7 +241,7 @@ class AiExtendedAnalyticsService
         foreach ($employees as $emp) {
             $specText = ArabicSearchService::normalize((string) ($emp->exactSpecialization?->specialization_name_ar ?? ''));
             $qualTexts = $emp->qualifications->map(fn ($q) => ArabicSearchService::normalize(
-                ($q->specialization?->specialization_name_ar ?? '').' '.($q->degree_title ?? '')
+                ($q->specialization?->specialization_name_ar ?? '').' '.($q->level?->level_name_ar ?? '')
             ))->implode(' ');
             $combined = trim($specText.' '.$qualTexts);
 
@@ -329,9 +323,7 @@ class AiExtendedAnalyticsService
     public function promotionEligibility(AppUser $user, int $minYears = 4): array
     {
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -406,7 +398,15 @@ class AiExtendedAnalyticsService
         if (! $user->isSuperAdmin() && ! $user->hasPermission('audit_logs.view')) {
             return [
                 'ok' => true,
-                'summary' => 'لا تملك صلاحية الاطلاع على سجلات التدقيق الأمنية.',
+                'total_events' => 0,
+                'summary' => 'ليس لديك صلاحية الاطلاع على سجلات التدقيق الرقمي.',
+                'kpis' => [],
+                'charts' => [],
+                'table' => [
+                    'title' => 'سجلات التدقيق',
+                    'columns' => [],
+                    'rows' => [],
+                ],
             ];
         }
 
@@ -468,7 +468,7 @@ class AiExtendedAnalyticsService
         }
 
         $query = Employee::query()
-            ->visibleTo($user)
+
             ->approvedOnly()
             ->with([
                 'unitAssignments.organizationalUnit',
@@ -496,17 +496,17 @@ class AiExtendedAnalyticsService
                 'date' => $emp->first_appointment_date->format('Y-m-d'),
                 'kind' => 'تعيين',
                 'title' => 'التعيين الأول بالخدمة',
-                'detail' => $emp->initial_appointing_entity ?? 'جامعة إب',
+                'detail' => $emp->appointingAuthority?->name_ar ?? 'جامعة إب',
             ];
         }
 
         foreach ($emp->qualifications as $q) {
-            $d = $q->graduation_date?->format('Y-m-d') ?? $q->award_date?->format('Y-m-d') ?? 'غير مؤرخ';
+            $d = $q->graduation_date?->format('Y-m-d') ?? 'غير مؤرخ';
             $events[] = [
                 'date' => $d,
                 'kind' => 'مؤهل',
                 'title' => 'الحصول على '.($q->level?->level_name_ar ?? 'مؤهل علمي'),
-                'detail' => trim(($q->degree_title ?? '').' — '.($q->university?->university_name_ar ?? '')),
+                'detail' => trim(($q->specialization?->specialization_name_ar ?? '').' — '.($q->university?->university_name_ar ?? '')),
             ];
         }
 
@@ -591,7 +591,7 @@ class AiExtendedAnalyticsService
             'hourlyContractor',
         ];
 
-        $targetQuery = Employee::query()->visibleTo($user)->approvedOnly()->where('is_active_record', true)->with($relations);
+        $targetQuery = Employee::query()->active()->with($relations);
         if (Str::isUuid($clean)) {
             $targetQuery->where('employee_id', $clean);
         } else {
@@ -617,9 +617,7 @@ class AiExtendedAnalyticsService
         $targetPrimaryCategory = $target->primaryCategory();
 
         $pool = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->where('employee_id', '!=', $target->employee_id)
             ->with($relations)
             ->get();

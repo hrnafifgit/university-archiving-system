@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>مخطط مساعد UAS — LangGraph</title>
+  <style>
+    :root{font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#26333b;background:#fff;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0;overflow:hidden}.app{height:100dvh;display:flex;flex-direction:column}
+    .topbar{height:58px;flex:0 0 58px;background:#fff;border-bottom:1px solid #dfe4e9;display:flex;align-items:center;gap:14px;padding:0 18px;z-index:3}
+    .brand{font-weight:750;color:#243641;white-space:nowrap}.flow-name{border-right:1px solid #e1e5e9;padding-right:14px;color:#68747d;font-size:13px}
+    .status{margin-right:auto;color:#73808a;font-size:12px}.status i{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:#46a77b}
+    .toolbar{display:flex;gap:5px}.toolbar button{height:33px;min-width:35px;border:1px solid #dfe4e9;background:#fff;border-radius:7px;color:#46545d;font-size:14px;cursor:pointer}.toolbar button:hover{background:#f2f5f7}.zoom-label{min-width:42px;text-align:center;font-size:12px;color:#5d6972}
+    .canvas-wrap{position:relative;flex:1;overflow:auto;background-color:#fff;cursor:grab}.canvas-wrap.dragging{cursor:grabbing}
+    .canvas{position:relative;width:1500px;height:2900px;margin-inline:auto;transform-origin:top center;background:#fff}
+    .edges{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.edge{fill:none;stroke:#aab5bf;stroke-width:2}.edge.primary{stroke:#17877e;stroke-width:2.6}.edge.domain{stroke:#4c7fbd;stroke-width:2.2}.edge.tool-edge{stroke:#88949d;stroke-width:1.7;stroke-dasharray:5 4}.edge.loop{stroke:#c78329;stroke-width:2.5;stroke-dasharray:8 4}.edge.vision-edge{stroke:#8963ad;stroke-width:2.2;stroke-dasharray:3 4}.edge.bus{fill:none;stroke:#aab5bf;stroke-width:1.8}
+    .node{position:absolute;z-index:1;width:190px;min-height:84px;padding:11px 13px;border:1px solid #d5dce2;border-radius:9px;background:#fff;box-shadow:0 3px 10px #1e34440e;text-align:right}
+    .node.main{width:220px;min-height:94px;border-color:#78a9a7}.node.end{border-color:#93bba5;background:#fafffc}.node.router{width:240px;border-color:#d1a267;background:#fffdfa}
+    .node.tool{position:relative;width:100%;min-height:72px;padding:9px 11px;border-radius:7px;box-shadow:none}
+    .node.tool::before{content:"";position:absolute;right:0;top:8px;bottom:8px;width:3px;border-radius:3px;background:var(--accent,#55978e)}
+    .node-title{font-size:13px;font-weight:700;line-height:1.5;color:#293842}.node-code{direction:ltr;unicode-bidi:isolate;display:block;margin-top:4px;color:#7b8790;font:10px/1.4 Consolas,monospace;text-align:right;overflow-wrap:anywhere}
+    .node-meta{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}.chip{padding:1px 6px;border-radius:20px;background:#eef2f4;color:#65737c;font-size:9px;line-height:1.7}.chip.read{background:#e9f4ef;color:#447763}.chip.sql{background:#fff0da;color:#97601c}.chip.vision{background:#f1eafa;color:#76599a}
+    .lane{position:absolute;width:1200px;padding:0;border:0;border-radius:0;background:transparent;z-index:0}
+    .lane-head{display:flex;align-items:center;justify-content:space-between;min-height:28px;margin:0 0 10px;padding:2px 8px;border:0;border-right:3px solid var(--accent,#55978e);border-radius:0;background:transparent}
+    .lane-head strong{font-size:12px;color:#56636d}.lane-head small{font-size:10px;color:#85919a}.lane-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .lane.staff{--lane-bg:#edf6f8;--lane-border:#b9d5dd;--accent:#4e91a3}.lane.analytics{--lane-bg:#eef3fb;--lane-border:#c3d2ea;--accent:#6289bb}.lane.forecast{--lane-bg:#f1effa;--lane-border:#d0c8e7;--accent:#8977b2}.lane.decisions{--lane-bg:#fbf2e8;--lane-border:#e8cfad;--accent:#bb8a4c}.lane.quality{--lane-bg:#fbefed;--lane-border:#e7c7c2;--accent:#b76c63}.lane.operations{--lane-bg:#edf5ed;--lane-border:#c5dcc5;--accent:#6a9a70}.lane.support{--lane-bg:#f7eff7;--lane-border:#e1cae1;--accent:#a26fa1}.lane.sql{--lane-bg:#fff5e6;--lane-border:#ebd1a9;--accent:#c28b39}.lane.vision{--lane-bg:#f3eef9;--lane-border:#d8cae9;--accent:#9275b6}
+    .legend{position:fixed;bottom:18px;right:18px;z-index:4;display:flex;flex-wrap:wrap;gap:8px 14px;max-width:min(760px,calc(100vw - 36px));padding:9px 12px;border:1px solid #dce2e7;border-radius:8px;background:#fff;box-shadow:0 4px 14px #25364112;font-size:10px;color:#59666f}
+    .legend span{display:flex;align-items:center;gap:6px;white-space:nowrap}.line-key{display:inline-block;width:25px;border-top:2px solid #17877e}.line-key.domain{border-color:#4c7fbd}.line-key.tool{border-color:#88949d;border-top-style:dashed}.line-key.loop{border-color:#c78329;border-top-style:dashed}.line-key.vision{border-color:#8963ad;border-top-style:dotted}
+    @media(max-width:600px){.flow-name,.status{display:none}.topbar{padding:0 10px}.brand{font-size:13px}.legend{right:8px;bottom:8px;gap:8px}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">UAS · AI Workflow</div>
+    <div class="flow-name">HR Assistant · LangGraph</div>
+    <div class="toolbar" aria-label="التحكم بالمخطط">
+      <button id="zoomOut" aria-label="تصغير">−</button><span class="zoom-label" id="zoomLabel">100%</span><button id="zoomIn" aria-label="تكبير">+</button><button id="fit" aria-label="ملاءمة المخطط">⌗</button>
+    </div>
+    <div class="status"><i></i>مخطط النظام الحالي</div>
+  </header>
+  <main class="canvas-wrap" id="viewport" aria-label="مساحة مخطط تدفق الذكاء الاصطناعي">
+    <div class="canvas" id="canvas">
+      <svg class="edges" id="edges" aria-hidden="true"></svg>
+      <div class="node main" id="start" style="left:1280px;top:55px"><div class="node-title">بداية الطلب</div><span class="node-code">START</span><div class="node-meta"><span class="chip">رسالة / محادثة</span><span class="chip vision">صورة أو PDF</span></div></div>
+      <div class="node main" id="context" style="left:980px;top:55px"><div class="node-title">تهيئة سياق المستخدم</div><span class="node-code">user_context · thread_id</span><div class="node-meta"><span class="chip read">هوية وصلاحيات Laravel</span></div></div>
+      <div class="node router" id="router" style="left:650px;top:48px"><div class="node-title">تصنيف السؤال واختيار المسار</div><span class="node-code">router_node · _fast_route_domain</span><div class="node-meta"><span class="chip">9 مجالات</span><span class="chip llm">قواعد / LLM</span></div></div>
+      <div class="node main" id="agent" style="left:340px;top:55px"><div class="node-title">وكيل المجال</div><span class="node-code">agent_node · bind_tools</span><div class="node-meta"><span class="chip">اختيار الأداة</span></div></div>
+      <div class="node main" id="executor" style="left:340px;top:190px"><div class="node-title">تنفيذ الأداة</div><span class="node-code">tools_node · tool.ainvoke</span><div class="node-meta"><span class="chip read">BackendBridgeClient</span></div></div>
+      <div class="node main" id="verifier" style="left:60px;top:55px"><div class="node-title">التحقق وصياغة الإجابة</div><span class="node-code">verifier_node · grounded answer</span><div class="node-meta"><span class="chip">ملخص · جداول · رسوم</span></div></div>
+      <div class="node end" id="end" style="left:60px;top:190px"><div class="node-title">النهاية</div><span class="node-code">END · ChatResponse</span></div>
+
+      <section class="lane staff" id="lane-staff" style="left:1260px;top:300px"><div class="lane-head"><strong>الكادر والموظفون</strong><small>staff · 6 tools</small></div><div class="lane-tools">
+        <div class="node tool" data-tool="staff"><div class="node-title">البحث عن الموظفين</div><span class="node-code">search_employees · GET /employees/search</span><div class="node-meta"><span class="chip">اسم · وحدة · نوع · مؤهل · عمر</span></div></div>
+        <div class="node tool" data-tool="staff"><div class="node-title">الملف الوظيفي</div><span class="node-code">get_employee_profile · GET /employees/profile</span><div class="node-meta"><span class="chip">identifier</span></div></div>
+        <div class="node tool" data-tool="staff"><div class="node-title">مقارنة وحدتين</div><span class="node-code">compare_units_staff · GET /employees/compare</span><div class="node-meta"><span class="chip">unit_a · unit_b</span></div></div>
+        <div class="node tool" data-tool="staff"><div class="node-title">السيرة الوظيفية الزمنية</div><span class="node-code">get_employee_career_timeline · GET /employees/timeline</span><div class="node-meta"><span class="chip">identifier</span></div></div>
+        <div class="node tool" data-tool="staff"><div class="node-title">مطابقة الخبراء</div><span class="node-code">search_specializations_experts · GET /experts/match</span><div class="node-meta"><span class="chip">topic</span></div></div>
+        <div class="node tool" data-tool="staff"><div class="node-title">مرشحو البديل</div><span class="node-code">find_successor_candidates · GET /employees/successors</span><div class="node-meta"><span class="chip">identifier</span></div></div>
+      </div></section>
+
+      <section class="lane analytics" id="lane-analytics" style="left:880px;top:300px"><div class="lane-head"><strong>التحليلات والتقارير</strong><small>analytics · 10 tools</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">ملخص لوحة المعلومات</div><span class="node-code">get_dashboard_summary · GET /summary</span><div class="node-meta"><span class="chip">unit_name اختياري</span></div></div>
+        <div class="node tool"><div class="node-title">توزيع الكادر حسب الوحدة</div><span class="node-code">get_staff_by_unit_chart · GET /charts/staff-by-unit</span></div>
+        <div class="node tool"><div class="node-title">المؤهلات والرتب</div><span class="node-code">get_qualifications_and_ranks_chart · GET /charts/qualifications-ranks</span></div>
+        <div class="node tool"><div class="node-title">الدول والجامعات</div><span class="node-code">get_countries_and_universities_chart · GET /charts/countries-universities</span><div class="node-meta"><span class="chip">qualification اختياري</span></div></div>
+        <div class="node tool"><div class="node-title">المصفوفة الرسمية</div><span class="node-code">get_official_report_matrix · GET /reports/matrix</span><div class="node-meta"><span class="chip">EH1–EH9 · STAR</span></div></div>
+        <div class="node tool"><div class="node-title">الخط الزمني للتعيينات</div><span class="node-code">get_hiring_timeline_chart · GET /charts/hiring-timeline</span></div>
+        <div class="node tool"><div class="node-title">تركيب الكادر حسب الوحدة</div><span class="node-code">get_unit_composition_stacked_chart · GET /charts/unit-composition</span></div>
+        <div class="node tool"><div class="node-title">تحليل أجور المتعاقدين</div><span class="node-code">get_contract_wage_analytics · GET /charts/contract-wages</span></div>
+        <div class="node tool"><div class="node-title">الجدول التحليلي المتقاطع</div><span class="node-code">dynamic_cross_tab · GET /analytics/cross-tab</span><div class="node-meta"><span class="chip">11 أبعاد · فلاتر متعددة</span></div></div>
+        <div class="node tool"><div class="node-title">تشخيص تنفيذي</div><span class="node-code">get_executive_diagnostic · GET /analytics/diagnostic</span><div class="node-meta"><span class="chip">مسجل أيضًا في quality</span></div></div>
+      </div></section>
+
+      <section class="lane forecast" id="lane-forecast" style="left:500px;top:300px"><div class="lane-head"><strong>التنبؤ والتخطيط</strong><small>forecast · 4 tools</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">توقعات الأعمار والتقاعد</div><span class="node-code">get_age_and_retirement_forecast · GET /forecast/retirement</span><div class="node-meta"><span class="chip">years · retirement_age</span></div></div>
+        <div class="node tool"><div class="node-title">محاكاة التقاعد</div><span class="node-code">simulate_retirement_scenario · GET /forecast/simulate</span><div class="node-meta"><span class="chip">age_threshold · unit_name</span></div></div>
+        <div class="node tool"><div class="node-title">فجوات الكادر</div><span class="node-code">detect_department_staffing_gaps · GET /forecast/gaps</span><div class="node-meta"><span class="chip">years</span></div></div>
+        <div class="node tool"><div class="node-title">أهلية الترقية</div><span class="node-code">get_promotion_eligibility_report · GET /forecast/promotions</span><div class="node-meta"><span class="chip">min_years</span></div></div>
+      </div></section>
+
+      <section class="lane decisions" id="lane-decisions" style="left:120px;top:300px"><div class="lane-head"><strong>القرارات والأرشيف</strong><small>decisions · 3 tools</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">البحث في القرارات</div><span class="node-code">search_decisions · GET /decisions/search</span><div class="node-meta"><span class="chip">query · year</span></div></div>
+        <div class="node tool"><div class="node-title">العقود والقرارات المنتهية</div><span class="node-code">get_expiring_contracts_and_decisions · GET /decisions/expiring</span><div class="node-meta"><span class="chip">days</span></div></div>
+        <div class="node tool"><div class="node-title">اكتمال الأرشيف</div><span class="node-code">get_archive_completeness_stats · GET /archive/completeness</span></div>
+      </div></section>
+
+      <section class="lane quality" id="lane-quality" style="left:1260px;top:1120px"><div class="lane-head"><strong>جودة البيانات</strong><small>quality · 3 tools</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">فحص جودة البيانات</div><span class="node-code">scan_data_quality_issues · GET /quality/scan</span><div class="node-meta"><span class="chip">severity</span></div></div>
+        <div class="node tool"><div class="node-title">اختلافات التسميات</div><span class="node-code">find_inconsistent_naming · GET /quality/naming</span></div>
+        <div class="node tool"><div class="node-title">تشخيص تنفيذي</div><span class="node-code">get_executive_diagnostic · GET /analytics/diagnostic</span><div class="node-meta"><span class="chip">مشترك مع analytics</span></div></div>
+      </div></section>
+
+      <section class="lane operations" id="lane-operations" style="left:880px;top:1120px"><div class="lane-head"><strong>العمليات والتدقيق</strong><small>operations · 4 tools</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">الوحدات التنظيمية</div><span class="node-code">list_organizational_units · GET /units</span><div class="node-meta"><span class="chip">search · unit_type</span></div></div>
+        <div class="node tool"><div class="node-title">التنبيهات التشغيلية</div><span class="node-code">get_operational_alerts · GET /alerts</span></div>
+        <div class="node tool"><div class="node-title">طلبات التعديل المعلقة</div><span class="node-code">get_pending_change_requests · GET /change-requests/pending</span></div>
+        <div class="node tool"><div class="node-title">ملخص نشاط التدقيق</div><span class="node-code">get_audit_activity_summary · GET /audit/summary</span><div class="node-meta"><span class="chip">days</span></div></div>
+      </div></section>
+
+      <section class="lane support" id="lane-support" style="left:500px;top:1120px"><div class="lane-head"><strong>دعم اتخاذ القرار</strong><small>decision_support · 8 tools</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">تشكيل لجنة</div><span class="node-code">build_committee · GET /decisions-support/committee</span><div class="node-meta"><span class="chip">topic · size · unit · PhD</span></div></div>
+        <div class="node tool"><div class="node-title">بطاقة جاهزية الوحدة</div><span class="node-code">get_unit_readiness_scorecard · GET /decisions-support/unit-scorecard</span><div class="node-meta"><span class="chip">unit_name</span></div></div>
+        <div class="node tool"><div class="node-title">أولويات التوظيف</div><span class="node-code">get_recruitment_priorities · GET /decisions-support/recruitment-priorities</span></div>
+        <div class="node tool"><div class="node-title">محاكاة أثر القرار</div><span class="node-code">simulate_workforce_impact · GET /decisions-support/impact-simulator</span><div class="node-meta"><span class="chip">retirement · exit · promotion</span></div></div>
+        <div class="node tool"><div class="node-title">تقييم جاهزية الموظف</div><span class="node-code">evaluate_employee_decision_readiness · GET /decisions-support/employee-evaluation</span></div>
+        <div class="node tool"><div class="node-title">مرشحو البديل</div><span class="node-code">find_successor_candidates · GET /employees/successors</span><div class="node-meta"><span class="chip">مشترك مع staff</span></div></div>
+        <div class="node tool"><div class="node-title">مقارنة وحدتين</div><span class="node-code">compare_units_staff · GET /employees/compare</span><div class="node-meta"><span class="chip">مشترك مع staff</span></div></div>
+        <div class="node tool"><div class="node-title">تحليل متقاطع</div><span class="node-code">dynamic_cross_tab · GET /analytics/cross-tab</span><div class="node-meta"><span class="chip">مشترك مع analytics</span></div></div>
+      </div></section>
+
+      <section class="lane sql" id="lane-sql" style="left:120px;top:1120px"><div class="lane-head"><strong>Text-to-SQL</strong><small>text_to_sql · 1 tool</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">استعلام قاعدة الأرشيف</div><span class="node-code">query_archive_database · SQL subgraph</span><div class="node-meta"><span class="chip sql">توليد · تحقق · تنفيذ</span></div></div>
+      </div></section>
+
+      <section class="lane vision" id="lane-vision" style="left:1260px;top:1560px"><div class="lane-head"><strong>استخراج الوثائق</strong><small>image / PDF · مسار منفصل</small></div><div class="lane-tools">
+        <div class="node tool"><div class="node-title">استخراج حقول الوثيقة</div><span class="node-code">run_vision_extraction · Ollama vision</span><div class="node-meta"><span class="chip vision">JSON · مراجعة بشرية</span></div></div>
+      </div></section>
+
+      <div class="node main" id="collector" style="left:650px;top:1730px"><div class="node-title">تجميع نتائج الأدوات</div><span class="node-code">_collect_visuals · tools_used · evidence</span><div class="node-meta"><span class="chip">KPIs · Tables · Charts</span></div></div>
+      <div class="node main" id="final" style="left:340px;top:1730px"><div class="node-title">صياغة الرد النهائي</div><span class="node-code">ChatResponse · sanitize · suggestions</span></div>
+      <div class="node end" id="response" style="left:60px;top:1730px"><div class="node-title">إرجاع إلى Laravel</div><span class="node-code">/api/ai/chat · /api/ai/tasks</span></div>
+    </div>
+  </main>
+  <div class="legend" aria-label="مفتاح أنواع الروابط"><span><i class="line-key"></i>التدفق الرئيسي</span><span><i class="line-key domain"></i>توجيه المجال</span><span><i class="line-key tool"></i>اختيار الأداة</span><span><i class="line-key loop"></i>العودة للوكيل</span><span><i class="line-key vision"></i>مسار الوثائق</span></div>
+</div>
+<script>
+(() => {
+  const viewport = document.getElementById('viewport');
+  const canvas = document.getElementById('canvas');
+  const svg = document.getElementById('edges');
+  const zoomLabel = document.getElementById('zoomLabel');
+  let zoom = 1;
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  const lanes = ['staff','analytics','forecast','decisions','quality','operations','support','sql'];
+  const point = (el, side) => {
+    let x = 0, y = 0, current = el;
+    while (current && current !== canvas) {
+      x += current.offsetLeft;
+      y += current.offsetTop;
+      current = current.offsetParent;
+    }
+    const width = el.offsetWidth, height = el.offsetHeight;
+    if (side === 'top') return [x + width/2, y];
+    if (side === 'bottom') return [x + width/2, y + height];
+    if (side === 'left') return [x, y + height/2];
+    return [x + width, y + height/2];
+  };
+  const path = (d, cls = 'edge primary') => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    el.setAttribute('d', d); el.setAttribute('class', cls);
+    if (!cls.includes('bus')) {
+      const marker = cls.includes('vision-edge') ? 'arrow-vision'
+        : cls.includes('loop') ? 'arrow-loop'
+        : cls.includes('domain') ? 'arrow-domain'
+        : cls.includes('primary') ? 'arrow-primary' : 'arrow';
+      el.setAttribute('marker-end', `url(#${marker})`);
+    }
+    svg.appendChild(el);
+  };
+  const vertical = (from, to, cls) => {
+    const a = point(from, 'bottom'), b = point(to, 'top');
+    path(`M ${a[0]} ${a[1]} L ${b[0]} ${b[1]}`, cls);
+  };
+  const layout = () => {
+    const centerX = 640;
+    const main = [
+      ['start', 35], ['context', 155], ['router', 275], ['agent', 395],
+    ];
+    main.forEach(([id, y]) => {
+      const el = document.getElementById(id);
+      el.style.left = `${centerX - el.offsetWidth/2}px`;
+      el.style.top = `${y}px`;
+    });
+    document.getElementById('executor').style.cssText += `;left:${centerX-110}px;top:0px`;
+    document.getElementById('collector').style.cssText += `;left:${centerX-110}px`;
+    document.getElementById('verifier').style.cssText += `;left:${centerX-110}px`;
+    document.getElementById('final').style.cssText += `;left:${centerX-110}px`;
+    document.getElementById('response').style.cssText += `;left:${centerX-110}px`;
+    let y = 690;
+    lanes.forEach((name) => {
+      const lane = document.getElementById(`lane-${name}`);
+      lane.style.left = '150px'; lane.style.top = `${y}px`; lane.style.width = '1200px';
+      lane.style.height = 'auto';
+      const laneHeight = lane.offsetHeight;
+      y += laneHeight + 48;
+    });
+    const vision = document.getElementById('lane-vision');
+    vision.style.left = '150px'; vision.style.top = `${y}px`; vision.style.width = '1200px'; vision.style.height = 'auto';
+    const visionHeight = vision.offsetHeight;
+    document.getElementById('executor').style.top = `${y+visionHeight+45}px`;
+    document.getElementById('collector').style.top = `${y+visionHeight+165}px`;
+    document.getElementById('verifier').style.top = `${y+visionHeight+340}px`;
+    document.getElementById('end').style.left = `${centerX-95}px`;
+    document.getElementById('end').style.top = `${y+visionHeight+600}px`;
+    document.getElementById('final').style.top = `${y+visionHeight+470}px`;
+    document.getElementById('response').style.top = `${y+visionHeight+600}px`;
+    canvas.style.height = `${y+visionHeight+740}px`;
+    canvas.style.width = '1500px';
+  };
+  const draw = () => {
+    layout();
+    svg.innerHTML = '<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#88949d"></path></marker><marker id="arrow-primary" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#17877e"></path></marker><marker id="arrow-domain" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4c7fbd"></path></marker><marker id="arrow-loop" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#c78329"></path></marker><marker id="arrow-vision" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8963ad"></path></marker></defs>';
+    const start = document.getElementById('start'), context = document.getElementById('context');
+    const router = document.getElementById('router'), agent = document.getElementById('agent');
+    vertical(start, context); vertical(context, router); vertical(router, agent);
+    const toolsHub = document.getElementById('tools-hub') || document.createElement('div');
+    if (!toolsHub.id) {
+      toolsHub.id = 'tools-hub'; toolsHub.className = 'node router';
+      toolsHub.innerHTML = '<div class="node-title">مجموعة الأدوات حسب المجال</div><span class="node-code">DOMAIN_TOOLS · 8 domains</span>';
+      canvas.appendChild(toolsHub);
+    }
+    toolsHub.style.cssText = `left:${640-toolsHub.offsetWidth/2}px;top:535px`;
+    vertical(agent, toolsHub);
+    const busY = 650;
+    const hubBottom = point(toolsHub, 'bottom');
+    path(`M ${hubBottom[0]} ${hubBottom[1]} L ${hubBottom[0]} ${busY} L 1420 ${busY}`, 'edge domain bus');
+    lanes.forEach((name) => {
+      const lane = document.getElementById(`lane-${name}`);
+      const head = lane.querySelector('.lane-head');
+      const gateId = `gate-${name}`;
+      let gate = document.getElementById(gateId);
+      if (!gate) { gate = document.createElement('div'); gate.id=gateId; gate.className='node'; canvas.appendChild(gate); }
+      gate.className = 'node'; gate.style.cssText = `left:${lane.offsetLeft+lane.offsetWidth/2-100}px;top:${lane.offsetTop-65}px;width:200px;min-height:44px;padding:7px 10px;text-align:center;border-color:#d5dce2;background:#fff`;
+      gate.innerHTML = `<div class="node-title">${head.querySelector('strong').textContent}</div>`;
+      const gateTop = point(gate, 'top');
+      path(`M 1420 ${busY} L 1420 ${gateTop[1]-10} L ${gateTop[0]} ${gateTop[1]-10} L ${gateTop[0]} ${gateTop[1]}`, 'edge domain');
+      const cards = [...lane.querySelectorAll('.node.tool')];
+      const cardCenters = cards.map(card => point(card, 'top'));
+      const branchY = lane.offsetTop + 55;
+      const minX = Math.min(...cardCenters.map(p=>p[0]));
+      const maxX = Math.max(...cardCenters.map(p=>p[0]));
+      const gateBottom = point(gate, 'bottom');
+      path(`M ${gateBottom[0]} ${gateBottom[1]} L ${gateBottom[0]} ${branchY} L ${maxX} ${branchY}`, 'edge bus');
+      cardCenters.forEach(([x,y]) => path(`M ${x} ${branchY} L ${x} ${y}`, 'edge tool-edge'));
+    });
+    const vision = document.getElementById('lane-vision');
+    const visionCard = vision.querySelector('.node.tool');
+    const ex = document.getElementById('executor');
+    const exTop = point(ex, 'top');
+    path(`M 1420 ${busY} L 1420 ${exTop[1]-30} L ${exTop[0]} ${exTop[1]-30} L ${exTop[0]} ${exTop[1]}`, 'edge primary');
+    const agentRight = point(agent,'right'), agentLeft = point(agent,'left'), loopX=1470;
+    path(`M ${point(document.getElementById('collector'),'right')[0]} ${point(document.getElementById('collector'),'right')[1]} L ${loopX} ${point(document.getElementById('collector'),'right')[1]} L ${loopX} ${agentRight[1]} L ${agentRight[0]} ${agentRight[1]}`, 'edge loop');
+    const verifier = document.getElementById('verifier');
+    const verTop = point(verifier,'top');
+    path(`M ${agentLeft[0]} ${agentLeft[1]} L 95 ${agentLeft[1]} L 95 ${verTop[1]-24} L ${verTop[0]} ${verTop[1]-24} L ${verTop[0]} ${verTop[1]}`, 'edge primary');
+    vertical(ex, document.getElementById('collector'));
+    vertical(verifier, document.getElementById('final'));
+    vertical(document.getElementById('final'), document.getElementById('response'));
+    const startRight = point(start, 'right');
+    const visionRight = point(visionCard, 'right');
+    const visionBottom = point(visionCard, 'bottom');
+    const responseTop = point(document.getElementById('response'), 'top');
+    path(`M ${startRight[0]} ${startRight[1]} L 1420 ${startRight[1]} L 1420 ${visionRight[1]} L ${visionRight[0]} ${visionRight[1]}`, 'edge vision-edge');
+    path(`M ${visionBottom[0]} ${visionBottom[1]} L 95 ${visionBottom[1]} L 95 ${responseTop[1]-20} L ${responseTop[0]} ${responseTop[1]-20} L ${responseTop[0]} ${responseTop[1]}`, 'edge vision-edge');
+    document.getElementById('end').style.display = 'none';
+  };
+  const applyZoom = (value) => {
+    zoom = Math.min(1.35, Math.max(.45, value));
+    canvas.style.transform = `scale(${zoom})`;
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    viewport.scrollLeft = Math.max(0, (canvas.offsetWidth - viewport.clientWidth) / 2);
+  };
+  document.getElementById('zoomIn').addEventListener('click', () => applyZoom(zoom + .1));
+  document.getElementById('zoomOut').addEventListener('click', () => applyZoom(zoom - .1));
+  document.getElementById('fit').addEventListener('click', () => {
+    applyZoom(Math.min((viewport.clientWidth - 36) / canvas.offsetWidth, 1));
+    viewport.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  viewport.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('button')) return;
+    dragging = true; lastX = event.clientX; lastY = event.clientY; viewport.classList.add('dragging'); viewport.setPointerCapture(event.pointerId);
+  });
+  viewport.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    viewport.scrollLeft -= event.clientX - lastX; viewport.scrollTop -= event.clientY - lastY; lastX = event.clientX; lastY = event.clientY;
+  });
+  const stopDrag = () => { dragging = false; viewport.classList.remove('dragging'); };
+  viewport.addEventListener('pointerup', stopDrag); viewport.addEventListener('pointercancel', stopDrag);
+  window.addEventListener('resize', () => {
+    draw();
+    applyZoom(Math.min((viewport.clientWidth - 36) / canvas.offsetWidth, 1));
+  });
+  requestAnimationFrame(() => {
+    draw();
+    applyZoom(Math.min((viewport.clientWidth - 36) / canvas.offsetWidth, 1));
+  });
+})();
+</script>
+</body>
+</html>

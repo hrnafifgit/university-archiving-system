@@ -28,7 +28,7 @@
         <td class="p-1 border border-slate-300">{{ $payroll?->jobTitle?->title_name_ar ?? $empRec?->jobTitle?->title_name_ar ?? 'غير محدد' }}</td>
         <td class="p-1 border border-slate-300 text-center">{{ $payroll?->jobGrade?->grade_name_ar ?? $emp->current_job_grade?->grade_name_ar ?? 'غير محدد' }}</td>
         <td class="p-1 border border-slate-300 text-center font-mono">{{ $firstAppDate ? $firstAppDate->format('Y-m-d') : '-' }}</td>
-        <td class="p-1 border border-slate-300 text-slate-600">{{ $emp->initial_appointing_entity ?? ($faculty?->unit_name_ar ?? '-') }}</td>
+        <td class="p-1 border border-slate-300 text-slate-600">{{ $emp->appointingAuthority?->name_ar ?? ($faculty?->unit_name_ar ?? '-') }}</td>
         <td class="p-1 border border-slate-300 text-center font-mono">{{ $emp->academicStaff?->academic_appointment_date ? $emp->academicStaff->academic_appointment_date->format('Y-m-d') : '-' }}</td>
         <td class="p-1 border border-slate-300 font-medium">{{ $emp->appointmentQualLevel?->level_name_ar ?? 'غير محدد' }}</td>
         <td class="p-1 border border-slate-300 text-center">{{ $earliestRankHistory?->academicRank?->rank_name_ar ?? '-' }}</td>

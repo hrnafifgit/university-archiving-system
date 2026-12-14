@@ -18,7 +18,6 @@ class UpdateAcademicStaffRequest extends FormRequest
     {
         return [
             'academic_appointment_date' => 'nullable|date',
-            'is_department_head' => 'nullable|boolean',
             'academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
             'rank_start_date' => 'nullable|date',
         ];

@@ -284,7 +284,7 @@ class DynamicDashboardPermissionsTest extends TestCase
             'employee_id' => $acadA->employee_id,
             'requested_by_user_id' => $requester->user_id,
             'request_type' => 'data_update',
-            'change_category' => 'personal',
+            'target_table' => 'employees',
             'requested_values' => ['phone_number' => '777000111'],
             'status' => 'pending',
         ]);
@@ -294,7 +294,7 @@ class DynamicDashboardPermissionsTest extends TestCase
             'employee_id' => $admA->employee_id,
             'requested_by_user_id' => $requester->user_id,
             'request_type' => 'data_update',
-            'change_category' => 'personal',
+            'target_table' => 'employees',
             'requested_values' => ['phone_number' => '777000222'],
             'status' => 'pending',
         ]);
@@ -304,7 +304,7 @@ class DynamicDashboardPermissionsTest extends TestCase
             'employee_id' => $acadB->employee_id,
             'requested_by_user_id' => $requester->user_id,
             'request_type' => 'data_update',
-            'change_category' => 'personal',
+            'target_table' => 'employees',
             'requested_values' => ['phone_number' => '777000333'],
             'status' => 'pending',
         ]);

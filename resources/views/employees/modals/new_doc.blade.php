@@ -16,26 +16,41 @@
                 <x-form.input name="auto_link_number" label="رقم الربط الآلي / المرجع" placeholder="رقم القيد أو القرار" class="font-mono" />
                 <x-form.input type="date" name="document_date" label="تاريخ الوثيقة" :value="date('Y-m-d')" class="font-mono" />
             </div>
-            @if($employee->qualifications->count() > 0)
-            <x-form.select name="qualification_id" label="تثبت مؤهلاً علمياً (اختياري)" placeholder="-- غير مرتبط بمؤهل --">
-                @foreach($employee->qualifications as $q)
-                    <option value="{{ $q->qualification_id }}">{{ $q->level?->level_name_ar ?? 'مؤهل' }} — {{ $q->degree_title }}</option>
-                @endforeach
-            </x-form.select>
-            @endif
-            @if($employee->decisions->count() > 0)
-            <x-form.select name="decision_id" label="تثبت قراراً إدارياً (اختياري)" placeholder="-- غير مرتبط بقرار --">
-                @foreach($employee->decisions as $d)
-                    <option value="{{ $d->decision_id }}">{{ $d->decision_number }} — {{ $d->type?->type_name_ar ?? 'قرار' }}</option>
-                @endforeach
-            </x-form.select>
-            @endif
-            @if(($employee->hourlyContractor?->contracts?->count() ?? 0) > 0)
-            <x-form.select name="contract_id" label="تثبت عقد متعاقد (اختياري)" placeholder="-- غير مرتبط بعقد --">
-                @foreach($employee->hourlyContractor->contracts as $c)
-                    <option value="{{ $c->contract_id }}">{{ $c->contract_number ?: 'عقد' }} ({{ $c->contract_start_date?->format('Y-m-d') }})</option>
-                @endforeach
-            </x-form.select>
+            @if($employee->qualifications->count() > 0 || $employee->decisions->count() > 0 || ($employee->hourlyContractor?->contracts?->count() ?? 0) > 0)
+            <div class="space-y-2 border border-slate-200 rounded-lg p-2.5 bg-slate-50/60" data-exclusive-doc-links>
+                <p class="text-2xs-plus font-bold text-slate-600">تثبت الوثيقة كياناً واحداً فقط على الأكثر (اختياري):</p>
+                @if($employee->qualifications->count() > 0)
+                <x-form.select name="qualification_id" id="new_doc_qualification_id" label="مؤهل علمي" placeholder="-- غير مرتبط بمؤهل --" class="doc-exclusive-link">
+                    @foreach($employee->qualifications as $q)
+                        <option value="{{ $q->qualification_id }}">{{ $q->level?->level_name_ar ?? 'مؤهل' }} — {{ $q->specialization?->specialization_name_ar ?? ($q->university?->university_name_ar ?? '') }}</option>
+                    @endforeach
+                </x-form.select>
+                @endif
+                @if($employee->decisions->count() > 0)
+                <x-form.select name="decision_id" id="new_doc_decision_id" label="قرار إداري" placeholder="-- غير مرتبط بقرار --" class="doc-exclusive-link">
+                    @foreach($employee->decisions as $d)
+                        <option value="{{ $d->decision_id }}">{{ $d->decision_number ?: ($d->annual_number.'/'.$d->decision_year) }} — {{ $d->type?->type_name_ar ?? 'قرار' }}</option>
+                    @endforeach
+                </x-form.select>
+                @endif
+                @if(($employee->hourlyContractor?->contracts?->count() ?? 0) > 0)
+                <x-form.select name="contract_id" id="new_doc_contract_id" label="عقد متعاقد" placeholder="-- غير مرتبط بعقد --" class="doc-exclusive-link">
+                    @foreach($employee->hourlyContractor->contracts as $c)
+                        <option value="{{ $c->contract_id }}">{{ $c->contract_number ?: 'عقد' }} ({{ $c->contract_start_date?->format('Y-m-d') }})</option>
+                    @endforeach
+                </x-form.select>
+                @endif
+            </div>
+            <script>
+                document.querySelectorAll('#modal-new-doc .doc-exclusive-link').forEach((sel) => {
+                    sel.addEventListener('change', () => {
+                        if (!sel.value) return;
+                        document.querySelectorAll('#modal-new-doc .doc-exclusive-link').forEach((other) => {
+                            if (other !== sel) other.value = '';
+                        });
+                    });
+                });
+            </script>
             @endif
             @if(\App\Models\AppUser::current()?->canViewConfidentialDocuments())
             <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">

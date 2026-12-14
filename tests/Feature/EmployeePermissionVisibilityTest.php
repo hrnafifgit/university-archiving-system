@@ -18,7 +18,7 @@ class EmployeePermissionVisibilityTest extends TestCase
         $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'موظف اختبار الصلاحيات']);
         $empOther = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'زميل الكلية المرقى']);
 
-        $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
+        $admin = $this->actingAsSuperAdmin();
         $empUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
         $employeeRole = AppRole::where('role_code', 'EMPLOYEE_SELF')->firstOrFail();
 
@@ -31,8 +31,6 @@ class EmployeePermissionVisibilityTest extends TestCase
             'change_requests.view',
             'master_data.view',
         ])->pluck('permission_id')->all();
-
-        $this->actingAsAppUser($admin);
 
         $this->post(route('users.role_permissions.update'), [
             'role_id' => $employeeRole->role_id,
@@ -83,7 +81,7 @@ class EmployeePermissionVisibilityTest extends TestCase
         $org = $this->createOrgHierarchy();
         $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['full_name_ar' => 'موظف مباشر الصلاحيات']);
 
-        $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
+        $admin = $this->actingAsSuperAdmin();
         $empUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
 
         // محاكاة مصفوفة المستخدمين: صلاحيات الكادر/الأرشيف موروثة من الدور وتُرسل فقط الصلاحيات الإضافية المباشرة
@@ -93,8 +91,6 @@ class EmployeePermissionVisibilityTest extends TestCase
             'reports.view',
             'master_data.view',
         ])->pluck('permission_id')->all();
-
-        $this->actingAsAppUser($admin);
 
         $this->post(route('users.direct_permissions.update', $empUser->user_id), [
             'scope_level' => 'self',
@@ -137,11 +133,9 @@ class EmployeePermissionVisibilityTest extends TestCase
         $org = $this->createOrgHierarchy();
         $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
 
-        $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
+        $admin = $this->actingAsSuperAdmin();
         $empUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
         $employeeRole = AppRole::where('role_code', 'EMPLOYEE_SELF')->firstOrFail();
-
-        $this->actingAsAppUser($admin);
 
         $roleMatrix = $this->get(route('users.index', [
             'tab' => 'matrix',

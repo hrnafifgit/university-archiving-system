@@ -3,12 +3,6 @@
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 gap-3">
-                <x-form.select name="contract_type" label="طبيعة العقد / التعيين" class="font-bold">
-                    <option value="تعيين ثابت" {{ ($employee->administrativeStaff?->contract_type === 'تعيين ثابت' || $employee->administrativeStaff?->contract_type === 'دائم' || is_null($employee->administrativeStaff?->contract_type)) ? 'selected' : '' }}>تعيين ثابت / دائم</option>
-                    <option value="مؤقت" {{ ($employee->administrativeStaff?->contract_type === 'مؤقت') ? 'selected' : '' }}>تعاقد مؤقت</option>
-                    <option value="انتداب" {{ ($employee->administrativeStaff?->contract_type === 'انتداب') ? 'selected' : '' }}>انتداب / تكليف إداري</option>
-                </x-form.select>
-
                 <x-form.input type="date" name="admin_appointment_date" label="تاريخ التعيين الإداري" :value="$employee->administrativeStaff?->admin_appointment_date ? \Carbon\Carbon::parse($employee->administrativeStaff->admin_appointment_date)->format('Y-m-d') : ''" class="font-mono" />
 
                 <x-form.select name="job_grade_id" label="الدرجة الوظيفية الحالية (ينال_درجة)" placeholder="-- بدون تغيير / غير محدد --" class="font-bold">

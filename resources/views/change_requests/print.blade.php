@@ -15,7 +15,6 @@
 </head>
 <body class="bg-slate-100 text-slate-900 p-4 sm:p-8 font-['Cairo',sans-serif]">
 @php
-    $catLabels = \App\Support\StaffConstants::CHANGE_REQUEST_CATEGORIES;
     $statusLabels = \App\Support\StaffConstants::CHANGE_REQUEST_STATUSES;
     $isOverdue = in_array($req->status, ['pending', 'in_review'], true)
         && $req->submitted_at
@@ -56,10 +55,7 @@
         <div><span class="text-slate-500">اسم الكادر:</span> <strong class="text-slate-900">{{ $req->employee?->full_name_ar ?? '—' }}</strong></div>
         <div><span class="text-slate-500">الرقم الوظيفي:</span> <strong class="font-mono">{{ $req->employee?->employee_number ?? '—' }}</strong></div>
         <div><span class="text-slate-500">الوحدة التنظيمية:</span> <strong>{{ $req->employee?->current_unit?->unit_name_ar ?? 'غير محدد' }}</strong></div>
-        <div><span class="text-slate-500">فئة التعديل:</span> <strong>{{ $catLabels[$req->change_category] ?? $req->change_category }}</strong></div>
         <div><span class="text-slate-500">نوع الطلب:</span> <strong>{{ $req->request_type_label }}</strong></div>
-        <div><span class="text-slate-500">الجهة المختصة:</span> <strong>{{ $req->competent_authority_label }}</strong></div>
-        <div><span class="text-slate-500">قناة الطلب:</span> <strong>{{ $req->request_channel_label }}</strong></div>
         <div><span class="text-slate-500">مقدم الطلب:</span> <strong class="font-mono">{{ $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—' }} ({{ $req->requestedBy?->roles->first()?->role_name ?? 'مستخدم' }})</strong></div>
         <div><span class="text-slate-500">تاريخ التقديم:</span> <strong class="font-mono">{{ $req->submitted_at?->format('Y-m-d H:i') ?? '—' }}</strong></div>
         <div><span class="text-slate-500">المرحلة الحالية:</span> <strong class="text-primary">{{ $req->current_stage_label }}</strong></div>
@@ -95,16 +91,11 @@
                 <strong>ملاحظات الطلب:</strong> {{ $req->notes }}
             </div>
         @endif
-        @if($req->rejection_reason)
-            <div class="mt-2 p-2.5 bg-rose-50 border border-rose-200 rounded text-xs text-rose-800">
-                <strong>سبب الرفض:</strong> {{ $req->rejection_reason }}
-            </div>
-        @endif
     </div>
 
-    {{-- سجل المسار الزمني للموافقات والتوقيعات الرقمية --}}
+    {{-- سجل المسار الزمني للموافقات --}}
     <div>
-        <h2 class="text-xs font-extrabold text-slate-800 mb-2">مسار المراجعة والتوقيعات الرقمية (Audit Timeline)</h2>
+        <h2 class="text-xs font-extrabold text-slate-800 mb-2">مسار المراجعة والقرارات (Audit Timeline)</h2>
         <div class="space-y-2">
             @forelse($req->approvals->sortBy('acted_at') as $app)
                 <div class="border border-slate-200 rounded-lg p-2.5 flex items-center justify-between gap-2 text-xs">
@@ -119,7 +110,7 @@
                         @endif
                     </div>
                     <div class="text-left font-mono text-[11px] text-slate-600 shrink-0">
-                        <div>التوقيع: <strong>{{ $app->digital_signature ?: ($app->approver?->username ?? '—') }}</strong></div>
+                        <div>المعتمد: <strong>{{ $app->approver?->display_name ?? $app->approver?->username ?? '—' }}</strong></div>
                         <div>{{ $app->acted_at?->format('Y-m-d H:i') ?? '—' }}</div>
                     </div>
                 </div>

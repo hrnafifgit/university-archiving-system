@@ -228,7 +228,7 @@ class ReportMatrixService
     private function facultyNameSql(): string
     {
         return "CASE
-            WHEN ou_ut.type_code IN ('faculty', 'college', 'center') THEN ou.unit_name_ar
+            WHEN COALESCE(ou_ut.is_top_branch, FALSE) = TRUE OR ou_ut.scope_level = 'faculty' THEN ou.unit_name_ar
             WHEN grandparent.parent_unit_id IS NOT NULL THEN grandparent.unit_name_ar
             WHEN parent.parent_unit_id IS NOT NULL THEN parent.unit_name_ar
             ELSE ou.unit_name_ar
@@ -356,7 +356,7 @@ class ReportMatrixService
             $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin('academic_rank_histories as arh', function ($j) {
                     $j->on('e.employee_id', '=', 'arh.employee_id')
-                        ->where('arh.is_current', true)
+                        ->whereNull('arh.end_date')
                         ->whereNull('arh.end_date');
                 })
                 ->leftJoin('academic_ranks as ar', 'arh.academic_rank_id', '=', 'ar.academic_rank_id')
@@ -390,7 +390,7 @@ class ReportMatrixService
                             FROM employee_qualifications eq
                             JOIN qualification_levels ql ON eq.qualification_level_id = ql.qualification_level_id
                             WHERE eq.employee_id = e.employee_id
-                            ORDER BY eq.is_highest_qualification DESC, eq.graduation_date DESC NULLS LAST
+                            ORDER BY ql.level_order DESC, eq.graduation_date DESC NULLS LAST
                             LIMIT 1
                         ),
                         'غير محدد'

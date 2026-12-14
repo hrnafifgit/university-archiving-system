@@ -192,10 +192,10 @@ class AiBridgeService
             'is_super_admin' => $user->isSuperAdmin(),
             'is_university_scoped' => $user->isUniversityScoped(),
             'scope_level' => $user->resolveAnchoredScopeLevel(),
-            'scope_unit_id' => $user->scope_unit_id,
+            'scope_unit_id' => $user->scope_unit_id ? (string) $user->scope_unit_id : null,
             'data_domain' => (string) ($user->data_domain ?? 'all'),
-            'allowed_staff_types' => $user->effectiveStaffTypes(),
-            'permissions' => $user->effectivePermissions(),
+            'allowed_staff_types' => array_values($user->effectiveStaffTypes()),
+            'permissions' => $user->isSuperAdmin() ? ['*'] : array_values($user->effectivePermissions()),
         ];
     }
 }

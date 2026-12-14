@@ -102,11 +102,9 @@ class Round2SecurityFixesTest extends TestCase
 
         $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'موظف أكاديمي '.$suffix,
-            'approval_status' => 'approved',
         ], 'academic');
         $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
             'full_name_ar' => 'موظف إداري '.$suffix,
-            'approval_status' => 'approved',
         ], 'administrative');
 
         $country = Country::create([
@@ -131,16 +129,12 @@ class Round2SecurityFixesTest extends TestCase
             'qualification_level_id' => $bachelor->qualification_level_id,
             'specialization_id' => $spec->specialization_id,
             'university_id' => $university->university_id,
-            'country_id' => $country->country_id,
-            'study_mode' => 'internal',
         ]);
         EmployeeQualification::create([
             'employee_id' => $empB->employee_id,
             'qualification_level_id' => $bachelor->qualification_level_id,
             'specialization_id' => $spec->specialization_id,
             'university_id' => $university->university_id,
-            'country_id' => $country->country_id,
-            'study_mode' => 'internal',
         ]);
 
         // University-level user restricted to academic staff only: sees empA, not empB

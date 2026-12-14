@@ -27,6 +27,7 @@ class SystemCriticalOwnerTest extends TestCase
 
     public function test_assigned_owner_can_open_management_screen_but_cannot_delete_own_account(): void
     {
+        SystemCriticalOwner::query()->delete();
         $owner = $this->createScopedUser('university', 'SUPER_ADMIN');
         app(SystemCriticalOwnerService::class)->assignFromConsole($owner, 'Initial owner for feature tests.');
         $this->actingAsAppUser($owner);
@@ -42,6 +43,7 @@ class SystemCriticalOwnerTest extends TestCase
 
     public function test_owner_transfer_changes_the_unique_assignment(): void
     {
+        SystemCriticalOwner::query()->delete();
         $owner = $this->createScopedUser('university', 'SUPER_ADMIN');
         $successor = $this->createScopedUser('university', 'SUPER_ADMIN');
         $ownerService = app(SystemCriticalOwnerService::class);
@@ -63,6 +65,7 @@ class SystemCriticalOwnerTest extends TestCase
 
     public function test_owner_transfer_rejects_an_account_without_super_admin_role(): void
     {
+        SystemCriticalOwner::query()->delete();
         $owner = $this->createScopedUser('university', 'SUPER_ADMIN');
         $regularUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN');
         $ownerService = app(SystemCriticalOwnerService::class);
@@ -84,6 +87,7 @@ class SystemCriticalOwnerTest extends TestCase
 
     public function test_console_assignment_refuses_a_second_initial_owner(): void
     {
+        SystemCriticalOwner::query()->delete();
         $owner = $this->createScopedUser('university', 'SUPER_ADMIN');
         $otherAdmin = $this->createScopedUser('university', 'SUPER_ADMIN');
         $ownerService = app(SystemCriticalOwnerService::class);

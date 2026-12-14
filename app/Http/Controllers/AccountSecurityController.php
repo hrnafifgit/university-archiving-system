@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Services\AuditLogService;
+use App\Services\EncryptionAtRestService;
+use App\Support\TotpAuthenticator;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -31,10 +34,23 @@ class AccountSecurityController extends Controller
 
         $effectivePermissions = $user->effectivePermissions();
 
+        $pendingSetupSecret = null;
+        $twoFactorUri = null;
+        if (! $user->two_factor_enabled) {
+            $pendingSetupSecret = (string) Session::get('pending_2fa_setup_secret');
+            if ($pendingSetupSecret === '') {
+                $pendingSetupSecret = TotpAuthenticator::generateSecret();
+                Session::put('pending_2fa_setup_secret', $pendingSetupSecret);
+            }
+            $twoFactorUri = TotpAuthenticator::provisioningUri($pendingSetupSecret, $user->username);
+        }
+
         return view('account.show', compact(
             'user',
             'recentLogs',
-            'effectivePermissions'
+            'effectivePermissions',
+            'pendingSetupSecret',
+            'twoFactorUri'
         ));
     }
 
@@ -63,6 +79,8 @@ class AccountSecurityController extends Controller
 
         $updatePayload = [
             'password_hash' => Hash::make($validated['password']),
+            'password_changed_at' => now(),
+            'force_password_change' => false,
         ];
 
         $request->session()->regenerate();
@@ -85,5 +103,70 @@ class AccountSecurityController extends Controller
         ]);
 
         return redirect()->route('account.show')->with('success', 'تم تحديث كلمة المرور وتأمين جلستك وإلغاء الجلسات السابقة بنجاح.');
+    }
+
+    /**
+     * تفعيل المصادقة الثنائية TOTP بعد التحقق من الرمز
+     */
+    public function enableTwoFactor(Request $request): RedirectResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'code' => 'required|string|size:6',
+        ]);
+
+        $secret = (string) Session::get('pending_2fa_setup_secret', '');
+        if ($secret === '' || ! TotpAuthenticator::verifyCode($secret, (string) $validated['code'])) {
+            return back()->withErrors(['two_factor_code' => 'رمز التحقق غير صحيح أو منتهي الصلاحية.']);
+        }
+
+        $user->forceFill([
+            'two_factor_enabled' => true,
+            'two_factor_secret' => EncryptionAtRestService::encryptString($secret, '2fa'),
+        ])->save();
+
+        Session::forget('pending_2fa_setup_secret');
+
+        AuditLogService::log('TWO_FACTOR_ENABLED', 'app_users', $user->user_id, null, [
+            'username' => $user->username,
+            'two_factor_enabled' => true,
+        ]);
+
+        return redirect()->route('account.show')->with('success', 'تم تفعيل المصادقة الثنائية (2FA) لحسابك بنجاح.');
+    }
+
+    /**
+     * تعطيل المصادقة الثنائية TOTP بعد التحقق من كلمة المرور الحالية
+     */
+    public function disableTwoFactor(Request $request): RedirectResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'current_password' => 'required|string',
+        ]);
+
+        if (! AppUser::verifyPasswordHash($validated['current_password'], $user->password_hash)) {
+            return back()->withErrors(['disable_2fa_password' => 'كلمة المرور الحالية غير صحيحة.']);
+        }
+
+        $user->forceFill([
+            'two_factor_enabled' => false,
+            'two_factor_secret' => null,
+        ])->save();
+
+        AuditLogService::log('TWO_FACTOR_DISABLED', 'app_users', $user->user_id, null, [
+            'username' => $user->username,
+            'two_factor_enabled' => false,
+        ]);
+
+        return redirect()->route('account.show')->with('success', 'تم تعطيل المصادقة الثنائية لحسابك.');
     }
 }

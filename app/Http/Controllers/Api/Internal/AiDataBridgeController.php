@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api\Internal;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppUser;
+use App\Models\Document;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
+use App\Models\UnitType;
 use App\Services\AiAnalyticsService;
 use App\Services\ArabicSearchService;
 use App\Services\OperationalAlertService;
@@ -15,7 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 /**
- * جسر بيانات داخلي للقراءة فقط لخدمة الذكاء الاصطناعي، يطبّق نطاق وصلاحيات AppUser بالكامل.
+ * جسر قراءة بيانات AI الداخلي. بوابة AI الداخلية هي شرط الصلاحية لهذا الجسر.
  */
 class AiDataBridgeController extends Controller
 {
@@ -53,10 +55,10 @@ class AiDataBridgeController extends Controller
 
         $filters = [
             'college_id' => $collegeId,
-            'scope_unit_ids' => $user->accessibleUnitIds(),
-            'allowed_staff_types' => $user->effectiveStaffTypes(),
-            'data_domain' => $user->data_domain ?? 'all',
-            'employee_id' => $user->isSelfOnly() ? $user->employee_id : null,
+            'scope_unit_ids' => null,
+            'allowed_staff_types' => null,
+            'data_domain' => 'all',
+            'employee_id' => null,
         ];
 
         $metrics = $this->statisticsService->getDashboardMetrics($filters);
@@ -142,9 +144,7 @@ class AiDataBridgeController extends Controller
     {
         $user = $this->aiUser($request);
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
             ->get();
 
@@ -186,9 +186,7 @@ class AiDataBridgeController extends Controller
     {
         $user = $this->aiUser($request);
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with([
                 'appointmentQualLevel',
                 'qualifications.level',
@@ -262,9 +260,7 @@ class AiDataBridgeController extends Controller
         $retAge = min(75, max(50, (int) $request->query('retirement_age', 60)));
 
         $employees = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
             ->get();
 
@@ -347,15 +343,13 @@ class AiDataBridgeController extends Controller
 
     public function employeeProfile(Request $request): JsonResponse
     {
-        $user = $this->aiUser($request);
+        $this->aiUser($request);
         $identifier = trim((string) $request->query('identifier', ''));
         if ($identifier === '') {
             return response()->json(['ok' => false, 'summary' => 'يرجى تحديد اسم الموظف أو رقمه الوظيفي.']);
         }
 
         $query = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -363,7 +357,7 @@ class AiDataBridgeController extends Controller
                 'appointmentQualLevel',
                 'qualifications.level',
                 'qualifications.specialization',
-                'qualifications.country',
+                'qualifications.university.country',
                 'academicStaff',
                 'administrativeStaff',
                 'hourlyContractor',
@@ -380,7 +374,7 @@ class AiDataBridgeController extends Controller
             return response()->json([
                 'ok' => true,
                 'found' => false,
-                'summary' => "لم يتم العثور على موظف باسم أو رقم '{$identifier}' ضمن نطاق صلاحيتك.",
+                'summary' => "لم يتم العثور على موظف باسم أو رقم '{$identifier}' في سجلات الجامعة.",
             ]);
         }
 
@@ -395,6 +389,7 @@ class AiDataBridgeController extends Controller
             'ok' => true,
             'found' => true,
             'profile' => [
+                'employee_id' => $emp->employee_id,
                 'employee_number' => $emp->employee_number,
                 'full_name_ar' => $emp->full_name_ar,
                 'gender' => $emp->gender_label,
@@ -412,22 +407,111 @@ class AiDataBridgeController extends Controller
         ]);
     }
 
+    public function employeeDocuments(Request $request): JsonResponse
+    {
+        $this->aiUser($request);
+
+        $validated = $request->validate([
+            'identifier' => ['required', 'string', 'max:160'],
+            'limit' => ['sometimes', 'integer', 'min:1', 'max:50'],
+        ]);
+        $identifier = trim($validated['identifier']);
+        $employeeQuery = Employee::query();
+
+        if (Str::isUuid($identifier)) {
+            $employeeQuery->where('employee_id', $identifier);
+        } else {
+            $employeeQuery->search(ArabicSearchService::stripPersonTitle($identifier), false);
+        }
+
+        $employees = $employeeQuery->limit(6)->get();
+        if ($employees->isEmpty()) {
+            return response()->json([
+                'ok' => true,
+                'found' => false,
+                'summary' => "لم يتم العثور على موظف باسم أو رقم '{$identifier}'.",
+                'attachments' => [],
+            ]);
+        }
+
+        if ($employees->count() > 1) {
+            return response()->json([
+                'ok' => true,
+                'found' => false,
+                'ambiguous' => true,
+                'candidates' => $employees->map(fn (Employee $employee): array => [
+                    'employee_id' => $employee->employee_id,
+                    'employee_number' => $employee->employee_number,
+                    'full_name_ar' => $employee->full_name_ar,
+                ])->values(),
+                'summary' => 'وجدت أكثر من موظف مطابق؛ حدّد الموظف المقصود قبل عرض وثائقه.',
+                'attachments' => [],
+            ]);
+        }
+
+        $employee = $employees->first();
+        $documents = Document::query()
+            ->where('employee_id', $employee->employee_id)
+            ->with(['documentType:document_type_id,type_name_ar', 'currentVersion'])
+            ->orderByDesc('created_at')
+            ->limit((int) ($validated['limit'] ?? 20))
+            ->get();
+
+        $attachments = [];
+        $rows = $documents->map(function (Document $document) use (&$attachments): array {
+            $version = $document->currentVersion;
+            $mimeType = strtolower((string) ($version?->mime_type ?? ''));
+            $hasFile = $version && (int) $version->file_size_bytes > 0;
+            $isPdf = $hasFile && $mimeType === 'application/pdf';
+
+            if ($isPdf) {
+                $attachments[] = [
+                    'name' => (string) ($version->original_file_name ?: $document->document_title ?: 'document.pdf'),
+                    'download_url' => route('ai_assistant.files.download', $version->document_version_id, false),
+                    'mime_type' => 'application/pdf',
+                    'size_bytes' => (int) $version->file_size_bytes,
+                    'kind' => 'archive_document',
+                ];
+            }
+
+            return [
+                'document' => (string) ($document->document_title ?: 'وثيقة'),
+                'type' => (string) ($document->documentType?->type_name_ar ?? 'عام'),
+                'date' => $document->document_date?->format('Y-m-d') ?? $document->created_at?->format('Y-m-d'),
+                'file' => $hasFile ? (string) ($version->original_file_name ?: 'مرفق') : 'لا يوجد ملف رقمي',
+                'format' => $mimeType ?: '—',
+                'pdf_download_available' => $isPdf ? 'نعم' : 'لا',
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'ok' => true,
+            'found' => true,
+            'employee' => [
+                'employee_id' => $employee->employee_id,
+                'employee_number' => $employee->employee_number,
+                'full_name_ar' => $employee->full_name_ar,
+            ],
+            'documents_count' => count($rows),
+            'pdf_count' => count($attachments),
+            'attachments' => $attachments,
+            'table' => [
+                'title' => 'وثائق الموظف '.$employee->full_name_ar,
+                'columns' => ['الوثيقة', 'النوع', 'التاريخ', 'الملف', 'الصيغة', 'تنزيل PDF'],
+                'rows' => $rows,
+            ],
+            'summary' => 'تم العثور على '.count($rows).' وثيقة، منها '.count($attachments).' ملف PDF قابل للتنزيل.',
+        ]);
+    }
+
     public function units(Request $request): JsonResponse
     {
         $user = $this->aiUser($request);
         $search = trim((string) $request->query('search', ''));
         $unitType = trim((string) $request->query('unit_type', ''));
-        $accessibleIds = $user->accessibleUnitIds();
+        $accessibleIds = null;
 
         $baseQuery = OrganizationalUnit::query()->where('is_active', true)->with('unitType');
-        if ($accessibleIds !== null) {
-            if (empty($accessibleIds)) {
-                $baseQuery->whereRaw('1 = 0');
-            } else {
-                $baseQuery->whereIn('organizational_unit_id', $accessibleIds);
-            }
-        }
-
         $allUnits = (clone $baseQuery)->get();
         $byTypeCounts = [];
         foreach ($allUnits as $u) {
@@ -438,7 +522,12 @@ class AiDataBridgeController extends Controller
 
         $filteredQuery = clone $baseQuery;
         if ($unitType !== '') {
-            $filteredQuery->whereHas('unitType', fn ($q) => $q->where('type_code', $unitType));
+            $typeId = UnitType::idForCode($unitType);
+            if ($typeId !== null) {
+                $filteredQuery->where('unit_type_id', $typeId);
+            } else {
+                $filteredQuery->whereHas('unitType', fn ($q) => $q->whereRaw('LOWER(COALESCE(type_name_en, \'\')) = ?', [strtolower($unitType)]));
+            }
         }
         if ($search !== '') {
             ArabicSearchService::whereNormalizedMatch($filteredQuery, 'unit_name_ar', $search);
@@ -447,7 +536,7 @@ class AiDataBridgeController extends Controller
         $units = $filteredQuery->orderBy('unit_name_ar')->limit(150)->get();
 
         $items = $units->map(fn (OrganizationalUnit $u) => [
-            'unit_code' => $u->unit_code,
+            'unit_id' => $u->organizational_unit_id,
             'unit_name_ar' => $u->unit_name_ar,
             'unit_type' => $u->unit_type_name ?: ($u->unit_type ?? '-'),
             'type_code' => (string) ($u->unit_type ?? ''),

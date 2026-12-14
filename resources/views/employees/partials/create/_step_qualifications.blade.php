@@ -16,21 +16,17 @@
                     @foreach($oldQuals as $qIdx => $qRow)
                         <div class="repeater-row bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-3">
                             <div class="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
-                                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                                    <input type="checkbox" name="qualifications[{{ $qIdx }}][is_highest_qualification]" value="1"
-                                           @checked(!empty($qRow['is_highest_qualification']) || count($oldQuals) === 1) class="rounded text-primary">
-                                    <span>أعلى مؤهل علمي</span>
-                                </label>
+                                <span class="text-xs font-bold text-slate-600">يُشتق أعلى مؤهل علمي تلقائياً من أعلى مستوى علمي مسجل</span>
                                 <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs py-0.5" icon="fa-solid fa-trash-can ml-1">حذف</x-button>
                             </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                 <div>
                                     <label class="{{ $labelCls }}">المستوى العلمي</label>
-                                    <select name="qualifications[{{ $qIdx }}][qualification_level_id]" class="{{ $inputCls }} font-bold qual-level-select" onchange="validateFormBusinessRules()">
+                                    <select name="qualifications[{{ $qIdx }}][qualification_level_id]" class="{{ $inputCls }} font-bold qual-level-select" onchange="toggleBachelorGpaField(this); validateFormBusinessRules()">
                                         <option value="">-- لم يُحدد --</option>
                                         @foreach($qualLevels as $ql)
                                             <option value="{{ $ql->qualification_level_id }}"
-                                                    data-level-code="{{ $ql->level_code }}"
+                                                    data-level-code="{{ strtoupper((string) $ql->level_code) }}"
                                                     data-level-order="{{ $ql->level_order }}"
                                                     @selected(($qRow['qualification_level_id'] ?? '') == $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
                                         @endforeach
@@ -45,55 +41,26 @@
                                         @endforeach
                                     </select>
                                 </div>
-                                <div class="sm:col-span-2">
-                                    <label class="{{ $labelCls }}">مسمى الدرجة العلمية</label>
-                                    <input type="text" name="qualifications[{{ $qIdx }}][degree_title]" maxlength="200" value="{{ $qRow['degree_title'] ?? '' }}" placeholder="مثال: دكتوراه في علوم الحاسوب" class="{{ $inputCls }}">
-                                </div>
                                 <div>
                                     <label class="{{ $labelCls }}">الجامعة المانحة</label>
-                                    <select name="qualifications[{{ $qIdx }}][university_id]" class="{{ $inputCls }}">
-                                        <option value="">-- اختر الجامعة --</option>
+                                    <select name="qualifications[{{ $qIdx }}][university_id]" class="{{ $inputCls }} qual-univ-select" onchange="syncQualRowCountry(this)">
+                                        <option value="" data-country="—">-- اختر الجامعة --</option>
                                         @foreach($universities as $univ)
-                                            <option value="{{ $univ->university_id }}" @selected(($qRow['university_id'] ?? '') == $univ->university_id)>{{ $univ->university_name_ar }}</option>
+                                            <option value="{{ $univ->university_id }}" data-country="{{ $univ->country?->country_name_ar ?? '—' }}" @selected(($qRow['university_id'] ?? '') == $univ->university_id)>{{ $univ->university_name_ar }}</option>
                                         @endforeach
                                     </select>
                                 </div>
                                 <div>
-                                    <label class="{{ $labelCls }}">دولة التخرج</label>
-                                    <select name="qualifications[{{ $qIdx }}][country_id]" class="{{ $inputCls }}">
-                                        <option value="">-- تلقائي حسب الجامعة --</option>
-                                        @foreach($countries as $ct)
-                                            <option value="{{ $ct->country_id }}" @selected(($qRow['country_id'] ?? '') == $ct->country_id)>{{ $ct->country_name_ar }}</option>
-                                        @endforeach
-                                    </select>
+                                    <label class="{{ $labelCls }}">دولة التخرج (من الجامعة)</label>
+                                    <input type="text" readonly value="—" class="{{ $inputCls }} bg-slate-100 text-slate-600 qual-country-readonly">
                                 </div>
                                 <div>
                                     <label class="{{ $labelCls }}">تاريخ التخرج</label>
                                     <input type="date" name="qualifications[{{ $qIdx }}][graduation_date]" value="{{ $qRow['graduation_date'] ?? '' }}" class="{{ $inputCls }} font-mono qual-grad-date" onchange="validateFormBusinessRules()">
                                 </div>
-                                <div>
-                                    <label class="{{ $labelCls }}">تاريخ المنح / المعادلة</label>
-                                    <input type="date" name="qualifications[{{ $qIdx }}][award_date]" value="{{ $qRow['award_date'] ?? '' }}" class="{{ $inputCls }} font-mono qual-award-date" onchange="validateFormBusinessRules()">
-                                </div>
-                                <div>
-                                    <label class="{{ $labelCls }}">التقدير / المعدل</label>
-                                    <input type="text" name="qualifications[{{ $qIdx }}][grade_or_gpa]" maxlength="100" value="{{ $qRow['grade_or_gpa'] ?? '' }}" placeholder="مثال: ممتاز / 3.85" class="{{ $inputCls }}">
-                                </div>
-                                <div>
-                                    <label class="{{ $labelCls }}">نظام الدراسة</label>
-                                    <select name="qualifications[{{ $qIdx }}][study_mode]" class="{{ $inputCls }}">
-                                        <option value="">-- غير محدد --</option>
-                                        <option value="internal" @selected(($qRow['study_mode'] ?? '') === 'internal')>انتظام (داخلي)</option>
-                                        <option value="external" @selected(($qRow['study_mode'] ?? '') === 'external')>انتساب / خارجي</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="{{ $labelCls }}">حالة التحقق</label>
-                                    <select name="qualifications[{{ $qIdx }}][verification_status]" class="{{ $inputCls }}">
-                                        <option value="verified" @selected(($qRow['verification_status'] ?? 'verified') === 'verified')>موثق</option>
-                                        <option value="pending" @selected(($qRow['verification_status'] ?? '') === 'pending')>قيد المراجعة</option>
-                                        <option value="unknown" @selected(($qRow['verification_status'] ?? '') === 'unknown')>غير معروف</option>
-                                    </select>
+                                <div class="qual-gpa-wrap hidden">
+                                    <label class="{{ $labelCls }}">التقدير / المعدل (للبكالوريوس فقط)</label>
+                                    <input type="text" name="qualifications[{{ $qIdx }}][grade_or_gpa]" maxlength="100" value="{{ $qRow['grade_or_gpa'] ?? '' }}" placeholder="مثال: ممتاز / 3.85" class="{{ $inputCls }} qual-gpa-input">
                                 </div>
                             </div>
                         </div>

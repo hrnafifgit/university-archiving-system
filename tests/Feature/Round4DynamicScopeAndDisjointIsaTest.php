@@ -37,7 +37,6 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
         AdministrativeStaff::create([
             'employee_id' => $emp->employee_id,
             'admin_appointment_date' => now()->toDateString(),
-            'contract_type' => 'دائم',
         ]);
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
     }
@@ -66,12 +65,10 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
     {
         $org = $this->createOrgHierarchy();
         $acadContractor = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'job_classification' => 'أكاديمي',
         ], 'hourly');
 
         $adminContractor = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'job_classification' => 'إداري',
         ], 'hourly');
 
@@ -96,10 +93,7 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
     public function test_retirement_status_does_not_hide_academic_or_admin_employees(): void
     {
         $org = $this->createOrgHierarchy();
-        $retiredAcad = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-            'is_active_record' => false,
-        ], 'academic');
+        $retiredAcad = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
 
         $retiredStatus = EmploymentStatus::where('status_code', 'RETIRED')->first();
         if ($retiredStatus) {
@@ -125,7 +119,7 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
         $org = $this->createOrgHierarchy();
         $this->actingAsSuperAdmin();
 
-        $deptType = UnitType::where('type_code', 'department')->firstOrFail();
+        $deptType = UnitType::where('scope_level', 'department')->firstOrFail();
         $this->assertFalse((bool) $deptType->is_scope_enabled);
         $this->assertArrayNotHasKey('department', StaffConstants::assignableScopeLevels(false));
 
@@ -167,8 +161,8 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
     public function test_faculty_admin_downgraded_to_self_follows_scope_level_strictly(): void
     {
         $org = $this->createOrgHierarchy();
-        $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
-        $otherEmp = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
+        $empA = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+        $otherEmp = $this->createEmployeeInUnit($org['deptA2']->organizational_unit_id, [], 'academic');
 
         $downgradedUser = $this->createScopedUser(
             'self',
@@ -191,10 +185,9 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
     public function test_statistics_counts_are_non_overlapping_under_disjoint_isa(): void
     {
         $org = $this->createOrgHierarchy();
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'administrative');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'administrative');
         $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
             'job_classification' => 'academic',
         ], 'hourly');
 
@@ -288,7 +281,7 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
     {
         $this->actingAsSuperAdmin();
 
-        $deptType = UnitType::where('type_code', 'department')->firstOrFail();
+        $deptType = UnitType::where('scope_level', 'department')->firstOrFail();
         $this->put(route('master_data.unit_types.update', $deptType->unit_type_id), [
             'type_name_ar' => $deptType->type_name_ar,
             'scope_level' => 'department',
@@ -302,7 +295,7 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
         $this->assertArrayHasKey('department', StaffConstants::assignableScopeLevels());
 
         // Root university type must stay active, university-level, and scope-enabled
-        $univType = UnitType::where('type_code', 'university')->firstOrFail();
+        $univType = UnitType::where('scope_level', 'university')->firstOrFail();
         $this->put(route('master_data.unit_types.update', $univType->unit_type_id), [
             'type_name_ar' => $univType->type_name_ar,
             'scope_level' => 'faculty',
@@ -345,12 +338,8 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
     public function test_archive_compliance_cache_key_isolates_staff_types_in_same_unit(): void
     {
         $org = $this->createOrgHierarchy();
-        $acadEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-        ], 'academic');
-        $adminEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-        ], 'administrative');
+        $acadEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+        $adminEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'administrative');
 
         $user = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id, null, 'academic');
         $user->update(['allowed_staff_types' => ['academic']]);
@@ -399,9 +388,8 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
         // 2+ levels below facultyA: facultyA -> deptA1 -> subSection
         $subSection = OrganizationalUnit::create([
             'parent_unit_id' => $org['deptA1']->organizational_unit_id,
-            'unit_code' => 'SEC_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'شعبة البرمجيات الاختبارية',
-            'unit_type' => 'department',
+            'unit_type_id' => UnitType::idForCode('department'),
             'is_active' => true,
         ]);
 
@@ -450,6 +438,20 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
         $this->assertSame('faculty', $facCtx['scope_level']);
         $this->assertSame($org['facultyA']->organizational_unit_id, $facCtx['scope_unit_id']);
         $this->assertSame(['academic'], $facCtx['allowed_staff_types']);
+    }
+
+    public function test_ai_bridge_serializes_allowed_staff_types_as_a_list(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $superAdmin = $this->createScopedUser('university', 'SUPER_ADMIN', $org['root']->organizational_unit_id);
+        $facultyUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id, null, 'academic');
+        $facultyUser->update(['allowed_staff_types' => ['academic']]);
+        $facultyUser->refresh();
+
+        $bridge = app(AiBridgeService::class);
+
+        $this->assertSame(['all'], $bridge->buildUserContext($superAdmin)['allowed_staff_types']);
+        $this->assertSame(['academic'], $bridge->buildUserContext($facultyUser)['allowed_staff_types']);
     }
 
     public function test_custom_university_role_sees_all_faculties_in_contractors_report_and_unit_scope_rank_works(): void

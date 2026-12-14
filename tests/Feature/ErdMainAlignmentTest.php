@@ -28,7 +28,6 @@ class ErdMainAlignmentTest extends TestCase
             Employee::create([
                 'full_name_ar' => 'كادر بدون تصنيف',
                 'gender' => 'male',
-                'is_active_record' => true,
             ]);
             DB::commit();
         } catch (QueryException $e) {
@@ -57,7 +56,6 @@ class ErdMainAlignmentTest extends TestCase
         // 2. إضافة التصنيف الإداري ليصبح مزدوج (Overlapping ISA) ثم إزالة الأكاديمي بنجاح
         $this->put(route('employees.update.administrative', $emp->employee_id), [
             'admin_appointment_date' => '2026-01-01',
-            'contract_type' => 'تعيين ثابت',
         ])->assertRedirect();
 
         $this->put(route('employees.update.academic', $emp->employee_id), [
@@ -103,7 +101,6 @@ class ErdMainAlignmentTest extends TestCase
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $newRank->academic_rank_id,
             'start_date' => '2026-02-01',
-            'is_current' => 1,
         ])->assertRedirect();
 
         $emp->load('academicStaff.rankHistories', 'academicStaff.currentRankAssignment');
@@ -146,16 +143,15 @@ class ErdMainAlignmentTest extends TestCase
 
     public function test_exceptional_user_permissions_grant_only_override(): void
     {
-        $org = $this->createOrgHierarchy();
-        $deptA = $this->createScopedUser('department', 'FACULTY_ADMIN', $org['deptA1']->organizational_unit_id);
-        $deptB = $this->createScopedUser('department', 'FACULTY_ADMIN', $org['deptA2']->organizational_unit_id);
+        $deptA = $this->createScopedUser('university', 'HR_MANAGER');
+        $deptB = $this->createScopedUser('university', 'HR_MANAGER');
 
-        // مسؤول القسم (FACULTY_ADMIN بنطاق قسم) لا يملك manage_master_data عبر دوره
+        // مدير الموارد البشرية لا يملك master_data.view عبر دوره
         $this->actingAsAppUser($deptA);
         $this->getJson(route('master_data.index'))->assertStatus(403);
         $this->get(route('master_data.index'))->assertRedirect(route('dashboard'))->assertSessionHas('error');
 
-        // مدير النظام يمنح deptA فقط صلاحية استثنائية مباشرة (صلاحية_استثنائية — منح إضافي فقط)
+        // مدير النظام يمنح المستخدم الأول فقط صلاحية استثنائية مباشرة (صلاحية_استثنائية — منح إضافي فقط)
         $this->actingAsSuperAdmin();
         $perm = AppPermission::where('permission_code', 'master_data.view')->firstOrFail();
         $this->post(route('users.direct_permissions.update', $deptA->user_id), [

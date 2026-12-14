@@ -124,7 +124,6 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
         $this->post(route('change_requests.process', $cr->request_id), [
             'action' => 'approved',
             'approval_level' => 'system',
-            'digital_signature' => 'AdminFinalSignature',
             'notes' => 'اعتماد وتطبيق نهائي في النظام',
         ])->assertRedirect()->assertSessionHas('success');
 
@@ -286,7 +285,6 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'full_name_ar' => 'د. موظف اختبار التكرار '.$suffix,
             'phone_number' => '771000111',
-            'is_active_record' => false,
         ], 'academic');
         $retiredStatus = EmploymentStatus::where('status_code', 'RETIRED')->firstOrFail();
         EmploymentRecord::where('employee_id', $emp->employee_id)->update([
@@ -323,7 +321,6 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
         // إرسال نفس طلب change_requests.store بترتيب مفاتيح مختلف في JSON لا يولّد تكراراً أيضاً
         $this->post(route('change_requests.store'), [
             'employee_id' => $emp->employee_id,
-            'change_category' => 'personal_data',
             'target_table' => 'employees',
             'proposed_changes_raw' => json_encode(['phone_number' => '779111222', 'notes' => 'ملاحظة أ']),
             'notes' => 'طلب تعديل أول',
@@ -331,7 +328,6 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
 
         $this->post(route('change_requests.store'), [
             'employee_id' => $emp->employee_id,
-            'change_category' => 'personal_data',
             'target_table' => 'employees',
             'proposed_changes_raw' => json_encode(['notes' => 'ملاحظة أ', 'phone_number' => '779111222']),
             'notes' => 'طلب تعديل مكرر',

@@ -41,11 +41,9 @@ class EmployeeContractController extends EmployeeOperationController
                 ?? ContractorContract::nextContractNumberForDate($validated['contract_start_date']);
             $contractPayload = [
                 'contract_number' => $contractNumber,
-                'wage_system' => $validated['wage_system'],
-                'approved_wage' => $validated['approved_wage'] ?? null,
                 'weekly_hours' => $validated['weekly_hours'] ?? null,
                 'contract_start_date' => $validated['contract_start_date'],
-                'contract_end_date' => $validated['contract_end_date'] ?? null,
+                'contract_end_date' => $validated['contract_end_date'],
                 'notes' => $validated['notes'] ?? null,
             ];
 
@@ -78,11 +76,9 @@ class EmployeeContractController extends EmployeeOperationController
 
             $contractPayload = [
                 'contract_number' => $contractNumber,
-                'wage_system' => $validated['wage_system'],
-                'approved_wage' => $validated['approved_wage'] ?? null,
                 'weekly_hours' => $validated['weekly_hours'] ?? null,
                 'contract_start_date' => $validated['contract_start_date'],
-                'contract_end_date' => $validated['contract_end_date'] ?? null,
+                'contract_end_date' => $validated['contract_end_date'],
                 'notes' => $validated['notes'] ?? null,
             ];
 
@@ -91,7 +87,7 @@ class EmployeeContractController extends EmployeeOperationController
                 [
                     'first_contract_date' => $validated['contract_start_date'],
                     'contract_start_date' => $validated['contract_start_date'],
-                    'contract_end_date' => $validated['contract_end_date'] ?? null,
+                    'contract_end_date' => $validated['contract_end_date'],
                     'weekly_hours' => $validated['weekly_hours'] ?? null,
                 ]
             );
@@ -139,11 +135,9 @@ class EmployeeContractController extends EmployeeOperationController
         $validated = $request->validated();
         $contractPayload = [
             'contract_number' => $validated['contract_number'] ?? null,
-            'wage_system' => $validated['wage_system'],
-            'approved_wage' => $validated['approved_wage'] ?? null,
             'weekly_hours' => $validated['weekly_hours'] ?? null,
             'contract_start_date' => $validated['contract_start_date'],
-            'contract_end_date' => $validated['contract_end_date'] ?? null,
+            'contract_end_date' => $validated['contract_end_date'],
             'notes' => $validated['notes'] ?? null,
         ];
 

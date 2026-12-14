@@ -116,6 +116,60 @@
                         </x-button>
                     </div>
                 </form>
+
+                {{-- إعدادات المصادقة الثنائية والأمان الشخصي --}}
+                <div class="border-t border-slate-100 p-4 space-y-3 bg-slate-50/40">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <div class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-shield-halved text-primary"></i>
+                                <span>المصادقة الثنائية (TOTP 2FA)</span>
+                            </div>
+                            <div class="text-2xs text-slate-500 mt-0.5">
+                                مهلة الجلسة: <strong class="font-mono text-slate-700">{{ $user->session_timeout_minutes ? $user->session_timeout_minutes.' دقيقة' : 'الافتراضية' }}</strong>
+                                @if($user->password_changed_at)
+                                    • آخر تغيير لكلمة المرور: <strong class="font-mono text-slate-700" dir="ltr">{{ $user->password_changed_at->format('Y-m-d H:i') }}</strong>
+                                @endif
+                            </div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded border text-2xs font-bold {{ $user->two_factor_enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
+                            {{ $user->two_factor_enabled ? 'مفعّلة' : 'غير مفعّلة' }}
+                        </span>
+                    </div>
+
+                    @if($user->two_factor_enabled)
+                        <form method="POST" action="{{ route('account.2fa.disable') }}" class="flex flex-wrap items-end gap-2 m-0">
+                            @csrf
+                            <div class="flex-1 min-w-[180px]">
+                                <label class="block text-2xs font-bold text-slate-600 mb-1">كلمة المرور لتعطيل 2FA</label>
+                                <input type="password" name="current_password" required class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs">
+                                @error('disable_2fa_password')<p class="text-2xs text-rose-600 font-bold mt-1">{{ $message }}</p>@enderror
+                            </div>
+                            <x-button type="submit" variant="secondary" size="sm" class="text-rose-700 border-rose-200 hover:bg-rose-50">
+                                تعطيل المصادقة الثنائية
+                            </x-button>
+                        </form>
+                    @elseif(!empty($pendingSetupSecret))
+                        <div class="bg-white border border-slate-200 rounded-lg p-3 space-y-2 text-xs">
+                            <div class="text-2xs text-slate-600 font-semibold">أضف هذا المفتاح السري في تطبيق المصادقة (Google Authenticator / Authy) ثم أدخل الرمز لتأكيد التفعيل:</div>
+                            <div class="font-mono text-xs font-extrabold text-primary bg-primary/5 border border-primary/20 rounded px-2.5 py-1.5 select-all text-center" dir="ltr">
+                                {{ $pendingSetupSecret }}
+                            </div>
+                            <form method="POST" action="{{ route('account.2fa.enable') }}" class="flex flex-wrap items-end gap-2 m-0 pt-1">
+                                @csrf
+                                <div class="flex-1 min-w-[150px]">
+                                    <label class="block text-2xs font-bold text-slate-600 mb-1">رمز التحقق (6 أرقام)</label>
+                                    <input type="text" name="code" inputmode="numeric" maxlength="6" required dir="ltr" placeholder="000000"
+                                           class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono text-xs text-center">
+                                    @error('two_factor_code')<p class="text-2xs text-rose-600 font-bold mt-1">{{ $message }}</p>@enderror
+                                </div>
+                                <x-button type="submit" variant="primary" size="sm">
+                                    تفعيل 2FA
+                                </x-button>
+                            </form>
+                        </div>
+                    @endif
+                </div>
             </div>
 
             {{-- بطاقة الأدوار والصلاحيات --}}

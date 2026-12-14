@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AcademicRank;
+use App\Models\AppointingAuthority;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
@@ -27,6 +28,9 @@ class PersonnelSystemTest extends TestCase
         $org = $this->createOrgHierarchy();
         $lookups = $this->ensureLookupFixtures();
 
+        $ibbAuthority = AppointingAuthority::firstOrCreate(['name_ar' => 'جامعة إب'], ['is_active' => true]);
+        $ministryAuthority = AppointingAuthority::firstOrCreate(['name_ar' => 'وزارة الخدمة'], ['is_active' => true]);
+
         // 1. Academic employee + unit + rank + payroll + qual + doc
         $acadNum = 'ACAD-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
@@ -35,7 +39,7 @@ class PersonnelSystemTest extends TestCase
             'national_id' => 'NAT-AC-'.random_int(1000, 9999),
             'gender' => 'male',
             'first_appointment_date' => '2020-02-01',
-            'initial_appointing_entity' => 'جامعة إب',
+            'appointing_authority_id' => $ibbAuthority->appointing_authority_id,
             'exact_specialization_id' => $lookups['spec']->specialization_id,
             'appointment_qual_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
             'staff_type' => 'academic',
@@ -50,14 +54,11 @@ class PersonnelSystemTest extends TestCase
             'qualifications' => [
                 [
                     'qualification_level_id' => QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id') ?? $lookups['qualLevelPhd']->qualification_level_id,
-                    'degree_title' => 'بكالوريوس علوم حاسوب',
                     'graduation_date' => '2014-06-01',
                 ],
                 [
                     'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-                    'degree_title' => 'دكتوراه في الذكاء الاصطناعي',
                     'graduation_date' => '2019-06-01',
-                    'is_highest_qualification' => true,
                 ],
             ],
             'document_type_id' => $lookups['docType']->document_type_id,
@@ -70,7 +71,8 @@ class PersonnelSystemTest extends TestCase
         $this->assertFalse($acadEmp->isAdministrative());
         $this->assertEquals($org['deptA1']->organizational_unit_id, $acadEmp->current_unit->organizational_unit_id);
         $this->assertEquals($lookups['rank']->academic_rank_id, $acadEmp->current_academic_rank->academic_rank_id);
-        $this->assertEquals('جامعة إب', $acadEmp->initial_appointing_entity);
+        $this->assertEquals($ibbAuthority->appointing_authority_id, $acadEmp->appointing_authority_id);
+        $this->assertEquals('جامعة إب', $acadEmp->appointingAuthority?->name_ar);
         $this->assertEquals($lookups['payrollStatus']->payroll_status_id, $acadEmp->latestPayroll->payroll_status_id);
         $this->assertCount(2, $acadEmp->qualifications);
         $this->assertCount(1, $acadEmp->documents);
@@ -87,14 +89,13 @@ class PersonnelSystemTest extends TestCase
             'job_position_id' => $lookups['jobPosition']->job_position_id,
             'job_title_id' => $lookups['jobTitle']->job_title_id,
             'job_grade_id' => $lookups['jobGrade']->job_grade_id,
-            'contract_type' => 'تعيين ثابت',
             'start_date' => '2023-05-01',
         ])->assertRedirect();
 
         $admEmp = Employee::where('employee_number', $admNum)->firstOrFail();
         $this->assertTrue($admEmp->isAdministrative());
         $this->assertFalse($admEmp->isAcademic());
-        $this->assertEquals('تعيين ثابت', $admEmp->administrativeStaff->contract_type);
+        $this->assertEquals('2023-05-01', $admEmp->administrativeStaff->admin_appointment_date?->toDateString());
 
         // 3. Dual employee (Disjoint ISA: single academic subtype + dual note in employees.notes)
         $dualNum = 'DUAL-'.random_int(1000, 9999);
@@ -108,7 +109,6 @@ class PersonnelSystemTest extends TestCase
             'academic_rank_id' => $lookups['rank']->academic_rank_id,
             'job_title_id' => $lookups['jobTitle']->job_title_id,
             'job_grade_id' => $lookups['jobGrade']->job_grade_id,
-            'is_department_head' => true,
             'start_date' => '2025-01-01',
         ])->assertRedirect();
 
@@ -145,6 +145,7 @@ class PersonnelSystemTest extends TestCase
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
         $lookups = $this->ensureLookupFixtures();
+        $ministryAuthority = AppointingAuthority::firstOrCreate(['name_ar' => 'وزارة الخدمة'], ['is_active' => true]);
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
 
         // Update Basic (ERD attributes only)
@@ -153,15 +154,15 @@ class PersonnelSystemTest extends TestCase
             'gender' => 'male',
             'phone_number' => '777123456',
             'first_appointment_date' => '2018-03-15',
-            'initial_appointing_entity' => 'وزارة الخدمة',
+            'appointing_authority_id' => $ministryAuthority->appointing_authority_id,
             'notes' => 'ملاحظة اختبارية',
         ])->assertRedirect();
-        $this->assertEquals('وزارة الخدمة', $emp->fresh()->initial_appointing_entity);
+        $this->assertEquals($ministryAuthority->appointing_authority_id, $emp->fresh()->appointing_authority_id);
+        $this->assertEquals('وزارة الخدمة', $emp->fresh()->appointingAuthority?->name_ar);
 
         // Update Subtypes (activate administrative alongside academic)
         $this->put(route('employees.update.administrative', $emp->employee_id), [
             'admin_appointment_date' => '2025-02-01',
-            'contract_type' => 'انتداب',
         ])->assertRedirect();
         $this->assertTrue($emp->fresh()->isAdministrative());
 
@@ -172,6 +173,7 @@ class PersonnelSystemTest extends TestCase
             'job_position_id' => $lookups['jobPosition']->job_position_id,
             'start_date' => '2026-02-01',
             'decision_number' => 'MOV-99/2026',
+            'decision_file' => $this->fakePdf('mov99.pdf'),
         ])->assertRedirect();
         $this->assertEquals($org['deptA2']->organizational_unit_id, $emp->fresh()->current_unit->organizational_unit_id);
 
@@ -188,16 +190,14 @@ class PersonnelSystemTest extends TestCase
             EmployeeQualification::create([
                 'employee_id' => $emp->employee_id,
                 'qualification_level_id' => $bachelorId,
-                'degree_title' => 'بكالوريوس علوم حاسوب',
                 'graduation_date' => '2016-06-01',
             ]);
         }
 
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه علوم حاسوب',
             'university_name' => 'جامعة عدن',
-            'is_highest' => 1,
+            'graduation_date' => '2020-06-01',
         ])->assertRedirect();
         $qual = EmployeeQualification::where('employee_id', $emp->employee_id)
             ->where('qualification_level_id', $lookups['qualLevelPhd']->qualification_level_id)
@@ -205,9 +205,9 @@ class PersonnelSystemTest extends TestCase
 
         $this->put(route('employees.qualifications.update', [$emp->employee_id, $qual->qualification_id]), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه هندسة برمجيات',
+            'graduation_date' => '2021-07-15',
         ])->assertRedirect();
-        $this->assertEquals('دكتوراه هندسة برمجيات', $qual->fresh()->degree_title);
+        $this->assertEquals('2021-07-15', $qual->fresh()->graduation_date?->toDateString());
 
         // Archive direct upload + version upgrade + download
         $this->post(route('archive.store'), [
@@ -269,21 +269,20 @@ class PersonnelSystemTest extends TestCase
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
         $lookups = $this->ensureLookupFixtures();
+        $ministryAuthority = AppointingAuthority::firstOrCreate(['name_ar' => 'وزارة الخدمة'], ['is_active' => true]);
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
 
         if ($bachelorId = QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id')) {
             EmployeeQualification::create([
                 'employee_id' => $emp->employee_id,
                 'qualification_level_id' => $bachelorId,
-                'degree_title' => 'بكالوريوس هندسة شبكات',
                 'graduation_date' => '2016-06-01',
             ]);
         }
 
         $this->post(route('employees.qualifications.store', $emp->employee_id), [
             'qualification_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
-            'degree_title' => 'دكتوراه هندسة الشبكات',
-            'is_highest' => 1,
+            'graduation_date' => '2021-06-01',
         ])->assertRedirect();
         $qual = EmployeeQualification::where('employee_id', $emp->employee_id)
             ->where('qualification_level_id', $lookups['qualLevelPhd']->qualification_level_id)
@@ -297,6 +296,7 @@ class PersonnelSystemTest extends TestCase
             'effective_start_date' => '2026-03-01',
             'is_valid' => 1,
             'notes' => 'ترقية علمية',
+            'decision_file' => $this->fakePdf('promo.pdf'),
         ])->assertRedirect();
         $decision = EmployeeDecision::where('decision_number', 'PROMO-2026')->firstOrFail();
 
@@ -311,28 +311,40 @@ class PersonnelSystemTest extends TestCase
         $this->post(route('employees.ranks.store', $emp->employee_id), [
             'academic_rank_id' => $newRank->academic_rank_id,
             'start_date' => '2026-03-01',
-            'is_current' => 1,
         ])->assertRedirect();
 
         $freshEmp = $emp->fresh(['academicStaff.rankHistories', 'academicStaff.currentRankAssignment']);
         $this->assertEquals($newRank->academic_rank_id, $freshEmp->current_academic_rank->academic_rank_id);
         $this->assertCount(2, $freshEmp->academicStaff->rankHistories);
 
-        // ربط الوثيقة مباشرة بالمؤهل والقرار (علاقتا تثبت مؤهلاً وتثبت قراراً)
+        // ربط الوثيقة بالمؤهل وبقرار مستقل (وفق قاعدة الحصرية: وثيقة واحدة لكل كيان مرتبط)
         $this->post(route('employees.documents.store', $emp->employee_id), [
             'document_type_id' => $lookups['docType']->document_type_id,
-            'document_title' => 'شهادة وقرار الترقية الموحد',
-            'auto_link_number' => 'PROMO-2026-DOC',
+            'document_title' => 'شهادة الترقية المرتبطة بالمؤهل',
+            'auto_link_number' => 'PROMO-2026-QUAL',
             'qualification_id' => $qual->qualification_id,
-            'decision_id' => $decision->decision_id,
-            'document_file' => $this->fakePdf('promo.pdf'),
+            'document_file' => $this->fakePdf('promo_qual.pdf'),
         ])->assertRedirect();
 
-        $doc = Document::where('employee_id', $emp->employee_id)
-            ->where('document_title', 'شهادة وقرار الترقية الموحد')
+        $qualDoc = Document::where('employee_id', $emp->employee_id)
+            ->where('document_title', 'شهادة الترقية المرتبطة بالمؤهل')
             ->firstOrFail();
 
-        $this->assertEquals($qual->qualification_id, $doc->qualification_id);
-        $this->assertEquals($decision->decision_id, $doc->decision_id);
+        $this->post(route('employees.documents.store', $emp->employee_id), [
+            'document_type_id' => $lookups['docType']->document_type_id,
+            'document_title' => 'مرفق قرار الترقية',
+            'auto_link_number' => 'PROMO-2026-DEC',
+            'decision_id' => $decision->decision_id,
+            'document_file' => $this->fakePdf('promo_dec.pdf'),
+        ])->assertRedirect();
+
+        $decDoc = Document::where('employee_id', $emp->employee_id)
+            ->where('document_title', 'مرفق قرار الترقية')
+            ->firstOrFail();
+
+        $this->assertEquals($qual->qualification_id, $qualDoc->qualification_id);
+        $this->assertNull($qualDoc->decision_id);
+        $this->assertEquals($decision->decision_id, $decDoc->decision_id);
+        $this->assertNull($decDoc->qualification_id);
     }
 }

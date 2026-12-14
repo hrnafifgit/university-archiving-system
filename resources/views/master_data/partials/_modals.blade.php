@@ -1,13 +1,14 @@
 @php
     $unitTypeOptionsAdd = [];
     $unitTypeOptionsEdit = [];
-    foreach (($activeUnitTypes ?? $unitTypes ?? collect())->where('type_code', '!=', 'university') as $ut) {
-        $unitTypeOptionsAdd[$ut->unit_type_id] = ['label' => $ut->type_name_ar, 'attr_map' => ['data-code' => $ut->type_code]];
+    foreach (($activeUnitTypes ?? $unitTypes ?? collect())->filter(fn ($ut) => $ut->effectiveScopeLevel() !== 'university') as $ut) {
+        $unitTypeOptionsAdd[$ut->unit_type_id] = ['label' => $ut->type_name_ar, 'attr_map' => ['data-scope' => $ut->effectiveScopeLevel()]];
     }
     foreach (($unitTypes ?? collect()) as $ut) {
-        $unitTypeOptionsEdit[$ut->unit_type_id] = ['label' => $ut->type_name_ar, 'attr_map' => ['data-code' => $ut->type_code]];
+        $unitTypeOptionsEdit[$ut->unit_type_id] = ['label' => $ut->type_name_ar, 'attr_map' => ['data-scope' => $ut->effectiveScopeLevel()]];
     }
-    $facultyTypeId = ($activeUnitTypes ?? $unitTypes ?? collect())->firstWhere('type_code', 'faculty')?->unit_type_id;
+    $facultyTypeId = ($activeUnitTypes ?? $unitTypes ?? collect())
+        ->first(fn ($ut) => $ut->effectiveScopeLevel() === 'faculty' && $ut->is_top_branch)?->unit_type_id;
 
     $parentUnitOptions = [];
     foreach ($allUnitHierarchyOptions ?? [] as $opt) {
@@ -36,7 +37,7 @@
 
     $unitTypeChecklist = [];
     foreach ($unitTypes ?? [] as $ut) {
-        $unitTypeChecklist[] = ['value' => $ut->type_code, 'label' => $ut->type_name_ar];
+        $unitTypeChecklist[] = ['value' => (string) $ut->unit_type_id, 'label' => $ut->type_name_ar];
     }
 
     $entityModalPairs = [
@@ -173,7 +174,7 @@
             ],
             'checklist' => [
                 'label' => 'أنواع الوحدات المسموحة (اختياري)',
-                'name' => 'allowed_unit_type_codes[]',
+                'name' => 'allowed_unit_type_ids[]',
                 'editContainerId' => 'edit_jobtitle_unit_types',
                 'editCheckboxClass' => 'edit-jt-ut-cb',
                 'items' => $unitTypeChecklist,
@@ -272,6 +273,19 @@
                 ['fields' => [['name' => 'country_name_ar', 'editId' => 'edit_country_name_ar', 'label' => 'اسم الدولة بالعربية', 'required' => true]]],
             ],
         ],
+        [
+            'key' => 'appointingauthority',
+            'icon' => 'fa-solid fa-building-user',
+            'addTitle' => 'إضافة جهة تعيين جديدة',
+            'editTitle' => 'تعديل جهة التعيين',
+            'storeRoute' => 'master_data.appointing_authorities.store',
+            'rows' => [
+                ['fields' => [['name' => 'name_ar', 'editId' => 'edit_aa_name_ar', 'label' => 'اسم الجهة بالعربية', 'required' => true]]],
+                ['type' => 'checkboxes', 'items' => [
+                    ['name' => 'is_active', 'editId' => 'edit_aa_is_active', 'label' => 'جهة مفعلة', 'defaultChecked' => true, 'hiddenZero' => true],
+                ]],
+            ],
+        ],
     ];
 @endphp
 
@@ -290,6 +304,7 @@
         'specializations' => 'specialization',
         'qualification_levels' => 'quallevel',
         'countries' => 'country',
+        'appointing_authorities' => 'appointingauthority',
     ][$tab] ?? null;
     $activeModalKeys = match ($tab) {
         'countries' => ['country', 'university', 'quallevel'],

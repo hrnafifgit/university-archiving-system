@@ -84,8 +84,6 @@ class Phase3BackendOptimizationTest extends TestCase
             $employee,
             'hourly_data',
             [
-                'wage_system' => 'hourly',
-                'approved_wage' => 6500,
                 'weekly_hours' => 14,
                 'contract_start_date' => $contractStart,
                 'contract_end_date' => $contractEnd,
@@ -114,8 +112,6 @@ class Phase3BackendOptimizationTest extends TestCase
         $this->assertSame(1, ContractorContract::where('employee_id', $employee->employee_id)->count());
 
         $contract = ContractorContract::where('employee_id', $employee->employee_id)->firstOrFail();
-        $this->assertSame('hourly', $contract->wage_system);
-        $this->assertEquals(6500.00, (float) $contract->approved_wage);
         $this->assertSame(14, (int) $contract->weekly_hours);
     }
 
@@ -139,15 +135,15 @@ class Phase3BackendOptimizationTest extends TestCase
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
         ])->assertRedirect(route('login'));
 
-        $employee = Employee::where('full_name_ar', $fullName)->firstOrFail();
+        $this->assertNull(Employee::where('full_name_ar', $fullName)->first());
         $registeredUser = AppUser::where('username', $username)->firstOrFail();
-
-        $this->assertSame('pending', $employee->approval_status);
-        $this->assertFalse((bool) $employee->is_active_record);
+        $this->assertNull($registeredUser->employee_id);
         $this->assertFalse((bool) $registeredUser->is_active);
 
-        $accreditationReq = ChangeRequest::where('employee_id', $employee->employee_id)
+        $accreditationReq = ChangeRequest::whereNull('employee_id')
             ->where('request_type', 'accreditation')
+            ->where('target_table', 'employees')
+            ->latest('submitted_at')
             ->firstOrFail();
         $this->assertSame('pending', $accreditationReq->status);
         $this->assertSame('academic_affairs', $accreditationReq->competent_authority);
@@ -164,13 +160,15 @@ class Phase3BackendOptimizationTest extends TestCase
 
         WorkflowService::processApproval($accreditationReq, $acadManager, 'approved', 'university', 'توصية الشؤون الأكاديمية');
         $this->assertFalse((bool) $registeredUser->fresh()?->is_active);
+        $this->assertNull(Employee::where('full_name_ar', $fullName)->first());
 
         $superAdmin = $this->actingAsSuperAdmin();
         WorkflowService::processApproval($accreditationReq->fresh(), $superAdmin, 'approved', 'system', 'اعتماد التسجيل الذاتي');
 
+        $employee = Employee::where('full_name_ar', $fullName)->firstOrFail();
         $this->assertSame('applied', $accreditationReq->fresh()?->status);
-        $this->assertSame('approved', $employee->fresh()?->approval_status);
-        $this->assertTrue((bool) $employee->fresh()?->is_active_record);
+        $this->assertSame($employee->employee_id, $accreditationReq->fresh()?->employee_id);
+        $this->assertSame($employee->employee_id, $registeredUser->fresh()?->employee_id);
         $this->assertTrue((bool) $registeredUser->fresh()?->is_active);
     }
 
@@ -194,7 +192,6 @@ class Phase3BackendOptimizationTest extends TestCase
 
         $this->postJson(route('quick-add.unit-type'), [
             'type_name_ar' => 'وحدة بحثية '.$suffix,
-            'type_code' => 'RESEARCH_'.$suffix,
         ])->assertStatus(200)->assertJsonPath('success', true);
 
         $this->assertTrue(UnitType::where('type_name_ar', 'وحدة بحثية '.$suffix)->exists());
@@ -220,7 +217,7 @@ class Phase3BackendOptimizationTest extends TestCase
         ], 25, true);
 
         $this->assertGreaterThanOrEqual(1, (int) ($result['summary']['total_employees'] ?? 0));
-        $this->get(route('archive.compliance'))->assertStatus(200);
+        $this->get(route('archive.index'))->assertStatus(200);
 
         if (DB::getDriverName() === 'pgsql') {
             $indexes = DB::table('pg_indexes')
@@ -229,7 +226,6 @@ class Phase3BackendOptimizationTest extends TestCase
                 ->all();
 
             foreach ([
-                'ix_employees_active_record',
                 'ix_employees_exact_spec',
                 'ix_decisions_issue_date',
                 'ix_change_requests_submitted_at',

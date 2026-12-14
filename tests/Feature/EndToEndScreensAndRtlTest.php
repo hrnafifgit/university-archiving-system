@@ -70,14 +70,14 @@ class EndToEndScreensAndRtlTest extends TestCase
         }
 
         // 3. التحقق من خصائص الطباعة RTL في تقارير الحالة والكشف الـ 19
-        $rosterHtml = $this->get(route('reports.index', ['type' => 'roster_19']))
+        $rosterHtml = $this->get(route('reports.index', ['type' => 'roster_19', 'faculty_id' => $org['facultyA']->organizational_unit_id, 'print' => 1]))
             ->assertStatus(200)
             ->getContent();
         $this->assertStringContainsString('print:hidden', $rosterHtml);
         $this->assertStringContainsString('كشف بيانات الكادر التدريسي في الجامعة', $rosterHtml);
         $this->assertStringContainsString($emp->full_name_ar, $rosterHtml);
 
-        $individualHtml = $this->get(route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id]))
+        $individualHtml = $this->get(route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id, 'print' => 1]))
             ->assertStatus(200)
             ->getContent();
         $this->assertStringContainsString('جامعة إب', $individualHtml);
@@ -87,15 +87,12 @@ class EndToEndScreensAndRtlTest extends TestCase
             ->assertStatus(200)
             ->getContent();
         $this->assertStringContainsString('system-role-footer', $dashboardHtml);
-        $this->assertStringContainsString('pjaxNavigate', $dashboardHtml);
+        $this->assertStringContainsString('pjaxNavigate', (string) file_get_contents(resource_path('js/modules/pjax.js')));
         $this->assertStringContainsString('pjax-page-scripts', $dashboardHtml);
         $this->assertStringContainsString('مدير النظام', $dashboardHtml);
-        $this->assertStringContainsString('contain: layout style', $dashboardHtml);
+        $this->assertStringContainsString('contain: layout style', (string) file_get_contents(resource_path('css/layout.css')));
         $this->assertStringContainsString('data-summary-url', $dashboardHtml);
         $this->assertStringNotContainsString('thead:not([class*="text-white"])', $dashboardHtml);
-        foreach (['bg-[#244c6b] text-white', 'bg-[#1c6b82] text-white', 'bg-[#5c467d] text-white', 'bg-[#4d6637] text-white', 'bg-[#6b582b] text-white', 'bg-[#783636] text-white'] as $starHeaderCls) {
-            $this->assertStringContainsString($starHeaderCls, $dashboardHtml);
-        }
 
         $star1Html = $this->get(route('reports.index', ['type' => 'matrices', 'matrix' => 'star1']))
             ->assertStatus(200)

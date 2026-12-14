@@ -3,28 +3,26 @@
 @section('title', 'جامعة إب - النسخ الاحتياطي وسلامة الأرشيف')
 
 @section('subnav_actions')
-    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none">
-        <span class="sr-only">النسخ الاحتياطي وسلامة الأرشيف</span>
-        @if(\App\Models\AppUser::canCurrent('audit_logs.create'))
-            <form method="POST" action="{{ route('maintenance.archive.verify') }}" class="inline m-0 shrink-0">
-                @csrf
-                <x-button type="submit" variant="dark" size="xs" class="text-xs px-2.5 py-1 rounded-md hover:bg-slate-900" icon="fa-solid fa-fingerprint text-compact">
-                    فحص السلامة
-                </x-button>
-            </form>
+    <x-subnav-toolbar :crud="false">
+        <x-slot:actions>
+            <span class="sr-only">النسخ الاحتياطي وسلامة الأرشيف</span>
+            @if(\App\Models\AppUser::canCurrent('audit_logs.create'))
+                <form method="POST" action="{{ route('maintenance.archive.verify') }}" class="inline m-0 shrink-0">
+                    @csrf
+                    <x-subnav-action type="submit" icon="fa-solid fa-fingerprint text-primary" label="فحص" title="فحص السلامة" />
+                </form>
 
-            <form method="POST" action="{{ route('maintenance.backups.store') }}" class="m-0 flex flex-wrap items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-md pr-2 pl-0.5 py-0.5 max-w-full">
-                @csrf
-                <label class="inline-flex items-center gap-1 font-bold text-slate-700 cursor-pointer whitespace-nowrap text-compact">
-                    <input type="checkbox" name="include_archives" value="1" checked class="rounded border-slate-300 text-primary focus:ring-primary">
-                    <span>تضمين الأرشيف</span>
-                </label>
-                <x-button type="submit" variant="primary" size="xs" class="text-xs px-2.5 py-1" icon="fa-solid fa-cloud-arrow-down text-compact">
-                    نسخ احتياطي
-                </x-button>
-            </form>
-        @endif
-    </div>
+                <form method="POST" action="{{ route('maintenance.backups.store') }}" class="m-0 inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg pr-2 pl-0.5 py-0.5 max-w-full">
+                    @csrf
+                    <label class="inline-flex items-center gap-1 font-bold text-slate-700 cursor-pointer whitespace-nowrap text-compact">
+                        <input type="checkbox" name="include_archives" value="1" checked class="rounded border-slate-300 text-primary focus:ring-primary">
+                        <span>الأرشيف</span>
+                    </label>
+                    <x-subnav-action type="submit" variant="primary" icon="fa-solid fa-cloud-arrow-down" label="نسخ" title="نسخ احتياطي" />
+                </form>
+            @endif
+        </x-slot:actions>
+    </x-subnav-toolbar>
 @endsection
 
 @section('content')

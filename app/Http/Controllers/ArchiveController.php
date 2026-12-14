@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AppUser;
+use App\Models\ContractorContract;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Employee;
@@ -39,6 +40,7 @@ class ArchiveController extends Controller
 
         $documentsActualTotal = 0;
         $documentsCapReached = false;
+        $documentsHasMore = false;
         if ($isListMode) {
             $pagedDocs = BrowseLimitService::paginate(
                 (clone $filteredBaseQuery)
@@ -57,6 +59,21 @@ class ArchiveController extends Controller
             $documents = $pagedDocs['paginator'];
             $documentsActualTotal = $pagedDocs['actualTotal'];
             $documentsCapReached = $pagedDocs['capReached'];
+            $documentsHasMore = $pagedDocs['hasMore'];
+
+            $isPjaxPartial = $request->header('X-Pjax-Partial') === '1';
+            if (! $isPjaxPartial && ($request->ajax() || $request->boolean('ajax'))) {
+                $isEmptyAppendPage = $documents->isEmpty() && $documents->currentPage() > 1;
+                $canCreateArchive = AppUser::canCurrent('archive.create');
+                $canUpdateArchive = AppUser::canCurrent('archive.update');
+                $canManageArchive = $canCreateArchive || $canUpdateArchive;
+                $canDeleteArchive = ($user?->isSystemOwner() ?? false) && AppUser::canCurrent('archive.delete');
+
+                return response()->json(array_merge([
+                    'html' => $isEmptyAppendPage ? '' : view('archive.partials._rows', compact('documents', 'canManageArchive', 'canDeleteArchive'))->render(),
+                    'mobile_html' => $isEmptyAppendPage ? '' : view('archive.partials._mobile_cards', compact('documents', 'canCreateArchive', 'canUpdateArchive', 'canDeleteArchive'))->render(),
+                ], BrowseLimitService::jsonPaginationMeta($pagedDocs)));
+            }
         } else {
             $documents = new LengthAwarePaginator([], 0, 25);
         }
@@ -119,14 +136,13 @@ class ArchiveController extends Controller
             (clone $filteredBaseQuery)->select('documents.document_id')
         )
             ->selectRaw('COUNT(*) as versions_count')
-            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true AND file_size_bytes > 0 THEN 1 ELSE 0 END), 0) as digital_count')
-            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true THEN file_size_bytes ELSE 0 END), 0) as total_bytes')
+            ->selectRaw("COUNT(DISTINCT CASE WHEN storage_key IS NOT NULL AND storage_key <> '' THEN document_id END) as digital_count")
             ->first();
 
         $filteredVersionsCount = (int) ($versionStats->versions_count ?? 0);
         $filteredDigitalCount = (int) ($versionStats->digital_count ?? 0);
         $filteredPaperCount = max(0, $filteredDocsCount - $filteredDigitalCount);
-        $filteredTotalBytes = (int) ($versionStats->total_bytes ?? 0);
+        $filteredTotalBytes = 0;
 
         $topTypesBreakdown = (clone $filteredBaseQuery)
             ->leftJoin('document_types as dt', 'documents.document_type_id', '=', 'dt.document_type_id')
@@ -159,6 +175,7 @@ class ArchiveController extends Controller
             'documents',
             'documentsActualTotal',
             'documentsCapReached',
+            'documentsHasMore',
             'documentTypes',
             'faculties',
             'archiveUnitsByParent',
@@ -189,12 +206,11 @@ class ArchiveController extends Controller
             'document_id',
             (clone $filteredQuery)->select('documents.document_id')
         )
-            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true AND file_size_bytes > 0 THEN 1 ELSE 0 END), 0) as digital_count')
-            ->selectRaw('COALESCE(SUM(CASE WHEN is_current = true THEN file_size_bytes ELSE 0 END), 0) as total_bytes')
+            ->selectRaw("COUNT(DISTINCT CASE WHEN storage_key IS NOT NULL AND storage_key <> '' THEN document_id END) as digital_count")
             ->first();
 
         $digitalCount = (int) ($versionStats->digital_count ?? 0);
-        $totalBytes = (int) ($versionStats->total_bytes ?? 0);
+        $totalBytes = 0;
         $topTypes = (clone $filteredQuery)
             ->leftJoin('document_types as dt', 'documents.document_type_id', '=', 'dt.document_type_id')
             ->select(
@@ -246,8 +262,7 @@ class ArchiveController extends Controller
 
         $q = trim((string) $request->input('q', ''));
         $empQuery = Employee::visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->whereHas('unitAssignments', function ($uq) use ($unitIds) {
                 $uq->whereIn('organizational_unit_id', $unitIds)->whereNull('end_date');
             })
@@ -296,7 +311,8 @@ class ArchiveController extends Controller
 
         $docs = $docsQuery->get()->map(function (Document $doc) use ($employee) {
             $v = $doc->currentVersion;
-            $hasFile = $v && $v->file_size_bytes > 0;
+            $hasFile = $v && ! empty($v->storage_key);
+            $fileSizeBytes = $hasFile ? (int) $v->file_size_bytes : 0;
 
             return [
                 'document_id' => $doc->document_id,
@@ -307,7 +323,7 @@ class ArchiveController extends Controller
                 'is_confidential' => (bool) $doc->is_confidential,
                 'doc_date' => $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—'),
                 'has_file' => $hasFile,
-                'size_kb' => $hasFile ? (int) max(1, round($v->file_size_bytes / 1024)) : 0,
+                'size_kb' => $fileSizeBytes > 0 ? (int) max(1, round($fileSizeBytes / 1024)) : 0,
                 'versions_count' => (int) ($doc->versions_count ?? 0),
                 'preview_url' => $v ? route('archive.preview', $v->document_version_id, false) : null,
                 'download_url' => $hasFile ? route('archive.download', $v->document_version_id, false) : null,
@@ -321,7 +337,7 @@ class ArchiveController extends Controller
                     'versionNumber' => (int) $v->version_number,
                     'mimeType' => $v->mime_type,
                     'fileName' => $v->original_file_name,
-                    'fileSizeBytes' => (int) $v->file_size_bytes,
+                    'fileSizeBytes' => $fileSizeBytes,
                     'sha256' => $v->checksum_sha256,
                     'previewUrl' => route('archive.preview', $v->document_version_id, false),
                     'downloadUrl' => route('archive.download', $v->document_version_id, false),
@@ -377,16 +393,17 @@ class ArchiveController extends Controller
             match ($request->input('linked_to')) {
                 'decision' => $query->whereNotNull('documents.decision_id'),
                 'qualification' => $query->whereNotNull('documents.qualification_id'),
-                'general' => $query->whereNull('documents.decision_id')->whereNull('documents.qualification_id'),
+                'contract' => $query->whereNotNull('documents.contract_id'),
+                'general' => $query->whereNull('documents.decision_id')->whereNull('documents.qualification_id')->whereNull('documents.contract_id'),
                 default => null,
             };
         }
 
         if ($request->filled('has_file')) {
             if ($request->input('has_file') === 'digital') {
-                $query->whereHas('currentVersion', fn ($vq) => $vq->where('file_size_bytes', '>', 0));
+                $query->whereHas('currentVersion', fn ($vq) => $vq->whereNotNull('storage_key')->where('storage_key', '!=', ''));
             } elseif ($request->input('has_file') === 'paper') {
-                $query->whereDoesntHave('currentVersion', fn ($vq) => $vq->where('file_size_bytes', '>', 0));
+                $query->whereDoesntHave('currentVersion', fn ($vq) => $vq->whereNotNull('storage_key')->where('storage_key', '!=', ''));
             }
         }
 
@@ -444,6 +461,14 @@ class ArchiveController extends Controller
                     }
                 },
             ],
+            'contract_id' => [
+                'nullable',
+                'uuid',
+                $hasValidEmpUuid
+                    ? Rule::exists('contractor_contracts', 'contract_id')
+                        ->where(fn ($q) => $q->where('employee_id', $empId))
+                    : 'exists:contractor_contracts,contract_id',
+            ],
             'document_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
             'is_confidential' => 'nullable|boolean',
         ], [
@@ -452,6 +477,18 @@ class ArchiveController extends Controller
             'document_file.mimes' => 'صيغة الملف غير مدعومة، الصيغ المسموحة: PDF, JPG, JPEG, PNG.',
             'document_file.max' => 'حجم الملف يتجاوز الحد الأقصى المسموح به (50 ميجابايت).',
         ]);
+
+        $linkedEntities = collect([
+            $validated['qualification_id'] ?? null,
+            $validated['decision_id'] ?? null,
+            $validated['contract_id'] ?? null,
+        ])->filter(fn ($v) => ! empty($v))->count();
+
+        if ($linkedEntities > 1) {
+            return back()->withErrors([
+                'qualification_id' => 'لا يمكن ربط الوثيقة بأكثر من كيان واحد (مؤهل أو قرار أو عقد فقط).',
+            ])->withInput();
+        }
 
         $employee = Employee::findOrFail($validated['employee_id']);
 
@@ -490,10 +527,23 @@ class ArchiveController extends Controller
             'document_date' => 'nullable|date',
             'qualification_id' => 'nullable|exists:employee_qualifications,qualification_id',
             'decision_id' => 'nullable|exists:employee_decisions,decision_id',
+            'contract_id' => 'nullable|exists:contractor_contracts,contract_id',
             'is_confidential' => 'nullable|boolean',
         ]);
 
-        // ضمان عدم ربط مؤهل أو قرار يعود لكادر آخر
+        $linkedEntities = collect([
+            $validated['qualification_id'] ?? null,
+            $validated['decision_id'] ?? null,
+            $validated['contract_id'] ?? null,
+        ])->filter(fn ($v) => ! empty($v))->count();
+
+        if ($linkedEntities > 1) {
+            return back()->withErrors([
+                'qualification_id' => 'لا يمكن ربط الوثيقة بأكثر من كيان واحد (مؤهل أو قرار أو عقد فقط).',
+            ])->withInput();
+        }
+
+        // ضمان عدم ربط مؤهل أو قرار أو عقد يعود لكادر آخر
         if (! empty($validated['qualification_id'])) {
             $ownsQual = EmployeeQualification::where('qualification_id', $validated['qualification_id'])
                 ->where('employee_id', $document->employee_id)
@@ -507,6 +557,14 @@ class ArchiveController extends Controller
                 return back()->withErrors(['decision_id' => 'القرار الإداري المحدد لا يخص صاحب الوثيقة.'])->withInput();
             }
         }
+        if (! empty($validated['contract_id'])) {
+            $ownsContract = ContractorContract::where('contract_id', $validated['contract_id'])
+                ->where('employee_id', $document->employee_id)
+                ->exists();
+            if (! $ownsContract) {
+                return back()->withErrors(['contract_id' => 'العقد المحدد لا يخص صاحب الوثيقة.'])->withInput();
+            }
+        }
 
         $old = [
             'document_type_id' => $document->document_type_id,
@@ -515,6 +573,7 @@ class ArchiveController extends Controller
             'document_date' => $document->document_date?->format('Y-m-d'),
             'qualification_id' => $document->qualification_id,
             'decision_id' => $document->decision_id,
+            'contract_id' => $document->contract_id,
             'is_confidential' => (bool) $document->is_confidential,
         ];
 
@@ -529,6 +588,7 @@ class ArchiveController extends Controller
             'document_date' => $validated['document_date'] ?? null,
             'qualification_id' => $validated['qualification_id'] ?? null,
             'decision_id' => $validated['decision_id'] ?? null,
+            'contract_id' => $validated['contract_id'] ?? null,
             'is_confidential' => ($user && $user->isSuperAdmin())
                 ? $request->boolean('is_confidential')
                 : (bool) $document->is_confidential,
@@ -541,6 +601,7 @@ class ArchiveController extends Controller
             'document_date' => $document->document_date?->format('Y-m-d'),
             'qualification_id' => $document->qualification_id,
             'decision_id' => $document->decision_id,
+            'contract_id' => $document->contract_id,
             'is_confidential' => (bool) $document->is_confidential,
         ]);
 
@@ -597,11 +658,12 @@ class ArchiveController extends Controller
         $this->authorizeDocumentAccess(AppUser::current($request), $document);
 
         $versions = $document->versions->map(function (DocumentVersion $v): array {
-            $hasFile = ((int) $v->file_size_bytes) > 0;
+            $hasFile = ! empty($v->storage_key);
+            $fileSizeBytes = $hasFile ? (int) $v->file_size_bytes : 0;
             $sizeLabel = $hasFile
-                ? ($v->file_size_bytes >= 1048576
-                    ? number_format($v->file_size_bytes / 1048576, 1).' MB'
-                    : number_format($v->file_size_bytes / 1024, 0).' KB')
+                ? ($fileSizeBytes >= 1048576
+                    ? number_format($fileSizeBytes / 1048576, 1).' MB'
+                    : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0).' KB' : 'ملف رقمي'))
                 : 'قيد ورقي';
 
             return [
@@ -610,7 +672,7 @@ class ArchiveController extends Controller
                 'is_current' => (bool) $v->is_current,
                 'mime_type' => (string) ($v->mime_type ?? ''),
                 'original_file_name' => (string) ($v->original_file_name ?? ''),
-                'file_size_bytes' => (int) ($v->file_size_bytes ?? 0),
+                'file_size_bytes' => $fileSizeBytes,
                 'file_size_label' => $sizeLabel,
                 'checksum_sha256' => (string) ($v->checksum_sha256 ?? ''),
                 'uploaded_at' => $v->uploaded_at?->format('Y-m-d H:i') ?? '—',
@@ -717,8 +779,11 @@ class ArchiveController extends Controller
 
         DB::transaction(function () use ($document, $version) {
             Document::where('document_id', $document->document_id)->lockForUpdate()->firstOrFail();
-            DocumentVersion::where('document_id', $document->document_id)->update(['is_current' => false]);
-            $version->update(['is_current' => true]);
+            $maxVersion = (int) DocumentVersion::where('document_id', $document->document_id)
+                ->max('version_number');
+            if ((int) $version->version_number < $maxVersion) {
+                $version->update(['version_number' => $maxVersion + 1]);
+            }
         });
 
         AuditLogService::log('DOCUMENT_VERSION_ACTIVATE', 'documents', $document->document_id, null, [
@@ -760,20 +825,10 @@ class ArchiveController extends Controller
                 return;
             }
 
-            $wasCurrent = (bool) $version->is_current;
             $old = $version->toArray();
 
             DocumentStorageService::deletePhysicalFileIfUnreferenced($version->storage_key, $version->document_version_id);
             $version->delete();
-
-            if ($wasCurrent) {
-                $fallback = DocumentVersion::where('document_id', $document->document_id)
-                    ->orderByDesc('version_number')
-                    ->first();
-                if ($fallback) {
-                    $fallback->update(['is_current' => true]);
-                }
-            }
         });
 
         if ($onlyOneLeft) {

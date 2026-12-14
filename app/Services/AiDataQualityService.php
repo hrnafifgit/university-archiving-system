@@ -50,7 +50,7 @@ class AiDataQualityService
      */
     private function executeSqlScan(AppUser $user, ?string $severityFilter = null): array
     {
-        $baseScope = fn () => Employee::query()->visibleTo($user)->approvedOnly();
+        $baseScope = fn () => Employee::query()->approvedOnly();
         $scannedCount = $baseScope()->count();
         $isPgsql = DB::getDriverName() === 'pgsql';
         $unitRelations = [
@@ -227,7 +227,7 @@ class AiDataQualityService
 
         // 7. تعارض حالة التقاعد/الخدمة مع السجل النشط
         $statusMismatchEmps = $baseScope()
-            ->where('is_active_record', true)
+            ->active()
             ->whereHas('employmentRecords.employmentStatus', fn ($q) => $q->where('is_active_status', false))
             ->with([...$unitRelations, 'currentEmployment.employmentStatus', 'latestEmployment.employmentStatus', 'employmentRecords.employmentStatus'])
             ->limit(40)
@@ -260,19 +260,19 @@ class AiDataQualityService
         }
 
         // 9. نقص البنية الأساسية والوثائق (استعلامات مركّزة بحد أقصى 40)
-        foreach ($baseScope()->where('is_active_record', true)->whereDoesntHave('unitAssignments')->limit(40)->get() as $emp) {
+        foreach ($baseScope()->active()->whereDoesntHave('unitAssignments')->limit(40)->get() as $emp) {
             $addIssue($emp, 'missing_unit', 'متوسط', 'نقص تنسيب وحدة', 'موظف نشط دون وحدة تنظيمية مسجلة.', 'تعيين الوحدة التنظيمية الحالية للموظف.');
         }
 
-        foreach ($baseScope()->where('is_active_record', true)->whereNull('exact_specialization_id')->with($unitRelations)->limit(40)->get() as $emp) {
+        foreach ($baseScope()->active()->whereNull('exact_specialization_id')->with($unitRelations)->limit(40)->get() as $emp) {
             $addIssue($emp, 'missing_specialization', 'منخفض', 'نقص تخصص', 'التخصص الدقيق غير محدد في بطاقة الموظف.', 'إضافة التخصص الدقيق لتفعيل مطابقة الكفاءات.');
         }
 
-        foreach ($baseScope()->where('is_active_record', true)->whereHas('academicStaff')->whereDoesntHave('qualifications')->with($unitRelations)->limit(40)->get() as $emp) {
+        foreach ($baseScope()->active()->whereHas('academicStaff')->whereDoesntHave('qualifications')->with($unitRelations)->limit(40)->get() as $emp) {
             $addIssue($emp, 'academic_missing_quals', 'عالي', 'نقص مؤهلات أكاديمي', 'عضو هيئة تدريس مسجل بدون مؤهلات علمية مضافة.', 'إدخال المؤهلات العلمية (بك/مج/دك).');
         }
 
-        foreach ($baseScope()->where('is_active_record', true)->whereDoesntHave('documents')->with($unitRelations)->limit(40)->get() as $emp) {
+        foreach ($baseScope()->active()->whereDoesntHave('documents')->with($unitRelations)->limit(40)->get() as $emp) {
             $addIssue($emp, 'empty_archive', 'منخفض', 'فراغ أرشيف وثائق', 'لا توجد أي وثائق مرفوعة في ملف الموظف.', 'أرشفة الهوية والمؤهل وقرار التعيين.');
         }
 
@@ -284,7 +284,7 @@ class AiDataQualityService
             ->whereNotNull('effective_end_date')
             ->whereColumn('effective_end_date', '<', 'effective_start_date')
             ->with([
-                'employees' => fn ($eq) => $eq->visibleTo($user)->approvedOnly()->with([
+                'employees' => fn ($eq) => $eq->approvedOnly()->with([
                     'currentUnitAssignment.organizationalUnit',
                     'latestUnitAssignment.organizationalUnit',
                 ]),

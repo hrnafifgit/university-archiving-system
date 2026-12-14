@@ -41,7 +41,7 @@ if (!window.__uasDocViewerBound) {
         currentDeg = 0;
         applyImageTransform();
 
-        const hasFile = Number(v.file_size_bytes || 0) > 0;
+        const hasFile = Boolean(v.has_file) || Number(v.file_size_bytes || 0) > 0 || Boolean(v.original_file_name);
         const mime = String(v.mime_type || '').toLowerCase();
         const name = String(v.original_file_name || '').toLowerCase();
         const isImage = hasFile && (mime.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|bmp)$/.test(name));

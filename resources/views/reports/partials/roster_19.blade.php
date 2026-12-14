@@ -1,5 +1,5 @@
         @php
-            $secondaryRosterKeys = ['faculty_id', 'department_id', 'rank_id', 'appointment_basis', 'payroll_status', 'status_id', 'approval_status', 'contract_status', 'gender'];
+            $secondaryRosterKeys = ['faculty_id', 'department_id', 'rank_id', 'appointment_basis', 'payroll_status', 'status_id', 'contract_status', 'gender'];
             $activeSecondaryRosterCount = collect($secondaryRosterKeys)
                 ->filter(fn ($k) => request()->filled($k))
                 ->count();
@@ -138,15 +138,6 @@
                         </select>
                     </div>
 
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">حالة الاعتماد</label>
-                        <select name="approval_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- الكل --</option>
-                            <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد ومدرج رسمياً</option>
-                            <option value="pending" {{ request('approval_status') === 'pending' ? 'selected' : '' }}>قيد انتظار الاعتماد</option>
-                            <option value="under_review" {{ request('approval_status') === 'under_review' ? 'selected' : '' }}>قيد المراجعة والتأكيد</option>
-                        </select>
-                    </div>
 
                     <div class="min-w-0">
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الجنس</label>

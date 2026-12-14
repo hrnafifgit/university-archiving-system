@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\AppointingAuthority;
 use App\Services\EncryptionAtRestService;
 use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
@@ -49,7 +50,19 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
         // 4500..8299  => إداري (3,800)
         // 8300..8799  => متعاقد بالساعات (500)
         // 8800..9999  => متقاعدين (1,200: 450 أكاديمي سابق + 750 إداري سابق)
-        $deptHeadAssigned = [];
+        $deptHeadTitleId = $lookups['titles']['رئيس قسم علمي']->job_title_id ?? null;
+        $deptHeadAssigned = $deptHeadTitleId
+            ? DB::table('employment_records as er')
+                ->join('employee_organizational_units as eou', 'eou.employee_id', '=', 'er.employee_id')
+                ->where('er.job_title_id', $deptHeadTitleId)
+                ->whereNull('er.end_date')
+                ->whereNull('eou.end_date')
+                ->where('eou.is_primary_unit', true)
+                ->pluck('eou.organizational_unit_id')
+                ->flip()
+                ->map(fn (): bool => true)
+                ->all()
+            : [];
         $decisionYearCounters = [];
 
         $maxAnnualByYear = DB::table('employee_decisions')
@@ -63,6 +76,10 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
         }
 
         $insertedCount = 0;
+        $ibbAuthorityId = AppointingAuthority::firstOrCreate(
+            ['name_ar' => 'جامعة إب'],
+            ['is_active' => true]
+        )->appointing_authority_id;
 
         for ($offset = 0; $offset < self::TOTAL_EMPLOYEES; $offset += self::BATCH_SIZE) {
             $batchLimit = min(self::BATCH_SIZE, self::TOTAL_EMPLOYEES - $offset);
@@ -110,7 +127,7 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                     $dept = $lookups['allDepts'][$idx % count($lookups['allDepts'])];
                 }
 
-                $specId = $this->resolveSpecializationForDept($dept->unit_code, $lookups);
+                $specId = $this->resolveSpecializationForDept((string) $dept->unit_name_ar, $lookups);
                 $fullName = $this->generateYemeniName($idx, $isFemale, $isAcademic, $isRetired);
 
                 // التواريخ الواقعية
@@ -161,12 +178,10 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                     'address' => $city.' - حي الجامعة',
                     'email' => $email,
                     'first_appointment_date' => $firstApptDate,
-                    'initial_appointing_entity' => 'جامعة إب',
+                    'appointing_authority_id' => $ibbAuthorityId,
                     'exact_specialization_id' => $specId,
                     'appointment_qual_level_id' => $lookups['qualLevels'][$apptQualCode]->qualification_level_id,
                     'notes' => $isRetired ? 'كادر متقاعد (بلغ أحد الأجلين)' : null,
-                    'approval_status' => 'approved',
-                    'is_active_record' => ! $isRetired,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
@@ -219,7 +234,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                     $academicRows[] = [
                         'employee_id' => $empId,
                         'academic_appointment_date' => $firstApptDate,
-                        'is_department_head' => $isDeptHead,
                         'created_at' => $now,
                         'updated_at' => $now,
                     ];
@@ -246,7 +260,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                             'academic_rank_id' => $lookups['ranks']['ASST_PROF']->academic_rank_id,
                             'start_date' => $prevDate,
                             'end_date' => $currRankDate,
-                            'is_current' => false,
                             'created_at' => $now,
                             'updated_at' => $now,
                         ];
@@ -256,7 +269,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                             'academic_rank_id' => $lookups['ranks'][$rankCode]->academic_rank_id,
                             'start_date' => $currRankDate,
                             'end_date' => null,
-                            'is_current' => true,
                             'created_at' => $now,
                             'updated_at' => $now,
                         ];
@@ -267,7 +279,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                             'academic_rank_id' => $lookups['ranks'][$rankCode]->academic_rank_id,
                             'start_date' => $firstApptDate,
                             'end_date' => null,
-                            'is_current' => true,
                             'created_at' => $now,
                             'updated_at' => $now,
                         ];
@@ -288,24 +299,29 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                         default => 'BACHELOR',
                     };
                     $univ = $lookups['universities'][$idx % count($lookups['universities'])];
-                    $qualId = Str::uuid()->toString();
-                    $qualRows[] = [
-                        'qualification_id' => $qualId,
-                        'employee_id' => $empId,
-                        'qualification_level_id' => $lookups['qualLevels'][$highestQualCode]->qualification_level_id,
-                        'specialization_id' => $specId,
-                        'university_id' => $univ->university_id,
-                        'country_id' => $univ->country_id,
-                        'degree_title' => $lookups['qualLevels'][$highestQualCode]->level_name_ar.' في '.$lookups['specNames'][$specId],
-                        'grade_or_gpa' => $lookups['gradesText'][$idx % count($lookups['gradesText'])],
-                        'study_mode' => ($univ->country_id === $lookups['yemenCountryId']) ? 'internal' : 'external',
-                        'graduation_date' => sprintf('%04d-06-15', min(2024, $apptYear + 3)),
-                        'award_date' => sprintf('%04d-09-01', min(2024, $apptYear + 3)),
-                        'is_highest_qualification' => true,
-                        'verification_status' => 'verified',
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ];
+                    $chainCodes = match ($highestQualCode) {
+                        'DOCTORATE' => ['BACHELOR', 'MASTER', 'DOCTORATE'],
+                        'MASTER' => ['BACHELOR', 'MASTER'],
+                        default => [$highestQualCode],
+                    };
+                    foreach ($chainCodes as $chainIdx => $qCode) {
+                        $gradYear = match ($qCode) {
+                            'BACHELOR' => max(1980, $apptYear - 2),
+                            'MASTER' => min(2022, $apptYear + 1),
+                            default => min(2024, $apptYear + 3),
+                        };
+                        $qualRows[] = [
+                            'qualification_id' => Str::uuid()->toString(),
+                            'employee_id' => $empId,
+                            'qualification_level_id' => $lookups['qualLevels'][$qCode]->qualification_level_id,
+                            'specialization_id' => $specId,
+                            'university_id' => $qCode === 'BACHELOR' ? $lookups['yemenUniv']->university_id : $univ->university_id,
+                            'grade_or_gpa' => $lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])],
+                            'graduation_date' => sprintf('%04d-06-15', $gradYear),
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                    }
                 } elseif ($isContractor) {
                     $cStart = sprintf('%04d-09-01', 2023 + ($idx % 3));
                     $cEnd = sprintf('%04d-06-30', 2025 + ($idx % 2));
@@ -320,8 +336,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                         'contract_id' => Str::uuid()->toString(),
                         'employee_id' => $empId,
                         'contract_number' => 'CNT-'.substr($cStart, 0, 4).'-'.str_pad((string) ($idx + 1), 4, '0', STR_PAD_LEFT),
-                        'wage_system' => 'hourly',
-                        'approved_wage' => 3500 + (($idx % 5) * 250),
                         'weekly_hours' => 8 + ($idx % 12),
                         'contract_start_date' => $cStart,
                         'contract_end_date' => $cEnd,
@@ -332,31 +346,25 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                     $jobTitleId = $lookups['titles']['محاضر متعاقد بالساعات']->job_title_id;
 
                     $univ = $lookups['yemenUniv'];
-                    $qualId = Str::uuid()->toString();
-                    $qualRows[] = [
-                        'qualification_id' => $qualId,
-                        'employee_id' => $empId,
-                        'qualification_level_id' => $lookups['qualLevels'][$apptQualCode]->qualification_level_id,
-                        'specialization_id' => $specId,
-                        'university_id' => $univ->university_id,
-                        'country_id' => $univ->country_id,
-                        'degree_title' => $lookups['qualLevels'][$apptQualCode]->level_name_ar.' في '.$lookups['specNames'][$specId],
-                        'grade_or_gpa' => $lookups['gradesText'][$idx % count($lookups['gradesText'])],
-                        'study_mode' => 'internal',
-                        'graduation_date' => sprintf('%04d-07-01', max(2005, $apptYear - 1)),
-                        'award_date' => sprintf('%04d-09-01', max(2005, $apptYear - 1)),
-                        'is_highest_qualification' => true,
-                        'verification_status' => 'verified',
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ];
+                    $chainCodes = ($apptQualCode === 'MASTER') ? ['BACHELOR', 'MASTER'] : [$apptQualCode];
+                    foreach ($chainCodes as $chainIdx => $qCode) {
+                        $qualRows[] = [
+                            'qualification_id' => Str::uuid()->toString(),
+                            'employee_id' => $empId,
+                            'qualification_level_id' => $lookups['qualLevels'][$qCode]->qualification_level_id,
+                            'specialization_id' => $specId,
+                            'university_id' => $univ->university_id,
+                            'grade_or_gpa' => $lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])],
+                            'graduation_date' => sprintf('%04d-07-01', $qCode === 'BACHELOR' ? max(2001, $apptYear - 4) : max(2005, $apptYear - 1)),
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                    }
                 } else {
                     // إداري (نشط أو متقاعد)
-                    $contractTypes = ['دائم', 'دائم', 'دائم', 'مؤقت', 'انتداب'];
                     $adminRows[] = [
                         'employee_id' => $empId,
                         'admin_appointment_date' => $firstApptDate,
-                        'contract_type' => $isRetired ? 'دائم' : $contractTypes[$idx % count($contractTypes)],
                         'created_at' => $now,
                         'updated_at' => $now,
                     ];
@@ -371,7 +379,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                         'job_grade_id' => $jobGradeId,
                         'start_date' => $firstApptDate,
                         'end_date' => null,
-                        'is_current' => true,
                         'created_at' => $now,
                         'updated_at' => $now,
                     ];
@@ -385,24 +392,20 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                     }
 
                     $univ = $lookups['yemenUniv'];
-                    $qualId = Str::uuid()->toString();
-                    $qualRows[] = [
-                        'qualification_id' => $qualId,
-                        'employee_id' => $empId,
-                        'qualification_level_id' => $lookups['qualLevels'][$apptQualCode]->qualification_level_id,
-                        'specialization_id' => $specId,
-                        'university_id' => $univ->university_id,
-                        'country_id' => $univ->country_id,
-                        'degree_title' => $lookups['qualLevels'][$apptQualCode]->level_name_ar.' - '.$lookups['specNames'][$specId],
-                        'grade_or_gpa' => $lookups['gradesText'][$idx % count($lookups['gradesText'])],
-                        'study_mode' => 'internal',
-                        'graduation_date' => sprintf('%04d-07-01', max(1976, $apptYear - 1)),
-                        'award_date' => sprintf('%04d-09-01', max(1976, $apptYear - 1)),
-                        'is_highest_qualification' => true,
-                        'verification_status' => 'verified',
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ];
+                    $chainCodes = ($apptQualCode === 'MASTER') ? ['BACHELOR', 'MASTER'] : [$apptQualCode];
+                    foreach ($chainCodes as $chainIdx => $qCode) {
+                        $qualRows[] = [
+                            'qualification_id' => Str::uuid()->toString(),
+                            'employee_id' => $empId,
+                            'qualification_level_id' => $lookups['qualLevels'][$qCode]->qualification_level_id,
+                            'specialization_id' => $specId,
+                            'university_id' => $univ->university_id,
+                            'grade_or_gpa' => $lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])],
+                            'graduation_date' => sprintf('%04d-07-01', $qCode === 'BACHELOR' ? max(1972, $apptYear - 4) : max(1976, $apptYear - 1)),
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                    }
                 }
 
                 // السجل الوظيفي الأساسي
@@ -660,13 +663,23 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
     {
         $depts = DB::table('organizational_units as u')
             ->join('unit_types as ut', 'ut.unit_type_id', '=', 'u.unit_type_id')
-            ->where('ut.type_code', 'department')
-            ->select('u.organizational_unit_id', 'u.unit_code', 'u.unit_name_ar')
-            ->orderBy('u.unit_code')
+            ->leftJoin('organizational_units as p', 'p.organizational_unit_id', '=', 'u.parent_unit_id')
+            ->where('ut.scope_level', 'department')
+            ->select('u.organizational_unit_id', 'u.unit_name_ar', 'p.unit_name_ar as parent_name_ar')
+            ->orderBy('u.unit_name_ar')
             ->get();
 
-        $academicDepts = $depts->filter(fn ($d) => ! str_starts_with($d->unit_code, 'PRESIDENCY'))->values()->all();
-        $contractorDepts = $depts->filter(fn ($d) => preg_match('/^(ENG|COMP_CENTER|LANG_CENTER|ADMIN_SCI|EDU|ARTS)_/', $d->unit_code) === 1)->values()->all();
+        $academicDepts = $depts->filter(fn ($d) => ! str_contains((string) $d->parent_name_ar, 'رئاسة الجامعة'))->values()->all();
+        $contractorDepts = $depts->filter(function ($d): bool {
+            $parent = (string) $d->parent_name_ar;
+
+            return str_contains($parent, 'الهندسة')
+                || str_contains($parent, 'الحاسوب')
+                || str_contains($parent, 'اللغات')
+                || str_contains($parent, 'العلوم الإدارية')
+                || str_contains($parent, 'التربية')
+                || str_contains($parent, 'الآداب');
+        })->values()->all();
 
         $specsByName = DB::table('specializations')->pluck('specialization_id', 'specialization_name_ar')->all();
         $specNames = DB::table('specializations')->pluck('specialization_name_ar', 'specialization_id')->all();
@@ -715,57 +728,54 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
         ];
     }
 
-    private function resolveSpecializationForDept(string $unitCode, array $lookups): string
+    private function resolveSpecializationForDept(string $unitNameAr, array $lookups): string
     {
-        $map = [
-            'ENG_D1' => 'علوم الحاسوب وتكنولوجيا المعلومات',
-            'ENG_D2' => 'هندسة البرمجيات والنظم',
-            'ENG_D3' => 'هندسة الشبكات والأمن السيبراني',
-            'ENG_D4' => 'الهندسة المعمارية والتخطيط العمراني',
-            'ENG_D5' => 'الهندسة المدنية والإنشائية',
-            'ENG_D6' => 'الهندسة الكهربائية والطاقة',
-            'DENT_D1' => 'جراحة الفم والوجه والفكين',
-            'DENT_D2' => 'تقويم الأسنان وطب أسنان الأطفال',
-            'DENT_D3' => 'طب الأسنان التحفظي والاستعاضة',
-            'DENT_D4' => 'جراحة الفم والوجه والفكين',
-            'MED_D1' => 'الطب البشري والجراحة',
-            'MED_D2' => 'المختبرات الطبية والتشخيصية',
-            'MED_D3' => 'التمريض وعلوم الصحة',
-            'SCI_D1' => 'الرياضيات التطبيقية',
-            'SCI_D2' => 'الفيزياء النظرية والتطبيقية',
-            'SCI_D3' => 'الكيمياء التحليلية والعضوية',
-            'SCI_D4' => 'علوم الحياة والميكروبيولوجي',
-            'SCI_D5' => 'علوم الحياة والميكروبيولوجي',
-            'ADMIN_SCI_D1' => 'إدارة الأعمال والاستراتيجية',
-            'ADMIN_SCI_D2' => 'المحاسبة والمراجعة',
-            'ADMIN_SCI_D3' => 'العلوم المالية والمصرفية',
-            'ADMIN_SCI_D4' => 'نظم المعلومات الإدارية والتسويق',
-            'ARTS_D1' => 'الدراسات الإسلامية',
-            'ARTS_D2' => 'اللغة العربية وآدابها',
-            'ARTS_D3' => 'اللغة الإنجليزية والترجمة',
-            'ARTS_D4' => 'الجغرافيا ونظم المعلومات الجغرافية',
-            'ARTS_D5' => 'التاريخ والآثار والحضارة',
-            'ARTS_D6' => 'علم النفس والإرشاد التربوي',
-            'EDU_D1' => 'المناهج وطرق التدريس',
-            'EDU_D2' => 'الإدارة التربوية وأصول التربية',
-            'EDU_D3' => 'علم النفس والإرشاد التربوي',
-            'AGRI_D1' => 'الإنتاج النباتي ووقاية المزروعات',
-            'AGRI_D2' => 'الإنتاج الحيواني والطب البيطري',
-            'AGRI_D3' => 'علوم الأغذية والتغذية',
-            'LAW_D1' => 'القانون العام والدستوري',
-            'LAW_D2' => 'القانون الخاص والمدني',
-            'LAW_D3' => 'الشريعة والفقه المقارن',
-            'SADDAH_D1' => 'إدارة الأعمال والاستراتيجية',
-            'SADDAH_D2' => 'المناهج وطرق التدريس',
-            'COMP_CENTER_D1' => 'علوم الحاسوب وتكنولوجيا المعلومات',
-            'COMP_CENTER_D2' => 'هندسة البرمجيات والنظم',
-            'CONT_EDU_D1' => 'الإدارة التربوية وأصول التربية',
-            'CONT_EDU_D2' => 'إدارة الأعمال والاستراتيجية',
-            'LANG_CENTER_D1' => 'اللغة الإنجليزية والترجمة',
-            'LANG_CENTER_D2' => 'اللغة الإنجليزية والترجمة',
+        $keywordMap = [
+            'الحاسوب' => 'علوم الحاسوب وتكنولوجيا المعلومات',
+            'البرمجيات' => 'هندسة البرمجيات والنظم',
+            'الشبكات' => 'هندسة الشبكات والأمن السيبراني',
+            'المعمارية' => 'الهندسة المعمارية والتخطيط العمراني',
+            'المدنية' => 'الهندسة المدنية والإنشائية',
+            'الكهربائية' => 'الهندسة الكهربائية والطاقة',
+            'الفم' => 'جراحة الفم والوجه والفكين',
+            'تقويم' => 'تقويم الأسنان وطب أسنان الأطفال',
+            'التحفظي' => 'طب الأسنان التحفظي والاستعاضة',
+            'الطب البشري' => 'الطب البشري والجراحة',
+            'المختبرات' => 'المختبرات الطبية والتشخيصية',
+            'التمريض' => 'التمريض وعلوم الصحة',
+            'الرياضيات' => 'الرياضيات التطبيقية',
+            'الفيزياء' => 'الفيزياء النظرية والتطبيقية',
+            'الكيمياء' => 'الكيمياء التحليلية والعضوية',
+            'الحياة' => 'علوم الحياة والميكروبيولوجي',
+            'الميكروبيولوجي' => 'علوم الحياة والميكروبيولوجي',
+            'إدارة الأعمال' => 'إدارة الأعمال والاستراتيجية',
+            'المحاسبة' => 'المحاسبة والمراجعة',
+            'المالية' => 'العلوم المالية والمصرفية',
+            'التسويق' => 'نظم المعلومات الإدارية والتسويق',
+            'الإسلامية' => 'الدراسات الإسلامية',
+            'العربية' => 'اللغة العربية وآدابها',
+            'الإنجليزية' => 'اللغة الإنجليزية والترجمة',
+            'الجغرافيا' => 'الجغرافيا ونظم المعلومات الجغرافية',
+            'التاريخ' => 'التاريخ والآثار والحضارة',
+            'علم النفس' => 'علم النفس والإرشاد التربوي',
+            'المناهج' => 'المناهج وطرق التدريس',
+            'الأصول' => 'الإدارة التربوية وأصول التربية',
+            'التربوية' => 'علم النفس والإرشاد التربوي',
+            'النباتي' => 'الإنتاج النباتي ووقاية المزروعات',
+            'الحيواني' => 'الإنتاج الحيواني والطب البيطري',
+            'الأغذية' => 'علوم الأغذية والتغذية',
+            'القانون العام' => 'القانون العام والدستوري',
+            'القانون الخاص' => 'القانون الخاص والمدني',
+            'الفقه' => 'الشريعة والفقه المقارن',
         ];
 
-        $name = $map[$unitCode] ?? 'الإدارة العامة والشؤون الإدارية';
+        $name = 'الإدارة العامة والشؤون الإدارية';
+        foreach ($keywordMap as $keyword => $specName) {
+            if (str_contains($unitNameAr, $keyword)) {
+                $name = $specName;
+                break;
+            }
+        }
 
         return $lookups['specsByName'][$name] ?? $lookups['defaultSpecId'];
     }

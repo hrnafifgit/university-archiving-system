@@ -30,16 +30,14 @@ class AiDynamicQueryService
         $chartType = trim((string) ($params['chart_type'] ?? 'column'));
 
         $query = Employee::query()
-            ->visibleTo($user)
-            ->approvedOnly()
-            ->where('is_active_record', true)
+            ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
                 'exactSpecialization',
                 'appointmentQualLevel',
                 'qualifications.level',
-                'qualifications.country',
+                'qualifications.university.country',
                 'qualifications.university',
                 'academicStaff.currentRankAssignment.academicRank',
                 'academicStaff.latestRankAssignment.academicRank',
@@ -86,7 +84,7 @@ class AiDynamicQueryService
         }
 
         if ($country !== '') {
-            $query->whereHas('qualifications.country', fn ($c) => ArabicSearchService::whereNormalizedMatch($c, 'country_name_ar', $country));
+            $query->whereHas('qualifications.university.country', fn ($c) => ArabicSearchService::whereNormalizedMatch($c, 'country_name_ar', $country));
         }
 
         if ($specialization !== '') {

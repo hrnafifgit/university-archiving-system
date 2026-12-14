@@ -26,10 +26,10 @@
         'applied'   => 'معتمد ومطبّق',
         'rejected'  => 'مرفوض',
     ];
-    $hasExplicitFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('competent_authority') || request()->filled('search') || request()->filled('sla');
+    $hasExplicitFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('search') || request()->filled('sla');
     $defaultQueue = ($user->isSelfOnly() || $hasExplicitFilter) ? 'all' : 'my_turn';
     $activeQueue = request('queue', $defaultQueue);
-    $activeCrFilterCount = collect(['request_type', 'competent_authority', 'sla'])
+    $activeCrFilterCount = collect(['request_type', 'sla'])
         ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
         ->count();
     $isPendingTab = request('status') === 'pending';
@@ -37,67 +37,58 @@
 @endphp
 
 @section('subnav_actions')
-    <div class="flex flex-wrap items-center justify-end gap-1.5 text-xs max-w-full min-w-0">
-        <form id="cr-filter-form" method="GET" action="{{ route('change_requests.index') }}" class="contents">
-            <input type="hidden" name="queue" value="{{ $activeQueue }}">
-            @if(request()->filled('status'))
-                <input type="hidden" name="status" value="{{ request('status') }}">
-            @endif
-            <div class="relative min-w-[140px] flex-1 sm:flex-none sm:w-56">
-                <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                       placeholder="بحث بالاسم أو الرقم..."
-                       class="w-full h-[34px] bg-white border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary font-medium rounded-lg">
-                <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-            </div>
+    <x-subnav-toolbar :crud="false">
+        <x-slot:extra>
             <span data-result-count
-                  class="h-[34px] min-w-[72px] px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600"
+                  class="hidden sm:inline-flex h-[34px] min-w-[72px] px-2.5 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600"
                   aria-live="polite">
                 {{ number_format((int) $requests->total()) }} نتيجة
             </span>
-            <x-button type="button"
-                    :variant="$activeCrFilterCount > 0 ? 'primary-soft' : 'secondary'"
-                    size="xs"
-                    onclick="document.getElementById('cr-adv-filters').classList.toggle('hidden')"
-                    class="h-[34px] px-2.5 text-xs gap-1.5 rounded-lg {{ $activeCrFilterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                <i class="fa-solid fa-sliders text-compact"></i>
-                <span>تصفية</span>
-                @if($activeCrFilterCount > 0)
-                    <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeCrFilterCount }}</span>
-                @endif
-            </x-button>
-        </form>
+            <x-subnav-action :href="route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'pending']))"
+                             :variant="$isPendingTab ? 'active' : 'secondary'"
+                             icon="fa-solid fa-hourglass-half" label="معلق"
+                             title="طلبات بانتظار المراجعة ({{ (int) ($stats['pending'] ?? 0) }})" />
+            <x-subnav-action :href="route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'in_review']))"
+                             :variant="$isInReviewTab ? 'active' : 'secondary'"
+                             icon="fa-solid fa-spinner" label="مراجعة"
+                             title="طلبات قيد المراجعة ({{ (int) ($stats['in_review'] ?? 0) }})" />
+        </x-slot:extra>
 
-        <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'pending'])) }}"
-           class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] border {{ $isPendingTab ? 'bg-primary text-white border-primary shadow-2xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-primary' }}"
-           title="طلبات بانتظار المراجعة ({{ (int) ($stats['pending'] ?? 0) }})">
-            <i class="fa-solid fa-hourglass-half text-sm {{ $isPendingTab ? 'text-white' : 'text-slate-500' }}"></i>
-            <span class="text-[11px] leading-tight">معلق</span>
-        </a>
-        <a href="{{ route('change_requests.index', array_merge(request()->except(['queue', 'status', 'page']), ['queue' => 'all', 'status' => 'in_review'])) }}"
-           class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] border {{ $isInReviewTab ? 'bg-primary text-white border-primary shadow-2xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-primary' }}"
-           title="طلبات قيد المراجعة ({{ (int) ($stats['in_review'] ?? 0) }})">
-            <i class="fa-solid fa-spinner text-sm {{ $isInReviewTab ? 'text-white' : 'text-slate-500' }}"></i>
-            <span class="text-[11px] leading-tight">مراجعة</span>
-        </a>
+        <x-slot:search>
+            <form id="cr-filter-form" method="GET" action="{{ route('change_requests.index') }}" class="m-0">
+                <input type="hidden" name="queue" value="{{ $activeQueue }}">
+                @if(request()->filled('status'))
+                    <input type="hidden" name="status" value="{{ request('status') }}">
+                @endif
+                <div class="relative w-full md:w-52">
+                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                    <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                           placeholder="بحث بالاسم أو الرقم..."
+                           class="w-full h-8 bg-slate-50 border border-slate-200 pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
+                </div>
+            </form>
+        </x-slot:search>
+
+        <x-slot:filter>
+            <x-subnav-action onclick="document.getElementById('cr-adv-filters').classList.toggle('hidden')"
+                             :variant="$activeCrFilterCount > 0 ? 'primary-soft' : 'secondary'"
+                             :badge="$activeCrFilterCount > 0 ? $activeCrFilterCount : null"
+                             icon="fa-solid fa-sliders" label="تصفية" title="خيارات التصفية" />
+        </x-slot:filter>
 
         @if($canApproveCr)
-            <div class="h-8 w-px bg-slate-200 shrink-0 hidden sm:block mx-0.5"></div>
-            <div class="inline-flex items-center gap-1.5 shrink-0">
-                <button type="button" id="top-cr-approve-btn" disabled onclick="submitCrBulk('approved')"
-                        class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] bg-white text-slate-400 border border-slate-200 opacity-40 cursor-not-allowed"
-                        title="اعتماد المحددين">
-                    <i class="fa-solid fa-check-double text-sm"></i>
-                    <span class="text-[11px] leading-tight">اعتماد <span class="cr-top-count hidden font-mono"></span></span>
-                </button>
-                <button type="button" id="top-cr-reject-btn" disabled onclick="submitCrBulk('rejected')"
-                        class="px-2.5 py-1.5 rounded-lg font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 min-w-[50px] bg-white text-slate-400 border border-slate-200 opacity-40 cursor-not-allowed"
-                        title="رفض المحددين">
-                    <i class="fa-solid fa-ban text-sm"></i>
+            <x-slot:actions>
+                <x-subnav-action id="top-cr-reject-btn" onclick="submitCrBulk('rejected')" variant="danger" :disabled="true"
+                                 icon="fa-solid fa-ban" title="رفض المحددين">
                     <span class="text-[11px] leading-tight">رفض <span class="cr-top-count hidden font-mono"></span></span>
-                </button>
-            </div>
+                </x-subnav-action>
+                <x-subnav-action id="top-cr-approve-btn" onclick="submitCrBulk('approved')" variant="primary" :disabled="true"
+                                 icon="fa-solid fa-check-double" title="اعتماد المحددين">
+                    <span class="text-[11px] leading-tight">اعتماد <span class="cr-top-count hidden font-mono"></span></span>
+                </x-subnav-action>
+            </x-slot:actions>
         @endif
-    </div>
+    </x-subnav-toolbar>
 @endsection
 
 @section('content')
@@ -106,23 +97,13 @@
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
 
         {{-- لوحة التصفية المتقدمة القابلة للطي (مطابقة لتبويب الكادر) --}}
-        <div id="cr-adv-filters" class="{{ $activeCrFilterCount > 0 ? '' : 'hidden ' }}px-2.5 py-2 border-b border-slate-200 bg-slate-50/80 grid grid-cols-1 sm:grid-cols-3 gap-2 print:hidden">
+        <div id="cr-adv-filters" class="{{ $activeCrFilterCount > 0 ? '' : 'hidden ' }}px-2.5 py-2 border-b border-slate-200 bg-slate-50/80 grid grid-cols-1 sm:grid-cols-2 gap-2 print:hidden">
             <div class="min-w-0">
                 <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نوع الطلب</label>
                 <select name="request_type" form="cr-filter-form" onchange="document.getElementById('cr-filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
                     <option value="">كل الأنواع</option>
                     @foreach(\App\Support\StaffConstants::CHANGE_REQUEST_TYPES as $rtKey => $rtLabel)
                         <option value="{{ $rtKey }}" @selected(request('request_type') === $rtKey)>{{ $rtLabel }}</option>
-                    @endforeach
-                </select>
-            </div>
-
-            <div class="min-w-0">
-                <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الجهة المختصة</label>
-                <select name="competent_authority" form="cr-filter-form" onchange="document.getElementById('cr-filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md truncate">
-                    <option value="">كل الجهات</option>
-                    @foreach(\App\Support\StaffConstants::COMPETENT_AUTHORITIES as $caKey => $caLabel)
-                        <option value="{{ $caKey }}" @selected(request('competent_authority') === $caKey)>{{ $caLabel }}</option>
                     @endforeach
                 </select>
             </div>
@@ -146,7 +127,7 @@
                     $currentStage = $stageByRequestId[$req->request_id] ?? null;
                     $stageLabel = $currentStage === null
                         ? $req->status_label
-                        : \App\Services\WorkflowService::levelLabel($currentStage, $req->competent_authority);
+                        : \App\Services\WorkflowService::levelLabel($currentStage);
                     $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
                     $canProcessThisMobile = $isOpenCr && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
                     $latestRevMobile = $req->approvals->sortByDesc('acted_at')->first();
@@ -156,100 +137,79 @@
                         && ($req->requested_by_user_id === $user->user_id || $user->isSuperAdmin())
                         && $user->hasPermission('change_requests.create');
                 @endphp
-                <div class="p-3 space-y-2.5 text-xs">
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="flex items-start gap-2 min-w-0 flex-1">
+                <div class="px-3 py-2.5 space-y-1.5 text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
                             @if($canProcessThisMobile)
-                                <input type="checkbox" value="{{ $req->request_id }}" class="cr-bulk-checkbox mt-1 rounded border-slate-300 text-primary cursor-pointer shrink-0">
+                                <input type="checkbox" value="{{ $req->request_id }}" class="cr-bulk-checkbox rounded border-slate-300 text-primary cursor-pointer shrink-0">
                             @endif
-                            <div class="min-w-0 flex-1">
-                                <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline block truncate">
+                            @if($req->employee_id)
+                                <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline truncate">
                                     {{ $req->employee->full_name_ar ?? 'غير محدد' }}
                                 </a>
-                                <div class="text-compact text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
-                                    <span class="font-mono">{{ $req->reference_code }}</span>
-                                    <span>·</span>
-                                    <span>{{ $catLabels[$req->change_category] ?? $req->change_category }}</span>
-                                    <span>·</span>
-                                    <span class="font-mono">{{ $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d') : '—' }}</span>
-                                    @if($isSlaOverdue)
-                                        <span class="text-rose-700 font-semibold">· متأخر ({{ $slaHours }}س)</span>
-                                    @endif
-                                </div>
-                            </div>
+                            @else
+                                <span class="font-bold text-slate-800 truncate">
+                                    {{ $req->requested_values['full_name_ar'] ?? 'كادر جديد قيد الاعتماد' }}
+                                </span>
+                            @endif
                         </div>
-                        <span class="px-2 py-0.5 rounded text-compact font-medium border shrink-0 {{ $statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200' }}">
+                        <span class="px-2 py-0.5 rounded text-2xs font-medium border shrink-0 {{ $statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200' }}">
                             {{ $statusLabels[$req->status] ?? $req->status }}
                         </span>
                     </div>
 
-                    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-compact text-slate-500">
-                        <span class="min-w-0 truncate">المرسل: {{ $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—' }}</span>
-                        @if($isOpenCr)
-                            <span class="shrink-0">بانتظار: <strong class="text-slate-700">{{ $stageLabel }}</strong></span>
-                        @endif
+                    <div class="flex items-center justify-between gap-2 text-2xs-plus text-slate-500">
+                        <span class="truncate">{{ $req->action_summary }}</span>
+                        <span class="font-mono text-slate-400 shrink-0">{{ $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d') : '—' }}</span>
                     </div>
 
-                    <div class="text-compact bg-slate-50 border border-slate-200 rounded p-2 space-y-1">
-                        <div class="font-bold text-slate-800">{{ $req->action_summary }}</div>
-                        @if($req->notes)
-                            <div class="text-slate-600">{{ $req->notes }}</div>
-                        @endif
-                        @php $formattedChanges = $req->formatted_changes; @endphp
-                        @if(count($formattedChanges) > 0)
-                            <details>
-                                <summary class="text-primary hover:underline font-semibold cursor-pointer select-none">مقارنة القيم ({{ count($formattedChanges) }})</summary>
-                                <div class="mt-1 space-y-1 pt-1 border-t border-slate-200">
-                                    @foreach($formattedChanges as $chg)
-                                        <div class="flex items-start justify-between gap-2 border-b border-slate-200/60 last:border-b-0 pb-0.5 last:pb-0">
-                                            <span class="text-slate-600 shrink-0">{{ $chg['label'] }}:</span>
-                                            <span class="font-mono text-slate-900 break-all">
-                                                @if($chg['old'] !== '—')
-                                                    <span class="text-slate-400 line-through ml-1">{{ $chg['old'] }}</span>
-                                                    <span class="text-slate-400 ml-1">←</span>
-                                                @endif
-                                                <span class="font-bold text-primary">{{ $chg['new'] }}</span>
-                                            </span>
-                                        </div>
-                                    @endforeach
-                                </div>
-                            </details>
-                        @endif
-                    </div>
-
-                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        <span class="text-compact text-slate-500 min-w-0 truncate">{{ $req->competent_authority_label }}</span>
-                        <div class="flex items-center gap-1.5 shrink-0">
-                            <a href="{{ route('change_requests.print', $req->request_id) }}" target="_blank" class="p-1.5 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200" title="طباعة">
-                                <i class="fa-solid fa-print text-xs"></i>
-                            </a>
-                            @if($canResubmitThisMobile)
-                                <x-button type="button"
-                                        variant="warning"
-                                        size="xs"
-                                        data-resubmit-url="{{ route('change_requests.resubmit', $req->request_id) }}"
-                                        data-details-url="{{ route('change_requests.details', $req->request_id) }}"
-                                        :data-proposed="json_encode($req->requested_values ?? [], JSON_UNESCAPED_UNICODE)"
-                                        data-notes="{{ $req->notes ?? '' }}"
-                                        data-emp-name="{{ $req->employee->full_name_ar ?? '' }}"
-                                        onclick="openResubmitModal(this)"
-                                        class="px-2.5 rounded">
-                                    تعديل وإرسال
-                                </x-button>
+                    @php $formattedChanges = $req->formatted_changes; @endphp
+                    @if(count($formattedChanges) > 0 || $canResubmitThisMobile || $canProcessThisMobile)
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            @if(count($formattedChanges) > 0)
+                                <details class="text-2xs-plus">
+                                    <summary class="text-primary hover:underline font-semibold cursor-pointer select-none">التغييرات ({{ count($formattedChanges) }})</summary>
+                                    <div class="mt-1 space-y-1 pt-1 border-t border-slate-100">
+                                        @foreach($formattedChanges as $chg)
+                                            <div class="flex items-start justify-between gap-2">
+                                                <span class="text-slate-600 shrink-0">{{ $chg['label'] }}:</span>
+                                                <span class="font-mono font-bold text-primary break-all">{{ $chg['new'] }}</span>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </details>
+                            @else
+                                <span></span>
                             @endif
-                            @if($canProcessThisMobile)
-                                <x-button type="button"
-                                        variant="primary"
-                                        size="xs"
-                                        data-process-url="{{ route('change_requests.process', $req->request_id) }}"
-                                        data-details-url="{{ route('change_requests.details', $req->request_id) }}"
-                                        onclick="openApprovalModal(this)"
-                                        class="px-2.5 rounded">
-                                    مراجعة
-                                </x-button>
-                            @endif
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                @if($canResubmitThisMobile)
+                                    <x-button type="button"
+                                            variant="warning"
+                                            size="xs"
+                                            data-resubmit-url="{{ route('change_requests.resubmit', $req->request_id) }}"
+                                            data-details-url="{{ route('change_requests.details', $req->request_id) }}"
+                                            :data-proposed="json_encode($req->requested_values ?? [], JSON_UNESCAPED_UNICODE)"
+                                            data-notes="{{ $req->notes ?? '' }}"
+                                            data-emp-name="{{ $req->employee->full_name_ar ?? '' }}"
+                                            onclick="openResubmitModal(this)"
+                                            class="px-2.5 rounded">
+                                        تعديل وإرسال
+                                    </x-button>
+                                @endif
+                                @if($canProcessThisMobile)
+                                    <x-button type="button"
+                                            variant="primary"
+                                            size="xs"
+                                            data-process-url="{{ route('change_requests.process', $req->request_id) }}"
+                                            data-details-url="{{ route('change_requests.details', $req->request_id) }}"
+                                            onclick="openApprovalModal(this)"
+                                            class="px-2.5 rounded">
+                                        مراجعة
+                                    </x-button>
+                                @endif
+                            </div>
                         </div>
-                    </div>
+                    @endif
                 </div>
             @empty
                 <div class="py-10 text-center text-slate-400 text-xs">لا توجد طلبات.</div>
@@ -286,7 +246,7 @@
                             $currentStage = $stageByRequestId[$req->request_id] ?? null;
                             $stageLabel = $currentStage === null
                                 ? $req->status_label
-                                : \App\Services\WorkflowService::levelLabel($currentStage, $req->competent_authority);
+                                : \App\Services\WorkflowService::levelLabel($currentStage);
                             $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
                             $canProcessThisRow = $isOpenRow && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
                             $latestRev = $req->approvals->sortByDesc('acted_at')->first();
@@ -308,12 +268,21 @@
                             @endif
                             <td class="py-2.5 px-2.5 text-center text-slate-400 font-mono">{{ $requests->firstItem() + $idx }}</td>
                             <td class="py-2.5 px-3 max-w-0 truncate">
-                                <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline block truncate" title="{{ $req->employee->full_name_ar ?? '' }}">
-                                    {{ $req->employee->full_name_ar ?? 'غير محدد' }}
-                                </a>
+                                @php
+                                    $reqEmpName = $req->employee?->full_name_ar ?? ($req->requested_values['full_name_ar'] ?? 'كادر جديد قيد الاعتماد');
+                                @endphp
+                                @if($req->employee_id)
+                                    <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline block truncate" title="{{ $reqEmpName }}">
+                                        {{ $reqEmpName }}
+                                    </a>
+                                @else
+                                    <span class="font-bold text-slate-800 block truncate" title="{{ $reqEmpName }}">
+                                        {{ $reqEmpName }}
+                                    </span>
+                                @endif
                             </td>
                             <td class="py-2.5 px-2.5 max-w-0 truncate">
-                                <span class="text-slate-800 font-semibold block truncate" title="{{ $req->request_type_label }} — {{ $catLabels[$req->change_category] ?? $req->change_category }}">
+                                <span class="text-slate-800 font-semibold block truncate" title="{{ $req->request_type_label }}">
                                     {{ $req->request_type_label }}
                                 </span>
                             </td>
@@ -461,7 +430,6 @@
 
         <form id="approvalForm" method="POST" action="" class="p-3.5 space-y-2.5 text-xs overflow-x-hidden">
             @csrf
-            <input type="hidden" name="digital_signature" value="{{ $user->username ?? session('logged_username', 'approver') }}">
 
             {{-- ملخص مختصر وواضح لمقدم الطلب والهدف --}}
             <div class="bg-slate-50 border border-slate-200 rounded-md p-2.5 space-y-2">
@@ -553,7 +521,6 @@
     @csrf
     <input type="hidden" name="action" id="cr-bulk-action" value="approved">
     <input type="hidden" name="approval_level" value="{{ $defaultLevel }}">
-    <input type="hidden" name="digital_signature" value="{{ $user->username ?? session('logged_username', 'approver') }}">
     <div id="cr-bulk-inputs"></div>
 </form>
 @endif

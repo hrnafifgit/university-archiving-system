@@ -192,7 +192,6 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->actingAsAppUser($entryUser);
         $this->post(route('change_requests.store'), [
             'employee_id' => $empA->employee_id,
-            'change_category' => 'personal_data',
             'target_table' => 'employees',
             'requested_values' => ['phone_number' => '772222222'],
         ])->assertRedirect();
@@ -261,7 +260,6 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->actingAsAppUser($acadManager);
         $this->assertFalse($acadManager->canAccessEmployee($hourlyEmp));
         $this->postJson(route('employees.contracts.store', $hourlyEmp->employee_id), [
-            'wage_system' => 'hourly',
             'contract_start_date' => '2026-08-01',
             'weekly_hours' => 12,
         ])->assertStatus(403);
@@ -269,8 +267,8 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->actingAsAppUser($hrManager);
         $this->assertTrue($hrManager->canAccessEmployee($hourlyEmp));
         $this->post(route('employees.contracts.store', $hourlyEmp->employee_id), [
-            'wage_system' => 'hourly',
             'contract_start_date' => '2026-08-01',
+            'contract_end_date' => '2026-12-31',
             'weekly_hours' => 12,
         ])->assertRedirect()->assertSessionHas('success');
     }
@@ -303,7 +301,7 @@ class RbacSecurityOverhaulTest extends TestCase
                 'role_ids' => [$superRole->role_id],
                 'scope_level' => 'system',
                 'is_active' => 0,
-            ])->assertSessionHas('error');
+            ])->assertSessionHasErrors('role_ids');
             $this->assertTrue((bool) $coreAdmin->fresh()->is_active);
         }
 
@@ -347,14 +345,24 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->assertNotContains('dashboard.view', $remainingDirect);
         $this->assertContains('employees.view', $remainingDirect);
 
-        // 4. الموظف بحالة pending لا يظهر في دليل الكوادر قبل الاعتماد النهائي
-        $pendingEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'full_name_ar' => 'د. كادر غير معتمد '.$suffix,
-            'approval_status' => 'pending',
-        ], 'academic');
+        // 4. الموظف المرسل عبر مسار الاعتماد المؤجل لا يظهر في دليل الكوادر قبل الاعتماد النهائي
+        $pendingName = 'د. كادر غير معتمد '.$suffix;
+        ChangeRequest::create([
+            'employee_id' => null,
+            'requested_by_user_id' => $admin->user_id,
+            'request_type' => 'accreditation',
+            'target_table' => 'employees',
+            'requested_values' => [
+                'full_name_ar' => $pendingName,
+                'staff_type' => 'academic',
+                'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
+            ],
+            'status' => 'pending',
+            'submitted_at' => now(),
+        ]);
 
         $this->get(route('employees.index', ['search' => $suffix]))
             ->assertOk()
-            ->assertDontSee($pendingEmp->full_name_ar);
+            ->assertDontSee($pendingName);
     }
 }

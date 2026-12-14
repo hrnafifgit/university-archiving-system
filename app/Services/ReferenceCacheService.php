@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AcademicRank;
+use App\Models\AppointingAuthority;
 use App\Models\Country;
 use App\Models\DecisionType;
 use App\Models\DocumentType;
@@ -220,5 +221,10 @@ final class ReferenceCacheService
     public static function countries(): Collection
     {
         return self::rememberHydrated('countries_arr', Country::class, fn () => Country::orderBy('country_name_ar')->get());
+    }
+
+    public static function appointingAuthorities(): Collection
+    {
+        return self::rememberHydrated('appointing_authorities_arr', AppointingAuthority::class, fn () => AppointingAuthority::where('is_active', true)->orderBy('name_ar')->get());
     }
 }

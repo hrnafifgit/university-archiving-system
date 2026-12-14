@@ -95,7 +95,7 @@ class ArchiveComplianceService
     private function computeComplianceDataset(?AppUser $user, array $filters): array
     {
         // تحميل كافة الوحدات التنظيمية (بغض النظر عن is_active للوحدات الوسيطة) لضمان تتبع الجذر التنظيمي
-        $units = OrganizationalUnit::with('unitType:unit_type_id,type_code,type_name_ar')
+        $units = OrganizationalUnit::with('unitType:unit_type_id,type_name_ar,type_name_en,scope_level,is_top_branch')
             ->get([
                 'organizational_unit_id',
                 'parent_unit_id',
@@ -129,7 +129,6 @@ class ArchiveComplianceService
                 'employees.employee_id',
                 'employees.employee_number',
                 'employees.full_name_ar',
-                'employees.is_active_record',
             ]);
 
         $employeeIds = $employees->pluck('employee_id')->all();
@@ -270,7 +269,7 @@ class ArchiveComplianceService
                 ->leftJoin('document_types', 'documents.document_type_id', '=', 'document_types.document_type_id')
                 ->leftJoin('document_versions', function ($join) {
                     $join->on('documents.document_id', '=', 'document_versions.document_id')
-                        ->where('document_versions.is_current', '=', true);
+                        ->whereRaw('document_versions.version_number = (SELECT MAX(dv2.version_number) FROM document_versions dv2 WHERE dv2.document_id = documents.document_id)');
                 })
                 ->whereIn('documents.employee_id', $chunk)
                 ->select([
@@ -281,7 +280,7 @@ class ArchiveComplianceService
                     'document_types.type_code',
                     'document_types.applies_to',
                     'document_types.is_required_by_default',
-                    'document_versions.file_size_bytes',
+                    'document_versions.storage_key',
                 ])
                 ->get();
 
@@ -378,7 +377,7 @@ class ArchiveComplianceService
         $paperOnlyDocs = 0;
 
         foreach ($docs as $doc) {
-            $hasScan = ((int) ($doc->file_size_bytes ?? 0)) > 0;
+            $hasScan = ! empty($doc->storage_key);
             if ($hasScan) {
                 $scannedDocs++;
             } else {

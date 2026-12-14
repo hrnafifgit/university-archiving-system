@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\ArabicSearchService;
 use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -43,12 +44,10 @@ class Employee extends Model
         'address',
         'email',
         'first_appointment_date',
-        'initial_appointing_entity',
+        'appointing_authority_id',
         'exact_specialization_id',
         'appointment_qual_level_id',
         'notes',
-        'approval_status',
-        'is_active_record',
     ];
 
     protected $hidden = [
@@ -89,8 +88,34 @@ class Employee extends Model
     protected $casts = [
         'date_of_birth' => 'date',
         'first_appointment_date' => 'date',
-        'is_active_record' => 'boolean',
     ];
+
+    public function getIsActiveRecordAttribute(): bool
+    {
+        if (array_key_exists('is_active_record', $this->attributes) && $this->attributes['is_active_record'] !== null) {
+            return (bool) $this->attributes['is_active_record'];
+        }
+
+        $curr = $this->relationLoaded('currentEmployment')
+            ? $this->currentEmployment
+            : $this->currentEmployment()->with('employmentStatus')->first();
+
+        return (bool) ($curr?->employmentStatus?->is_active_status ?? false) && $curr?->end_date === null;
+    }
+
+    public function getRetirementDateAttribute(): ?Carbon
+    {
+        return $this->first_appointment_date?->copy()->addYears(35);
+    }
+
+    public function getServiceYearsAttribute(): ?float
+    {
+        if (! $this->first_appointment_date) {
+            return null;
+        }
+
+        return round($this->first_appointment_date->diffInDays(now()) / 365.25, 2);
+    }
 
     public function exactSpecialization(): BelongsTo
     {
@@ -100,6 +125,11 @@ class Employee extends Model
     public function appointmentQualLevel(): BelongsTo
     {
         return $this->belongsTo(QualificationLevel::class, 'appointment_qual_level_id', 'qualification_level_id');
+    }
+
+    public function appointingAuthority(): BelongsTo
+    {
+        return $this->belongsTo(AppointingAuthority::class, 'appointing_authority_id', 'appointing_authority_id');
     }
 
     /**
@@ -273,6 +303,11 @@ class Employee extends Model
         return $this->hasMany(ChangeRequest::class, 'employee_id', 'employee_id')->orderBy('submitted_at', 'desc');
     }
 
+    public function alerts(): HasMany
+    {
+        return $this->hasMany(Alert::class, 'employee_id', 'employee_id')->orderByDesc('created_at');
+    }
+
     public function getCurrentAcademicRankAttribute(): ?AcademicRank
     {
         return $this->academicStaff?->currentRankAssignment?->academicRank
@@ -350,15 +385,23 @@ class Employee extends Model
 
     public function getApprovalStatusLabelAttribute(): string
     {
-        return StaffConstants::approvalStatusLabel($this->approval_status ?? 'approved');
+        return StaffConstants::approvalStatusLabel('approved');
     }
 
     /**
-     * قصر الاستعلام على الكوادر المعتمدة نهائياً فقط (يستثني pending / under_review / rejected).
+     * قصر الاستعلام على الكوادر ذوي الحالة الوظيفية النشطة (مشتق من employment_statuses.is_active_status).
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->whereHas('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
+    }
+
+    /**
+     * قصر الاستعلام على الكوادر المعتمدة (توافقاً مرحلياً بعد إلغاء approval_status واعتماد الإنشاء المؤجل).
      */
     public function scopeApprovedOnly(Builder $query): Builder
     {
-        return $query->where('employees.approval_status', 'approved');
+        return $query;
     }
 
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
@@ -593,20 +636,10 @@ class Employee extends Model
     }
 
     /**
-     * اشتقاق وتحديث حالة النشاط (~نشط) استناداً للحالة الوظيفية الحالية.
+     * اشتقاق حالة النشاط الحالية (~نشط) دون عمود مخزن في employees.
      */
     public function syncDerivedActiveFlag(): void
     {
-        $curr = $this->currentEmployment()->with('employmentStatus')->first()
-            ?? $this->latestEmployment()->with('employmentStatus')->first();
-
-        if ($curr && $curr->employmentStatus) {
-            $active = (bool) $curr->employmentStatus->is_active_status
-                && $curr->end_date === null
-                && ! in_array($this->approval_status, ['pending', 'rejected'], true);
-            if ($this->is_active_record !== $active) {
-                $this->update(['is_active_record' => $active]);
-            }
-        }
+        // لم يعد يُخزَّن عمود is_active_record في جدول employees؛ يُشتق لحظياً عبر scopeActive / getIsActiveRecordAttribute.
     }
 }

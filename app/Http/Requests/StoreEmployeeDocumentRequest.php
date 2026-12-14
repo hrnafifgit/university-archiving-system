@@ -51,4 +51,21 @@ class StoreEmployeeDocumentRequest extends FormRequest
             ],
         ];
     }
+
+    public function after(): array
+    {
+        return [
+            function ($validator): void {
+                $linkedCount = collect([
+                    $this->input('qualification_id'),
+                    $this->input('decision_id'),
+                    $this->input('contract_id'),
+                ])->filter(fn ($v) => $v !== null && $v !== '')->count();
+
+                if ($linkedCount > 1) {
+                    $validator->errors()->add('qualification_id', 'لا يمكن ربط الوثيقة بأكثر من كيان واحد (مؤهل أو قرار أو عقد فقط).');
+                }
+            },
+        ];
+    }
 }

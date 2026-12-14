@@ -48,18 +48,44 @@ class EntityIntegrityTriggersTest extends TestCase
             'gender' => 'male',
             'date_of_birth' => $dob,
             'first_appointment_date' => $appt,
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
     }
 
     public function test_dean_and_dept_head_are_unique_per_unit_while_vice_dean_allows_multiple(): void
     {
-        $faculty = OrganizationalUnit::where('unit_code', 'MED')->firstOrFail();
+        $faculty = OrganizationalUnit::where('unit_name_ar', 'كلية الطب والعلوم الصحية')->firstOrFail();
         $deanTitle = JobTitle::where('title_name_ar', 'عميد كلية')->firstOrFail();
         $viceDeanTitle = JobTitle::where('title_name_ar', 'نائب عميد')->firstOrFail();
         $activeStatus = EmploymentStatus::where('status_code', 'ACTIVE')->firstOrFail();
         $permPos = JobPosition::where('position_code', 'PERMANENT')->firstOrFail();
+
+        $hasDean = DB::table('employment_records as er')
+            ->join('employment_statuses as es', 'es.employment_status_id', '=', 'er.employment_status_id')
+            ->join('employee_organizational_units as eou', 'eou.employee_id', '=', 'er.employee_id')
+            ->where('er.job_title_id', $deanTitle->job_title_id)
+            ->whereNull('er.end_date')
+            ->where('es.is_active_status', true)
+            ->whereNull('eou.end_date')
+            ->where('eou.is_primary_unit', true)
+            ->where('eou.organizational_unit_id', $faculty->organizational_unit_id)
+            ->exists();
+        if (! $hasDean) {
+            $firstDean = $this->createTestEmployee('DEAN-INIT');
+            EmployeeUnitAssignment::create([
+                'employee_id' => $firstDean->employee_id,
+                'organizational_unit_id' => $faculty->organizational_unit_id,
+                'start_date' => '2024-01-01',
+                'is_primary_unit' => true,
+            ]);
+            EmploymentRecord::create([
+                'employee_id' => $firstDean->employee_id,
+                'employment_status_id' => $activeStatus->employment_status_id,
+                'job_position_id' => $permPos->job_position_id,
+                'job_title_id' => $deanTitle->job_title_id,
+                'start_date' => '2024-01-01',
+                'is_primary' => true,
+            ]);
+        }
 
         // كلية الطب لديها عميد حالي بعد تسوية البيانات، لذا محاولة تعيين عميد ثانٍ يجب أن تُرفض
         $candidate = $this->createTestEmployee('DEAN-DUP');
@@ -90,7 +116,7 @@ class EntityIntegrityTriggersTest extends TestCase
 
     public function test_vice_dean_allows_multiple_in_same_faculty(): void
     {
-        $faculty = OrganizationalUnit::where('unit_code', 'MED')->firstOrFail();
+        $faculty = OrganizationalUnit::where('unit_name_ar', 'كلية الطب والعلوم الصحية')->firstOrFail();
         $viceDeanTitle = JobTitle::where('title_name_ar', 'نائب عميد')->firstOrFail();
         $activeStatus = EmploymentStatus::where('status_code', 'ACTIVE')->firstOrFail();
         $permPos = JobPosition::where('position_code', 'PERMANENT')->firstOrFail();
@@ -135,9 +161,7 @@ class EntityIntegrityTriggersTest extends TestCase
                 EmployeeQualification::create([
                     'employee_id' => $emp->employee_id,
                     'qualification_level_id' => $doctorate->qualification_level_id,
-                    'degree_title' => 'دكتوراه في الطب',
                     'graduation_date' => '2015-06-01',
-                    'is_highest_qualification' => true,
                 ]);
             });
             $this->fail('Expected DB trigger to reject Doctorate without Bachelor.');
@@ -149,9 +173,7 @@ class EntityIntegrityTriggersTest extends TestCase
         EmployeeQualification::create([
             'employee_id' => $emp->employee_id,
             'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس طب وجراحة',
             'graduation_date' => '2008-06-01',
-            'is_highest_qualification' => false,
         ]);
 
         // تاريخ تخرج الدكتوراه قبل البكالوريوس يُرفض
@@ -165,9 +187,7 @@ class EntityIntegrityTriggersTest extends TestCase
         $docQual = EmployeeQualification::create([
             'employee_id' => $emp->employee_id,
             'qualification_level_id' => $doctorate->qualification_level_id,
-            'degree_title' => 'دكتوراه في الطب',
             'graduation_date' => '2014-06-01',
-            'is_highest_qualification' => true,
         ]);
         $this->assertNotNull($docQual->qualification_id);
     }
@@ -194,9 +214,7 @@ class EntityIntegrityTriggersTest extends TestCase
         EmployeeQualification::create([
             'employee_id' => $acad->employee_id,
             'qualification_level_id' => $bachelor->qualification_level_id,
-            'degree_title' => 'بكالوريوس علوم',
             'graduation_date' => '2010-06-01',
-            'is_highest_qualification' => true,
         ]);
 
         $rankErr = $this->career->validateAcademicRankAssignment($acad, $asstProf->academic_rank_id, '2015-01-01');
@@ -207,7 +225,6 @@ class EntityIntegrityTriggersTest extends TestCase
             'employee_id' => $acad->employee_id,
             'academic_rank_id' => $asstProf->academic_rank_id,
             'start_date' => '2015-01-01',
-            'is_current' => true,
         ]);
     }
 
@@ -243,11 +260,20 @@ class EntityIntegrityTriggersTest extends TestCase
         $g5 = JobGrade::where('grade_code', 'G5')->firstOrFail();
         $g8 = JobGrade::where('grade_code', 'G8')->firstOrFail();
         $deanTitle = JobTitle::where('title_name_ar', 'عميد كلية')->firstOrFail();
-        $medFaculty = OrganizationalUnit::where('unit_code', 'MED')->firstOrFail();
+        $medFaculty = OrganizationalUnit::where('unit_name_ar', 'كلية الطب والعلوم الصحية')->firstOrFail();
 
-        // 1. مزامنة is_active_record تلقائياً عند تعيين حالة التقاعد عبر DB Trigger
+        // 1. اشتقاق النشاط من employment_statuses.is_active_status تلقائياً عند تعيين حالة التقاعد
+        $activeStatus = EmploymentStatus::where('status_code', 'ACTIVE')->firstOrFail();
         $emp = $this->createTestEmployee('SYNC-ACT', '1960-01-01', '1988-09-01');
-        $this->assertTrue((bool) $emp->is_active_record);
+        $activeRec = EmploymentRecord::create([
+            'employee_id' => $emp->employee_id,
+            'employment_status_id' => $activeStatus->employment_status_id,
+            'job_position_id' => $permPos->job_position_id,
+            'start_date' => '1988-09-01',
+            'is_primary' => true,
+        ]);
+        $this->assertTrue((bool) $emp->fresh()->is_active_record);
+        $activeRec->update(['end_date' => '2023-12-31']);
         EmploymentRecord::create([
             'employee_id' => $emp->employee_id,
             'employment_status_id' => $retiredStatus->employment_status_id,
@@ -255,8 +281,7 @@ class EntityIntegrityTriggersTest extends TestCase
             'start_date' => '2024-01-01',
             'is_primary' => true,
         ]);
-        $emp->refresh();
-        $this->assertFalse((bool) $emp->is_active_record);
+        $this->assertFalse((bool) $emp->fresh()->is_active_record);
 
         // 2. منع منح درجة إدارية لغير administrative_staff ومنع خفض الدرجة الإدارية
         try {
@@ -265,7 +290,6 @@ class EntityIntegrityTriggersTest extends TestCase
                     'employee_id' => $emp->employee_id,
                     'job_grade_id' => $g5->job_grade_id,
                     'start_date' => '2020-01-01',
-                    'is_current' => true,
                 ]);
             });
             $this->fail('Expected DB trigger to reject admin grade without administrative_staff.');
@@ -278,7 +302,6 @@ class EntityIntegrityTriggersTest extends TestCase
             'employee_id' => $emp->employee_id,
             'job_grade_id' => $g5->job_grade_id,
             'start_date' => '2015-01-01',
-            'is_current' => true,
         ]);
 
         try {
@@ -287,7 +310,6 @@ class EntityIntegrityTriggersTest extends TestCase
                     'employee_id' => $emp->employee_id,
                     'job_grade_id' => $g8->job_grade_id,
                     'start_date' => '2020-01-01',
-                    'is_current' => true,
                 ]);
             });
             $this->fail('Expected DB trigger to reject admin grade demotion.');
@@ -317,7 +339,7 @@ class EntityIntegrityTriggersTest extends TestCase
         $this->assertNotEmpty($wfErrors);
 
         // 4. منع الحلقات الدائرية في الشجرة التنظيمية عبر DB Trigger
-        $dept = OrganizationalUnit::where('unit_code', 'MED_D1')->firstOrFail();
+        $dept = OrganizationalUnit::where('unit_name_ar', 'قسم الطب البشري')->firstOrFail();
         try {
             DB::transaction(function () use ($medFaculty, $dept) {
                 $medFaculty->update(['parent_unit_id' => $dept->organizational_unit_id]);

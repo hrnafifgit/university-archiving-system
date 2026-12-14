@@ -23,26 +23,47 @@
     $dangerCount = (int) ($severityCounts['danger'] ?? 0);
     $warningCount = (int) ($severityCounts['warning'] ?? 0);
     $infoCount = (int) ($severityCounts['info'] ?? 0);
+
+    $persistedTypeMeta = \App\Models\Alert::TYPE_LABELS;
+    $persistedStatusMeta = [
+        'open' => ['label' => 'مفتوح', 'class' => 'text-rose-700 border-rose-200 bg-rose-50'],
+        'in_progress' => ['label' => 'قيد المعالجة', 'class' => 'text-amber-800 border-amber-200 bg-amber-50'],
+        'resolved' => ['label' => 'تمت المعالجة', 'class' => 'text-emerald-700 border-emerald-200 bg-emerald-50'],
+        'dismissed' => ['label' => 'متجاهل', 'class' => 'text-slate-600 border-slate-200 bg-slate-100'],
+    ];
+    $persistedTotalAll = array_sum($persistedStatusCounts ?? []);
 @endphp
 
 @section('subnav_actions')
-    <form method="GET" action="{{ route('alerts.index') }}" class="flex items-center gap-1.5 m-0">
-        <input type="hidden" name="category" value="{{ $selectedCategory }}">
-        <input type="hidden" name="severity" value="{{ $selectedSeverity }}">
-        <div class="relative w-44 sm:w-64">
-            <input type="search" name="search" value="{{ $searchQuery }}" data-auto-filter data-auto-filter-delay="650"
-                   placeholder="ابحث في الإشعارات..."
-                   class="w-full bg-slate-50 border border-slate-300 pr-7 pl-2.5 py-1.5 rounded-md text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white">
-            <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-        </div>
-        <span data-result-count class="h-[34px] min-w-[72px] px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600" aria-live="polite">
-            {{ number_format($alerts->count()) }} نتيجة
-        </span>
-        @if($selectedCategory !== 'all' || $selectedSeverity !== 'all' || $searchQuery !== '')
-            <x-button :href="route('alerts.index')" variant="secondary" size="xs" class="rounded-md px-2"
-                      title="إعادة ضبط التصفية" icon="fa-solid fa-rotate-left text-2xs-plus" />
-        @endif
-    </form>
+    <x-subnav-toolbar :crud="false">
+        <x-slot:extra>
+            <span data-result-count class="hidden sm:inline-flex h-[34px] min-w-[72px] px-2.5 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600" aria-live="polite">
+                {{ number_format($alerts->count()) }} نتيجة
+            </span>
+        </x-slot:extra>
+
+        <x-slot:search>
+            <form method="GET" action="{{ route('alerts.index') }}" class="m-0">
+                <input type="hidden" name="category" value="{{ $selectedCategory }}">
+                <input type="hidden" name="severity" value="{{ $selectedSeverity }}">
+                <input type="hidden" name="alert_type" value="{{ $selectedPersistedType ?? 'all' }}">
+                <input type="hidden" name="status" value="{{ $selectedPersistedStatus ?? 'open_all' }}">
+                <input type="hidden" name="tab" value="{{ $activeTab ?? 'all' }}">
+                <div class="relative w-full md:w-52">
+                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                    <input type="search" name="search" value="{{ $searchQuery }}" data-auto-filter data-auto-filter-delay="650"
+                           placeholder="ابحث في الإشعارات..."
+                           class="w-full h-8 bg-slate-50 border border-slate-200 pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white rounded-md">
+                </div>
+            </form>
+        </x-slot:search>
+
+        <x-slot:actions>
+            <x-subnav-action :href="route('alerts.index')"
+                             :disabled="!($selectedCategory !== 'all' || $selectedSeverity !== 'all' || $searchQuery !== '')"
+                             icon="fa-solid fa-rotate-left" label="إعادة" title="إعادة ضبط التصفية" />
+        </x-slot:actions>
+    </x-subnav-toolbar>
 @endsection
 
 <div class="w-full space-y-3 pb-12 lg:pb-4">
@@ -56,7 +77,9 @@
             <div class="min-w-0">
                 <h1 class="text-sm sm:text-base font-extrabold text-slate-900">مركز الإشعارات والتنبيهات التشغيلية</h1>
                 <div class="text-compact text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span>النشطة: <strong class="font-mono text-primary">{{ $totalActiveCount }}</strong></span>
+                    <span>الفورية: <strong class="font-mono text-primary">{{ $totalActiveCount }}</strong></span>
+                    <span class="text-slate-300">•</span>
+                    <span>الدورية المفتوحة: <strong class="font-mono text-amber-700">{{ $persistedOpenCount ?? 0 }}</strong></span>
                     <span class="text-slate-300">•</span>
                     <span>المخفية: <strong class="font-mono text-slate-700">{{ $dismissedCount }}</strong></span>
                     @if($scannedAt !== '')
@@ -145,7 +168,142 @@
         </a>
     </div>
 
-    {{-- شريط التصفية حسب التصنيف والبحث --}}
+    {{-- التنبيهات الدورية المحفوظة (جدول alerts) --}}
+    @if(($activeTab ?? 'all') !== 'live')
+        <div class="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2">
+                    <span class="w-7 h-7 rounded-md bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-calendar-check text-xs"></i>
+                    </span>
+                    <div>
+                        <h2 class="text-xs sm:text-sm font-extrabold text-slate-900">التنبيهات الدورية والمتابعة (السجل الشهري)</h2>
+                        <p class="text-2xs text-slate-500">مفتوح: {{ (int) ($persistedStatusCounts['open'] ?? 0) }} • قيد المعالجة: {{ (int) ($persistedStatusCounts['in_progress'] ?? 0) }} • تمت المعالجة: {{ (int) ($persistedStatusCounts['resolved'] ?? 0) }} • متجاهل: {{ (int) ($persistedStatusCounts['dismissed'] ?? 0) }}</p>
+                    </div>
+                </div>
+
+                <form method="GET" action="{{ route('alerts.index') }}" class="flex flex-wrap items-center gap-2 m-0 text-xs">
+                    <input type="hidden" name="category" value="{{ $selectedCategory }}">
+                    <input type="hidden" name="severity" value="{{ $selectedSeverity }}">
+                    <input type="hidden" name="search" value="{{ $searchQuery }}">
+                    <input type="hidden" name="tab" value="{{ $activeTab ?? 'all' }}">
+
+                    <select name="alert_type" onchange="this.form.submit()" class="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                        <option value="all" @selected(($selectedPersistedType ?? 'all') === 'all')>كل الأنواع ({{ $persistedTotalAll }})</option>
+                        @foreach($persistedTypeMeta as $typeKey => $typeLabel)
+                            <option value="{{ $typeKey }}" @selected(($selectedPersistedType ?? 'all') === $typeKey)>
+                                {{ $typeLabel }} ({{ (int) ($persistedTypeCounts[$typeKey] ?? 0) }})
+                            </option>
+                        @endforeach
+                    </select>
+
+                    <select name="status" onchange="this.form.submit()" class="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                        <option value="open_all" @selected(($selectedPersistedStatus ?? 'open_all') === 'open_all')>المفتوحة وقيد المعالجة ({{ $persistedOpenCount ?? 0 }})</option>
+                        <option value="all" @selected(($selectedPersistedStatus ?? 'open_all') === 'all')>جميع الحالات ({{ $persistedTotalAll }})</option>
+                        @foreach($persistedStatusMeta as $statusKey => $sMeta)
+                            <option value="{{ $statusKey }}" @selected(($selectedPersistedStatus ?? 'open_all') === $statusKey)>
+                                {{ $sMeta['label'] }} ({{ (int) ($persistedStatusCounts[$statusKey] ?? 0) }})
+                            </option>
+                        @endforeach
+                    </select>
+                </form>
+            </div>
+
+            <div class="divide-y divide-slate-200">
+                @forelse($persistedAlerts as $pAlert)
+                    @php
+                        $pStatusMeta = $persistedStatusMeta[$pAlert->status] ?? $persistedStatusMeta['open'];
+                        $pTypeLabel = $persistedTypeMeta[$pAlert->alert_type] ?? $pAlert->alert_type;
+                    @endphp
+                    <div class="p-3.5 sm:px-4 hover:bg-slate-50/70 transition flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="px-2 py-0.5 rounded border text-2xs font-bold {{ $pStatusMeta['class'] }}">
+                                    {{ $pStatusMeta['label'] }}
+                                </span>
+                                <span class="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-700 text-2xs font-semibold">
+                                    {{ $pTypeLabel }}
+                                </span>
+                                @if($pAlert->due_date)
+                                    <span class="px-2 py-0.5 rounded border border-slate-200 bg-white text-slate-600 text-2xs font-mono" dir="ltr">
+                                        تاريخ الاستحقاق: {{ $pAlert->due_date->format('Y-m-d') }}
+                                    </span>
+                                @endif
+                            </div>
+
+                            <div class="font-extrabold text-xs sm:text-sm text-slate-900 leading-snug">
+                                @if($pAlert->employee)
+                                    <a href="{{ route('employees.show', $pAlert->employee->employee_id) }}" class="hover:text-primary hover:underline">
+                                        {{ $pAlert->title }}
+                                    </a>
+                                @else
+                                    {{ $pAlert->title }}
+                                @endif
+                            </div>
+
+                            @if($pAlert->summary)
+                                <p class="text-xs text-slate-600 leading-relaxed">{{ $pAlert->summary }}</p>
+                            @endif
+
+                            @if($pAlert->handledBy || $pAlert->handled_at)
+                                <div class="text-2xs text-slate-500 flex flex-wrap items-center gap-2 pt-0.5">
+                                    <span>عولج بواسطة: <strong class="text-slate-700">{{ $pAlert->handledBy?->employee?->full_name_ar ?? $pAlert->handledBy?->username ?? 'مستخدم' }}</strong></span>
+                                    @if($pAlert->handled_at)
+                                        <span>•</span>
+                                        <span class="font-mono" dir="ltr">{{ $pAlert->handled_at->format('Y-m-d H:i') }}</span>
+                                    @endif
+                                </div>
+                            @endif
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                            @if($pAlert->status !== 'in_progress')
+                                <form method="POST" action="{{ route('alerts.status.update', $pAlert->alert_id) }}" class="inline m-0">
+                                    @csrf
+                                    <input type="hidden" name="status" value="in_progress">
+                                    <x-button type="submit" variant="secondary" size="xs" class="px-2.5 text-amber-700 border-amber-200 hover:bg-amber-50">
+                                        قيد المعالجة
+                                    </x-button>
+                                </form>
+                            @endif
+
+                            @if($pAlert->status !== 'resolved')
+                                <form method="POST" action="{{ route('alerts.status.update', $pAlert->alert_id) }}" class="inline m-0">
+                                    @csrf
+                                    <input type="hidden" name="status" value="resolved">
+                                    <x-button type="submit" variant="primary-soft" size="xs" class="px-2.5 text-emerald-700 border-emerald-200 hover:bg-emerald-50">
+                                        تمت المعالجة
+                                    </x-button>
+                                </form>
+                            @endif
+
+                            @if($pAlert->status !== 'dismissed')
+                                <form method="POST" action="{{ route('alerts.status.update', $pAlert->alert_id) }}" class="inline m-0">
+                                    @csrf
+                                    <input type="hidden" name="status" value="dismissed">
+                                    <x-button type="submit" variant="secondary" size="xs" class="px-2.5 text-slate-600 hover:bg-slate-100">
+                                        تجاهل
+                                    </x-button>
+                                </form>
+                            @endif
+                        </div>
+                    </div>
+                @empty
+                    <div class="py-8 px-4 text-center text-xs text-slate-500">
+                        لا توجد تنبيهات دورية محفوظة مطابقة لخيارات التصفية الحالية.
+                    </div>
+                @endforelse
+            </div>
+
+            @if($persistedAlerts->hasPages())
+                <div class="px-4 py-2.5 border-t border-slate-200 bg-slate-50/50">
+                    {{ $persistedAlerts->links() }}
+                </div>
+            @endif
+        </div>
+    @endif
+
+    {{-- شريط التصفية حسب التصنيف والبحث للتنبيهات التشغيلية الفورية --}}
     <div class="bg-white border border-slate-200 rounded-lg p-2.5 px-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 shrink-0">
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
             @foreach($categoryLabels as $catKey => $catMeta)

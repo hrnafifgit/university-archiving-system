@@ -31,7 +31,7 @@
                 'expired'       => ['label' => 'منتهي',          'count' => $summary['expired']],
                 'upcoming'      => ['label' => 'قادم',           'count' => $summary['upcoming']],
             ];
-            $activeSecondaryCount = collect(['faculty_id', 'job_classification', 'wage_system', 'approval_status', 'contract_year'])
+            $activeSecondaryCount = collect(['faculty_id', 'job_classification', 'contract_year'])
                 ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
                 ->count();
             $hasAnyFilter = $activeSecondaryCount > 0 || request()->filled('search') || $statusFilter !== 'all';
@@ -78,21 +78,13 @@
 
                 {{-- الجانب الأيسر: ملخص الإحصاء السريع --}}
                 <div class="flex flex-wrap items-center gap-1.5 font-mono text-compact text-slate-600">
-                    @if(($summary['pending_approval'] ?? 0) > 0)
-                        <span class="bg-amber-50 border border-amber-200 text-amber-800 px-2 py-1 rounded font-sans font-bold">
-                            بانتظار الاعتماد: {{ $summary['pending_approval'] }}
-                        </span>
-                    @endif
                     <span class="bg-slate-50 border border-slate-200 text-slate-700 px-2 py-1 rounded">
                         المعروض: <strong>{{ number_format($contracts->count()) }}</strong>
-                    </span>
-                    <span class="bg-slate-50 border border-slate-200 text-slate-700 px-2 py-1 rounded">
-                        المستحق الشهري: <strong class="text-slate-900">{{ number_format($financialSummary['displayed_estimated_due'], 2) }}</strong>
                     </span>
                 </div>
 
                 {{-- لوحة التصفية المتقدمة القابلة للطي --}}
-                <div id="contractors-adv-filters" class="{{ $activeSecondaryCount > 0 ? '' : 'hidden ' }}w-full pt-2 mt-1 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                <div id="contractors-adv-filters" class="{{ $activeSecondaryCount > 0 ? '' : 'hidden ' }}w-full pt-2 mt-1 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الكلية / الجهة</label>
                         <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1 rounded-md text-slate-700 font-medium focus:outline-none focus:border-primary">
@@ -109,25 +101,6 @@
                             <option value="all">كل التصنيفات</option>
                             <option value="academic" {{ in_array(request('job_classification'), ['academic', 'أكاديمي'], true) ? 'selected' : '' }}>متعاقد أكاديمي</option>
                             <option value="administrative" {{ in_array(request('job_classification'), ['administrative', 'إداري'], true) ? 'selected' : '' }}>متعاقد إداري</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نظام الأجر</label>
-                        <select name="wage_system" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1 rounded-md text-slate-700 font-medium focus:outline-none focus:border-primary">
-                            <option value="all">كل أنظمة الأجر</option>
-                            <option value="hourly" {{ request('wage_system') === 'hourly' ? 'selected' : '' }}>بالساعة</option>
-                            <option value="monthly" {{ request('wage_system') === 'monthly' ? 'selected' : '' }}>شهري</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">حالة الاعتماد</label>
-                        <select name="approval_status" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1 rounded-md text-slate-700 font-medium focus:outline-none focus:border-primary">
-                            <option value="all">كل الاعتماد</option>
-                            <option value="approved" {{ request('approval_status') === 'approved' ? 'selected' : '' }}>معتمد</option>
-                            <option value="pending" {{ request('approval_status') === 'pending' ? 'selected' : '' }}>بانتظار الاعتماد</option>
-                            <option value="under_review" {{ request('approval_status') === 'under_review' ? 'selected' : '' }}>قيد المراجعة</option>
                         </select>
                     </div>
 
@@ -159,12 +132,6 @@
                             'expired'  => ['bg-rose-50 text-rose-700 border-rose-200', 'منتهٍ'],
                             default    => ['bg-slate-100 text-slate-600 border-slate-200', $con->contract_status === 'upcoming' ? 'قادم' : 'غير محدد'],
                         };
-                        $apStatus = $emp?->approval_status ?? 'approved';
-                        $apBadge = match($apStatus) {
-                            'approved' => ['bg-emerald-50 text-emerald-700 border-emerald-200', 'معتمد'],
-                            'rejected' => ['bg-rose-50 text-rose-700 border-rose-200', 'مرفوض'],
-                            default    => ['bg-slate-100 text-slate-600 border-slate-200', \App\Support\StaffConstants::approvalStatusLabel($apStatus)],
-                        };
                     @endphp
                     <div class="border border-slate-200 rounded-lg bg-white p-2.5 shadow-2xs text-xs space-y-2">
                         <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-1.5">
@@ -180,7 +147,6 @@
                             </div>
                             <div class="flex items-center gap-1 shrink-0">
                                 <span class="px-1.5 py-0.5 rounded text-2xs font-medium border {{ $statusBadge[0] }}">{{ $statusBadge[1] }}</span>
-                                <span class="px-1.5 py-0.5 rounded text-2xs font-medium border {{ $apBadge[0] }}">{{ $apBadge[1] }}</span>
                                 @if($emp)
                                     <a href="{{ route('employees.contracts.print', [$emp->employee_id, $con->contract_id]) }}" target="_blank" class="p-1 text-slate-500 hover:text-primary" title="طباعة نموذج العقد">
                                         <i class="fa-solid fa-print"></i>
@@ -197,18 +163,14 @@
                                 @endif
                             </div>
                             <div class="bg-slate-50 rounded px-2 py-1">
-                                <span class="block text-2xs text-slate-500">التصنيف / نظام الأجر</span>
-                                <strong class="text-slate-800">{{ $emp?->hourlyContractor ? \App\Support\StaffConstants::hourlyClassificationLabel($emp->hourlyContractor->job_classification) : 'غير محدد' }} · {{ $con->wage_system_label }}</strong>
+                                <span class="block text-2xs text-slate-500">التصنيف</span>
+                                <strong class="text-slate-800">{{ $emp?->hourlyContractor ? \App\Support\StaffConstants::hourlyClassificationLabel($emp->hourlyContractor->job_classification) : 'غير محدد' }}</strong>
                             </div>
                             <div class="bg-slate-50 rounded px-2 py-1">
-                                <span class="block text-2xs text-slate-500">الأجر / الساعات</span>
-                                <strong class="font-mono text-slate-800">{{ $con->approved_wage !== null ? number_format((float) $con->approved_wage, 2) : '—' }} ({{ $con->weekly_hours ?? '—' }} س)</strong>
+                                <span class="block text-2xs text-slate-500">الساعات الأسبوعية</span>
+                                <strong class="font-mono text-slate-800">{{ $con->weekly_hours ?? '—' }} ساعة</strong>
                             </div>
-                            <div class="bg-primary/5 border border-primary/15 rounded px-2 py-1">
-                                <span class="block text-2xs text-primary">المستحق الشهري</span>
-                                <strong class="font-mono text-slate-900">{{ $con->estimated_monthly_due !== null ? number_format($con->estimated_monthly_due, 2) : '—' }}</strong>
-                            </div>
-                            <div class="bg-slate-50 rounded px-2 py-1">
+                            <div class="col-span-2 bg-slate-50 rounded px-2 py-1">
                                 <span class="block text-2xs text-slate-500">فترة العقد</span>
                                 <strong class="font-mono text-2xs-plus text-slate-700">{{ $con->contract_start_date?->format('Y-m-d') ?? '—' }} → {{ $con->contract_end_date?->format('Y-m-d') ?? '—' }}</strong>
                             </div>
@@ -229,14 +191,10 @@
                             <th class="py-2.5 px-2.5">اسم المتعاقد</th>
                             <th class="py-2.5 px-2.5">التصنيف</th>
                             <th class="py-2.5 px-2.5">الكلية / القسم</th>
-                            <th class="py-2.5 px-2.5">نظام الأجر</th>
-                            <th class="py-2.5 px-2.5 text-center">الأجر</th>
                             <th class="py-2.5 px-2.5 text-center">ساعات</th>
-                            <th class="py-2.5 px-2.5 text-center">المستحق الشهري</th>
                             <th class="py-2.5 px-2.5 text-center">البداية</th>
                             <th class="py-2.5 px-2.5 text-center">الانتهاء</th>
                             <th class="py-2.5 px-2.5 text-center">الحالة</th>
-                            <th class="py-2.5 px-2.5 text-center">الاعتماد</th>
                             <th class="py-2.5 px-2.5 text-center print:hidden">طباعة</th>
                         </tr>
                     </thead>
@@ -251,12 +209,6 @@
                                     'active'   => ['bg-emerald-50 text-emerald-700 border-emerald-200', 'نشط'],
                                     'expired'  => ['bg-rose-50 text-rose-700 border-rose-200', 'منتهٍ'],
                                     default    => ['bg-slate-100 text-slate-600 border-slate-200', $con->contract_status === 'upcoming' ? 'قادم' : 'غير محدد'],
-                                };
-                                $apStatus = $emp?->approval_status ?? 'approved';
-                                $apBadge = match($apStatus) {
-                                    'approved' => ['bg-emerald-50 text-emerald-700 border-emerald-200', 'معتمد'],
-                                    'rejected' => ['bg-rose-50 text-rose-700 border-rose-200', 'مرفوض'],
-                                    default    => ['bg-slate-100 text-slate-600 border-slate-200', \App\Support\StaffConstants::approvalStatusLabel($apStatus)],
                                 };
                             @endphp
                             <tr class="hover:bg-slate-50/70 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}">
@@ -276,20 +228,12 @@
                                         <div class="text-2xs-plus text-slate-400">{{ $dept->unit_name_ar }}</div>
                                     @endif
                                 </td>
-                                <td class="py-2 px-2.5 font-semibold text-slate-700 whitespace-nowrap">{{ $con->wage_system_label }}</td>
-                                <td class="py-2 px-2.5 text-center font-mono whitespace-nowrap">{{ $con->approved_wage !== null ? number_format((float) $con->approved_wage, 2) : '—' }}</td>
                                 <td class="py-2 px-2.5 text-center font-mono">{{ $con->weekly_hours ?? '—' }}</td>
-                                <td class="py-2 px-2.5 text-center font-mono font-bold text-slate-800 whitespace-nowrap">{{ $con->estimated_monthly_due !== null ? number_format($con->estimated_monthly_due, 2) : '—' }}</td>
                                 <td class="py-2 px-2.5 text-center font-mono text-slate-600 whitespace-nowrap">{{ $con->contract_start_date?->format('Y-m-d') ?? '—' }}</td>
                                 <td class="py-2 px-2.5 text-center font-mono text-slate-600 whitespace-nowrap">{{ $con->contract_end_date?->format('Y-m-d') ?? '—' }}</td>
                                 <td class="py-2 px-2.5 text-center whitespace-nowrap">
                                     <span class="px-2 py-0.5 rounded text-2xs-plus font-medium border {{ $statusBadge[0] }}">
                                         {{ $statusBadge[1] }}
-                                    </span>
-                                </td>
-                                <td class="py-2 px-2.5 text-center whitespace-nowrap">
-                                    <span class="px-2 py-0.5 rounded text-2xs-plus font-medium border {{ $apBadge[0] }}">
-                                        {{ $apBadge[1] }}
                                     </span>
                                 </td>
                                 <td class="py-2 px-2.5 text-center print:hidden">
@@ -302,7 +246,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="14" class="py-10 text-center text-slate-400 text-xs">لا توجد عقود مطابقة لمعايير التصفية.</td>
+                                <td colspan="10" class="py-10 text-center text-slate-400 text-xs">لا توجد عقود مطابقة لمعايير التصفية.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -311,8 +255,8 @@
 
             @if($contracts->count() > 0)
                 <div class="shrink-0 bg-slate-50 border-t border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                    <span class="text-slate-700">إجمالي المستحق الشهري التقديري للعقود المعروضة:</span>
-                    <span class="font-mono text-slate-900 font-extrabold text-sm">{{ number_format($financialSummary['displayed_estimated_due'], 2) }}</span>
+                    <span class="text-slate-700">إجمالي العقود المعروضة:</span>
+                    <span class="font-mono text-slate-900 font-extrabold text-sm">{{ number_format($contracts->count()) }}</span>
                 </div>
             @endif
 

@@ -33,8 +33,6 @@ class AlertsAndBackupIntegrityTest extends TestCase
         ContractorContract::create([
             'employee_id' => $empA->employee_id,
             'contract_number' => 'CON-AL-A-'.$suffix,
-            'wage_system' => 'ساعة',
-            'approved_wage' => 2000,
             'weekly_hours' => 8,
             'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(5)->toDateString(),
@@ -46,8 +44,6 @@ class AlertsAndBackupIntegrityTest extends TestCase
         ContractorContract::create([
             'employee_id' => $empB->employee_id,
             'contract_number' => 'CON-AL-B-'.$suffix,
-            'wage_system' => 'ساعة',
-            'approved_wage' => 2000,
             'weekly_hours' => 8,
             'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(3)->toDateString(),

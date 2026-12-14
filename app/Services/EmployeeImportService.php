@@ -7,6 +7,7 @@ use App\Models\AcademicRankHistory;
 use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
+use App\Models\AppointingAuthority;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
 use App\Models\Employee;
@@ -21,6 +22,7 @@ use App\Models\OrganizationalUnit;
 use App\Models\PayrollRecord;
 use App\Models\PayrollStatus;
 use App\Models\Specialization;
+use App\Models\UnitType;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -76,8 +78,6 @@ class EmployeeImportService
         'job_classification' => ['تصنيف الوظيفة', 'تصنيف وظيفة المتعاقد', 'job_classification'],
         'first_contract_date' => ['تاريخ التعاقد الأول', 'تاريخ أول تعاقد', 'first_contract_date'],
         'contract_number' => ['رقم العقد', 'contract_number'],
-        'wage_system' => ['نظام الأجر', 'wage_system'],
-        'approved_wage' => ['الأجر المعتمد', 'الراتب', 'أجر الساعة', 'approved_wage'],
         'weekly_hours' => ['الساعات الأسبوعية', 'ساعات/أسبوع', 'weekly_hours'],
         'contract_start_date' => ['تاريخ بدء العقد', 'بداية العقد', 'contract_start_date'],
         'contract_end_date' => ['تاريخ انتهاء العقد', 'نهاية العقد', 'contract_end_date'],
@@ -159,8 +159,7 @@ class EmployeeImportService
             ->get(['employee_id', 'national_id'])
             ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->national_id)));
 
-        $rootUnit = OrganizationalUnit::where('unit_code', 'IBB_UNIV')->first()
-            ?? OrganizationalUnit::whereNull('parent_unit_id')->first();
+        $rootUnit = OrganizationalUnit::rootUnit();
 
         $seenEmpNums = [];
         $seenNatIds = [];
@@ -198,8 +197,6 @@ class EmployeeImportService
             $jobClassification = $this->cleanPlaceholder($extract('job_classification'));
             $firstContractDateRaw = $this->cleanPlaceholder($extract('first_contract_date'));
             $contractNumber = $this->cleanPlaceholder($extract('contract_number'));
-            $wageSystemRaw = $this->cleanPlaceholder($extract('wage_system'));
-            $approvedWageRaw = $this->cleanPlaceholder($extract('approved_wage'));
             $weeklyHoursRaw = $this->cleanPlaceholder($extract('weekly_hours'));
             $contractStartRaw = $this->cleanPlaceholder($extract('contract_start_date'));
             $contractEndRaw = $this->cleanPlaceholder($extract('contract_end_date'));
@@ -305,13 +302,6 @@ class EmployeeImportService
             $contractStartDate = $this->parseDateValue($contractStartRaw);
             $contractEndDate = $this->parseDateValue($contractEndRaw);
 
-            $wageSystem = null;
-            if ($wageSystemRaw !== '') {
-                $wsLower = mb_strtolower($wageSystemRaw);
-                $wageSystem = (str_contains($wsLower, 'شهر') || $wsLower === 'monthly') ? 'monthly' : 'hourly';
-            }
-
-            $approvedWage = ($approvedWageRaw !== '' && is_numeric($approvedWageRaw)) ? round((float) $approvedWageRaw, 2) : null;
             $weeklyHours = ($weeklyHoursRaw !== '' && is_numeric($weeklyHoursRaw)) ? max(1, (int) $weeklyHoursRaw) : null;
 
             $gender = StaffConstants::normalizeGender($genderRaw) ?? StaffConstants::GENDER_MALE;
@@ -358,8 +348,6 @@ class EmployeeImportService
                     'job_classification' => $jobClassification !== '' ? $jobClassification : null,
                     'first_contract_date' => $firstContractDate,
                     'contract_number' => $contractNumber !== '' ? $contractNumber : null,
-                    'wage_system' => $wageSystem,
-                    'approved_wage' => $approvedWage,
                     'weekly_hours' => $weeklyHours,
                     'contract_start_date' => $contractStartDate,
                     'contract_end_date' => $contractEndDate,
@@ -442,11 +430,12 @@ class EmployeeImportService
         try {
             $canCreateMasterData = $user->isSuperAdmin() || $user->hasPermission('master_data.create');
             DB::transaction(function () use ($rows, $user, $canCreateMasterData, &$created, &$updated, &$skipped) {
-                $rootUnit = OrganizationalUnit::where('unit_code', 'IBB_UNIV')->first()
-                    ?? OrganizationalUnit::firstOrCreate(
-                        ['unit_code' => 'IBB_UNIV'],
-                        ['unit_name_ar' => 'جامعة إب', 'unit_type' => 'university', 'is_active' => true]
-                    );
+                $rootUnit = OrganizationalUnit::rootUnit()
+                    ?? OrganizationalUnit::create([
+                        'unit_name_ar' => 'جامعة إب',
+                        'unit_type_id' => UnitType::ensureByCode('university')->unit_type_id,
+                        'is_active' => true,
+                    ]);
 
                 /** @var array<string, Specialization> $specMemo */
                 $specMemo = [];
@@ -580,7 +569,6 @@ class EmployeeImportService
                             : $employee->notes;
 
                         $employee->update(array_merge($candidateValues, [
-                            'is_active_record' => $isActive,
                             'notes' => $updatedNotes,
                         ]));
 
@@ -637,10 +625,61 @@ class EmployeeImportService
                         $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
 
                         $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
-                        $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
 
                         $empNumber = $rawEmpNum !== '' ? $rawEmpNum : ('EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)));
                         $requiresAccreditation = ! $user->isSuperAdmin();
+
+                        $authorityName = trim((string) ($p['faculty'] !== '' ? $p['faculty'] : $rootUnit->unit_name_ar));
+                        $authorityId = $authorityName !== ''
+                            ? AppointingAuthority::firstOrCreate(['name_ar' => $authorityName], ['is_active' => true])->appointing_authority_id
+                            : null;
+
+                        $startDate = $p['first_appointment_date'] ?? now()->toDateString();
+
+                        if ($requiresAccreditation) {
+                            $primarySubtype = ! empty($p['is_dual_role'])
+                                ? 'dual'
+                                : (string) ($p['subtypes'][0] ?? 'administrative');
+                            $deferredPayload = array_filter([
+                                'employee_number' => $empNumber,
+                                'national_id' => $p['national_id'],
+                                'full_name_ar' => $p['full_name_ar'],
+                                'gender' => $p['gender'],
+                                'phone_number' => $p['phone_number'],
+                                'first_appointment_date' => $startDate,
+                                'appointing_authority_id' => $authorityId,
+                                'exact_specialization_id' => $specId,
+                                'notes' => ! empty($p['is_dual_role']) ? Employee::appendDualNoteText(null) : null,
+                                'staff_type' => $primarySubtype,
+                                'organizational_unit_id' => $unitId,
+                                'employment_status_id' => $statusObj?->employment_status_id,
+                                'start_date' => $startDate,
+                                'job_classification' => $p['job_classification'] ?? null,
+                                'first_contract_date' => $p['first_contract_date'] ?? null,
+                                'contract_number' => $p['contract_number'] ?? null,
+                                'weekly_hours' => $p['weekly_hours'] ?? null,
+                                'contract_start_date' => $p['contract_start_date'] ?? null,
+                                'contract_end_date' => $p['contract_end_date'] ?? ($p['contract_start_date'] ?? null),
+                            ], fn ($v) => $v !== null && $v !== '');
+
+                            $authority = WorkflowService::deriveCompetentAuthority(null, 'personal_data', 'employees', 'accreditation', $deferredPayload);
+                            WorkflowService::submitChangeRequest(
+                                $user,
+                                null,
+                                'personal_data',
+                                $deferredPayload,
+                                'employees',
+                                null,
+                                null,
+                                'طلب اعتماد كادر وارد من الاستيراد الجماعي عبر Excel: '.$p['full_name_ar'],
+                                'accreditation',
+                                $authority,
+                                'web_portal'
+                            );
+                            $created++;
+
+                            continue;
+                        }
 
                         $employee = Employee::create([
                             'employee_number' => $empNumber,
@@ -648,17 +687,13 @@ class EmployeeImportService
                             'full_name_ar' => $p['full_name_ar'],
                             'gender' => $p['gender'],
                             'phone_number' => $p['phone_number'],
-                            'first_appointment_date' => $p['first_appointment_date'] ?? now()->toDateString(),
-                            'initial_appointing_entity' => $p['faculty'] !== '' ? $p['faculty'] : $rootUnit->unit_name_ar,
+                            'first_appointment_date' => $startDate,
+                            'appointing_authority_id' => $authorityId,
                             'exact_specialization_id' => $specId,
                             'notes' => ! empty($p['is_dual_role']) ? Employee::appendDualNoteText(null) : null,
-                            'approval_status' => $requiresAccreditation ? 'pending' : 'approved',
-                            'is_active_record' => $isActive,
                         ]);
 
                         $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
-
-                        $startDate = $p['first_appointment_date'] ?? now()->toDateString();
 
                         EmployeeUnitAssignment::create([
                             'employee_id' => $employee->employee_id,
@@ -680,7 +715,6 @@ class EmployeeImportService
                                     'academic_rank_id' => $rank->academic_rank_id,
                                     'start_date' => $startDate,
                                     'end_date' => null,
-                                    'is_current' => true,
                                 ]);
                             }
                         }
@@ -742,7 +776,6 @@ class EmployeeImportService
                                 'employee_id' => $employee->employee_id,
                                 'job_grade_id' => $gradeObj->job_grade_id,
                                 'start_date' => $startDate,
-                                'is_current' => true,
                             ]);
                         }
 
@@ -767,23 +800,6 @@ class EmployeeImportService
                                     'notes' => 'كشف راتب ابتدائي من استيراد Excel',
                                 ]);
                             }
-                        }
-
-                        if ($requiresAccreditation) {
-                            $authority = WorkflowService::deriveCompetentAuthority($employee, 'personal_data', 'employees');
-                            WorkflowService::submitChangeRequest(
-                                $user,
-                                $employee,
-                                'personal_data',
-                                ['approval_status' => 'approved'],
-                                'employees',
-                                $employee->employee_id,
-                                ['approval_status' => 'pending'],
-                                'طلب اعتماد كادر وارد من الاستيراد الجماعي عبر Excel',
-                                'accreditation',
-                                $authority,
-                                'web_portal'
-                            );
                         }
 
                         $created++;
@@ -909,20 +925,16 @@ class EmployeeImportService
                 ], fn ($v) => $v !== null)
             );
 
-            $hasContractDetails = isset($payload['wage_system'])
-                || isset($payload['approved_wage'])
-                || isset($payload['contract_number'])
+            $hasContractDetails = isset($payload['contract_number'])
                 || isset($payload['contract_end_date'])
                 || isset($payload['weekly_hours']);
 
             if ($hasContractDetails && $contractStart) {
                 $hourly->syncPrimaryContract([
                     'contract_number' => $payload['contract_number'] ?? ContractorContract::nextContractNumberForDate($contractStart),
-                    'wage_system' => $payload['wage_system'] ?? 'hourly',
-                    'approved_wage' => $payload['approved_wage'] ?? null,
                     'weekly_hours' => $payload['weekly_hours'] ?? null,
                     'contract_start_date' => $contractStart,
-                    'contract_end_date' => $payload['contract_end_date'] ?? null,
+                    'contract_end_date' => $payload['contract_end_date'] ?? $contractStart,
                 ]);
             }
         } elseif ($primary === 'academic') {
@@ -931,7 +943,7 @@ class EmployeeImportService
 
             AcademicStaff::firstOrCreate(
                 ['employee_id' => $employee->employee_id],
-                ['academic_appointment_date' => $date, 'is_department_head' => false]
+                ['academic_appointment_date' => $date]
             );
         } elseif ($primary === 'administrative') {
             AcademicStaff::where('employee_id', $employee->employee_id)->delete();
@@ -939,7 +951,7 @@ class EmployeeImportService
 
             AdministrativeStaff::firstOrCreate(
                 ['employee_id' => $employee->employee_id],
-                ['admin_appointment_date' => $date, 'contract_type' => 'تعيين ثابت']
+                ['admin_appointment_date' => $date]
             );
         }
     }
@@ -995,7 +1007,6 @@ class EmployeeImportService
             ?? OrganizationalUnit::create([
                 'unit_name_ar' => $facultyName,
                 'parent_unit_id' => $root->organizational_unit_id,
-                'unit_code' => 'FAC_'.Str::upper(Str::random(8)),
                 'unit_type' => 'faculty',
                 'is_active' => true,
             ]);
@@ -1007,7 +1018,6 @@ class EmployeeImportService
                 ?? OrganizationalUnit::create([
                     'unit_name_ar' => $deptName,
                     'parent_unit_id' => $faculty->organizational_unit_id,
-                    'unit_code' => 'DEPT_'.Str::upper(Str::random(8)),
                     'unit_type' => 'department',
                     'is_active' => true,
                 ]);

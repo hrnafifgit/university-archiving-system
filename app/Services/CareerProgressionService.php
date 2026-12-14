@@ -14,7 +14,6 @@ use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
 use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
-use App\Models\UnitType;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -60,7 +59,7 @@ class CareerProgressionService
         } else {
             $currentHistory = AcademicRankHistory::with('academicRank')
                 ->where('employee_id', $employee->employee_id)
-                ->where('is_current', true)
+                ->whereNull('end_date')
                 ->first();
 
             $highestHistory = $currentHistory
@@ -127,7 +126,7 @@ class CareerProgressionService
 
         $heldIds = $histories->pluck('academic_rank_id')->map(fn ($id) => (string) $id)->all();
 
-        $currentHistory = $histories->firstWhere('is_current', true)
+        $currentHistory = $histories->first(fn ($h) => $h->end_date === null)
             ?? $histories->sortBy(fn ($h) => $h->academicRank?->rank_order ?? 999)->first();
 
         $currentRank = $currentHistory?->academicRank;
@@ -277,7 +276,7 @@ class CareerProgressionService
 
         $current = AdministrativeGradeHistory::with('jobGrade')
             ->where('employee_id', $employee->employee_id)
-            ->where('is_current', true)
+            ->whereNull('end_date')
             ->first();
 
         if ($current && $current->jobGrade) {
@@ -306,14 +305,12 @@ class CareerProgressionService
     public function validateQualificationRules(
         Employee $employee,
         int $levelId,
-        string $degreeTitle,
-        bool $isHighest,
+        ?string $specializationId = null,
+        ?string $universityId = null,
         ?string $ignoreQualId = null,
         ?string $graduationDate = null,
-        ?string $awardDate = null
     ): ?string {
         $newLevel = QualificationLevel::findOrFail($levelId);
-        $normalizedTitle = mb_strtolower(trim($degreeTitle));
 
         $existing = EmployeeQualification::with('level')
             ->where('employee_id', $employee->employee_id)
@@ -322,13 +319,10 @@ class CareerProgressionService
 
         foreach ($existing as $row) {
             if ((int) $row->qualification_level_id === $levelId
-                && mb_strtolower(trim((string) $row->degree_title)) === $normalizedTitle) {
-                return 'هذا المؤهل بنفس المستوى العلمي والمسمى مسجل للموظف مسبقاً.';
+                && (string) ($row->specialization_id ?? '') === (string) ($specializationId ?? '')
+                && (string) ($row->university_id ?? '') === (string) ($universityId ?? '')) {
+                return 'هذا المؤهل بنفس المستوى العلمي والتخصص والجامعة مسجل للموظف مسبقاً.';
             }
-        }
-
-        if ($awardDate && $graduationDate && $awardDate < $graduationDate) {
-            return 'تاريخ منح الشهادة لا يمكن أن يسبق تاريخ التخرج.';
         }
 
         if ($employee->date_of_birth && $graduationDate) {
@@ -371,17 +365,6 @@ class CareerProgressionService
             }
         }
 
-        if ($isHighest) {
-            $higherExisting = $existing
-                ->filter(fn ($row) => (int) ($row->level?->level_order ?? 0) > (int) $newLevel->level_order)
-                ->sortByDesc(fn ($row) => (int) ($row->level?->level_order ?? 0))
-                ->first();
-
-            if ($higherExisting && $higherExisting->level) {
-                return "لا يمكن تعيين ({$newLevel->level_name_ar}) كأعلى مؤهل لأن الموظف يمتلك مؤهلاً أعلى منه ({$higherExisting->level->level_name_ar}).";
-            }
-        }
-
         return null;
     }
 
@@ -420,14 +403,14 @@ class CareerProgressionService
             return null;
         }
 
-        $allowedTypes = is_string($jobTitle->allowed_unit_type_codes)
-            ? json_decode($jobTitle->allowed_unit_type_codes, true)
-            : $jobTitle->allowed_unit_type_codes;
+        $allowedUnitTypeIds = is_string($jobTitle->allowed_unit_type_ids)
+            ? json_decode($jobTitle->allowed_unit_type_ids, true)
+            : $jobTitle->allowed_unit_type_ids;
+        $allowedIds = is_array($allowedUnitTypeIds)
+            ? array_values(array_map('intval', array_filter($allowedUnitTypeIds, fn ($v): bool => is_numeric($v))))
+            : [];
 
-        $unitTypeCode = $unit->unit_type_id
-            ? UnitType::where('unit_type_id', $unit->unit_type_id)->value('type_code')
-            : null;
-        if (is_array($allowedTypes) && ! empty($allowedTypes) && $unitTypeCode && ! in_array($unitTypeCode, $allowedTypes, true)) {
+        if (! empty($allowedIds) && $unit->unit_type_id && ! in_array((int) $unit->unit_type_id, $allowedIds, true)) {
             return "المسمى الوظيفي ({$jobTitle->title_name_ar}) لا يتوافق مع مستوى الوحدة التنظيمية ({$unit->unit_name_ar}).";
         }
 
@@ -470,7 +453,7 @@ class CareerProgressionService
                     ->whereNull('end_date')
                     ->first();
 
-                if ($activeEmp && $activeEmp->employmentStatus && ! $activeEmp->employmentStatus->allows_active_payroll) {
+                if ($activeEmp && $activeEmp->employmentStatus && ! $activeEmp->employmentStatus->is_active_status) {
                     return "لا يمكن تسجيل صرف راتب مستمر لموظف حالته الوظيفية ({$activeEmp->employmentStatus->status_name_ar}).";
                 }
             }
@@ -478,7 +461,6 @@ class CareerProgressionService
 
         if ($jobGradeId) {
             $currentGradeId = AdministrativeGradeHistory::where('employee_id', $employee->employee_id)
-                ->where('is_current', true)
                 ->whereNull('end_date')
                 ->value('job_grade_id');
 
@@ -517,23 +499,6 @@ class CareerProgressionService
      */
     public function syncHighestQualificationOnDelete(Employee $employee): void
     {
-        $hasHighest = EmployeeQualification::where('employee_id', $employee->employee_id)
-            ->where('is_highest_qualification', true)
-            ->exists();
-
-        if ($hasHighest) {
-            return;
-        }
-
-        $top = EmployeeQualification::query()
-            ->join('qualification_levels', 'employee_qualifications.qualification_level_id', '=', 'qualification_levels.qualification_level_id')
-            ->where('employee_qualifications.employee_id', $employee->employee_id)
-            ->orderByDesc('qualification_levels.level_order')
-            ->select('employee_qualifications.*')
-            ->first();
-
-        if ($top) {
-            $top->update(['is_highest_qualification' => true]);
-        }
+        // Derived dynamically via EmployeeQualification::scopeHighest() and is_highest_qualification accessor.
     }
 }

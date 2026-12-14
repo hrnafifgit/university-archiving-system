@@ -61,11 +61,19 @@
             @endif
 
             @if($employee->isAcademic() && ($employee->academicStaff?->rankHistories?->count() ?? 0) > 0)
+                @php $initRank = $employee->academicStaff->initialRankAssignment; @endphp
                 <div class="overflow-x-auto border border-slate-300 rounded">
+                    @if($initRank?->academicRank)
+                        <div class="bg-slate-50 border-b border-slate-200 px-3 py-1.5 text-2xs-plus font-bold text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                            <span>رتبة التعيين الأولى (مشتقة من أقدم سجل): <strong class="text-primary">{{ $initRank->academicRank->rank_name_ar }}</strong></span>
+                            <span class="font-mono">{{ $initRank->start_date?->format('Y-m-d') ?? '—' }}</span>
+                        </div>
+                    @endif
                     <table class="w-full text-right text-xs border-collapse">
                         <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
                             <tr>
                                 <th class="p-2.5 border-l border-slate-200">الرتبة العلمية</th>
+                                <th class="p-2.5 border-l border-slate-200">القرار المرجعي</th>
                                 <th class="p-2.5 border-l border-slate-200">الفترة</th>
                                 <th class="p-2.5 border-l border-slate-200">الحالة</th>
                                 @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
@@ -75,6 +83,7 @@
                             @foreach($employee->academicStaff->rankHistories as $rh)
                                 <tr>
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $rh->academicRank?->rank_name_ar ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-mono text-slate-600">{{ $rh->decision?->decision_number ?: '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $rh->start_date ? $rh->start_date->format('Y-m-d') : '—' }} ← {{ $rh->end_date ? $rh->end_date->format('Y-m-d') : 'مستمر' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-700">{{ $rh->is_current ? 'حالية' : 'سابقة' }}</td>
                                     @if($canManage)
@@ -136,8 +145,6 @@
                         <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
                             <tr>
                                 <th class="p-2.5 border-l border-slate-200">رقم العقد</th>
-                                <th class="p-2.5 border-l border-slate-200">نظام الأجر</th>
-                                <th class="p-2.5 border-l border-slate-200">الأجر</th>
                                 <th class="p-2.5 border-l border-slate-200">الساعات</th>
                                 <th class="p-2.5 border-l border-slate-200">المدة</th>
                                 <th class="p-2.5 border-l border-slate-200">الحالة</th>
@@ -148,8 +155,6 @@
                             @foreach($employee->hourlyContractor->contracts as $cnt)
                                 <tr>
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $cnt->contract_number ?: '—' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $cnt->wage_system === 'monthly' ? 'شهري' : 'بالساعة' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-800">{{ $cnt->approved_wage !== null ? number_format((float) $cnt->approved_wage, 2) : '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $cnt->weekly_hours ?? '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $cnt->contract_start_date?->format('Y-m-d') }} — {{ $cnt->contract_end_date?->format('Y-m-d') ?? 'مفتوح' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 font-bold {{ $cnt->isActive() ? 'text-primary' : 'text-rose-700' }}">{{ $cnt->isActive() ? 'سارٍ' : 'منتهٍ' }}</td>

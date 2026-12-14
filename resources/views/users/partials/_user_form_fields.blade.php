@@ -131,9 +131,24 @@
         <div id="{{ $prefix }}_emp_results" class="hidden absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-48 overflow-y-auto no-scrollbar divide-y divide-slate-100 text-xs"></div>
     </div>
 
-    <div class="sm:col-span-2 flex items-center gap-2">
-        <input type="hidden" name="is_active" value="0">
-        <input type="checkbox" name="is_active" value="1" @checked(!$isEdit) id="{{ $prefix }}_is_active" class="rounded text-primary focus:ring-primary">
-        <label for="{{ $prefix }}_is_active" class="font-bold text-slate-700 cursor-pointer">حساب نشط</label>
+    <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+        <div>
+            <label for="{{ $prefix }}_session_timeout_minutes" class="block text-compact font-bold text-slate-600 mb-1">مهلة الجلسة (بالدقائق — اختياري)</label>
+            <input type="number" name="session_timeout_minutes" id="{{ $prefix }}_session_timeout_minutes"
+                   min="1" max="1440" placeholder="افتراضي النظام"
+                   class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono focus:border-primary focus:outline-none">
+        </div>
+        <div class="flex flex-col justify-end gap-1.5 pb-1">
+            <label for="{{ $prefix }}_force_password_change" class="inline-flex items-center gap-2 cursor-pointer">
+                <input type="hidden" name="force_password_change" value="0">
+                <input type="checkbox" name="force_password_change" value="1" id="{{ $prefix }}_force_password_change" class="rounded text-primary focus:ring-primary">
+                <span class="font-bold text-slate-700 text-xs">إلزام تغيير كلمة المرور عند الدخول</span>
+            </label>
+            <div class="flex items-center gap-2">
+                <input type="hidden" name="is_active" value="0">
+                <input type="checkbox" name="is_active" value="1" @checked(!$isEdit) id="{{ $prefix }}_is_active" class="rounded text-primary focus:ring-primary">
+                <label for="{{ $prefix }}_is_active" class="font-bold text-slate-700 text-xs cursor-pointer">حساب نشط</label>
+            </div>
+        </div>
     </div>
 </div>

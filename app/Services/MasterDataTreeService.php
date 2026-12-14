@@ -89,8 +89,14 @@ class MasterDataTreeService
             ->whereIn('e.employee_id', $scopedEmployeeIds)
             ->where('eua.is_primary_unit', true)
             ->whereNull('eua.end_date')
-            ->where('e.approval_status', 'approved')
-            ->where('e.is_active_record', true)
+            ->whereExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('employment_records as er_act')
+                    ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                    ->whereColumn('er_act.employee_id', 'e.employee_id')
+                    ->whereNull('er_act.end_date')
+                    ->where('es_act.is_active_status', true);
+            })
             ->selectRaw("
                 eua.organizational_unit_id,
                 COUNT(DISTINCT e.employee_id) as active_total,
@@ -183,7 +189,7 @@ class MasterDataTreeService
         foreach ($faculties as $faculty) {
             $searchParts = [];
             $appendSearchParts = function (OrganizationalUnit $unit) use (&$appendSearchParts, &$searchParts, $orgUnitsByParent): void {
-                array_push($searchParts, $unit->unit_name_ar, $unit->unit_name_en, $unit->unit_code);
+                array_push($searchParts, $unit->unit_name_ar, $unit->unit_name_en);
                 foreach ($orgUnitsByParent->get($unit->organizational_unit_id, collect()) as $child) {
                     $appendSearchParts($child);
                 }
@@ -259,7 +265,7 @@ class MasterDataTreeService
         }
 
         $genericConfigs = [
-            'unit_types' => [UnitType::class, 'unit_type_id', 'type_name_ar', 'type_code', 'fa-tags'],
+            'unit_types' => [UnitType::class, 'unit_type_id', 'type_name_ar', null, 'fa-tags'],
             'ranks' => [AcademicRank::class, 'academic_rank_id', 'rank_name_ar', 'rank_code', 'fa-award'],
             'grades' => [JobGrade::class, 'job_grade_id', 'grade_name_ar', 'grade_code', 'fa-briefcase'],
             'statuses' => [EmploymentStatus::class, 'employment_status_id', 'status_name_ar', 'status_code', 'fa-user-check'],
@@ -313,7 +319,7 @@ class MasterDataTreeService
                 ],
                 'is_active' => $row->getAttribute('is_active') ?? $row->getAttribute('is_active_status') ?? true,
                 'can_manage' => true,
-                'can_delete' => ! ($tab === 'unit_types' && $row->getAttribute('type_code') === 'university'),
+                'can_delete' => ! ($tab === 'unit_types' && $row->effectiveScopeLevel() === 'university'),
                 'update_url' => route(self::TREE_ROUTES[$tab][0], $id),
                 'destroy_url' => route(self::TREE_ROUTES[$tab][1], $id),
                 'payload' => $row->toArray(),
@@ -359,40 +365,28 @@ class MasterDataTreeService
                     ->selectRaw('COUNT(*) FILTER (WHERE is_active = TRUE) AS active_total')
                     ->groupBy('country_id')->get()->keyBy('country_id')
                 : collect();
-            $qualificationCountries = DB::table('employee_qualifications as eq')
-                ->whereIn('eq.employee_id', $visibleEmployeeIdsSub)
-                ->whereNotNull('eq.country_id')
-                ->select('eq.country_id', 'eq.employee_id')
-                ->union(
-                    DB::table('employee_qualifications as eq')
-                        ->join('universities as u', 'u.university_id', '=', 'eq.university_id')
-                        ->whereIn('eq.employee_id', $visibleEmployeeIdsSub)
-                        ->whereNotNull('u.country_id')
-                        ->select('u.country_id', 'eq.employee_id')
-                );
             $memberCounts = $countryIds
-                ? DB::query()->fromSub($qualificationCountries, 'qualification_countries')
-                    ->whereIn('country_id', $countryIds)
-                    ->select('country_id')->selectRaw('COUNT(DISTINCT employee_id) AS total')
-                    ->groupBy('country_id')->pluck('total', 'country_id')
+                ? DB::table('employee_qualifications as eq')
+                    ->join('universities as u', 'u.university_id', '=', 'eq.university_id')
+                    ->whereIn('eq.employee_id', $visibleEmployeeIdsSub)
+                    ->whereNotNull('u.country_id')
+                    ->whereIn('u.country_id', $countryIds)
+                    ->select('u.country_id')
+                    ->selectRaw('COUNT(DISTINCT eq.employee_id) AS total')
+                    ->groupBy('u.country_id')
+                    ->pluck('total', 'country_id')
                 : collect();
 
-            $qualificationRecordUnion = DB::table('employee_qualifications as eq')
-                ->whereIn('eq.employee_id', $visibleEmployeeIdsSub)
-                ->whereNotNull('eq.country_id')
-                ->select('eq.country_id', 'eq.qualification_id')
-                ->unionAll(
-                    DB::table('employee_qualifications as eq')
-                        ->join('universities as u', 'u.university_id', '=', 'eq.university_id')
-                        ->whereIn('eq.employee_id', $visibleEmployeeIdsSub)
-                        ->whereNotNull('u.country_id')
-                        ->select('u.country_id', 'eq.qualification_id')
-                );
             $qualificationCounts = $countryIds
-                ? DB::query()->fromSub($qualificationRecordUnion, 'qualification_countries')
-                    ->whereIn('country_id', $countryIds)
-                    ->select('country_id')->selectRaw('COUNT(DISTINCT qualification_id) AS total')
-                    ->groupBy('country_id')->pluck('total', 'country_id')
+                ? DB::table('employee_qualifications as eq')
+                    ->join('universities as u', 'u.university_id', '=', 'eq.university_id')
+                    ->whereIn('eq.employee_id', $visibleEmployeeIdsSub)
+                    ->whereNotNull('u.country_id')
+                    ->whereIn('u.country_id', $countryIds)
+                    ->select('u.country_id')
+                    ->selectRaw('COUNT(DISTINCT eq.qualification_id) AS total')
+                    ->groupBy('u.country_id')
+                    ->pluck('total', 'country_id')
                 : collect();
 
             $items = $countries->map(function (Country $country) use ($universityCounts, $memberCounts, $qualificationCounts): array {
@@ -524,13 +518,22 @@ class MasterDataTreeService
                     ->selectRaw('COUNT(DISTINCT employee_qualifications.employee_id) AS total')
                     ->groupBy('employee_qualifications.university_id')->pluck('total', 'university_id')
                 : collect();
+            $highestByUnivSub = $this->highestQualificationSubquery($visibleEmployeeIdsSub);
+            $highestCountsByUniv = $universityIds
+                ? DB::query()
+                    ->fromSub($highestByUnivSub, 'hq')
+                    ->whereIn('hq.university_id', $universityIds)
+                    ->select('hq.university_id')
+                    ->selectRaw('COUNT(*) AS total')
+                    ->groupBy('hq.university_id')
+                    ->pluck('total', 'university_id')
+                : collect();
             $qualificationStats = $universityIds
                 ? DB::table('employee_qualifications as eq')
                     ->whereIn('eq.employee_id', $visibleEmployeeIdsSub)
                     ->whereIn('eq.university_id', $universityIds)
                     ->select('eq.university_id')
                     ->selectRaw('COUNT(*) AS qualification_records')
-                    ->selectRaw('COUNT(*) FILTER (WHERE eq.is_highest_qualification = TRUE) AS highest_qualifications')
                     ->groupBy('eq.university_id')->get()->keyBy('university_id')
                 : collect();
             $qualificationLevelCounts = $universityIds
@@ -542,8 +545,9 @@ class MasterDataTreeService
                     ->groupBy('eq.university_id')->pluck('total', 'university_id')
                 : collect();
 
-            $items = $universities->map(function (University $university) use ($employeeCounts, $qualificationLevelCounts, $qualificationStats): array {
+            $items = $universities->map(function (University $university) use ($employeeCounts, $qualificationLevelCounts, $qualificationStats, $highestCountsByUniv): array {
                 $qualificationSummary = $qualificationStats[$university->university_id] ?? null;
+                $highestCount = (int) ($highestCountsByUniv[$university->university_id] ?? 0);
 
                 return [
                     'id' => (string) $university->university_id,
@@ -558,14 +562,14 @@ class MasterDataTreeService
                     'children_label' => 'مستويات المؤهلات',
                     'statistics' => [
                         ['label' => 'المؤهلات المسجلة', 'value' => (int) ($qualificationSummary->qualification_records ?? 0)],
-                        ['label' => 'المؤهلات الأعلى', 'value' => (int) ($qualificationSummary->highest_qualifications ?? 0)],
+                        ['label' => 'المؤهلات الأعلى', 'value' => $highestCount],
                         ['label' => 'مستويات المؤهلات', 'value' => (int) ($qualificationLevelCounts[$university->university_id] ?? 0)],
                         ['label' => 'الموظفون المرتبطون', 'value' => (int) ($employeeCounts[$university->university_id] ?? 0)],
                         ['label' => 'حالة الجامعة', 'value' => $university->is_active ? 'نشطة' : 'غير نشطة'],
                     ],
                     'chart' => [
                         'title' => 'المؤهلات الأعلى من إجمالي مؤهلات الجامعة',
-                        'value' => (int) ($qualificationSummary->highest_qualifications ?? 0),
+                        'value' => $highestCount,
                         'total' => (int) ($qualificationSummary->qualification_records ?? 0),
                         'value_label' => 'المؤهلات الأعلى',
                         'total_label' => 'المؤهلات المسجلة',
@@ -607,7 +611,6 @@ class MasterDataTreeService
                 )
                 ->selectRaw('COUNT(DISTINCT e.employee_id) AS total')
                 ->selectRaw('COUNT(*) AS qualification_records')
-                ->selectRaw('COUNT(*) FILTER (WHERE eq.is_highest_qualification = TRUE) AS highest_qualifications')
                 ->groupBy(
                     'ql.qualification_level_id',
                     'ql.level_code',
@@ -631,45 +634,59 @@ class MasterDataTreeService
             }
 
             $qualifications = $qualificationQuery->orderBy('ql.level_order')->offset($bounds['offset'])->limit($bounds['limit'])->get();
+            $highestSub = $this->highestQualificationSubquery($visibleEmployeeIdsSub);
+            $highestCountsByLevel = Str::isUuid($universityId)
+                ? DB::query()
+                    ->fromSub($highestSub, 'hq')
+                    ->where('hq.university_id', $universityId)
+                    ->select('hq.qualification_level_id')
+                    ->selectRaw('COUNT(*) AS total')
+                    ->groupBy('hq.qualification_level_id')
+                    ->pluck('total', 'qualification_level_id')
+                : collect();
 
             return $this->cappedTreeResponse(
-                $qualifications->map(fn ($qualification): array => [
-                    'id' => (string) $qualification->qualification_level_id,
-                    'entity_type' => 'qualification_level',
-                    'name' => $qualification->level_name_ar,
-                    'name_en' => $qualification->level_name_en,
-                    'code' => $qualification->level_code,
-                    'icon' => 'fa-graduation-cap',
-                    'children_count' => (int) $qualification->total,
-                    'members_count' => (int) $qualification->total,
-                    'usage_label' => 'موظف حاصل على المؤهل',
-                    'children_label' => 'الموظفون الحاصلون عليه',
-                    'statistics' => [
-                        ['label' => 'الموظفون الحاصلون عليه', 'value' => (int) $qualification->total],
-                        ['label' => 'سجلات المؤهل', 'value' => (int) $qualification->qualification_records],
-                        ['label' => 'سجلات بأعلى مؤهل', 'value' => (int) $qualification->highest_qualifications],
-                    ],
-                    'chart' => [
-                        'title' => 'سجلات هذا المستوى المحددة كأعلى مؤهل',
-                        'value' => (int) $qualification->highest_qualifications,
-                        'total' => (int) $qualification->qualification_records,
-                        'value_label' => 'سجلات أعلى مؤهل',
-                        'total_label' => 'سجلات المستوى',
-                    ],
-                    'parent_name' => null,
-                    'can_manage' => true,
-                    'can_delete' => true,
-                    'update_url' => route(self::TREE_ROUTES['qualification_levels'][0], $qualification->qualification_level_id),
-                    'destroy_url' => route(self::TREE_ROUTES['qualification_levels'][1], $qualification->qualification_level_id),
-                    'payload' => [
-                        'level_code' => $qualification->level_code,
-                        'level_name_ar' => $qualification->level_name_ar,
-                        'level_name_en' => $qualification->level_name_en,
-                        'level_order' => $qualification->level_order,
-                        'prerequisite_level_id' => $qualification->prerequisite_level_id,
-                        'min_graduation_age' => $qualification->min_graduation_age,
-                    ],
-                ]),
+                $qualifications->map(function ($qualification) use ($highestCountsByLevel): array {
+                    $highestCount = (int) ($highestCountsByLevel[$qualification->qualification_level_id] ?? 0);
+
+                    return [
+                        'id' => (string) $qualification->qualification_level_id,
+                        'entity_type' => 'qualification_level',
+                        'name' => $qualification->level_name_ar,
+                        'name_en' => $qualification->level_name_en,
+                        'code' => $qualification->level_code,
+                        'icon' => 'fa-graduation-cap',
+                        'children_count' => (int) $qualification->total,
+                        'members_count' => (int) $qualification->total,
+                        'usage_label' => 'موظف حاصل على المؤهل',
+                        'children_label' => 'الموظفون الحاصلون عليه',
+                        'statistics' => [
+                            ['label' => 'الموظفون الحاصلون عليه', 'value' => (int) $qualification->total],
+                            ['label' => 'سجلات المؤهل', 'value' => (int) $qualification->qualification_records],
+                            ['label' => 'سجلات بأعلى مؤهل', 'value' => $highestCount],
+                        ],
+                        'chart' => [
+                            'title' => 'سجلات هذا المستوى المحددة كأعلى مؤهل',
+                            'value' => $highestCount,
+                            'total' => (int) $qualification->qualification_records,
+                            'value_label' => 'سجلات أعلى مؤهل',
+                            'total_label' => 'سجلات المستوى',
+                        ],
+                        'parent_name' => null,
+                        'can_manage' => true,
+                        'can_delete' => true,
+                        'update_url' => route(self::TREE_ROUTES['qualification_levels'][0], $qualification->qualification_level_id),
+                        'destroy_url' => route(self::TREE_ROUTES['qualification_levels'][1], $qualification->qualification_level_id),
+                        'payload' => [
+                            'level_code' => $qualification->level_code,
+                            'level_name_ar' => $qualification->level_name_ar,
+                            'level_name_en' => $qualification->level_name_en,
+                            'level_order' => $qualification->level_order,
+                            'prerequisite_level_id' => $qualification->prerequisite_level_id,
+                            'min_graduation_age' => $qualification->min_graduation_age,
+                        ],
+                    ];
+                }),
                 $offset,
                 $limit,
                 $total
@@ -681,6 +698,20 @@ class MasterDataTreeService
         }
 
         return null;
+    }
+
+    /**
+     * استعلام فرعي يحدد أعلى مؤهل علمي لكل موظف ضمن نطاق العرض.
+     */
+    private function highestQualificationSubquery(Builder $visibleEmployeeIdsSub): Builder
+    {
+        return DB::table('employee_qualifications as eq_h')
+            ->join('qualification_levels as ql_h', 'ql_h.qualification_level_id', '=', 'eq_h.qualification_level_id')
+            ->selectRaw('DISTINCT ON (eq_h.employee_id) eq_h.qualification_id, eq_h.university_id, eq_h.qualification_level_id')
+            ->whereIn('eq_h.employee_id', $visibleEmployeeIdsSub)
+            ->orderBy('eq_h.employee_id')
+            ->orderByDesc('ql_h.level_order')
+            ->orderByDesc('eq_h.graduation_date');
     }
 
     private function countryEmployeesNodes(
@@ -708,7 +739,7 @@ class MasterDataTreeService
 
         $levelInt = (int) $qualificationLevelId;
         $query = Employee::visibleTo($currentUser)
-            ->approvedOnly()
+            ->active()
             ->whereExists(function ($sub) use ($universityId, $levelInt) {
                 $sub->selectRaw('1')
                     ->from('employee_qualifications as eq')
@@ -854,7 +885,7 @@ class MasterDataTreeService
                 'entity_type' => 'organizational_unit',
                 'name' => $unit->unit_name_ar,
                 'name_en' => $unit->unit_name_en,
-                'code' => $unit->unit_code,
+                'code' => null,
                 'unit_type' => $unit->unit_type,
                 'icon' => $this->organizationalUnitTreeIcon($unit->unit_type),
                 'children_count' => $childrenCount,
@@ -878,7 +909,6 @@ class MasterDataTreeService
                 'update_url' => null,
                 'destroy_url' => null,
                 'payload' => [
-                    'unit_code' => $unit->unit_code,
                     'is_active' => (bool) $unit->is_active,
                 ],
             ];
@@ -926,12 +956,11 @@ class MasterDataTreeService
     private function referenceUnitTreeData(string $tab, ?AppUser $currentUser, ?string $referenceId = null): array
     {
         $units = OrganizationalUnit::query()
-            ->with('unitType:unit_type_id,type_code')
+            ->with('unitType:unit_type_id,type_name_ar,type_name_en,scope_level,is_top_branch')
             ->orderBy('unit_name_ar')
             ->get([
                 'organizational_unit_id',
                 'parent_unit_id',
-                'unit_code',
                 'unit_name_ar',
                 'unit_name_en',
                 'unit_type_id',
@@ -1030,9 +1059,15 @@ class MasterDataTreeService
         return match ($tab) {
             'ranks' => DB::table('academic_rank_histories as source')
                 ->join('employees as e', 'e.employee_id', '=', 'source.employee_id')
-                ->where('source.is_current', true)
                 ->whereNull('source.end_date')
-                ->where('e.is_active_record', true)
+                ->whereExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('employment_records as er_act')
+                        ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                        ->whereColumn('er_act.employee_id', 'e.employee_id')
+                        ->whereNull('er_act.end_date')
+                        ->where('es_act.is_active_status', true);
+                })
                 ->select('source.academic_rank_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employee_id as usage_id'),
             'grades' => DB::table('administrative_grade_histories as source')
@@ -1137,7 +1172,7 @@ class MasterDataTreeService
                 ->whereIn('er.job_title_id', $ids)
                 ->select('er.job_title_id as reference_id')
                 ->selectRaw('COUNT(*) AS employment_records')
-                ->selectRaw('COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND e.is_active_record = TRUE THEN er.employee_id END) AS current_employees')
+                ->selectRaw('COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN er.employee_id END) AS current_employees')
                 ->groupBy('er.job_title_id')
                 ->get()
                 ->keyBy('reference_id');
@@ -1214,7 +1249,7 @@ class MasterDataTreeService
                 ->whereIn('arh.academic_rank_id', $ids)
                 ->select('arh.academic_rank_id as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
-                ->selectRaw("COUNT(DISTINCT CASE WHEN arh.is_current = TRUE AND arh.end_date IS NULL AND e.approval_status = 'approved' AND e.is_active_record = TRUE THEN arh.employee_id END) AS current_employees")
+                ->selectRaw('COUNT(DISTINCT CASE WHEN arh.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN arh.employee_id END) AS current_employees')
                 ->groupBy('arh.academic_rank_id'),
             'grades' => DB::table('administrative_grade_histories as agh')
                 ->join('employees as e', 'e.employee_id', '=', 'agh.employee_id')
@@ -1222,7 +1257,7 @@ class MasterDataTreeService
                 ->whereIn('agh.job_grade_id', $ids)
                 ->select('agh.job_grade_id as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
-                ->selectRaw("COUNT(DISTINCT CASE WHEN agh.is_current = TRUE AND agh.end_date IS NULL AND e.approval_status = 'approved' AND e.is_active_record = TRUE THEN agh.employee_id END) AS current_employees")
+                ->selectRaw('COUNT(DISTINCT CASE WHEN agh.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN agh.employee_id END) AS current_employees')
                 ->groupBy('agh.job_grade_id'),
             'statuses', 'job_positions' => DB::table('employment_records as er')
                 ->join('employees as e', 'e.employee_id', '=', 'er.employee_id')
@@ -1231,7 +1266,7 @@ class MasterDataTreeService
                 ->select(($tab === 'statuses' ? 'er.employment_status_id' : 'er.job_position_id').' as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
                 ->selectRaw('COUNT(*) FILTER (WHERE er.is_primary = TRUE AND er.end_date IS NULL) AS current_records')
-                ->selectRaw("COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND e.approval_status = 'approved' AND e.is_active_record = TRUE THEN er.employee_id END) AS current_employees")
+                ->selectRaw('COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN er.employee_id END) AS current_employees')
                 ->groupBy($tab === 'statuses' ? 'er.employment_status_id' : 'er.job_position_id'),
             'payroll_statuses' => DB::table('payroll_records')
                 ->whereIn('employee_id', $visibleEmployeeIds())
@@ -1273,7 +1308,7 @@ class MasterDataTreeService
                 ->select('eq.qualification_level_id as reference_id')
                 ->selectRaw('COUNT(*) AS qualification_records')
                 ->selectRaw('COUNT(DISTINCT eq.employee_id) AS employees')
-                ->selectRaw('COUNT(*) FILTER (WHERE eq.is_highest_qualification = TRUE) AS highest_qualifications')
+                ->selectRaw('0 AS highest_qualifications')
                 ->groupBy('eq.qualification_level_id'),
             default => null,
         };

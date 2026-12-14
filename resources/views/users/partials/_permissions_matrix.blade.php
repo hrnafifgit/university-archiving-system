@@ -31,7 +31,21 @@
         ? $activeMatrixUser->roles->flatMap(fn ($r) => $r->permissions->pluck('permission_id'))->unique()->values()->all()
         : [];
     $directPermIds = $activeMatrixUser
-        ? $activeMatrixUser->directPermissions->pluck('permission_id')->all()
+        ? $activeMatrixUser->directPermissions
+            ->filter(fn ($p) => strtolower((string) ($p->pivot?->effect ?? 'allow')) !== 'deny')
+            ->pluck('permission_id')
+            ->all()
+        : [];
+    $directDenyIds = $activeMatrixUser
+        ? $activeMatrixUser->directPermissions
+            ->filter(fn ($p) => strtolower((string) ($p->pivot?->effect ?? 'allow')) === 'deny')
+            ->pluck('permission_id')
+            ->all()
+        : [];
+    $directExpiryMap = $activeMatrixUser
+        ? $activeMatrixUser->directPermissions->mapWithKeys(fn ($p) => [
+            $p->permission_id => $p->pivot?->expires_at ? \Carbon\Carbon::parse($p->pivot->expires_at)->format('Y-m-d') : '',
+        ])->all()
         : [];
 @endphp
 
@@ -272,13 +286,25 @@
                                         @endphp
 
                                         @if($isInherited)
-                                            <span data-matrix-inherited="1"
-                                                  data-row="{{ $rowIndex }}"
-                                                  data-col="{{ $actionKey }}"
-                                                  class="inline-flex items-center justify-center w-4 h-4 rounded bg-primary/10 border border-primary/30 text-primary text-2xs"
-                                                  title="ممنوحة تلقائياً من الدور ({{ $perm->permission_code }})">
-                                                <i class="fa-solid fa-check"></i>
-                                            </span>
+                                            @php $isDenied = in_array($perm->permission_id, $directDenyIds, true); @endphp
+                                            <div class="inline-flex items-center gap-1.5">
+                                                <span data-matrix-inherited="1"
+                                                      data-row="{{ $rowIndex }}"
+                                                      data-col="{{ $actionKey }}"
+                                                      class="inline-flex items-center justify-center w-4 h-4 rounded {{ $isDenied ? 'bg-rose-50 border border-rose-300 text-rose-600' : 'bg-primary/10 border border-primary/30 text-primary' }} text-2xs"
+                                                      title="{{ $isDenied ? 'ممنوحة من الدور ولكن محجوبة باستثناء منع' : 'ممنوحة تلقائياً من الدور ('.$perm->permission_code.')' }}">
+                                                    <i class="fa-solid {{ $isDenied ? 'fa-ban' : 'fa-check' }}"></i>
+                                                </span>
+                                                <label class="inline-flex items-center gap-0.5 cursor-pointer text-2xs font-bold {{ $isDenied ? 'text-rose-700' : 'text-slate-400 hover:text-rose-600' }}"
+                                                       title="منع استثنائي يتجاوز صلاحية الدور ({{ $perm->permission_code }})">
+                                                    <input type="checkbox"
+                                                           name="deny_permissions[]"
+                                                           value="{{ $perm->permission_id }}"
+                                                           {{ $isDenied ? 'checked' : '' }}
+                                                           class="w-3.5 h-3.5 rounded text-rose-600 border-slate-300 focus:ring-rose-500">
+                                                    <span>منع</span>
+                                                </label>
+                                            </div>
                                         @else
                                             <input type="checkbox"
                                                    name="permissions[]"
@@ -319,6 +345,46 @@
                 </tbody>
             </table>
             </div>
+
+            @if($matrixMode === 'users' && $activeMatrixUser)
+                <div class="border-t border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs space-y-2 shrink-0">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="font-extrabold text-slate-700 flex items-center gap-1.5">
+                            <i class="fa-regular fa-clock text-primary"></i>
+                            <span>صلاحيات مباشرة نشطة / مؤقتة واستثناءات المنع (تتجاوز الدور)</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <label for="matrix_default_expires_at" class="text-2xs font-bold text-slate-600">تاريخ انتهاء افتراضي للمضاف حديثاً:</label>
+                            <input type="date" id="matrix_default_expires_at" name="default_expires_at"
+                                   class="bg-white border border-slate-300 rounded px-2 py-0.5 text-2xs font-mono">
+                        </div>
+                    </div>
+
+                    @if($activeMatrixUser->directPermissions->isNotEmpty())
+                        <div class="flex flex-wrap gap-2">
+                            @foreach($activeMatrixUser->directPermissions as $dp)
+                                @php
+                                    $dpEffect = strtolower((string) ($dp->pivot?->effect ?? 'allow'));
+                                    $dpExp = $dp->pivot?->expires_at ? \Carbon\Carbon::parse($dp->pivot->expires_at)->format('Y-m-d') : '';
+                                    $dpExpired = $dp->pivot?->expires_at && \Carbon\Carbon::parse($dp->pivot->expires_at)->isPast();
+                                @endphp
+                                <div class="inline-flex items-center gap-1.5 bg-white border {{ $dpEffect === 'deny' ? 'border-rose-200' : 'border-slate-200' }} rounded-md px-2 py-1">
+                                    <span class="px-1.5 py-0.2 rounded text-2xs font-bold {{ $dpEffect === 'deny' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700' }}">
+                                        {{ $dpEffect === 'deny' ? 'منع' : 'سماح' }}
+                                    </span>
+                                    <span class="font-mono text-2xs font-bold text-slate-700">{{ $dp->permission_code }}</span>
+                                    <input type="date" name="permission_expires[{{ $dp->permission_id }}]" value="{{ $dpExp }}"
+                                           title="تاريخ انتهاء الصلاحية"
+                                           class="border border-slate-200 rounded px-1 py-0.2 text-2xs font-mono text-slate-600">
+                                    @if($dpExpired)
+                                        <span class="text-2xs font-bold text-amber-700">(منتهية)</span>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            @endif
         </form>
     @else
         <div class="py-12 text-center text-slate-400 text-xs">

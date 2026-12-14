@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\ChangeRequest;
-use App\Models\Employee;
 use App\Services\AuditLogService;
 use App\Services\EncryptionAtRestService;
 use App\Services\StatisticsService;
@@ -84,10 +83,14 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
         ])->assertRedirect(route('login'));
 
         $createdUser = AppUser::where('username', 'pending_user_'.$suffix)->firstOrFail();
-        $createdEmp = Employee::findOrFail($createdUser->employee_id);
         $this->assertFalse((bool) $createdUser->is_active);
-        $this->assertSame('pending', $createdEmp->approval_status);
-        $this->assertFalse((bool) $createdEmp->is_active_record);
+        $this->assertNull($createdUser->employee_id);
+        $this->assertDatabaseMissing('employees', ['employee_number' => 'EMP-PEND-'.$suffix]);
+        $pendingReq = ChangeRequest::where('request_type', 'accreditation')
+            ->where('requested_by_user_id', $createdUser->user_id)
+            ->firstOrFail();
+        $this->assertSame('pending', $pendingReq->status);
+        $this->assertSame($createdUser->user_id, $pendingReq->requested_values['_activate_user_id'] ?? null);
     }
 
     public function test_privilege_escalation_admin_rename_and_session_token_rotation_guards(): void
@@ -318,6 +321,7 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
         // نتأكد من عدم وجود المستخدم admin داخل معاملة الاختبار فقط لاختبار الحرس
         $adminUser = AppUser::where('username', 'admin')->first();
         if ($adminUser) {
+            DB::table('system_critical_owners')->where('user_id', $adminUser->user_id)->delete();
             DB::table('user_roles')->where('user_id', $adminUser->user_id)->delete();
             DB::table('user_permissions')->where('user_id', $adminUser->user_id)->delete();
             DB::table('audit_logs')->where('user_id', $adminUser->user_id)->update(['user_id' => null]);

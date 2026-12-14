@@ -25,12 +25,12 @@ class JobTitle extends Model
         'title_name_en',
         'is_active',
         'is_unique_per_unit',
-        'allowed_unit_type_codes',
+        'allowed_unit_type_ids',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'is_unique_per_unit' => 'boolean',
-        'allowed_unit_type_codes' => 'array',
+        'allowed_unit_type_ids' => 'array',
     ];
 }

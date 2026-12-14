@@ -31,9 +31,7 @@ class WorkflowAutoRoutingAndFormsTest extends TestCase
         $org = $this->createOrgHierarchy();
         $lookups = $this->ensureLookupFixtures();
 
-        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-        ], 'academic');
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
         $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'all', ['change_requests.create', 'change_requests.view']);
 
         $archiveOfficer = $this->createScopedUser('university', 'ARCHIVE_OFFICER', $org['root']->organizational_unit_id);
@@ -47,7 +45,6 @@ class WorkflowAutoRoutingAndFormsTest extends TestCase
         $storeResp = $this->post(route('change_requests.store'), [
             'employee_id' => $emp->employee_id,
             'target_table' => 'documents',
-            'change_category' => 'document_upload',
             'requested_values' => [
                 'document_type_id' => $lookups['docType']->document_type_id,
                 'document_title' => 'شهادة خبرة مؤرشفة عبر الطلب',
@@ -115,7 +112,6 @@ class WorkflowAutoRoutingAndFormsTest extends TestCase
         $this->post(route('change_requests.store'), [
             'employee_id' => $emp->employee_id,
             'target_table' => 'documents',
-            'change_category' => 'document_upload',
             'requested_values' => [
                 'document_type_id' => $lookups['docType']->document_type_id,
                 'document_title' => 'مرفق مرفوض',
@@ -160,9 +156,7 @@ class WorkflowAutoRoutingAndFormsTest extends TestCase
         $customUnivApprover = $this->createScopedUser('university', $customAcadRole->role_code, $org['root']->organizational_unit_id, null, 'academic');
         $customUnivApprover->update(['allowed_staff_types' => ['academic']]);
 
-        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'approval_status' => 'approved',
-        ], 'academic');
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
         $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'all', ['change_requests.create', 'change_requests.view', 'employees.view']);
 
         Cache::forget('uas_active_approver_candidate_ids_v3');

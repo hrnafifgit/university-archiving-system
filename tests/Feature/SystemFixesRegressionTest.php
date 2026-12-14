@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChangeRequest;
 use App\Models\DecisionType;
 use App\Models\Document;
 use App\Models\DocumentType;
@@ -38,16 +39,21 @@ class SystemFixesRegressionTest extends TestCase
         $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $this->actingAsAppUser($facultyAdmin);
 
+        $targetName = 'أ. متعاقد اعتماد '.$suffix;
         $this->post(route('employees.store'), [
-            'full_name_ar' => 'أ. متعاقد اعتماد '.$suffix,
+            'full_name_ar' => $targetName,
             'gender' => 'male',
             'staff_type' => 'hourly',
-            'approval_status' => 'pending',
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
         ])->assertRedirect();
 
-        $contractor = Employee::where('full_name_ar', 'أ. متعاقد اعتماد '.$suffix)->firstOrFail();
-        $cr = $contractor->changeRequests()->where('request_type', 'accreditation')->firstOrFail();
+        // الإنشاء المؤجل: لا يُدرج في employees قبل الاعتماد النهائي
+        $this->assertNull(Employee::where('full_name_ar', $targetName)->first());
+        $cr = ChangeRequest::whereNull('employee_id')
+            ->where('request_type', 'accreditation')
+            ->where('target_table', 'employees')
+            ->latest('submitted_at')
+            ->firstOrFail();
         $this->assertSame('hr', $cr->competent_authority);
 
         $this->actingAsAppUser($acadManager);
@@ -65,9 +71,9 @@ class SystemFixesRegressionTest extends TestCase
         ])->assertRedirect()->assertSessionHas('success');
 
         $this->assertSame('in_review', $cr->fresh()->status);
-        $this->assertSame('under_review', $contractor->fresh()->approval_status);
+        $this->assertNull(Employee::where('full_name_ar', $targetName)->first());
 
-        // الاعتماد النهائي الإلزامي من مدير النظام
+        // الاعتماد النهائي الإلزامي من مدير النظام ينشئ الموظف ويربطه بالطلب
         $this->actingAsSuperAdmin();
         $this->post(route('change_requests.process', $cr->request_id), [
             'action' => 'approved',
@@ -75,8 +81,10 @@ class SystemFixesRegressionTest extends TestCase
             'notes' => 'اعتماد المتعاقد النهائي من مدير النظام',
         ])->assertRedirect()->assertSessionHas('success');
 
-        $this->assertSame('applied', $cr->fresh()->status);
-        $this->assertSame('approved', $contractor->fresh()->approval_status);
+        $freshCr = $cr->fresh();
+        $this->assertSame('applied', $freshCr->status);
+        $contractor = Employee::where('full_name_ar', $targetName)->firstOrFail();
+        $this->assertSame($contractor->employee_id, $freshCr->employee_id);
     }
 
     public function test_statistics_service_filters_academic_and_contractor_and_administrative_domains(): void
@@ -161,12 +169,13 @@ class SystemFixesRegressionTest extends TestCase
             ->assertOk()
             ->assertSee('dashboard-summary-grid')
             ->assertSee('--summary-card-count:', false)
+            ->assertSee('data-dashboard-executive-root', false)
             ->assertSee('الكادر فقط')
-            ->assertSee('الرتبة العلمية')
+            ->assertSee('توزيع الكادر حسب الفئة')
             ->assertSee('غير نشط / متقاعد');
 
-        $this->assertSame(4, substr_count($response->getContent(), 'غير نشط / متقاعد'));
-        $this->assertStringContainsString('--summary-card-count: 4;', $response->getContent());
+        $this->assertSame(2, substr_count($response->getContent(), 'غير نشط / متقاعد'));
+        $this->assertStringContainsString('--summary-card-count: 7;', $response->getContent());
         $response->assertDontSee('المزدوجون');
     }
 
@@ -175,12 +184,20 @@ class SystemFixesRegressionTest extends TestCase
         $org = $this->createOrgHierarchy();
         $unitId = $org['deptA1']->organizational_unit_id;
 
-        $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved'], 'academic');
-        $inactiveAcademic = $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved', 'is_active_record' => false], 'academic');
-        $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved'], 'dual');
-        $inactiveAdmin = $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved', 'is_active_record' => false], 'administrative');
-        $inactiveContractor = $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved', 'is_active_record' => false], 'hourly');
-        $this->createEmployeeInUnit($unitId, ['approval_status' => 'under_review'], 'academic');
+        $this->createEmployeeInUnit($unitId, [], 'academic');
+        $inactiveAcademic = $this->createEmployeeInUnit($unitId, [], 'academic');
+        $this->createEmployeeInUnit($unitId, [], 'dual');
+        $inactiveAdmin = $this->createEmployeeInUnit($unitId, [], 'administrative');
+        $inactiveContractor = $this->createEmployeeInUnit($unitId, [], 'hourly');
+        ChangeRequest::create([
+            'employee_id' => null,
+            'requested_by_user_id' => $this->actingAsSuperAdmin()->user_id,
+            'request_type' => 'accreditation',
+            'target_table' => 'employees',
+            'requested_values' => ['full_name_ar' => 'معلق إحصاءات 1', 'staff_type' => 'academic', 'organizational_unit_id' => $unitId],
+            'status' => 'pending',
+            'submitted_at' => now(),
+        ]);
 
         $retiredStatusId = EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id');
         $inactiveStatusId = EmploymentStatus::where('status_code', 'DISCONTINUED')->value('employment_status_id');
@@ -208,11 +225,19 @@ class SystemFixesRegressionTest extends TestCase
         $org = $this->createOrgHierarchy();
         $unitId = $org['deptA1']->organizational_unit_id;
 
-        $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved'], 'academic');
-        $inactiveAcademic = $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved', 'is_active_record' => false], 'academic');
-        $retiredAcademic = $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved', 'is_active_record' => false], 'academic');
-        $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved'], 'administrative');
-        $this->createEmployeeInUnit($unitId, ['approval_status' => 'under_review'], 'academic');
+        $this->createEmployeeInUnit($unitId, [], 'academic');
+        $inactiveAcademic = $this->createEmployeeInUnit($unitId, [], 'academic');
+        $retiredAcademic = $this->createEmployeeInUnit($unitId, [], 'academic');
+        $this->createEmployeeInUnit($unitId, [], 'administrative');
+        ChangeRequest::create([
+            'employee_id' => null,
+            'requested_by_user_id' => $this->actingAsSuperAdmin()->user_id,
+            'request_type' => 'accreditation',
+            'target_table' => 'employees',
+            'requested_values' => ['full_name_ar' => 'معلق إحصاءات 2', 'staff_type' => 'academic', 'organizational_unit_id' => $unitId],
+            'status' => 'pending',
+            'submitted_at' => now(),
+        ]);
 
         $retiredStatusId = EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id');
         $inactiveStatusId = EmploymentStatus::where('status_code', 'DISCONTINUED')->value('employment_status_id');
@@ -265,13 +290,13 @@ class SystemFixesRegressionTest extends TestCase
     public function test_specialized_dashboard_roles_use_staff_summary_and_academic_role_sees_only_permitted_card(): void
     {
         $org = $this->createOrgHierarchy();
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'administrative');
-        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, ['approval_status' => 'approved'], 'dual');
-        $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, ['approval_status' => 'approved'], 'academic');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'administrative');
+        $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'dual');
+        $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [], 'academic');
 
         $matrixService = \Mockery::mock(ReportMatrixService::class);
-        $matrixService->shouldReceive('getSummaryStar1')->times(4)->andReturn([
+        $matrixService->shouldReceive('getSummaryStar1')->zeroOrMoreTimes()->andReturn([
             'matrices' => [
                 'ranks' => [
                     'col_label' => 'الرتبة العلمية',
@@ -281,16 +306,33 @@ class SystemFixesRegressionTest extends TestCase
                 ],
             ],
         ]);
+        $matrixService->shouldReceive('getArchiveOfficerStar1')->zeroOrMoreTimes()->andReturn([
+            'totalStaff' => 0,
+            'matrices' => [
+                'gender' => ['col_label' => 'التوزيع', 'rows' => [], 'total' => 0],
+                'ranks' => ['col_label' => 'النوع', 'rows' => [], 'total' => 0],
+                'academicStatus' => ['col_label' => 'التصنيف', 'rows' => [], 'total' => 0],
+                'payroll' => ['col_label' => 'الحالة', 'rows' => [], 'total' => 0],
+            ],
+        ]);
+        $matrixService->shouldReceive('getLegalAffairsStar1')->zeroOrMoreTimes()->andReturn([
+            'totalStaff' => 0,
+            'matrices' => [
+                'gender' => ['col_label' => 'النفاذ', 'rows' => [], 'total' => 0],
+                'ranks' => ['col_label' => 'النوع', 'rows' => [], 'total' => 0],
+                'payroll' => ['col_label' => 'التوثيق', 'rows' => [], 'total' => 0],
+            ],
+        ]);
         $this->app->instance(ReportMatrixService::class, $matrixService);
 
-        foreach (['ARCHIVE_OFFICER', 'LEGAL_AFFAIRS'] as $roleCode) {
+        foreach (['ARCHIVE_OFFICER' => 3, 'LEGAL_AFFAIRS' => 4] as $roleCode => $expectedCardCount) {
             $user = $this->createScopedUser('university', $roleCode);
             $this->actingAsAppUser($user);
 
             $response = $this->get(route('dashboard'))->assertOk();
             $this->assertStringContainsString('الكادر فقط', $response->getContent());
             $this->assertStringNotContainsString('المزدوجون', $response->getContent());
-            $this->assertStringContainsString('--summary-card-count: 4;', $response->getContent());
+            $this->assertStringContainsString("--summary-card-count: {$expectedCardCount};", $response->getContent());
         }
 
         $academicUser = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER');
@@ -298,8 +340,9 @@ class SystemFixesRegressionTest extends TestCase
         $this->actingAsAppUser($academicUser->fresh(['roles.permissions', 'directPermissions']));
 
         $response = $this->get(route('dashboard'))->assertOk();
-        $this->assertStringContainsString('--summary-card-count: 3;', $response->getContent());
-        $this->assertStringContainsString('إحصائية بحسب الرتبة العلمية', $response->getContent());
+        $this->assertStringContainsString('--summary-card-count: 4;', $response->getContent());
+        $this->assertStringContainsString('أكاديمي', $response->getContent());
+        $this->assertStringNotContainsString('data-staff-category="administrative"', $response->getContent());
 
         $hybridUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $hybridUser->update(['allowed_staff_types' => ['academic', 'administrative']]);
@@ -308,7 +351,7 @@ class SystemFixesRegressionTest extends TestCase
 
         $response = $this->get(route('dashboard'))->assertOk();
         $this->assertStringContainsString('--summary-card-count: 4;', $response->getContent());
-        $cardLabels = ['الكادر فقط', 'اكاديمي', 'اداري', 'متعاقد'];
+        $cardLabels = ['الكادر فقط', 'أكاديمي', 'إداري'];
         $labelPositions = array_map(fn ($label) => strpos($response->getContent(), $label), $cardLabels);
         $this->assertNotContains(false, $labelPositions);
         $this->assertSame($labelPositions, array_values(array_unique($labelPositions)));

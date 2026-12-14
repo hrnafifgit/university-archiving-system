@@ -41,8 +41,6 @@ class BrowseCapEnforcementTest extends TestCase
                 'employee_number' => 'CAP-'.Str::upper(Str::random(4)).'-'.$i,
                 'full_name_ar' => sprintf('%s %03d', $prefix, $i),
                 'gender' => 'male',
-                'approval_status' => 'approved',
-                'is_active_record' => true,
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
@@ -61,6 +59,26 @@ class BrowseCapEnforcementTest extends TestCase
         }
         foreach (array_chunk($unitRows, 50) as $chunk) {
             DB::table('employee_organizational_units')->insert($chunk);
+        }
+
+        $lookups = $this->ensureLookupFixtures();
+        $empRecordRows = [];
+        foreach ($empIds as $eid) {
+            $empRecordRows[] = [
+                'employment_record_id' => (string) Str::uuid(),
+                'employee_id' => $eid,
+                'employment_status_id' => $lookups['status']->employment_status_id,
+                'job_position_id' => $lookups['jobPosition']->job_position_id,
+                'job_title_id' => $lookups['jobTitle']->job_title_id,
+                'start_date' => '2024-01-01',
+                'end_date' => null,
+                'is_primary' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+        foreach (array_chunk($empRecordRows, 50) as $chunk) {
+            DB::table('employment_records')->insert($chunk);
         }
 
         return $empIds;
@@ -247,9 +265,6 @@ class BrowseCapEnforcementTest extends TestCase
                 'employee_id' => $firstEmpId,
                 'requested_by_user_id' => $admin->user_id,
                 'request_type' => 'modification',
-                'request_channel' => 'web_portal',
-                'change_category' => 'personal_data',
-                'competent_authority' => 'hr',
                 'target_table' => 'employees',
                 'requested_values' => json_encode(['address' => 'A'.$i]),
                 'status' => 'pending',
@@ -316,8 +331,6 @@ class BrowseCapEnforcementTest extends TestCase
                 'qualification_level_id' => $bachelor->qualification_level_id,
                 'specialization_id' => $spec->specialization_id,
                 'university_id' => $university->university_id,
-                'country_id' => $country->country_id,
-                'study_mode' => 'internal',
             ];
         }
         foreach (array_chunk($qualRows, 50) as $chunk) {

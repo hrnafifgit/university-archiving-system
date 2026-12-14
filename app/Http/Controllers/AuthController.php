@@ -2,21 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AcademicStaff;
-use App\Models\AdministrativeStaff;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\Employee;
-use App\Models\EmployeeUnitAssignment;
-use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
-use App\Models\HourlyContractor;
 use App\Models\JobPosition;
 use App\Models\OrganizationalUnit;
 use App\Services\AuditLogService;
 use App\Services\EncryptionAtRestService;
 use App\Services\WorkflowService;
 use App\Support\StaffConstants;
+use App\Support\TotpAuthenticator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -121,66 +117,13 @@ class AuthController extends Controller
             $isDual = $staffType === 'dual' || $request->boolean('is_dual_role');
             $today = now()->toDateString();
 
-            $employee = Employee::create([
-                'full_name_ar' => trim($validated['full_name_ar']),
-                'employee_number' => $empNumber,
-                'national_id' => $natId,
-                'gender' => StaffConstants::normalizeGender($validated['gender']) ?? StaffConstants::GENDER_MALE,
-                'phone_number' => ! empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
-                'notes' => $isDual ? Employee::appendDualNoteText(null) : null,
-                'approval_status' => 'pending',
-                'is_active_record' => false,
-            ]);
-
-            // تطبيق Disjoint + Total ISA الإلزامي عند إنشاء الكادر
-            if (in_array($staffType, ['academic', 'dual'], true)) {
-                AcademicStaff::create([
-                    'employee_id' => $employee->employee_id,
-                    'academic_appointment_date' => $today,
-                    'is_department_head' => false,
-                ]);
-            } elseif ($staffType === 'administrative') {
-                AdministrativeStaff::create([
-                    'employee_id' => $employee->employee_id,
-                    'admin_appointment_date' => $today,
-                    'contract_type' => 'دائم',
-                ]);
-            } elseif ($staffType === 'hourly') {
-                HourlyContractor::create([
-                    'employee_id' => $employee->employee_id,
-                    'job_classification' => StaffConstants::normalizeHourlyClassification($validated['job_classification'] ?? null),
-                    'first_contract_date' => $today,
-                    'contract_start_date' => $today,
-                ]);
-            }
-
-            if (! empty($validated['organizational_unit_id'])) {
-                EmployeeUnitAssignment::create([
-                    'employee_id' => $employee->employee_id,
-                    'organizational_unit_id' => $validated['organizational_unit_id'],
-                    'start_date' => $today,
-                    'is_primary_unit' => true,
-                ]);
-            }
-
             $activeStatus = EmploymentStatus::where('is_active_status', true)->first()
                 ?? EmploymentStatus::first();
             $defaultPos = JobPosition::where('position_code', 'PERMANENT')->first()
                 ?? JobPosition::first();
 
-            if ($activeStatus) {
-                EmploymentRecord::create([
-                    'employee_id' => $employee->employee_id,
-                    'employment_status_id' => $activeStatus->employment_status_id,
-                    'job_position_id' => $defaultPos?->job_position_id,
-                    'start_date' => $today,
-                    'is_primary' => true,
-                    'notes' => 'طلب تسجيل ذاتي بانتظار مراجعة واعتماد إدارة النظام',
-                ]);
-            }
-
             $user = AppUser::create([
-                'employee_id' => $employee->employee_id,
+                'employee_id' => null,
                 'username' => $username,
                 'password_hash' => Hash::make($validated['password']),
                 'is_active' => false,
@@ -202,15 +145,34 @@ class AuthController extends Controller
                 ? 'academic_affairs'
                 : 'hr';
 
+            $deferredPayload = array_filter([
+                'full_name_ar' => trim($validated['full_name_ar']),
+                'employee_number' => $empNumber,
+                'national_id' => $natId,
+                'gender' => StaffConstants::normalizeGender($validated['gender']) ?? StaffConstants::GENDER_MALE,
+                'phone_number' => ! empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
+                'notes' => $isDual ? Employee::appendDualNoteText(null) : null,
+                'staff_type' => $staffType,
+                'is_dual_role' => $isDual,
+                'job_classification' => $hourlyClassification,
+                'organizational_unit_id' => $validated['organizational_unit_id'] ?? null,
+                'employment_status_id' => $activeStatus?->employment_status_id,
+                'job_position_id' => $defaultPos?->job_position_id,
+                'start_date' => $today,
+                'contract_start_date' => $staffType === 'hourly' ? $today : null,
+                'contract_end_date' => $staffType === 'hourly' ? $today : null,
+                '_activate_user_id' => $user->user_id,
+            ], fn ($v) => $v !== null && $v !== '');
+
             WorkflowService::submitChangeRequest(
                 $user,
-                $employee,
+                null,
                 'personal_data',
-                ['approval_status' => 'approved'],
+                $deferredPayload,
                 'employees',
-                $employee->employee_id,
-                ['approval_status' => 'pending'],
-                'طلب اعتماد تسجيل ذاتي لكادر جديد بانتظار المراجعة والاعتماد',
+                null,
+                null,
+                'طلب اعتماد تسجيل ذاتي لكادر جديد بانتظار المراجعة والاعتماد: '.trim($validated['full_name_ar']),
                 'accreditation',
                 $authority,
                 'web_portal'
@@ -247,54 +209,198 @@ class AuthController extends Controller
 
         // الأولوية للمطابقة الحتمية باسم المستخدم الفريد، ثم للبحث عبر معرفات الموظف مع التحقق من كل مرشح عند التصادم
         $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
-            ->where('is_active', true)
             ->whereRaw('LOWER(username) = LOWER(?)', [$loginIdentifier])
             ->first();
 
-        if ($user && AppUser::verifyPasswordHash($request->password, $user->password_hash)) {
-            if (Hash::needsRehash($user->password_hash)) {
-                $user->forceFill(['password_hash' => Hash::make($request->password)])->save();
+        if ($user) {
+            if (! $user->is_active) {
+                AuditLogService::log(
+                    'LOGIN_FAILED',
+                    'app_users',
+                    $user->user_id,
+                    null,
+                    ['attempted_username' => $request->username, 'reason' => 'inactive'],
+                    'failure',
+                    $user->user_id
+                );
+
+                return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
             }
 
-            $this->establishUserSession($request, $user, 'LOGIN');
+            if ($user->isLocked()) {
+                $minutesRemaining = max(1, (int) now()->diffInMinutes($user->locked_until, false));
+                AuditLogService::log(
+                    'LOGIN_FAILED',
+                    'app_users',
+                    $user->user_id,
+                    null,
+                    ['attempted_username' => $request->username, 'reason' => 'account_locked'],
+                    'failure',
+                    $user->user_id
+                );
 
-            return $this->redirectToLanding($user)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+                return back()->withInput($request->only('username'))->with('error', "تم قفل الحساب مؤقتاً بعد محاولات دخول فاشلة متكررة. حاول بعد {$minutesRemaining} دقيقة.");
+            }
+
+            if (AppUser::verifyPasswordHash($request->password, $user->password_hash)) {
+                return $this->completePasswordVerification($request, $user);
+            }
+
+            $attempts = $this->recordFailedLoginAttempt($user, (string) $request->username);
+            if ($attempts >= 5) {
+                return back()->withInput($request->only('username'))->with('error', 'تم قفل الحساب مؤقتاً لمدة 15 دقيقة بسبب تكرار محاولات الدخول الخاطئة.');
+            }
+
+            return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
         }
 
-        if (! $user) {
-            $candidates = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
-                ->join('employees', 'app_users.employee_id', '=', 'employees.employee_id')
-                ->where('app_users.is_active', true)
-                ->where(function ($query) use ($loginIdentifier, $identifierHash) {
-                    $query->where('employees.employee_number', $loginIdentifier);
-                    if ($identifierHash) {
-                        $query->orWhere('employees.national_id_hash', $identifierHash)
-                            ->orWhere('employees.phone_number_hash', $identifierHash);
-                    }
-                })
-                ->select('app_users.*')
-                ->orderBy('app_users.user_id')
-                ->limit(10)
-                ->get();
-
-            foreach ($candidates as $candidate) {
-                if (AppUser::verifyPasswordHash($request->password, $candidate->password_hash)) {
-                    if (Hash::needsRehash($candidate->password_hash)) {
-                        $candidate->forceFill(['password_hash' => Hash::make($request->password)])->save();
-                    }
-
-                    $this->establishUserSession($request, $candidate, 'LOGIN');
-
-                    return $this->redirectToLanding($candidate)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+        $candidates = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
+            ->join('employees', 'app_users.employee_id', '=', 'employees.employee_id')
+            ->where('app_users.is_active', true)
+            ->where(function ($query) use ($loginIdentifier, $identifierHash) {
+                $query->where('employees.employee_number', $loginIdentifier);
+                if ($identifierHash) {
+                    $query->orWhere('employees.national_id_hash', $identifierHash)
+                        ->orWhere('employees.phone_number_hash', $identifierHash);
                 }
+            })
+            ->select('app_users.*')
+            ->orderBy('app_users.user_id')
+            ->limit(10)
+            ->get();
+
+        foreach ($candidates as $candidate) {
+            if ($candidate->isLocked()) {
+                continue;
+            }
+            if (AppUser::verifyPasswordHash($request->password, $candidate->password_hash)) {
+                return $this->completePasswordVerification($request, $candidate);
             }
         }
 
-        AuditLogService::log('LOGIN_FAILED', 'app_users', null, null, [
-            'attempted_username' => $request->username,
-        ]);
+        $singleCandidate = $candidates->count() === 1 ? $candidates->first() : null;
+        if ($singleCandidate) {
+            $this->recordFailedLoginAttempt($singleCandidate, (string) $request->username);
+        } else {
+            AuditLogService::log(
+                'LOGIN_FAILED',
+                'app_users',
+                null,
+                null,
+                ['attempted_username' => $request->username],
+                'failure',
+                null
+            );
+        }
 
         return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
+    }
+
+    public function showTwoFactorChallenge(Request $request)
+    {
+        $pendingId = Session::get('pending_2fa_user_id');
+        $expiresAt = (int) Session::get('pending_2fa_expires_at', 0);
+
+        if (! $pendingId || $expiresAt < now()->timestamp) {
+            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
+
+            return redirect()->route('login')->with('error', 'انتهت جلسة التحقق بخطوتين؛ يرجى تسجيل الدخول مجدداً.');
+        }
+
+        return view('auth.two_factor');
+    }
+
+    public function verifyTwoFactorChallenge(Request $request)
+    {
+        $request->validate([
+            'code' => 'required|string|size:6',
+        ]);
+
+        $pendingId = Session::get('pending_2fa_user_id');
+        $expiresAt = (int) Session::get('pending_2fa_expires_at', 0);
+
+        if (! $pendingId || $expiresAt < now()->timestamp) {
+            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
+
+            return redirect()->route('login')->with('error', 'انتهت صلاحية رمز التحقق؛ يرجى تسجيل الدخول مجدداً.');
+        }
+
+        $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
+            ->where('user_id', $pendingId)
+            ->where('is_active', true)
+            ->first();
+
+        if (! $user || $user->isLocked()) {
+            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
+
+            return redirect()->route('login')->with('error', 'الحساب غير متاح أو مقفل حالياً.');
+        }
+
+        $secret = $user->decryptedTwoFactorSecret();
+        if (! $secret || ! TotpAuthenticator::verifyCode($secret, (string) $request->input('code'))) {
+            $attempts = $this->recordFailedLoginAttempt($user, $user->username, 'invalid_2fa_code');
+            if ($attempts >= 5) {
+                Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
+
+                return redirect()->route('login')->with('error', 'تم قفل الحساب مؤقتاً بسبب تكرار إدخال رمز تحقق خاطئ.');
+            }
+
+            return back()->withErrors(['code' => 'رمز المصادقة الثنائية غير صحيح أو منتهي الصلاحية.']);
+        }
+
+        Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
+        $this->establishUserSession($request, $user, 'LOGIN');
+
+        return $this->redirectToLanding($user)->with('success', 'تم التحقق وتسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+    }
+
+    private function completePasswordVerification(Request $request, AppUser $user)
+    {
+        if (Hash::needsRehash($user->password_hash)) {
+            $user->forceFill(['password_hash' => Hash::make($request->password)])->save();
+        }
+
+        if ($user->two_factor_enabled && $user->decryptedTwoFactorSecret()) {
+            $request->session()->regenerate();
+            Session::put([
+                'pending_2fa_user_id' => $user->user_id,
+                'pending_2fa_expires_at' => now()->addMinutes(5)->timestamp,
+            ]);
+
+            return redirect()->route('auth.2fa.show');
+        }
+
+        $this->establishUserSession($request, $user, 'LOGIN');
+
+        return $this->redirectToLanding($user)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+    }
+
+    private function recordFailedLoginAttempt(AppUser $user, string $attemptedUsername, string $reason = 'invalid_password'): int
+    {
+        $attempts = ((int) $user->failed_login_attempts) + 1;
+        $lockedUntil = $attempts >= 5 ? now()->addMinutes(15) : $user->locked_until;
+
+        $user->forceFill([
+            'failed_login_attempts' => $attempts,
+            'locked_until' => $lockedUntil,
+        ])->save();
+
+        AuditLogService::log(
+            'LOGIN_FAILED',
+            'app_users',
+            $user->user_id,
+            null,
+            [
+                'attempted_username' => $attemptedUsername,
+                'reason' => $reason,
+                'failed_attempts' => $attempts,
+                'locked_until' => $lockedUntil?->toIso8601String(),
+            ],
+            'failure',
+            $user->user_id
+        );
+
+        return $attempts;
     }
 
     private function isQuickLoginEnabled(): bool
@@ -380,6 +486,8 @@ class AuthController extends Controller
             'last_login_at' => now(),
             'last_login_ip' => $request->ip(),
             'last_user_agent' => mb_substr((string) $request->userAgent(), 0, 512),
+            'failed_login_attempts' => 0,
+            'locked_until' => null,
         ];
         if ($enforceSingleSession) {
             $updatePayload['active_session_id'] = $sessionTokenHash;
@@ -403,6 +511,7 @@ class AuthController extends Controller
             'logged_user_id' => $user->user_id,
             'logged_session_token' => $enforceSingleSession ? $sessionToken : null,
             'logged_session_issued_at' => (int) round(microtime(true) * 1000),
+            'logged_last_activity_at' => now()->timestamp,
             'logged_username' => $user->username,
             'logged_role_name' => $primaryRole?->role_name ?? 'مستخدم نظام',
             'logged_role_code' => $primaryRole?->role_code ?? 'EMPLOYEE_SELF',
@@ -498,7 +607,7 @@ class AuthController extends Controller
 
         $empId = null;
         if (! empty($profile['requires_employee'])) {
-            $empId = Employee::where('is_active_record', true)
+            $empId = Employee::active()
                 ->whereDoesntHave('userAccount')
                 ->value('employee_id');
         }

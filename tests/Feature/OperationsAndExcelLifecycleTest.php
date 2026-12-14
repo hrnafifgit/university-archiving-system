@@ -319,7 +319,8 @@ class OperationsAndExcelLifecycleTest extends TestCase
 
         $imported = Employee::where('employee_number', 'IMP-'.$suffix)->firstOrFail();
         $this->assertTrue($imported->isAcademic());
-        $this->assertTrue($imported->isAdministrative());
+        $this->assertTrue($imported->hasDualNote());
+        $this->assertFalse($imported->isAdministrative());
         $this->assertFalse($imported->isHourly());
         $this->assertEquals($org['deptA1']->organizational_unit_id, $imported->current_unit?->organizational_unit_id);
         $this->assertNotNull($imported->latestPayroll);

@@ -31,25 +31,19 @@ class ChangeRequest extends Model
         'employee_id',
         'requested_by_user_id',
         'request_type',
-        'change_category',
-        'competent_authority',
-        'request_channel',
         'target_table',
         'target_record_id',
         'old_values',
         'requested_values',
         'status', // pending, in_review, approved, rejected, applied
-        'rejection_reason',
         'notes',
         'submitted_at',
-        'resolved_at',
     ];
 
     protected $casts = [
         'old_values' => 'array',
         'requested_values' => 'array',
         'submitted_at' => 'datetime',
-        'resolved_at' => 'datetime',
     ];
 
     public function employee(): BelongsTo
@@ -87,6 +81,57 @@ class ChangeRequest extends Model
         return strtoupper(substr((string) $this->request_id, -8));
     }
 
+    public function getChangeCategoryAttribute(): string
+    {
+        if ($this->request_type === 'document_attachment' || $this->target_table === 'documents') {
+            return 'document_upload';
+        }
+
+        return match ((string) $this->target_table) {
+            'academic_staff', 'academic_rank_histories' => 'academic_data',
+            'administrative_staff', 'administrative_grade_histories' => 'admin_data',
+            'hourly_contractors', 'contractor_contracts' => 'hourly_data',
+            'employee_qualifications' => 'qualification',
+            'employee_decisions' => 'decision',
+            'employment_records', 'employee_organizational_units' => 'employment',
+            default => 'personal_data',
+        };
+    }
+
+    public function getCompetentAuthorityAttribute(): string
+    {
+        return WorkflowService::deriveCompetentAuthority(
+            $this->employee,
+            $this->change_category,
+            $this->target_table,
+            $this->request_type,
+            (array) $this->requested_values
+        );
+    }
+
+    public function getResolvedAtAttribute()
+    {
+        if (! in_array($this->status, ['approved', 'applied', 'rejected'], true)) {
+            return null;
+        }
+
+        $approvals = $this->relationLoaded('approvals') ? $this->approvals : $this->approvals()->get();
+
+        return $approvals->sortByDesc('acted_at')->first()?->acted_at;
+    }
+
+    public function getRejectionReasonAttribute(): ?string
+    {
+        if ($this->status !== 'rejected') {
+            return null;
+        }
+
+        $approvals = $this->relationLoaded('approvals') ? $this->approvals : $this->approvals()->get();
+        $rejectedNote = $approvals->where('action', 'rejected')->sortByDesc('acted_at')->first()?->notes;
+
+        return $rejectedNote ?: ($this->notes ?: null);
+    }
+
     public function getCategoryLabelAttribute(): string
     {
         return StaffConstants::changeRequestCategoryLabel($this->change_category);
@@ -109,7 +154,9 @@ class ChangeRequest extends Model
 
     public function getRequestChannelLabelAttribute(): string
     {
-        return StaffConstants::requestChannelLabel($this->request_channel);
+        $channel = $this->requestedBy?->isFacultyAdmin() ? 'college_office' : 'web_portal';
+
+        return StaffConstants::requestChannelLabel($channel);
     }
 
     public function getCurrentStageAttribute(): ?string
@@ -328,6 +375,12 @@ class ChangeRequest extends Model
 
                 return $country?->country_name_ar ?: $strVal;
 
+            case 'appointing_authority_id':
+                $authority = ReferenceCacheService::appointingAuthorities()->firstWhere('appointing_authority_id', (int) $strVal)
+                    ?? AppointingAuthority::find($strVal);
+
+                return $authority?->name_ar ?: $strVal;
+
             case 'document_type_id':
                 $docType = ReferenceCacheService::documentTypes()->firstWhere('document_type_id', $strVal)
                     ?? DocumentType::find($strVal);
@@ -356,23 +409,47 @@ class ChangeRequest extends Model
         $old = (array) $this->old_values;
 
         $rows = [];
-        if ($this->request_type === 'accreditation' && $this->employee) {
-            $emp = $this->employee;
-            $unitName = $emp->current_unit?->unit_name_ar ?? $emp->latestUnitAssignment?->organizationalUnit?->unit_name_ar ?? 'غير محدد';
-            $rows[] = ['field' => 'full_name_ar', 'label' => 'الاسم الكامل', 'old' => '—', 'new' => $emp->full_name_ar];
-            if ($emp->employee_number) {
-                $rows[] = ['field' => 'employee_number', 'label' => 'الرقم الوظيفي', 'old' => '—', 'new' => $emp->employee_number];
+        if ($this->request_type === 'accreditation') {
+            if ($this->employee) {
+                $emp = $this->employee;
+                $unitName = $emp->current_unit?->unit_name_ar ?? $emp->latestUnitAssignment?->organizationalUnit?->unit_name_ar ?? 'غير محدد';
+                $rows[] = ['field' => 'full_name_ar', 'label' => 'الاسم الكامل', 'old' => '—', 'new' => $emp->full_name_ar];
+                if ($emp->employee_number) {
+                    $rows[] = ['field' => 'employee_number', 'label' => 'الرقم الوظيفي', 'old' => '—', 'new' => $emp->employee_number];
+                }
+                $rows[] = ['field' => 'staff_type', 'label' => 'التصنيف الوظيفي', 'old' => '—', 'new' => $emp->staff_type_label ?? '—'];
+                $rows[] = ['field' => 'unit', 'label' => 'الوحدة / الكلية', 'old' => '—', 'new' => $unitName];
+                if ($emp->national_id) {
+                    $rows[] = ['field' => 'national_id', 'label' => 'الرقم الوطني', 'old' => '—', 'new' => $emp->national_id];
+                }
+                if ($emp->phone_number) {
+                    $rows[] = ['field' => 'phone_number', 'label' => 'رقم الهاتف', 'old' => '—', 'new' => $emp->phone_number];
+                }
+                if ($emp->email) {
+                    $rows[] = ['field' => 'email', 'label' => 'البريد الإلكتروني', 'old' => '—', 'new' => $emp->email];
+                }
+
+                return $rows;
             }
-            $rows[] = ['field' => 'staff_type', 'label' => 'التصنيف الوظيفي', 'old' => '—', 'new' => $emp->staff_type_label ?? '—'];
-            $rows[] = ['field' => 'unit', 'label' => 'الوحدة / الكلية', 'old' => '—', 'new' => $unitName];
-            if ($emp->national_id) {
-                $rows[] = ['field' => 'national_id', 'label' => 'الرقم الوطني', 'old' => '—', 'new' => $emp->national_id];
+
+            if (! empty($requested['full_name_ar'])) {
+                $rows[] = ['field' => 'full_name_ar', 'label' => 'الاسم الكامل', 'old' => '—', 'new' => (string) $requested['full_name_ar']];
             }
-            if ($emp->phone_number) {
-                $rows[] = ['field' => 'phone_number', 'label' => 'رقم الهاتف', 'old' => '—', 'new' => $emp->phone_number];
+            if (! empty($requested['employee_number'])) {
+                $rows[] = ['field' => 'employee_number', 'label' => 'الرقم الوظيفي', 'old' => '—', 'new' => (string) $requested['employee_number']];
             }
-            if ($emp->email) {
-                $rows[] = ['field' => 'email', 'label' => 'البريد الإلكتروني', 'old' => '—', 'new' => $emp->email];
+            if (! empty($requested['staff_type'])) {
+                $rows[] = ['field' => 'staff_type', 'label' => 'التصنيف الوظيفي', 'old' => '—', 'new' => StaffConstants::staffTypeLabel((string) $requested['staff_type'])];
+            }
+            if (! empty($requested['organizational_unit_id'])) {
+                $unitName = ReferenceCacheService::activeUnits()
+                    ->firstWhere('organizational_unit_id', $requested['organizational_unit_id'])?->unit_name_ar ?? 'غير محدد';
+                $rows[] = ['field' => 'organizational_unit_id', 'label' => 'الوحدة / الكلية', 'old' => '—', 'new' => $unitName];
+            }
+            foreach (['national_id' => 'الرقم الوطني', 'phone_number' => 'رقم الهاتف', 'email' => 'البريد الإلكتروني'] as $field => $label) {
+                if (! empty($requested[$field])) {
+                    $rows[] = ['field' => $field, 'label' => $label, 'old' => '—', 'new' => self::humanizeFieldValue($field, $requested[$field])];
+                }
             }
 
             return $rows;
@@ -409,7 +486,7 @@ class ChangeRequest extends Model
         if ($user->hasRole('LEGAL_AFFAIRS') && ! $user->isSuperAdmin()) {
             return $query->where(function ($q) use ($user) {
                 $q->where('requested_by_user_id', $user->user_id)
-                    ->orWhere('competent_authority', 'legal_affairs');
+                    ->orWhere('target_table', 'employee_decisions');
             });
         }
 
@@ -429,10 +506,11 @@ class ChangeRequest extends Model
         if ($user->hasRole('HR_MANAGER')) {
             return $query->where(function ($q) use ($user) {
                 $q->where('requested_by_user_id', $user->user_id)
-                    ->orWhere('competent_authority', 'hr')
-                    ->orWhere(function ($sub) use ($user) {
-                        $sub->whereNull('competent_authority')
-                            ->whereHas('employee', fn ($eq) => $eq->visibleTo($user));
+                    ->orWhereIn('target_table', ['administrative_staff', 'administrative_grade_histories'])
+                    ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user))
+                    ->orWhere(function ($sub) {
+                        $sub->whereNull('employee_id')
+                            ->whereRaw("requested_values->>'staff_type' = 'administrative'");
                     });
             });
         }
@@ -440,17 +518,26 @@ class ChangeRequest extends Model
         if ($user->hasRole('ACADEMIC_AFFAIRS_MANAGER')) {
             return $query->where(function ($q) use ($user) {
                 $q->where('requested_by_user_id', $user->user_id)
-                    ->orWhere('competent_authority', 'academic_affairs')
-                    ->orWhere(function ($sub) use ($user) {
-                        $sub->whereNull('competent_authority')
-                            ->whereHas('employee', fn ($eq) => $eq->visibleTo($user));
+                    ->orWhereIn('target_table', ['academic_staff', 'academic_rank_histories'])
+                    ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user))
+                    ->orWhere(function ($sub) {
+                        $sub->whereNull('employee_id')
+                            ->whereRaw("requested_values->>'staff_type' IN ('academic', 'dual')");
                     });
             });
         }
 
-        return $query->where(function ($q) use ($user) {
+        $unitIds = $user->accessibleUnitIds();
+
+        return $query->where(function ($q) use ($user, $unitIds) {
             $q->where('requested_by_user_id', $user->user_id)
                 ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user));
+            if ($unitIds !== null && $unitIds !== []) {
+                $q->orWhere(function ($sub) use ($unitIds) {
+                    $sub->whereNull('employee_id')
+                        ->whereRaw("requested_values->>'organizational_unit_id' = ANY(?)", ['{'.implode(',', $unitIds).'}']);
+                });
+            }
         });
     }
 }

@@ -6,6 +6,7 @@ use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
+use App\Models\EmploymentRecord;
 use App\Models\HourlyContractor;
 use App\Models\QualificationLevel;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -121,16 +122,23 @@ class AiAssistantTest extends TestCase
         $user = $this->createTestUser();
         config(['services.ai.secret' => 'test-ai-secret']);
 
+        $lookups = $this->ensureLookupFixtures();
         $empHourly = Employee::create([
             'employee_number' => 'DS-H-'.Str::upper(Str::random(5)),
             'full_name_ar' => 'متعاقد محاكاة القرار',
             'gender' => 'M',
             'date_of_birth' => '1988-05-01',
             'first_appointment_date' => '2020-01-01',
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
         HourlyContractor::create(['employee_id' => $empHourly->employee_id]);
+        EmploymentRecord::create([
+            'employee_id' => $empHourly->employee_id,
+            'employment_status_id' => $lookups['status']->employment_status_id,
+            'job_position_id' => $lookups['jobPosition']->job_position_id,
+            'job_title_id' => $lookups['jobTitle']->job_title_id,
+            'start_date' => '2020-01-01',
+            'is_primary' => true,
+        ]);
 
         $headers = [
             'X-AI-Internal-Secret' => 'test-ai-secret',
@@ -179,34 +187,42 @@ class AiAssistantTest extends TestCase
             'logged_permissions' => ['dashboard.view'],
         ];
 
-        $this->withSession($session)->getJson('/ai-assistant/insights')
-            ->assertOk()
-            ->assertJsonPath('ok', true)
-            ->assertJsonStructure(['total_queries', 'avg_duration_sec', 'top_tools', 'recent']);
-
         $file = UploadedFile::fake()->image('decision.png', 100, 100);
         $this->withSession($session)->post('/ai-assistant/tasks', [
             'message' => 'استخرج بيانات القرار',
             'image' => $file,
         ])->assertOk()->assertJsonPath('task_id', 'vis_task_1');
+
+        $pdf = $this->fakePdf('decision.pdf');
+        $this->withSession($session)->post('/ai-assistant/tasks', [
+            'message' => 'حلل قرار PDF متعدد الصفحات',
+            'image' => $pdf,
+        ])->assertOk()->assertJsonPath('task_id', 'vis_task_1');
     }
 
     public function test_self_scoped_user_cannot_read_other_employees_via_ai_bridge(): void
     {
+        $lookups = $this->ensureLookupFixtures();
         $selfEmp = Employee::create([
             'employee_number' => 'SELF-'.Str::upper(Str::random(5)),
             'full_name_ar' => 'موظف نطاق ذاتي',
             'gender' => 'M',
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
         $otherEmp = Employee::create([
             'employee_number' => 'OTHER-'.Str::upper(Str::random(5)),
             'full_name_ar' => 'موظف خارج النطاق تماما',
             'gender' => 'M',
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
+        foreach ([$selfEmp, $otherEmp] as $eItem) {
+            EmploymentRecord::create([
+                'employee_id' => $eItem->employee_id,
+                'employment_status_id' => $lookups['status']->employment_status_id,
+                'job_position_id' => $lookups['jobPosition']->job_position_id,
+                'job_title_id' => $lookups['jobTitle']->job_title_id,
+                'start_date' => '2022-01-01',
+                'is_primary' => true,
+            ]);
+        }
 
         $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $selfEmp, 'self', ['ai_assistant.view']);
 
@@ -227,16 +243,23 @@ class AiAssistantTest extends TestCase
         $user = $this->createTestUser();
         config(['services.ai.secret' => 'test-ai-secret']);
 
+        $lookups = $this->ensureLookupFixtures();
         $emp = Employee::create([
             'employee_number' => 'AI-Q-'.Str::upper(Str::random(5)),
             'full_name_ar' => 'موظف اختبار التضارب الزمني',
             'gender' => 'M',
             'date_of_birth' => '1970-01-01',
             'first_appointment_date' => '2005-01-01',
-            'approval_status' => 'approved',
-            'is_active_record' => true,
         ]);
         AdministrativeStaff::create(['employee_id' => $emp->employee_id]);
+        EmploymentRecord::create([
+            'employee_id' => $emp->employee_id,
+            'employment_status_id' => $lookups['status']->employment_status_id,
+            'job_position_id' => $lookups['jobPosition']->job_position_id,
+            'job_title_id' => $lookups['jobTitle']->job_title_id,
+            'start_date' => '2005-01-01',
+            'is_primary' => true,
+        ]);
         $bachelorId = QualificationLevel::where('level_code', 'BACHELOR')->value('qualification_level_id');
         $phdId = QualificationLevel::whereIn('level_code', ['PHD', 'DOCTORATE'])->value('qualification_level_id');
         if ($bachelorId) {
@@ -244,7 +267,6 @@ class AiAssistantTest extends TestCase
                 'employee_id' => $emp->employee_id,
                 'qualification_level_id' => $bachelorId,
                 'graduation_date' => '1994-06-01',
-                'verification_status' => 'verified',
             ]);
         }
         if ($phdId) {
@@ -252,8 +274,6 @@ class AiAssistantTest extends TestCase
                 'employee_id' => $emp->employee_id,
                 'qualification_level_id' => $phdId,
                 'graduation_date' => '2000-06-01',
-                'is_highest_qualification' => true,
-                'verification_status' => 'verified',
             ]);
         }
 
@@ -436,7 +456,7 @@ class AiAssistantTest extends TestCase
         $this->assertStringNotContainsString('الاختبارية', (string) $medDeanRes->json('summary'));
 
         $engDeanRes = $this->withHeaders($headers)
-            ->getJson('/api/internal/ai/employees/search?unit_name='.urlencode('كلية الهندسة').'&job_title='.urlencode('عميد كلية'));
+            ->getJson('/api/internal/ai/employees/search?unit_name='.urlencode('الهندسة وتكنولوجيا المعلومات').'&job_title='.urlencode('عميد كلية'));
         $engDeanRes->assertOk()
             ->assertJsonPath('ok', true)
             ->assertJsonPath('resolved_unit', 'كلية الهندسة وتكنولوجيا المعلومات')

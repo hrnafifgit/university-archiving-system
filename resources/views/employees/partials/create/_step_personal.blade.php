@@ -73,9 +73,20 @@
                     </div>
 
                     <div>
-                        <label class="{{ $labelCls }}">جهة التعيين الأولى</label>
-                        <input type="text" id="initial_appointing_entity" name="initial_appointing_entity" maxlength="220" value="{{ old('initial_appointing_entity') }}" placeholder="مثال: جامعة إب / وزارة التعليم العالي"
-                               @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('initial_appointing_entity')])>
+                        <div class="flex items-center justify-between gap-1 mb-1">
+                            <label for="appointing_authority_id" class="{{ $labelCls }} mb-0">جهة التعيين الأولى</label>
+                            @if(\App\Models\AppUser::canCurrent('master_data.create'))
+                                <button type="button"
+                                        onclick="openQuickAdd('appointing_authority', 'appointing_authority_id', 'اسم جهة التعيين الجديدة:', 'إضافة جهة تعيين')"
+                                        class="text-2xs font-bold text-primary hover:underline cursor-pointer">+ إضافة</button>
+                            @endif
+                        </div>
+                        <select id="appointing_authority_id" name="appointing_authority_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('appointing_authority_id')])>
+                            <option value="">-- اختر جهة التعيين --</option>
+                            @foreach($appointingAuthorities ?? [] as $auth)
+                                <option value="{{ $auth->appointing_authority_id }}" @selected((string) old('appointing_authority_id') === (string) $auth->appointing_authority_id)>{{ $auth->name_ar }}</option>
+                            @endforeach
+                        </select>
                     </div>
 
                     <div>
@@ -97,15 +108,6 @@
                                         data-level-code="{{ $ql->level_code }}"
                                         data-level-order="{{ $ql->level_order }}"
                                         @selected(old('appointment_qual_level_id') == $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="{{ $labelCls }}">حالة الاعتماد</label>
-                        <select id="approval_status" name="approval_status" @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('approval_status')])>
-                            @foreach(\App\Support\StaffConstants::APPROVAL_STATUSES as $stKey => $stLabel)
-                                <option value="{{ $stKey }}" @selected(old('approval_status', $defaultApproval) === $stKey)>{{ $stLabel }}</option>
                             @endforeach
                         </select>
                     </div>

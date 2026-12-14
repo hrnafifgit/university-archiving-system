@@ -31,8 +31,6 @@ class Phase2ContractorsTest extends TestCase
             'first_contract_date' => '2025-01-01',
             'job_classification' => 'إداري',
             'contract_number' => 'CNT-2026-001',
-            'wage_system' => 'monthly',
-            'approved_wage' => 150000,
             'weekly_hours' => 35,
             'contract_start_date' => '2025-01-01',
             'contract_end_date' => '2025-12-31',
@@ -48,14 +46,11 @@ class Phase2ContractorsTest extends TestCase
         $firstContract = ContractorContract::where('employee_id', $employee->employee_id)
             ->where('contract_number', 'CNT-2026-001')
             ->firstOrFail();
-        $this->assertSame('monthly', $firstContract->wage_system);
-        $this->assertEquals(150000.00, (float) $firstContract->approved_wage);
+        $this->assertSame(35, (int) $firstContract->weekly_hours);
 
         // 2. إضافة عقد ثانٍ + تعديله + التحقق من نموذج الطباعة
         $this->post(route('employees.contracts.store', $employee->employee_id), [
             'contract_number' => 'CNT-2026-002',
-            'wage_system' => 'hourly',
-            'approved_wage' => 5000,
             'weekly_hours' => 12,
             'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addMonths(3)->toDateString(),
@@ -69,8 +64,6 @@ class Phase2ContractorsTest extends TestCase
 
         $this->put(route('employees.contracts.update', [$employee->employee_id, $secondContract->contract_id]), [
             'contract_number' => 'CNT-2026-002-REV',
-            'wage_system' => 'hourly',
-            'approved_wage' => 6000,
             'weekly_hours' => 14,
             'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addMonths(4)->toDateString(),

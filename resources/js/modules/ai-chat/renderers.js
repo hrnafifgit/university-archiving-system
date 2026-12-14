@@ -340,6 +340,38 @@ export function appendMessageExtras(bodyWrap, msg, rawText) {
         });
     }
 
+    if (Array.isArray(msg.attachments) && msg.attachments.length) {
+        const attachmentsWrap = document.createElement('div');
+        attachmentsWrap.className = 'mt-3 flex flex-wrap gap-2';
+
+        msg.attachments.forEach((attachment) => {
+            if (!attachment || typeof attachment.download_url !== 'string') return;
+            let downloadUrl;
+            try {
+                downloadUrl = new URL(attachment.download_url, window.location.origin);
+            } catch {
+                return;
+            }
+            if (
+                downloadUrl.origin !== window.location.origin
+                || !downloadUrl.pathname.startsWith('/ai-assistant/files/')
+            ) return;
+
+            const link = document.createElement('a');
+            link.href = downloadUrl.pathname + downloadUrl.search;
+            link.download = String(attachment.name || 'document.pdf');
+            link.rel = 'noopener';
+            link.className = 'inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200 transition hover:bg-emerald-500/20';
+            link.innerHTML = '<i class="fa-regular fa-file-pdf"></i>';
+            const label = document.createElement('span');
+            label.textContent = 'تنزيل PDF · ' + String(attachment.name || 'ملف PDF');
+            link.appendChild(label);
+            attachmentsWrap.appendChild(link);
+        });
+
+        if (attachmentsWrap.childElementCount) bodyWrap.appendChild(attachmentsWrap);
+    }
+
     if (Array.isArray(msg.suggestions) && msg.suggestions.length) {
         const chipsWrap = document.createElement('div');
         chipsWrap.className = 'mt-3 flex flex-wrap gap-2';

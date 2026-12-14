@@ -33,6 +33,54 @@ window.initArchiveScrollIndicator = function () {
     setTimeout(update, 150);
 };
 
+function setArchiveHeaderBtnState(el, enabled) {
+    if (!el) return;
+    el.classList.toggle('hidden', !enabled);
+    el.classList.toggle('md:inline-flex', !enabled);
+    el.classList.toggle('inline-flex', enabled);
+    el.classList.toggle('opacity-40', !enabled);
+    el.classList.toggle('pointer-events-none', !enabled);
+    el.classList.toggle('cursor-pointer', enabled);
+    if (el.tagName === 'BUTTON') {
+        el.disabled = !enabled;
+    } else {
+        el.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+        if (!enabled) el.setAttribute('tabindex', '-1');
+        else el.removeAttribute('tabindex');
+    }
+}
+
+function updateArchiveHeaderDocActions(row) {
+    const previewBtn = document.getElementById('archive-hdr-preview');
+    const downloadLink = document.getElementById('archive-hdr-download');
+    const editBtn = document.getElementById('archive-hdr-edit');
+    const upgradeBtn = document.getElementById('archive-hdr-upgrade');
+    const versionsBtn = document.getElementById('archive-hdr-versions');
+    const deleteForm = document.getElementById('archive-hdr-delete-form');
+    const deleteBtn = document.getElementById('archive-hdr-delete');
+
+    const hasRow = Boolean(row);
+    const canPreview = hasRow && Boolean(row.dataset.previewUrl || (row.dataset.viewer && row.dataset.viewer !== 'null'));
+    const dlUrl = hasRow ? (row.dataset.downloadUrl || '') : '';
+    const delUrl = hasRow ? (row.dataset.deleteUrl || '') : '';
+
+    setArchiveHeaderBtnState(previewBtn, canPreview);
+
+    if (downloadLink) {
+        downloadLink.href = dlUrl || '#';
+        setArchiveHeaderBtnState(downloadLink, Boolean(dlUrl));
+    }
+
+    setArchiveHeaderBtnState(editBtn, hasRow);
+    setArchiveHeaderBtnState(upgradeBtn, hasRow);
+    setArchiveHeaderBtnState(versionsBtn, hasRow);
+
+    if (deleteForm) {
+        deleteForm.action = delUrl;
+    }
+    setArchiveHeaderBtnState(deleteBtn, Boolean(delUrl));
+}
+
 window.selectArchiveRow = function (row, event) {
     if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
 
@@ -41,6 +89,7 @@ window.selectArchiveRow = function (row, event) {
     });
     window.__selectedArchiveRow = row;
     row.classList.add('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
+    updateArchiveHeaderDocActions(row);
 };
 
 window.previewSelectedArchiveRow = function (row, event) {
@@ -61,6 +110,30 @@ window.previewSelectedArchiveRow = function (row, event) {
     if (previewUrl) {
         window.open(previewUrl, '_blank', 'noopener');
     }
+};
+
+window.previewSelectedArchiveDoc = function () {
+    if (window.__selectedArchiveRow) {
+        window.previewSelectedArchiveRow(window.__selectedArchiveRow);
+    }
+};
+
+window.editSelectedArchiveDoc = function () {
+    const row = window.__selectedArchiveRow;
+    if (!row) return;
+    window.openArchiveEditMetaModal(row);
+};
+
+window.upgradeSelectedArchiveDoc = function () {
+    const row = window.__selectedArchiveRow;
+    if (!row) return;
+    window.upgradeDocVersion(row);
+};
+
+window.versionsSelectedArchiveDoc = function () {
+    const row = window.__selectedArchiveRow;
+    if (!row) return;
+    window.openVersionsModal(row);
 };
 
 window.openArchiveEditMetaModal = function (btn) {
@@ -573,6 +646,16 @@ async function updateArchiveStats(unitId, unitName) {
         setText('archive-stats-digital-pct', `${data.digitalPercentage}%`);
         const digitalBar = document.getElementById('archive-stats-digital-bar');
         if (digitalBar) digitalBar.style.width = `${data.digitalPercentage}%`;
+        const digitalRing = document.getElementById('archive-stats-digital-ring');
+        const paperRing = document.getElementById('archive-stats-paper-ring');
+        if (digitalRing && paperRing) {
+            const c = 97.4;
+            const dArc = ((Number(data.digitalPercentage) || 0) / 100) * c;
+            const pArc = Math.max(0, c - dArc);
+            digitalRing.setAttribute('stroke-dasharray', `${dArc.toFixed(2)} ${c}`);
+            paperRing.setAttribute('stroke-dasharray', `${pArc.toFixed(2)} ${c}`);
+            paperRing.setAttribute('stroke-dashoffset', `-${dArc.toFixed(2)}`);
+        }
         renderArchiveStatsBreakdown('archive-stats-types', 'archive-stats-types-items', data.types || [], 'bg-primary/80');
         renderArchiveStatsBreakdown('archive-stats-units', 'archive-stats-units-items', data.units || [], 'bg-gold');
     } catch (error) {
@@ -582,15 +665,144 @@ async function updateArchiveStats(unitId, unitName) {
     }
 }
 
+let archiveDocsRequestId = 0;
+let archiveSearchDebounceTimer = null;
+
 function selectArchiveTreeUnit(unitId) {
+    const normalized = String(unitId || '');
     document.querySelectorAll('#archive-tree-list [data-archive-unit-row]').forEach((row) => {
-        const selected = row.dataset.unitId === String(unitId || '');
-        row.classList.toggle('bg-primary/10', selected);
-        row.classList.toggle('border-primary/20', selected);
-        row.classList.toggle('text-primary', selected);
-        row.classList.toggle('font-bold', selected);
+        const selected = (row.dataset.unitId || '') === normalized;
+        row.classList.toggle('bg-primary', selected);
+        row.classList.toggle('text-white', selected);
+        row.classList.toggle('text-slate-700', !selected);
+        row.classList.toggle('hover:bg-slate-50', !selected);
+
+        const badge = row.querySelector('.archive-unit-count');
+        if (badge) {
+            badge.classList.toggle('bg-white/20', selected);
+            badge.classList.toggle('text-white', selected);
+            badge.classList.toggle('bg-slate-100', !selected);
+            badge.classList.toggle('text-slate-500', !selected);
+        }
+
+        const toggleBtn = row.querySelector('.archive-toggle-btn');
+        if (toggleBtn) {
+            toggleBtn.classList.toggle('border-white/40', selected);
+            toggleBtn.classList.toggle('bg-white/10', selected);
+            toggleBtn.classList.toggle('text-white', selected);
+            toggleBtn.classList.toggle('border-slate-300', !selected);
+            toggleBtn.classList.toggle('bg-white', !selected);
+            toggleBtn.classList.toggle('text-slate-500', !selected);
+        }
     });
+
+    const mobileSelect = document.getElementById('archive-mobile-unit-select');
+    if (mobileSelect && mobileSelect.value !== normalized) {
+        mobileSelect.value = normalized;
+    }
 }
+
+async function loadArchiveDocumentsList() {
+    const scrollContainer = document.getElementById('archive-scroll-container');
+    const tbody = document.getElementById('archive-tbody');
+    const mobileList = document.getElementById('archive-mobile-list');
+    if (!scrollContainer || !tbody) return;
+
+    const url = new URL(scrollContainer.dataset.url || window.location.pathname, window.location.href);
+    const params = new URLSearchParams(window.location.search);
+    params.set('page', '1');
+    params.set('ajax', '1');
+    url.search = params.toString();
+
+    const requestId = ++archiveDocsRequestId;
+    try {
+        const res = await fetch(url.toString(), {
+            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (requestId !== archiveDocsRequestId) return;
+
+        tbody.innerHTML = data.html || '';
+        if (mobileList) mobileList.innerHTML = data.mobile_html || '';
+
+        window.__selectedArchiveRow = null;
+        updateArchiveHeaderDocActions(null);
+
+        scrollContainer.dataset.hasMore = data.hasMore ? '1' : '0';
+        scrollContainer.dispatchEvent(new CustomEvent('uas:infinite-reset', {
+            detail: { hasMore: Boolean(data.hasMore), browseCapReached: Boolean(data.browseCapReached) },
+        }));
+    } catch (err) {
+        if (requestId === archiveDocsRequestId) {
+            console.error('Unable to refresh archive documents.', err);
+        }
+    }
+}
+
+window.handleArchiveHeaderSearch = function (query) {
+    window.filterArchiveTree(query);
+
+    clearTimeout(archiveSearchDebounceTimer);
+    archiveSearchDebounceTimer = setTimeout(() => {
+        const nextUrl = new URL(window.location.href);
+        const trimmed = (query || '').trim();
+        if (trimmed) nextUrl.searchParams.set('search', trimmed);
+        else nextUrl.searchParams.delete('search');
+        nextUrl.searchParams.delete('page');
+
+        if (nextUrl.href !== window.location.href) {
+            window.history.replaceState(window.history.state || {}, '', nextUrl);
+        }
+        loadArchiveDocumentsList();
+        const activeUnitId = nextUrl.searchParams.get('unit_id');
+        const activeLink = activeUnitId
+            ? document.querySelector(`#archive-tree-list a[data-archive-unit-id="${CSS.escape(activeUnitId)}"]`)
+            : null;
+        updateArchiveStats(activeUnitId, activeLink?.dataset.archiveUnitName || '');
+    }, 300);
+};
+
+window.navigateArchiveUnitFromSelect = function (selectEl) {
+    if (!selectEl) return;
+    const unitId = selectEl.value || null;
+    const selectedOption = selectEl.options[selectEl.selectedIndex];
+    const unitName = unitId ? (selectedOption?.dataset.unitName || selectedOption?.textContent || '') : '';
+    window.navigateArchiveUnit({ dataset: { archiveUnitId: unitId || '', archiveUnitName: unitName } }, true, unitId);
+};
+
+window.toggleArchiveStatsPanel = function (forceShow) {
+    const stats = document.getElementById('archive-stats-panel');
+    const btn = document.getElementById('archive-hdr-stats-btn');
+    if (!stats) return;
+
+    const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
+    const isCurrentlyVisible = isDesktop
+        ? !stats.classList.contains('lg:hidden')
+        : !stats.classList.contains('hidden');
+    const show = typeof forceShow === 'boolean' ? forceShow : !isCurrentlyVisible;
+
+    if (isDesktop) {
+        stats.classList.toggle('lg:hidden', !show);
+        stats.classList.toggle('lg:flex', show);
+    } else {
+        stats.classList.toggle('hidden', !show);
+        stats.classList.toggle('flex', show);
+    }
+
+    if (btn) {
+        btn.classList.toggle('bg-primary/10', show);
+        btn.classList.toggle('text-primary', show);
+        btn.classList.toggle('border-primary/30', show);
+        btn.classList.toggle('bg-slate-100', !show);
+        btn.classList.toggle('text-slate-700', !show);
+        btn.classList.toggle('border-slate-200', !show);
+    }
+};
+
+window.toggleArchiveMobileStats = function (forceShow) {
+    window.toggleArchiveStatsPanel(forceShow);
+};
 
 function expandArchiveUnitForDocuments(link, unitId) {
     if (link.dataset.archiveUnitTarget === 'employees') {
@@ -646,8 +858,10 @@ window.navigateArchiveUnit = async function (link, pushHistory = true, unitIdOve
 
     selectArchiveTreeUnit(unitId);
     window.closeArchiveDocumentInCenter();
-    if (unitId && link) expandArchiveUnitForDocuments(link, unitId);
-    await updateArchiveStats(unitId, unitName);
+    await Promise.all([
+        loadArchiveDocumentsList(),
+        updateArchiveStats(unitId, unitName),
+    ]);
 };
 
 window.openArchiveDocumentInCenter = function (doc) {
@@ -767,6 +981,7 @@ function bindArchiveAutoFilter(scope) {
 function initArchivePage() {
     bindArchiveAutoFilter(document.getElementById('archive-workspace') || document);
     window.__selectedArchiveRow = null;
+    updateArchiveHeaderDocActions(null);
     window.initArchiveScrollIndicator();
 }
 

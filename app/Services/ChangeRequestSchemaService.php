@@ -100,23 +100,17 @@ class ChangeRequestSchemaService
                 'options' => null,
             ];
 
-            if (in_array($key, ['date_of_birth', 'first_appointment_date', 'academic_appointment_date', 'admin_appointment_date', 'first_contract_date', 'contract_start_date', 'contract_end_date', 'start_date', 'end_date', 'graduation_date', 'award_date', 'document_date'], true)) {
+            if (in_array($key, ['date_of_birth', 'first_appointment_date', 'academic_appointment_date', 'admin_appointment_date', 'first_contract_date', 'contract_start_date', 'contract_end_date', 'start_date', 'end_date', 'graduation_date', 'document_date'], true)) {
                 $fieldDef['type'] = 'date';
-            } elseif (in_array($key, ['is_department_head', 'is_primary_unit', 'is_current', 'is_primary', 'is_highest_qualification', 'is_confidential'], true)) {
+            } elseif (in_array($key, ['is_primary_unit', 'is_current', 'is_primary', 'is_confidential'], true)) {
                 $fieldDef['type'] = 'checkbox';
-            } elseif (in_array($key, ['approved_wage', 'weekly_hours'], true)) {
+            } elseif ($key === 'weekly_hours') {
                 $fieldDef['type'] = 'number';
             } elseif ($key === 'notes') {
                 $fieldDef['type'] = 'textarea';
             } elseif ($key === 'gender') {
                 $fieldDef['type'] = 'select';
                 $fieldDef['options'] = [['value' => 'male', 'label' => 'ذكر'], ['value' => 'female', 'label' => 'أنثى']];
-            } elseif ($key === 'wage_system') {
-                $fieldDef['type'] = 'select';
-                $fieldDef['options'] = [['value' => 'hourly', 'label' => 'بالساعة'], ['value' => 'monthly', 'label' => 'شهري']];
-            } elseif ($key === 'study_mode') {
-                $fieldDef['type'] = 'select';
-                $fieldDef['options'] = [['value' => 'internal', 'label' => 'داخلي'], ['value' => 'external', 'label' => 'خارجي / ابتعاث']];
             } elseif ($key === 'job_classification') {
                 $fieldDef['type'] = 'select';
                 $opts = [];
@@ -182,6 +176,11 @@ class ChangeRequestSchemaService
                 $fieldDef['type'] = 'select';
                 $fieldDef['options'] = ReferenceCacheService::countries()
                     ->map(fn ($c) => ['value' => (string) $c->country_id, 'label' => $c->country_name_ar])
+                    ->values()->all();
+            } elseif ($key === 'appointing_authority_id') {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = ReferenceCacheService::appointingAuthorities()
+                    ->map(fn ($a) => ['value' => (string) $a->appointing_authority_id, 'label' => $a->name_ar])
                     ->values()->all();
             } elseif ($key === 'document_type_id') {
                 $fieldDef['type'] = 'select';

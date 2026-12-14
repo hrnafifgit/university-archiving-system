@@ -109,7 +109,6 @@ window.openEditUnit = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-unit', 'modal-edit-unit', {
         unit_name_ar: 'edit_unit_name_ar',
         unit_name_en: 'edit_unit_name_en',
-        unit_code: 'edit_unit_code',
         unit_type_id: 'edit_unit_type_id',
         parent_unit_id: 'edit_unit_parent_id',
         is_active: 'edit_unit_is_active',
@@ -118,7 +117,6 @@ window.openEditUnit = function (btn) {
 
 window.openEditUnitType = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-unittype', 'modal-edit-unittype', {
-        type_code: 'edit_unittype_code',
         type_name_ar: 'edit_unittype_name_ar',
         type_name_en: 'edit_unittype_name_en',
         sort_order: 'edit_unittype_sort_order',
@@ -154,9 +152,11 @@ window.openEditJobTitle = function (btn) {
         is_active: 'edit_jobtitle_is_active',
         is_unique_per_unit: 'edit_jobtitle_is_unique',
     });
-    const allowed = Array.isArray(data.allowed_unit_type_codes) ? data.allowed_unit_type_codes : [];
+    const allowed = Array.isArray(data.allowed_unit_type_ids)
+        ? data.allowed_unit_type_ids.map(String)
+        : [];
     document.querySelectorAll('.edit-jt-ut-cb').forEach((cb) => {
-        cb.checked = allowed.includes(cb.value);
+        cb.checked = allowed.includes(String(cb.value));
     });
 };
 

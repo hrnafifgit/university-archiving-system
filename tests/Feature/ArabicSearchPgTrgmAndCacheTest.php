@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AcademicRank;
 use App\Models\EmployeeDecision;
 use App\Models\OrganizationalUnit;
+use App\Models\UnitType;
 use App\Services\ArabicSearchService;
 use App\Services\DocumentStorageService;
 use App\Services\ReferenceCacheService;
@@ -167,9 +168,8 @@ class ArabicSearchPgTrgmAndCacheTest extends TestCase
         // إضافة وحدة جديدة يبطل خريطة الأطفال تلقائياً (فلا تبقى بيانات قديمة لنطاق المستخدم)
         $deptNew = OrganizationalUnit::create([
             'parent_unit_id' => $org['facultyA']->organizational_unit_id,
-            'unit_code' => 'DEP_NEW_'.Str::upper(Str::random(4)),
             'unit_name_ar' => 'قسم الذكاء الاصطناعي الاختباري',
-            'unit_type' => 'department',
+            'unit_type_id' => UnitType::idForCode('department'),
             'is_active' => true,
         ]);
         $units2 = ReferenceCacheService::orgChildrenMap();

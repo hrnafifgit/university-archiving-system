@@ -9,6 +9,7 @@ use App\Models\AcademicRankHistory;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
 use App\Models\PayrollRecord;
+use App\Models\QualificationLevel;
 use App\Models\University;
 use App\Services\AuditLogService;
 use App\Services\CareerProgressionService;
@@ -40,7 +41,12 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         }
 
         $validated = $request->validated();
-        $isCurrent = $request->has('is_current') ? $request->boolean('is_current') : true;
+        $endDate = $validated['end_date'] ?? null;
+        $isCurrent = $endDate === null;
+
+        if (! empty($validated['decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['decision_id'], (string) $employee->employee_id)) {
+            return back()->withErrors(['decision_id' => 'القرار الإداري المحدد لا يخص هذا الكادر.'])->withInput();
+        }
 
         $error = $this->careerProgression->validateAcademicRankAssignment($employee, $validated['academic_rank_id'], $validated['start_date'], $isCurrent);
         if ($error) {
@@ -49,9 +55,9 @@ class EmployeeCareerRecordController extends EmployeeOperationController
 
         $rankPayload = [
             'academic_rank_id' => $validated['academic_rank_id'],
+            'decision_id' => $validated['decision_id'] ?? null,
             'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'] ?? null,
-            'is_current' => $isCurrent,
+            'end_date' => $endDate,
         ];
 
         if ($this->shouldQueueWorkflow()) {
@@ -103,7 +109,12 @@ class EmployeeCareerRecordController extends EmployeeOperationController
 
         $validated = $request->validated();
         $old = $history->toArray();
-        $isCurrent = $request->boolean('is_current');
+        $endDate = $validated['end_date'] ?? null;
+        $isCurrent = $endDate === null;
+
+        if (! empty($validated['decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['decision_id'], (string) $employee->employee_id)) {
+            return back()->withErrors(['decision_id' => 'القرار الإداري المحدد لا يخص هذا الكادر.'])->withInput();
+        }
 
         $error = $this->careerProgression->validateAcademicRankAssignment(
             $employee,
@@ -118,9 +129,9 @@ class EmployeeCareerRecordController extends EmployeeOperationController
 
         $rankPayload = [
             'academic_rank_id' => $validated['academic_rank_id'],
+            'decision_id' => $validated['decision_id'] ?? null,
             'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'] ?? null,
-            'is_current' => $isCurrent,
+            'end_date' => $endDate,
         ];
 
         if ($this->shouldQueueWorkflow()) {
@@ -145,17 +156,10 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             if ($isCurrent) {
                 AcademicRankHistory::where('employee_id', $employee->employee_id)
                     ->where('rank_history_id', '!=', $history->rank_history_id)
-                    ->where('is_current', true)
                     ->whereNull('end_date')
                     ->update([
-                        'is_current' => false,
                         'end_date' => $validated['start_date'],
                     ]);
-
-                AcademicRankHistory::where('employee_id', $employee->employee_id)
-                    ->where('rank_history_id', '!=', $history->rank_history_id)
-                    ->where('is_current', true)
-                    ->update(['is_current' => false]);
             }
 
             $history->update($rankPayload);
@@ -190,7 +194,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             'تم حذف سجل الرتبة العلمية بنجاح.',
             flagColumn: 'is_current',
             fallbackQuery: fn () => AcademicRankHistory::where('employee_id', $employee->employee_id)->orderByDesc('start_date'),
-            fallbackUpdate: ['is_current' => true, 'end_date' => null]
+            fallbackUpdate: ['end_date' => null]
         );
     }
 
@@ -335,22 +339,21 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         }
 
         $univId = $this->resolveUniversityId($validated);
-        $isHighest = ! empty($validated['is_highest']) || ! empty($validated['is_highest_qualification']);
 
         $qualError = $this->careerProgression->validateQualificationRules(
             $employee,
             (int) $validated['qualification_level_id'],
-            (string) $validated['degree_title'],
-            $isHighest,
+            isset($validated['specialization_id']) ? (string) $validated['specialization_id'] : null,
+            $univId !== null ? (string) $univId : null,
             null,
             $validated['graduation_date'] ?? null,
-            $validated['award_date'] ?? null
         );
         if ($qualError !== null) {
             return back()->withErrors(['qualification_level_id' => $qualError])->withInput();
         }
 
-        $qualPayload = $this->buildQualificationPayload($validated, $univId, $isHighest, 'pending');
+        $qualPayload = $this->buildQualificationPayload($validated, $univId);
+        $qualTitle = QualificationLevel::find($validated['qualification_level_id'])?->level_name_ar ?? 'مؤهل علمي';
 
         if ($this->shouldQueueWorkflow()) {
             $user = $this->currentUser();
@@ -362,7 +365,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
                 'employee_qualifications',
                 null,
                 null,
-                'طلب إضافة مؤهل علمي جديد: '.$validated['degree_title'],
+                'طلب إضافة مؤهل علمي جديد: '.$qualTitle,
                 'modification',
                 null,
                 $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
@@ -372,17 +375,11 @@ class EmployeeCareerRecordController extends EmployeeOperationController
                 ->with('success', 'تم إرسال طلب إضافة المؤهل العلمي للاعتماد التسلسلي، ولن يُدرج في السجل إلا بعد موافقة مدير النظام.');
         }
 
-        $qualification = DB::transaction(function () use ($employee, $qualPayload, $validated, $isHighest) {
+        $qualification = DB::transaction(function () use ($employee, $qualPayload) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
-
-            if ($isHighest) {
-                EmployeeQualification::where('employee_id', $employee->employee_id)
-                    ->update(['is_highest_qualification' => false]);
-            }
 
             return EmployeeQualification::create(array_merge($qualPayload, [
                 'employee_id' => $employee->employee_id,
-                'verification_status' => $validated['verification_status'] ?? 'verified',
             ]));
         });
 
@@ -415,22 +412,21 @@ class EmployeeCareerRecordController extends EmployeeOperationController
 
         $univId = $this->resolveUniversityId($validated);
         $old = $qualification->toArray();
-        $isHighest = ! empty($validated['is_highest']) || ! empty($validated['is_highest_qualification']);
 
         $qualError = $this->careerProgression->validateQualificationRules(
             $employee,
             (int) $validated['qualification_level_id'],
-            (string) $validated['degree_title'],
-            $isHighest,
+            isset($validated['specialization_id']) ? (string) $validated['specialization_id'] : null,
+            $univId !== null ? (string) $univId : null,
             (string) $qualification->qualification_id,
             $validated['graduation_date'] ?? null,
-            $validated['award_date'] ?? null
         );
         if ($qualError !== null) {
             return back()->withErrors(['qualification_level_id' => $qualError])->withInput();
         }
 
-        $qualPayload = $this->buildQualificationPayload($validated, $univId, $isHighest, (string) $qualification->verification_status);
+        $qualPayload = $this->buildQualificationPayload($validated, $univId);
+        $qualTitle = QualificationLevel::find($validated['qualification_level_id'])?->level_name_ar ?? 'مؤهل علمي';
 
         if ($this->shouldQueueWorkflow()) {
             $user = $this->currentUser();
@@ -443,7 +439,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
                 'employee_qualifications',
                 $qualification->qualification_id,
                 $oldPayload,
-                'طلب تعديل بيانات المؤهل العلمي: '.$validated['degree_title'],
+                'طلب تعديل بيانات المؤهل العلمي: '.$qualTitle,
                 'modification',
                 null,
                 $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
@@ -453,14 +449,8 @@ class EmployeeCareerRecordController extends EmployeeOperationController
                 ->with('success', 'تم إرسال طلب تعديل المؤهل العلمي للاعتماد التسلسلي، ولن يُطبق إلا بعد موافقة مدير النظام.');
         }
 
-        DB::transaction(function () use ($employee, $qualification, $qualPayload, $isHighest) {
+        DB::transaction(function () use ($employee, $qualification, $qualPayload) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
-
-            if ($isHighest) {
-                EmployeeQualification::where('employee_id', $employee->employee_id)
-                    ->where('qualification_id', '!=', $qualification->qualification_id)
-                    ->update(['is_highest_qualification' => false]);
-            }
 
             $qualification->update($qualPayload);
         });
@@ -485,16 +475,11 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             ->firstOrFail();
 
         $old = $qualification->toArray();
-        $wasHighest = (bool) $qualification->is_highest_qualification;
 
-        DB::transaction(function () use ($qualification, $wasHighest, $employee) {
+        DB::transaction(function () use ($qualification, $employee) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
 
             $qualification->delete();
-
-            if ($wasHighest) {
-                $this->careerProgression->syncHighestQualificationOnDelete($employee);
-            }
         });
 
         AuditLogService::log('QUALIFICATION_DELETE', 'employee_qualifications', $qualId, $old, null);
@@ -543,24 +528,14 @@ class EmployeeCareerRecordController extends EmployeeOperationController
     private function buildQualificationPayload(
         array $validated,
         ?string $univId,
-        bool $isHighest,
-        string $defaultVerificationStatus
     ): array {
         return [
             'qualification_level_id' => (int) $validated['qualification_level_id'],
             'specialization_id' => $validated['specialization_id'] ?? null,
             'university_id' => $univId,
-            'country_id' => $validated['country_id'] ?? null,
-            'degree_title' => $validated['degree_title'],
             'grade_or_gpa' => $validated['grade_or_gpa'] ?? null,
-            'study_mode' => $validated['study_mode'] ?? null,
             'dispatch_decision_id' => $validated['dispatch_decision_id'] ?? null,
             'graduation_date' => $validated['graduation_date'] ?? null,
-            'award_date' => $validated['award_date'] ?? null,
-            'is_highest_qualification' => $isHighest,
-            'verification_status' => (! $this->shouldQueueWorkflow() && isset($validated['verification_status']))
-                ? $validated['verification_status']
-                : $defaultVerificationStatus,
         ];
     }
 }

@@ -195,7 +195,7 @@ class RolePermissionsMatrixTest extends TestCase
             ['users.view', 'roles.view', 'roles.update']
         );
         $this->actingAsAppUser($nonAdmin);
-        $this->get(route('users.index'))->assertOk()->assertDontSee('id="tab-btn-matrix"', false);
+        $this->get(route('users.index'))->assertForbidden();
         $this->get(route('users.index', ['tab' => 'matrix', 'mode' => 'roles']))->assertForbidden();
         $this->post(route('users.role_permissions.update'), [
             'role_id' => $superRole->role_id,

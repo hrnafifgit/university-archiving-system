@@ -40,6 +40,7 @@ class Phase4DecisionsAndConflictTest extends TestCase
             'effective_end_date' => '2026-12-30',
             'is_valid' => '1',
             'statement' => 'تشكيل لجنة مراجعة السجلات',
+            'decision_file' => $this->fakePdf('committee.pdf'),
         ])->assertRedirect(route('decisions.index'));
 
         $dec = EmployeeDecision::where('statement', 'تشكيل لجنة مراجعة السجلات')->firstOrFail();
@@ -56,16 +57,19 @@ class Phase4DecisionsAndConflictTest extends TestCase
         $this->assertStringNotContainsString('@json($dec)', $decisionsHtml);
 
         // 3. رصد تضارب المسار (إداري + دكتوراه) وربط المؤهل بقرار إيفاد خارجي
+        $bachelorLevel = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
+        EmployeeQualification::create([
+            'employee_id' => $emp1->employee_id,
+            'qualification_level_id' => $bachelorLevel->qualification_level_id,
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'graduation_date' => '2014-06-01',
+        ]);
         $phdLevel = QualificationLevel::whereIn('level_code', ['DOCTORATE', 'PHD'])->firstOrFail();
         EmployeeQualification::create([
             'employee_id' => $emp1->employee_id,
             'qualification_level_id' => $phdLevel->qualification_level_id,
             'specialization_id' => $lookups['spec']->specialization_id,
-            'degree_title' => 'دكتوراه نظم معلومات',
-            'study_mode' => 'external',
             'dispatch_decision_id' => $dec->decision_id,
-            'is_highest_qualification' => true,
-            'verification_status' => 'verified',
         ]);
 
         $this->assertTrue($emp1->fresh()->hasDualRoleConflict());

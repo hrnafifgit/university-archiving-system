@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ChangeRequest;
 use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\DocumentVersion;
@@ -21,12 +22,17 @@ class DocumentViewerAndComplianceTest extends TestCase
     {
         $org = $this->createOrgHierarchy();
         $unitId = $org['deptA1']->organizational_unit_id;
-        $activeEmployee = $this->createEmployeeInUnit($unitId, ['approval_status' => 'approved']);
-        $retiredEmployee = $this->createEmployeeInUnit($unitId, [
-            'approval_status' => 'approved',
-            'is_active_record' => false,
+        $activeEmployee = $this->createEmployeeInUnit($unitId);
+        $retiredEmployee = $this->createEmployeeInUnit($unitId);
+        ChangeRequest::create([
+            'employee_id' => null,
+            'requested_by_user_id' => $this->actingAsSuperAdmin()->user_id,
+            'request_type' => 'accreditation',
+            'target_table' => 'employees',
+            'requested_values' => ['full_name_ar' => 'موظف مؤجل لم يدرج بعد', 'staff_type' => 'academic', 'organizational_unit_id' => $unitId],
+            'status' => 'pending',
+            'submitted_at' => now(),
         ]);
-        $this->createEmployeeInUnit($unitId, ['approval_status' => 'under_review']);
 
         $retiredStatusId = EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id');
         EmploymentRecord::where('employee_id', $retiredEmployee->employee_id)
@@ -72,10 +78,7 @@ class DocumentViewerAndComplianceTest extends TestCase
             'version_number' => 1,
             'storage_key' => 'archives/test/v1.pdf',
             'original_file_name' => 'id-v1.pdf',
-            'mime_type' => 'application/pdf',
-            'file_size_bytes' => 10240,
             'checksum_sha256' => str_repeat('a', 64),
-            'is_current' => false,
         ]);
 
         $v2 = DocumentVersion::create([
@@ -83,10 +86,7 @@ class DocumentViewerAndComplianceTest extends TestCase
             'version_number' => 2,
             'storage_key' => 'archives/test/v2.png',
             'original_file_name' => 'id-v2.png',
-            'mime_type' => 'image/png',
-            'file_size_bytes' => 20480,
             'checksum_sha256' => str_repeat('b', 64),
-            'is_current' => true,
         ]);
 
         // 1. مسؤول الأرشيف الجامعي محجوب عن الوثيقة السرية، بينما مدير النظام وصاحب العلاقة يريان كل الإصدارات
@@ -148,10 +148,10 @@ class DocumentViewerAndComplianceTest extends TestCase
 
         // كادر أ لديه هوية ممسوحة + صورة ممسوحة = 50%
         $doc1 = Document::create(['employee_id' => $empA->employee_id, 'document_type_id' => $idType->document_type_id, 'document_title' => 'الهوية']);
-        DocumentVersion::create(['document_id' => $doc1->document_id, 'version_number' => 1, 'storage_key' => 'k1.pdf', 'original_file_name' => 'id.pdf', 'mime_type' => 'application/pdf', 'file_size_bytes' => 5000, 'is_current' => true]);
+        DocumentVersion::create(['document_id' => $doc1->document_id, 'version_number' => 1, 'storage_key' => 'k1.pdf', 'original_file_name' => 'id.pdf']);
 
         $doc2 = Document::create(['employee_id' => $empA->employee_id, 'document_type_id' => $photoType->document_type_id, 'document_title' => 'الصورة']);
-        DocumentVersion::create(['document_id' => $doc2->document_id, 'version_number' => 1, 'storage_key' => 'k2.png', 'original_file_name' => 'p.png', 'mime_type' => 'image/png', 'file_size_bytes' => 3000, 'is_current' => true]);
+        DocumentVersion::create(['document_id' => $doc2->document_id, 'version_number' => 1, 'storage_key' => 'k2.png', 'original_file_name' => 'p.png']);
 
         $facultyAdminA = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $this->actingAsAppUser($facultyAdminA);

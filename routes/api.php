@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Internal\AiArchiveAndExportBridgeController;
 use App\Http\Controllers\Api\Internal\AiDataBridgeController;
 use App\Http\Controllers\Api\Internal\AiDecisionBridgeController;
 use App\Http\Controllers\Api\Internal\AiExtendedBridgeController;
@@ -34,14 +35,22 @@ Route::prefix('internal/ai')
         Route::get('/forecast/simulate', [AiExtendedBridgeController::class, 'simulateRetirement']);
         Route::get('/forecast/gaps', [AiExtendedBridgeController::class, 'departmentStaffingGaps']);
         Route::get('/forecast/promotions', [AiExtendedBridgeController::class, 'promotionEligibility']);
+        Route::get('/forecast/service-retirees', [AiArchiveAndExportBridgeController::class, 'serviceRetirees']);
         Route::get('/employees/search', [AiDataBridgeController::class, 'searchEmployees']);
         Route::get('/employees/profile', [AiDataBridgeController::class, 'employeeProfile']);
+        Route::get('/employees/documents', [AiDataBridgeController::class, 'employeeDocuments']);
         Route::get('/employees/timeline', [AiExtendedBridgeController::class, 'employeeTimeline']);
         Route::get('/employees/successors', [AiExtendedBridgeController::class, 'successors']);
         Route::get('/employees/compare', [AiExtendedBridgeController::class, 'compareUnits']);
         Route::get('/decisions/search', [AiExtendedBridgeController::class, 'searchDecisions']);
         Route::get('/decisions/expiring', [AiExtendedBridgeController::class, 'expiringContractsAndDecisions']);
         Route::get('/archive/completeness', [AiExtendedBridgeController::class, 'archiveCompleteness']);
+        Route::get('/archive/documents/search', [AiArchiveAndExportBridgeController::class, 'searchDocuments']);
+        Route::get('/archive/document-link', [AiArchiveAndExportBridgeController::class, 'documentLink']);
+        Route::get('/archive/document', [AiArchiveAndExportBridgeController::class, 'downloadDocumentBytes']);
+        Route::get('/decisions/leaves', [AiArchiveAndExportBridgeController::class, 'leavesAndSecondments']);
+        Route::post('/reports/export-link', [AiArchiveAndExportBridgeController::class, 'exportReportLink']);
+        Route::post('/reports/export-table', [AiArchiveAndExportBridgeController::class, 'exportTableCsv']);
         Route::get('/quality/scan', [AiExtendedBridgeController::class, 'scanDataQuality']);
         Route::get('/quality/naming', [AiExtendedBridgeController::class, 'findInconsistentNaming']);
         Route::get('/change-requests/pending', [AiExtendedBridgeController::class, 'pendingChangeRequests']);

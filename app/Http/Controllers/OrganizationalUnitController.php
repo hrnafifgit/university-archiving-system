@@ -14,7 +14,6 @@ class OrganizationalUnitController extends MasterDataMutationController
 {
     public function storeUnit(Request $request)
     {
-        $this->lookups->normalizeCode($request, 'unit_code');
         if ($request->filled('unit_type')) {
             $request->merge(['unit_type' => strtolower(trim((string) $request->input('unit_type')))]);
         }
@@ -22,20 +21,19 @@ class OrganizationalUnitController extends MasterDataMutationController
         $validated = $request->validate([
             'unit_name_ar' => 'required|string|max:200',
             'unit_name_en' => 'nullable|string|max:200',
-            'unit_code' => 'nullable|string|max:50|unique:organizational_units,unit_code',
             'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
-            'unit_type' => 'required_without:unit_type_id|nullable|string|max:30|exists:unit_types,type_code',
+            'unit_type' => 'required_without:unit_type_id|nullable|string|max:30',
             'parent_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'is_active' => 'nullable|boolean',
         ]);
 
         $unitType = $this->resolveUnitTypeModel($validated);
         $validated['unit_type_id'] = $unitType->unit_type_id;
-        $validated['unit_type'] = $unitType->type_code;
+        $validated['unit_type'] = $unitType->semanticKey();
         if (empty($validated['parent_unit_id'])) {
             $existingRootId = OrganizationalUnit::rootUnitId();
             if ($existingRootId !== null) {
-                if ($unitType->type_code === 'university') {
+                if ($unitType->effectiveScopeLevel() === 'university') {
                     return back()->withErrors([
                         'parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
                     ])->withInput();
@@ -53,7 +51,6 @@ class OrganizationalUnitController extends MasterDataMutationController
     public function updateUnit(Request $request, $id)
     {
         $unit = OrganizationalUnit::findOrFail($id);
-        $this->lookups->normalizeCode($request, 'unit_code');
         if ($request->filled('unit_type')) {
             $request->merge(['unit_type' => strtolower(trim((string) $request->input('unit_type')))]);
         }
@@ -61,9 +58,8 @@ class OrganizationalUnitController extends MasterDataMutationController
         $validated = $request->validate([
             'unit_name_ar' => 'required|string|max:200',
             'unit_name_en' => 'nullable|string|max:200',
-            'unit_code' => 'nullable|string|max:50|unique:organizational_units,unit_code,'.$unit->organizational_unit_id.',organizational_unit_id',
             'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
-            'unit_type' => 'required_without:unit_type_id|nullable|string|max:30|exists:unit_types,type_code',
+            'unit_type' => 'required_without:unit_type_id|nullable|string|max:30',
             'parent_unit_id' => 'nullable|uuid|exists:organizational_units,organizational_unit_id',
             'is_active' => 'nullable|boolean',
         ]);
@@ -75,7 +71,7 @@ class OrganizationalUnitController extends MasterDataMutationController
                 ->where('organizational_unit_id', '!=', $unit->organizational_unit_id)
                 ->exists();
             if ($otherRootExists) {
-                if ($unitType->type_code === 'university') {
+                if ($unitType->effectiveScopeLevel() === 'university') {
                     return back()->withErrors([
                         'parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
                     ])->withInput();
@@ -99,11 +95,10 @@ class OrganizationalUnitController extends MasterDataMutationController
             }
         }
 
-        $old = ['unit_name_ar' => $unit->unit_name_ar, 'unit_code' => $unit->unit_code, 'unit_type_id' => $unit->unit_type_id, 'is_active' => $unit->is_active];
+        $old = ['unit_name_ar' => $unit->unit_name_ar, 'unit_type_id' => $unit->unit_type_id, 'is_active' => $unit->is_active];
         $unit->update([
             'unit_name_ar' => $validated['unit_name_ar'],
             'unit_name_en' => $validated['unit_name_en'] ?? $unit->unit_name_en,
-            'unit_code' => isset($validated['unit_code']) ? strtoupper($validated['unit_code']) : $unit->unit_code,
             'unit_type_id' => $unitType->unit_type_id,
             'parent_unit_id' => $validated['parent_unit_id'] ?? null,
             'is_active' => $targetActive,
@@ -121,17 +116,12 @@ class OrganizationalUnitController extends MasterDataMutationController
             return UnitType::findOrFail((int) $validated['unit_type_id']);
         }
 
-        return UnitType::whereRaw('LOWER(type_code) = ?', [strtolower(trim((string) $validated['unit_type']))])->firstOrFail();
+        return UnitType::ensureByCode((string) ($validated['unit_type'] ?? 'faculty'));
     }
 
     public function storeUnitType(Request $request)
     {
-        if ($request->filled('type_code')) {
-            $request->merge(['type_code' => strtolower(trim((string) $request->input('type_code')))]);
-        }
-
         $validated = $request->validate([
-            'type_code' => 'nullable|string|max:30|regex:/^[a-z0-9_]+$/|unique:unit_types,type_code',
             'type_name_ar' => 'required|string|max:100|unique:unit_types,type_name_ar',
             'type_name_en' => 'nullable|string|max:100',
             'is_top_branch' => 'nullable|boolean',
@@ -153,12 +143,8 @@ class OrganizationalUnitController extends MasterDataMutationController
     public function updateUnitType(Request $request, $id)
     {
         $unitType = UnitType::findOrFail($id);
-        if ($request->filled('type_code')) {
-            $request->merge(['type_code' => strtolower(trim((string) $request->input('type_code')))]);
-        }
 
         $validated = $request->validate([
-            'type_code' => 'nullable|string|max:30|regex:/^[a-z0-9_]+$/|unique:unit_types,type_code,'.$unitType->unit_type_id.',unit_type_id',
             'type_name_ar' => 'required|string|max:100|unique:unit_types,type_name_ar,'.$unitType->unit_type_id.',unit_type_id',
             'type_name_en' => 'nullable|string|max:100',
             'is_top_branch' => 'nullable|boolean',
@@ -168,28 +154,23 @@ class OrganizationalUnitController extends MasterDataMutationController
             'is_active' => 'nullable|boolean',
         ]);
 
-        $typeCode = $validated['type_code'] ?? $unitType->type_code;
-        if ($unitType->type_code === 'university' && $typeCode !== 'university') {
-            return back()->withErrors(['type_code' => 'لا يمكن تغيير رمز النوع الجذري (university).'])->withInput();
-        }
-
+        $isRootType = $unitType->effectiveScopeLevel() === 'university';
         $scopeEnabled = $request->has('is_scope_enabled') ? $request->boolean('is_scope_enabled') : (bool) $unitType->is_scope_enabled;
         $scopeLevel = $validated['scope_level'] ?? $unitType->effectiveScopeLevel();
-        if ($unitType->type_code === 'university') {
+        if ($isRootType) {
             $scopeEnabled = true;
             $scopeLevel = 'university';
         }
 
         $old = $unitType->toArray();
         $unitType->update([
-            'type_code' => $typeCode,
             'type_name_ar' => trim($validated['type_name_ar']),
             'type_name_en' => $validated['type_name_en'] ?? $unitType->type_name_en,
             'is_top_branch' => $request->has('is_top_branch') ? $request->boolean('is_top_branch') : $unitType->is_top_branch,
             'is_scope_enabled' => $scopeEnabled,
             'scope_level' => $scopeLevel,
             'sort_order' => (int) ($validated['sort_order'] ?? $unitType->sort_order),
-            'is_active' => $unitType->type_code === 'university'
+            'is_active' => $isRootType
                 ? true
                 : ($request->has('is_active') ? $request->boolean('is_active') : $unitType->is_active),
         ]);
@@ -209,7 +190,7 @@ class OrganizationalUnitController extends MasterDataMutationController
     public function destroyUnitType($id)
     {
         $unitType = UnitType::findOrFail($id);
-        if ($unitType->type_code === 'university') {
+        if ($unitType->effectiveScopeLevel() === 'university') {
             return back()->with('error', 'لا يمكن حذف نوع الجذر الأساسي للجامعة.');
         }
 

@@ -12,6 +12,7 @@ use App\Models\JobGrade;
 use App\Models\QualificationLevel;
 use App\Models\University;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -28,7 +29,7 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
         $this->assertTrue(Schema::hasTable('employee_decision_members'));
         $this->assertTrue(Schema::hasTable('administrative_grade_histories'));
         $this->assertFalse(Schema::hasColumn('employment_records', 'job_grade_id'));
-        $this->assertTrue(Schema::hasColumns('employee_qualifications', ['study_mode', 'dispatch_decision_id']));
+        $this->assertTrue(Schema::hasColumn('employee_qualifications', 'dispatch_decision_id'));
         $this->assertTrue(Schema::hasColumn('app_users', 'data_domain'));
     }
 
@@ -54,7 +55,7 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
             'job_title_id' => $lookups['jobTitle']->job_title_id,
             'job_grade_id' => $lookups['jobGrade']->job_grade_id,
             'start_date' => '2026-01-01',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $empAdm = Employee::where('employee_number', $empNum)->firstOrFail();
         $this->assertSame('إب - شارع الجامعة', $empAdm->address);
@@ -64,15 +65,13 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
         // ترقية الدرجة الوظيفية للإداري تغلق الدرجة السابقة وتحافظ على سجل واحد حالي
         $grade2 = JobGrade::create(['grade_code' => 'GRD-V2-'.Str::random(4), 'grade_name_ar' => 'الدرجة الثانية V2']);
         $this->put(route('employees.update.administrative', $empAdm->employee_id), [
-            'contract_type' => 'تعيين ثابت',
             'job_grade_id' => $grade2->job_grade_id,
             'grade_start_date' => '2026-06-01',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->assertSame(
             1,
             AdministrativeGradeHistory::where('employee_id', $empAdm->employee_id)
-                ->where('is_current', true)
                 ->whereNull('end_date')
                 ->count()
         );
@@ -92,26 +91,45 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
             'effective_start_date' => '2026-02-01',
             'statement' => 'لجنة فحص ومطابقة الأرشيف',
             'is_valid' => '1',
-        ])->assertRedirect();
+            'decision_file' => UploadedFile::fake()->createWithContent('m2n-decision.pdf', "%PDF-1.4\n%Test\n"),
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $decision = EmployeeDecision::where('annual_number', '45')->where('decision_year', 2026)->firstOrFail();
         $this->assertCount(2, $decision->employees);
         $this->assertTrue($empAdm->decisions()->where('employee_decisions.decision_id', $decision->decision_id)->exists());
         $this->assertTrue($empOther->decisions()->where('employee_decisions.decision_id', $decision->decision_id)->exists());
 
-        // 3. مؤهل علمي بنمط الدراسة وقرار الإيفاد (بقرار_إيفاد N:1)
+        // 3. مؤهل علمي مرتبط بقرار الإيفاد (بقرار_إيفاد N:1) مع التسلسل الأكاديمي
+        $bachelorLevel = QualificationLevel::where('level_code', 'BACHELOR')->firstOrFail();
+        $masterLevel = QualificationLevel::where('level_code', 'MASTER')->firstOrFail();
+        $university = University::firstOrFail();
         $ql = QualificationLevel::whereIn('level_code', ['DOCTORATE', 'PHD'])->first()
             ?? QualificationLevel::create(['level_code' => 'PHD-V2', 'level_name_ar' => 'دكتوراه', 'level_order' => 9]);
+        EmployeeQualification::create([
+            'employee_id' => $empAdm->employee_id,
+            'qualification_level_id' => $bachelorLevel->qualification_level_id,
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2016-06-01',
+        ]);
+        EmployeeQualification::create([
+            'employee_id' => $empAdm->employee_id,
+            'qualification_level_id' => $masterLevel->qualification_level_id,
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2019-06-01',
+        ]);
         $this->post(route('employees.qualifications.store', $empAdm->employee_id), [
             'qualification_level_id' => $ql->qualification_level_id,
-            'degree_title' => 'ماجستير إدارة عامة',
-            'study_mode' => 'external',
+            'specialization_id' => $lookups['spec']->specialization_id,
+            'university_id' => $university->university_id,
+            'graduation_date' => '2024-06-01',
             'dispatch_decision_id' => $decision->decision_id,
-            'is_highest' => '1',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
-        $qual = EmployeeQualification::where('employee_id', $empAdm->employee_id)->firstOrFail();
-        $this->assertSame('external', $qual->study_mode);
+        $qual = EmployeeQualification::where('employee_id', $empAdm->employee_id)
+            ->where('qualification_level_id', $ql->qualification_level_id)
+            ->firstOrFail();
         $this->assertSame($decision->decision_id, $qual->dispatch_decision_id);
 
         // 4. عزل مجال البيانات القطاعي (data_domain = academic)
@@ -136,8 +154,6 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
             'country_id' => $country->country_id,
             'is_active' => true,
         ]);
-        $ql2 = QualificationLevel::create(['level_code' => 'MSC-V2-'.Str::random(3), 'level_name_ar' => 'ماجستير V2', 'level_order' => 8]);
-
         $multiNum = 'MULTI-Q-'.random_int(1000, 9999);
         $this->post(route('employees.store'), [
             'full_name_ar' => 'د. متعددة المؤهلات',
@@ -147,28 +163,27 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
             'employment_status_id' => $lookups['status']->employment_status_id,
             'start_date' => '2026-01-01',
-            'appointment_qual_level_id' => $ql2->qualification_level_id,
+            'appointment_qual_level_id' => $bachelorLevel->qualification_level_id,
             'qualifications' => [
                 [
-                    'qualification_level_id' => $ql2->qualification_level_id,
-                    'degree_title' => 'ماجستير حاسوب',
+                    'qualification_level_id' => $bachelorLevel->qualification_level_id,
+                    'specialization_id' => $lookups['spec']->specialization_id,
                     'university_id' => $univ->university_id,
-                    'study_mode' => 'internal',
-                    'is_highest_qualification' => '0',
+                    'graduation_date' => '2018-06-01',
+                    'grade_or_gpa' => '88.5',
                 ],
                 [
-                    'qualification_level_id' => $ql->qualification_level_id,
-                    'degree_title' => 'دكتوراه حاسوب',
+                    'qualification_level_id' => $masterLevel->qualification_level_id,
+                    'specialization_id' => $lookups['spec']->specialization_id,
                     'university_id' => $univ->university_id,
-                    'study_mode' => 'external',
-                    'is_highest_qualification' => '1',
+                    'graduation_date' => '2022-06-01',
                 ],
             ],
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
-        $multiEmp = Employee::where('employee_number', $multiNum)->firstOrFail();
+        $multiEmp = Employee::with('qualifications.university')->where('employee_number', $multiNum)->firstOrFail();
         $this->assertCount(2, $multiEmp->qualifications);
         $this->assertSame(1, $multiEmp->qualifications->where('is_highest_qualification', true)->count());
-        $this->assertSame($country->country_id, $multiEmp->qualifications->first()->country_id);
+        $this->assertSame($country->country_id, $multiEmp->qualifications->first()->university?->country_id);
     }
 }

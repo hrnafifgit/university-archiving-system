@@ -24,8 +24,6 @@ class ChangeRequestHumanizationTest extends TestCase
             'employee_id' => $emp->employee_id,
             'requested_by_user_id' => $admin->user_id,
             'request_type' => 'modification',
-            'change_category' => 'academic',
-            'request_channel' => 'manual',
             'target_table' => 'employees',
             'target_record_id' => $emp->employee_id,
             'old_values' => [

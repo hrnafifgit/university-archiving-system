@@ -5,12 +5,15 @@ namespace App\Http\Controllers;
 use App\Http\Requests\SaveUnitAssignmentRequest;
 use App\Http\Requests\StoreEmploymentRecordRequest;
 use App\Http\Requests\UpdateEmploymentRecordRequest;
+use App\Models\Document;
+use App\Models\DocumentType;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
 use App\Services\AuditLogService;
 use App\Services\CareerProgressionService;
+use App\Services\DocumentStorageService;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\DB;
 
@@ -272,7 +275,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 ->with('success', 'تم إرسال طلب الحركة الوظيفية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.');
         }
 
-        $record = DB::transaction(function () use ($employee, $validated, $assignmentPayload) {
+        $record = DB::transaction(function () use ($request, $employee, $validated, $assignmentPayload) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
 
             EmploymentRecord::where('employee_id', $employee->employee_id)
@@ -305,12 +308,32 @@ class EmployeeAssignmentController extends EmployeeOperationController
             }
 
             if (! empty($validated['decision_number'])) {
-                EmployeeDecision::createForAssignment($employee, $validated['decision_number'], [
+                $decision = EmployeeDecision::createForAssignment($employee, $validated['decision_number'], [
                     'decision_type_id' => $validated['decision_type_id'] ?? null,
                     'issue_date' => $validated['issue_date'] ?? $validated['start_date'],
                     'effective_start_date' => $validated['start_date'],
                     'notes' => $validated['notes'] ?? null,
                 ]);
+
+                if ($request->hasFile('decision_file')) {
+                    $decDocTypeId = DocumentType::where('type_code', 'DECISION')->value('document_type_id')
+                        ?? DocumentType::value('document_type_id');
+                    DocumentStorageService::storeEmployeeDocument($employee, $request->file('decision_file'), [
+                        'document_type_id' => $decDocTypeId,
+                        'decision_id' => $decision->decision_id,
+                        'document_title' => 'وثيقة قرار التعيين / التكليف رقم '.$decision->decision_number,
+                        'auto_link_number' => $decision->decision_number,
+                        'document_date' => $validated['issue_date'] ?? $validated['start_date'],
+                        'is_confidential' => false,
+                    ]);
+                } elseif (! empty($validated['existing_document_id'])) {
+                    Document::where('document_id', $validated['existing_document_id'])
+                        ->where('employee_id', $employee->employee_id)
+                        ->whereNull('qualification_id')
+                        ->whereNull('contract_id')
+                        ->whereNull('decision_id')
+                        ->update(['decision_id' => $decision->decision_id]);
+                }
             }
 
             $employee->syncDerivedActiveFlag();

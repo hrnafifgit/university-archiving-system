@@ -6,6 +6,8 @@ use App\Models\AcademicStaff;
 use App\Models\ContractorContract;
 use App\Models\Employee;
 use App\Models\EmployeeUnitAssignment;
+use App\Models\EmploymentRecord;
+use App\Models\EmploymentStatus;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -28,8 +30,6 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         ContractorContract::create([
             'employee_id' => $empA->employee_id,
             'contract_number' => 'CON-UI-A-'.$suffix,
-            'wage_system' => 'ساعة',
-            'approved_wage' => 2000,
             'weekly_hours' => 8,
             'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(4)->toDateString(),
@@ -41,8 +41,6 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         ContractorContract::create([
             'employee_id' => $empB->employee_id,
             'contract_number' => 'CON-UI-B-'.$suffix,
-            'wage_system' => 'ساعة',
-            'approved_wage' => 2000,
             'weekly_hours' => 8,
             'contract_start_date' => now()->subMonth()->toDateString(),
             'contract_end_date' => now()->addDays(4)->toDateString(),
@@ -82,6 +80,7 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
         $suffix = Str::upper(Str::random(4));
+        $activeStatusId = EmploymentStatus::where('is_active_status', true)->value('employment_status_id');
 
         for ($i = 1; $i <= 55; $i++) {
             $padded = str_pad((string) $i, 3, '0', STR_PAD_LEFT);
@@ -90,14 +89,17 @@ class Phase2UiPerformanceVerificationTest extends TestCase
                 'full_name_ar' => "د. فحص الترقيم {$padded} {$suffix}",
                 'gender' => 'male',
                 'first_appointment_date' => '2022-01-01',
-                'is_active_record' => true,
-                'approval_status' => 'approved',
             ]);
 
             AcademicStaff::create([
                 'employee_id' => $emp->employee_id,
                 'academic_appointment_date' => '2022-01-01',
-                'is_department_head' => false,
+            ]);
+
+            EmploymentRecord::create([
+                'employee_id' => $emp->employee_id,
+                'employment_status_id' => $activeStatusId,
+                'start_date' => '2022-01-01',
             ]);
 
             EmployeeUnitAssignment::create([
@@ -110,34 +112,34 @@ class Phase2UiPerformanceVerificationTest extends TestCase
 
         $facultyId = $org['facultyA']->organizational_unit_id;
         $firstName = "د. فحص الترقيم 001 {$suffix}";
-        $fiftiethName = "د. فحص الترقيم 050 {$suffix}";
+        $eleventhName = "د. فحص الترقيم 011 {$suffix}";
         $fiftyFirstName = "د. فحص الترقيم 051 {$suffix}";
         $fiftyFifthName = "د. فحص الترقيم 055 {$suffix}";
 
-        // 1. roster_19 على الشاشة مرقم بـ 50 سجلاً لكل صفحة
+        // 1. roster_19 على الشاشة يستخدم تمرير 10 سجلات لكل دفعة
         $rosterPage1 = $this->get(route('reports.index', [
             'type' => 'roster_19',
             'faculty_id' => $facultyId,
         ]))->assertStatus(200)->getContent();
 
-        $this->assertStringContainsString('عرض 1–50 من أصل 55', $rosterPage1);
+        $this->assertStringContainsString('data-has-more="1"', $rosterPage1);
         $this->assertStringContainsString('print=1&amp;autoprint=1', $rosterPage1);
         $this->assertStringContainsString($firstName, $rosterPage1);
-        $this->assertStringContainsString($fiftiethName, $rosterPage1);
-        $this->assertStringNotContainsString($fiftyFirstName, $rosterPage1);
+        $this->assertStringNotContainsString($eleventhName, $rosterPage1);
         $this->assertStringNotContainsString($fiftyFifthName, $rosterPage1);
 
-        $rosterPage2 = $this->get(route('reports.index', [
+        $rosterAjax2 = $this->getJson(route('reports.index', [
             'type' => 'roster_19',
             'faculty_id' => $facultyId,
+            'ajax' => 1,
             'page' => 2,
-        ]))->assertStatus(200)->getContent();
+        ]))->assertStatus(200);
 
-        $this->assertStringContainsString('عرض 51–55 من أصل 55', $rosterPage2);
-        $this->assertStringContainsString('#51</span>', $rosterPage2);
-        $this->assertStringContainsString($fiftyFirstName, $rosterPage2);
-        $this->assertStringContainsString($fiftyFifthName, $rosterPage2);
-        $this->assertStringNotContainsString($firstName, $rosterPage2);
+        $rosterAjax2->assertJsonPath('hasMore', true)->assertJsonPath('total', 55);
+        $rosterPage2Html = (string) $rosterAjax2->json('html');
+        $this->assertStringContainsString('>11</td>', $rosterPage2Html);
+        $this->assertStringContainsString($eleventhName, $rosterPage2Html);
+        $this->assertStringNotContainsString($firstName, $rosterPage2Html);
 
         // وضع الطباعة يعرض كافة الـ 55 سجلاً دون ترقيم
         $rosterPrint = $this->get(route('reports.index', [
@@ -147,29 +149,31 @@ class Phase2UiPerformanceVerificationTest extends TestCase
         ]))->assertStatus(200)->getContent();
 
         $this->assertStringContainsString($firstName, $rosterPrint);
+        $this->assertStringContainsString($fiftyFirstName, $rosterPrint);
         $this->assertStringContainsString($fiftyFifthName, $rosterPrint);
-        $this->assertStringNotContainsString('عرض 1–50 من أصل 55', $rosterPrint);
+        $this->assertStringContainsString('data-has-more="0"', $rosterPrint);
         $this->assertStringContainsString('data-print-url=""', $rosterPrint);
 
-        // 2. custom_builder على الشاشة مرقم بـ 50 سجلاً مع إجمالي صحيح.
+        // 2. custom_builder على الشاشة يستخدم تمرير 10 سجلات مع إجمالي 55
         $customPage1 = $this->get(route('reports.index', [
             'type' => 'custom_builder',
             'faculty_id' => $facultyId,
         ]))->assertStatus(200)->getContent();
 
-        $this->assertStringContainsString('عرض 1–50 من أصل 55', $customPage1);
+        $this->assertStringContainsString('data-has-more="1"', $customPage1);
         $this->assertStringContainsString('print=1&amp;autoprint=1', $customPage1);
         $this->assertStringContainsString($firstName, $customPage1);
         $this->assertStringNotContainsString($fiftyFifthName, $customPage1);
 
-        $customPage2 = $this->get(route('reports.index', [
+        $customAjax6 = $this->getJson(route('reports.index', [
             'type' => 'custom_builder',
             'faculty_id' => $facultyId,
-            'page' => 2,
-        ]))->assertStatus(200)->getContent();
+            'ajax' => 1,
+            'page' => 6,
+        ]))->assertStatus(200);
 
-        $this->assertStringContainsString('عرض 51–55 من أصل 55', $customPage2);
-        $this->assertStringContainsString($fiftyFifthName, $customPage2);
+        $customAjax6->assertJsonPath('hasMore', false)->assertJsonPath('total', 55);
+        $this->assertStringContainsString($fiftyFifthName, (string) $customAjax6->json('html'));
 
         $customPrint = $this->get(route('reports.index', [
             'type' => 'custom_builder',
@@ -237,10 +241,10 @@ class Phase2UiPerformanceVerificationTest extends TestCase
             $this->assertStringNotContainsString('body.sidebar-is-collapsed', $html, "Unexpected body.sidebar-is-collapsed selector on {$url}");
             $this->assertStringNotContainsString("document.body.classList.toggle('sidebar-is-collapsed')", $html, "Sidebar toggle must target #system-sidebar-slot on {$url}");
             $this->assertStringContainsString("localStorage.getItem('uas_mobile_sidebar_hidden') !== 'false'", $html, "Mobile sidebar should default to hidden on {$url}");
-            $this->assertStringContainsString('contain: layout style;', $html, "Missing layout/style containment rule on {$url}");
+            $this->assertStringContainsString('contain: layout style;', (string) file_get_contents(resource_path('css/layout.css')), 'Missing layout/style containment rule in resources/css/layout.css');
 
             if ($url === route('decisions.create')) {
-                $this->assertStringContainsString('window.__uasDecisionCreateBound', $html);
+                $this->assertStringContainsString('window.__uasDecisionCreateBound', (string) file_get_contents(resource_path('js/pages/decision-create.js')));
             }
 
             if (! in_array($url, [route('employees.index'), route('users.index')], true)) {

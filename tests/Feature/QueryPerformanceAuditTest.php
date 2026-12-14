@@ -46,9 +46,6 @@ class QueryPerformanceAuditTest extends TestCase
                     'version_number' => 1,
                     'storage_key' => "perf/{$i}.pdf",
                     'original_file_name' => "f{$i}.pdf",
-                    'mime_type' => 'application/pdf',
-                    'file_size_bytes' => 2048,
-                    'is_current' => true,
                 ]);
 
                 EmployeeDecision::create([

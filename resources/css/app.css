@@ -14,9 +14,9 @@
     --color-muted: #64748b;
     --font-sans: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
     --font-cairo: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
-    --radius-sm: 0.5rem;
-    --radius-md: 0.7rem;
-    --radius-lg: 0.95rem;
+    --radius-sm: 0.35rem;
+    --radius-md: 0.45rem;
+    --radius-lg: 0.6rem;
     --radius-xl: 1.15rem;
     --radius-2xl: 1.5rem;
 

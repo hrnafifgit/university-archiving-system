@@ -97,7 +97,6 @@ function populateOrgDetailPanel(d) {
         editBtn.dataset.payload = JSON.stringify({
             unit_name_ar: d.unit_name_ar,
             unit_name_en: d.unit_name_en,
-            unit_code: d.unit_code,
             unit_type_id: d.unit_type_id,
             unit_type: d.unit_type,
             parent_unit_id: d.parent_unit_id,
@@ -206,11 +205,33 @@ window.selectOrgUnit = function (rowEl, payloadArg) {
 
     const panel = document.getElementById('org-detail-panel');
     if (panel) panel.classList.remove('hidden');
+
+    ['md-hdr-edit', 'md-hdr-delete'].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.disabled = false;
+        btn.classList.remove('hidden', 'opacity-40', 'pointer-events-none');
+        btn.classList.add('inline-flex', 'cursor-pointer');
+    });
+};
+
+window.toggleOrgDetailPanel = function () {
+    const panel = document.getElementById('org-detail-panel');
+    if (!panel) return;
+    panel.classList.toggle('hidden');
 };
 
 window.openEditUnitFromDetail = function () {
     const btn = document.getElementById('od-btn-edit');
     if (btn) window.openEditUnit(btn);
+};
+
+window.deleteSelectedOrgUnit = function () {
+    const form = document.getElementById('od-form-delete');
+    const name = orgSelectedUnit && orgSelectedUnit.unit_name_ar ? orgSelectedUnit.unit_name_ar : 'هذه الوحدة';
+    if (form && orgSelectedUnit && confirm('تأكيد حذف [' + name + ']؟')) {
+        form.submit();
+    }
 };
 
 window.deleteOrgUnitRow = function (rowEl) {

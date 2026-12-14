@@ -54,7 +54,7 @@ class ChangeRequestController extends Controller
                 if ($cr->requested_by_user_id === $user->user_id && ! $user->isSuperAdmin()) {
                     continue;
                 }
-                if (! $cr->employee || ! $user->canAccessEmployee($cr->employee)) {
+                if (! WorkflowService::userCanAccessChangeRequestTarget($user, $cr)) {
                     continue;
                 }
                 if (WorkflowService::competentAuthorityError($user, $cr) !== null) {
@@ -146,7 +146,17 @@ class ChangeRequestController extends Controller
         }
 
         if ($request->filled('category') && $request->input('category') !== 'all') {
-            $query->where('change_category', $request->input('category'));
+            $cat = (string) $request->input('category');
+            match ($cat) {
+                'document_upload' => $query->where(fn ($q) => $q->where('target_table', 'documents')->orWhere('request_type', 'document_attachment')),
+                'academic_data' => $query->whereIn('target_table', ['academic_staff']),
+                'rank_data' => $query->where('target_table', 'academic_rank_histories'),
+                'admin_data' => $query->whereIn('target_table', ['administrative_staff', 'administrative_grade_histories']),
+                'hourly_data' => $query->whereIn('target_table', ['hourly_contractors', 'contractor_contracts']),
+                'qualification' => $query->where('target_table', 'employee_qualifications'),
+                'decision' => $query->where('target_table', 'employee_decisions'),
+                default => $query->where(fn ($q) => $q->whereNull('target_table')->orWhere('target_table', 'employees')),
+            };
         }
 
         if ($request->filled('request_type') && $request->input('request_type') !== 'all') {
@@ -154,7 +164,22 @@ class ChangeRequestController extends Controller
         }
 
         if ($request->filled('competent_authority') && $request->input('competent_authority') !== 'all') {
-            $query->where('competent_authority', $request->input('competent_authority'));
+            $auth = (string) $request->input('competent_authority');
+            match ($auth) {
+                'archive' => $query->where(fn ($q) => $q->where('target_table', 'documents')->orWhere('request_type', 'document_attachment')),
+                'legal_affairs' => $query->where('target_table', 'employee_decisions'),
+                'academic_affairs' => $query->where(function ($q): void {
+                    $q->whereIn('target_table', ['academic_staff', 'academic_rank_histories'])
+                        ->orWhereHas('employee', fn ($eq) => $eq->whereHas('academicStaff'))
+                        ->orWhereRaw("requested_values->>'staff_type' IN ('academic', 'dual')");
+                }),
+                'hr' => $query->where(function ($q): void {
+                    $q->whereIn('target_table', ['administrative_staff', 'administrative_grade_histories'])
+                        ->orWhereHas('employee', fn ($eq) => $eq->whereHas('administrativeStaff'))
+                        ->orWhereRaw("requested_values->>'staff_type' = 'administrative'");
+                }),
+                default => null,
+            };
         }
 
         if ($request->input('sla') === 'overdue') {
@@ -168,10 +193,12 @@ class ChangeRequestController extends Controller
                 $q->whereHas('employee', function ($eq) use ($term) {
                     $eq->where('full_name_ar', 'like', "%{$term}%")
                         ->orWhere('employee_number', 'like', "%{$term}%");
-                })->orWhereHas('requestedBy', function ($uq) use ($term) {
-                    $uq->where('username', 'like', "%{$term}%")
-                        ->orWhereHas('employee', fn ($ueq) => $ueq->where('full_name_ar', 'like', "%{$term}%"));
-                });
+                })->orWhereRaw("requested_values->>'full_name_ar' ILIKE ?", ["%{$term}%"])
+                    ->orWhereRaw("requested_values->>'employee_number' ILIKE ?", ["%{$term}%"])
+                    ->orWhereHas('requestedBy', function ($uq) use ($term) {
+                        $uq->where('username', 'like', "%{$term}%")
+                            ->orWhereHas('employee', fn ($ueq) => $ueq->where('full_name_ar', 'like', "%{$term}%"));
+                    });
             });
         }
 
@@ -540,7 +567,7 @@ class ChangeRequestController extends Controller
         $validated = $request->validated();
         $changeRequest = ChangeRequest::with(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals'])->findOrFail($id);
 
-        if (! $changeRequest->employee) {
+        if (! $changeRequest->employee && ! ($changeRequest->request_type === 'accreditation' && $changeRequest->target_table === 'employees')) {
             abort(404, 'ملف الكادر المرتبط بالطلب غير موجود.');
         }
 
@@ -550,7 +577,8 @@ class ChangeRequestController extends Controller
                 abort(403, 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.');
             }
         } elseif (! $user->isSuperAdmin() && $user->accessibleUnitIds() !== null) {
-            $activeUnitId = $changeRequest->employee->active_unit_assignment?->organizational_unit_id;
+            $activeUnitId = $changeRequest->employee?->active_unit_assignment?->organizational_unit_id
+                ?? ($changeRequest->requested_values['organizational_unit_id'] ?? null);
             if (! $activeUnitId || ! in_array($activeUnitId, $user->accessibleUnitIds() ?? [], true)) {
                 abort(403, 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.');
             }
@@ -738,7 +766,7 @@ class ChangeRequestController extends Controller
         }
 
         foreach ($items as $cr) {
-            if (! $cr->employee || ! $user->canAccessEmployee($cr->employee)) {
+            if (! WorkflowService::userCanAccessChangeRequestTarget($user, $cr)) {
                 abort(403, 'تضمن التحديد طلباً يخص كادراً خارج نطاق صلاحيتك الإدارية.');
             }
         }
@@ -820,10 +848,9 @@ class ChangeRequestController extends Controller
         }
 
         if (($targetTable === 'employees' || $targetTable === null || $targetTable === '')
-            && array_key_exists('approval_status', $requestedValues)
-            && ! $user->isSuperAdmin()) {
+            && array_key_exists('approval_status', $requestedValues)) {
             return back()->withErrors([
-                'requested_values' => 'لا تملك صلاحية طلب تعديل حالة الاعتماد (approval_status) مباشرة من هذا المسار.',
+                'requested_values' => 'لم يعد حقل حالة الاعتماد (approval_status) مدعوماً؛ يتم اعتماد الطلبات عبر مسار الإنشاء أو التعديل المؤجل مباشرة.',
             ])->withInput();
         }
 

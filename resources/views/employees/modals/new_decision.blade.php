@@ -32,8 +32,8 @@
                     <option value="1">سارٍ ونافذ</option>
                     <option value="0">غير سارٍ / منتهٍ</option>
                 </x-form.select>
-                <x-form.select name="existing_document_id" id="emp_dec_existing_doc_id" label="ربط بوثيقة مؤرشفة مسبقاً" placeholder="-- بدون ربط بوثيقة قائمة --">
-                    @foreach($employee->documents as $empDoc)
+                <x-form.select name="existing_document_id" id="emp_dec_existing_doc_id" label="أو ربط بوثيقة غير مرتبطة بكيان آخر" placeholder="-- بدون ربط بوثيقة قائمة --">
+                    @foreach($employee->documents->filter(fn ($d) => $d->qualification_id === null && $d->contract_id === null && $d->decision_id === null) as $empDoc)
                         <option value="{{ $empDoc->document_id }}">{{ $empDoc->document_title }} ({{ $empDoc->auto_link_number ?: 'بدون قيد' }})</option>
                     @endforeach
                 </x-form.select>
@@ -43,7 +43,7 @@
 
             <x-form.textarea name="notes" id="emp_dec_notes" label="ملاحظات ومضمون القرار" rows="2" placeholder="تفاصيل ومضمون القرار الإداري..." />
 
-            <x-form.input type="file" name="decision_file" label="أو رفع صورة/PDF لنسخة القرار (اختياري)" accept="application/pdf,image/*" class="file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded file:text-xs" />
+            <x-form.input type="file" name="decision_file" id="emp_dec_file" label="ملف القرار الموقّع (PDF/صورة — إلزامي ما لم تختر وثيقة أعلاه)" accept="application/pdf,image/*" class="file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded file:text-xs" />
 
             <x-modal-footer closeId="modal-employee-decision" submitLabel="حفظ القرار" submitIcon="" />
         </form>
