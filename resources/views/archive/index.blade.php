@@ -11,13 +11,13 @@
     $canDeleteArchive = (\App\Models\AppUser::current()?->isSystemOwner() ?? false)
         && \App\Models\AppUser::canCurrent('archive.delete');
 @endphp
-<div id="archive-workspace" class="flex-1 lg:min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-1.5 lg:overflow-hidden pb-12 lg:pb-0 transition-opacity duration-150">
+<div id="archive-workspace" class="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-1.5 overflow-hidden transition-opacity duration-150">
 
     @include('archive.partials._tabs_bar', ['activeArchiveTab' => 'index', 'totalDocsCount' => $totalDocsCount, 'totalVersionsCount' => $totalVersionsCount, 'documentTypes' => $documentTypes, 'faculties' => $faculties, 'isGlobalPrivileged' => $isGlobalPrivileged])
 
     @include('archive.partials._folder_tree')
 
-    <div id="archive-center-panel" class="flex-1 min-w-0 lg:min-h-0 bg-white border border-slate-200 shadow-xs flex flex-col rounded-lg lg:h-full lg:overflow-hidden relative">
+    <div id="archive-center-panel" class="flex-1 min-w-0 min-h-0 bg-white border border-slate-200 shadow-xs flex flex-col rounded-lg h-full overflow-hidden relative">
 
         <div id="archive-inline-preview" class="hidden flex-1 min-h-[60vh] lg:min-h-0 flex-col relative bg-slate-800">
             <div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 text-white border-b border-white/10 shrink-0">

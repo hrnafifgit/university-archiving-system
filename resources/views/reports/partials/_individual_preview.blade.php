@@ -199,7 +199,7 @@
 @endif
 
 <!-- مساحة المعاينة الحاوية القابلة للتمرير والقرص باللمس (مخفية افتراضياً على الهاتف حتى يضغط المستخدم ورقة A4، ودائمة الظهور في الطباعة والديسكتوب) -->
-<div id="report-preview-container" data-employee-id="{{ $employee?->employee_id }}" class="allow-zoom {{ $employee ? 'hidden md:flex' : 'flex' }} print:!flex flex-1 overflow-auto no-scrollbar p-2 pb-12 md:pb-2 justify-center items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
+<div id="report-preview-container" data-employee-id="{{ $employee?->employee_id }}" class="allow-zoom {{ $employee ? 'hidden md:flex' : 'flex' }} print:!flex flex-1 overflow-auto no-scrollbar p-2 justify-center items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
     @if(!$employee)
         <div class="bg-white p-6 text-center rounded border border-slate-300 my-auto text-xs shadow-md max-w-sm mx-auto">
             <i class="fa-solid fa-user-tie text-3xl text-slate-300 mb-2 block"></i>

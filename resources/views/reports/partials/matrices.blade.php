@@ -1,6 +1,6 @@
         <div class="flex-1 bg-white flex flex-col min-h-0 w-full max-w-full overflow-hidden">
             <!-- محتوى المصفوفة المحددة -->
-            <div class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 pb-12 md:pb-3 print:p-0">
+            <div class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 print:p-0">
                 <div class="bg-white print:p-0">
                     
                     {{-- 1. لوحة المؤشرات والمخططات البيانية star1 (مطابقة للواجهة الرئيسية والإكسل 1:1) --}}
@@ -23,18 +23,18 @@
                                 </x-slot:right>
                             </x-report-print-header>
 
-                            <!-- هيكلية الهاتف: ملخص الإجماليات + بطاقة لكل كلية بدون تمرير أفقي عريض -->
+                            <!-- هيكلية الهاتف: ملخص الإجماليات + بطاقة لكل كلية بدون ألوان زائدة أو تمرير أفقي -->
                             <div class="md:hidden print:hidden space-y-2.5 mb-3">
-                                <div class="bg-[#d9e1f2] border border-slate-400 rounded-lg p-2.5 shadow-2xs text-xs">
-                                    <div class="flex items-center justify-between font-black text-slate-900 border-b border-slate-300 pb-1 mb-1.5">
-                                        <span>الإجمالي العام لكل التصنيفات</span>
-                                        <span class="px-2 py-0.5 rounded bg-primary text-white font-mono">{{ $matrixData['grandTotal'] }}</span>
+                                <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs text-xs">
+                                    <div class="flex items-center justify-between font-black text-slate-900 border-b border-slate-100 pb-2 mb-2">
+                                        <span>الإجمالي العام</span>
+                                        <span class="px-2 py-0.5 rounded-md bg-primary text-white font-mono">{{ $matrixData['grandTotal'] }}</span>
                                     </div>
                                     <div class="grid grid-cols-2 gap-1.5 text-compact">
                                         @foreach($matrixData['columns'] as $col)
                                             @php $cTotal = $matrixData['colTotals'][$col] ?? 0; @endphp
-                                            <div class="bg-white/90 rounded px-2 py-1 flex items-center justify-between gap-1">
-                                                <span class="font-bold text-slate-700 truncate">{{ $col }}</span>
+                                            <div class="bg-slate-50/80 border border-slate-100 rounded-lg px-2 py-1.5 flex items-center justify-between gap-1">
+                                                <span class="font-semibold text-slate-600 truncate">{{ $col }}</span>
                                                 <strong class="font-mono text-slate-900">{{ $cTotal }}</strong>
                                             </div>
                                         @endforeach
@@ -46,17 +46,17 @@
                                         $fName = is_object($f) ? $f->unit_name_ar : (string)$f;
                                         $rTotal = $matrixData['rowTotals'][$fName] ?? 0;
                                     @endphp
-                                    <div class="border border-slate-200 rounded-lg bg-white p-2.5 shadow-2xs text-xs">
-                                        <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 mb-2">
+                                    <div class="border border-slate-200 rounded-xl bg-white p-3 shadow-2xs text-xs">
+                                        <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2 mb-2">
                                             <span class="font-extrabold text-slate-900">{{ $fName }}</span>
-                                            <span class="px-2 py-0.5 rounded bg-[#d9e1f2] text-slate-900 font-mono font-black text-compact shrink-0">الإجمالي: {{ $rTotal }}</span>
+                                            <span class="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-primary font-mono font-black text-compact shrink-0">{{ $rTotal }}</span>
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5 text-compact">
                                             @foreach($matrixData['columns'] as $col)
                                                 @php $val = $matrixData['matrix'][$fName][$col] ?? 0; @endphp
-                                                <div class="rounded px-2 py-1 flex items-center justify-between gap-1 {{ $val > 0 ? 'bg-[#fce4d6]/60 text-slate-900' : 'bg-slate-50 text-slate-400' }}">
+                                                <div class="rounded-lg border px-2 py-1.5 flex items-center justify-between gap-1 {{ $val > 0 ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-slate-50/40 border-slate-100 text-slate-400' }}">
                                                     <span class="truncate">{{ $col }}</span>
-                                                    <strong class="font-mono {{ $val > 0 ? 'text-black font-black' : '' }}">{{ $val }}</strong>
+                                                    <strong class="font-mono {{ $val > 0 ? 'text-slate-900 font-black' : '' }}">{{ $val }}</strong>
                                                 </div>
                                             @endforeach
                                         </div>

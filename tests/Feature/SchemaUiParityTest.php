@@ -152,7 +152,7 @@ class SchemaUiParityTest extends TestCase
             ->assertStatus(200)
             ->assertSee('value="academic"', false)
             ->assertSee('value="administrative"', false)
-            ->assertSee('name="is_dual_role"', false)
+            ->assertDontSee('name="is_dual_role"', false)
             ->assertSee('value="hourly"', false)
             ->assertSee('full_name_ar')
             ->assertDontSee('approval_status')

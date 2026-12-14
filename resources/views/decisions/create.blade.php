@@ -28,7 +28,7 @@
           class="bg-white border border-slate-200 rounded-xl shadow-xs flex-1 flex flex-col overflow-visible">
         @csrf
 
-        <div class="p-3 sm:p-4 pb-16 md:pb-5 space-y-3 text-xs">
+        <div class="p-2.5 sm:p-4 pb-4 md:pb-5 space-y-2.5 sm:space-y-3 text-xs">
             @if($errors->any())
                 <div class="bg-rose-50 border border-rose-300 text-rose-900 rounded-xl px-4 py-2.5 space-y-1">
                     <ul class="list-disc list-inside space-y-0.5 pr-1 font-medium">
@@ -39,7 +39,7 @@
                 </div>
             @endif
 
-            <div class="border-b border-slate-200 pb-3 flex items-start justify-between gap-3">
+            <div class="hidden sm:flex border-b border-slate-200 pb-3 items-start justify-between gap-3">
                 <div>
                     <h1 class="text-base sm:text-lg font-black text-slate-900">إضافة قرار إداري</h1>
                     <p class="text-2xs-plus text-slate-500 mt-1">أدخل بيانات القرار وحدد الكوادر المعنية والمرفق الرسمي.</p>
@@ -85,8 +85,8 @@
                         <span class="w-6 h-6 rounded-md bg-primary text-white flex items-center justify-center text-2xs font-black">2</span>
                         <h2 class="font-extrabold text-slate-800">بيانات القرار</h2>
                     </header>
-                    <div class="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div class="sm:col-span-2">
+                    <div class="p-3 grid grid-cols-2 gap-2.5">
+                        <div class="col-span-2">
                             <div class="flex items-center justify-between mb-1">
                                 <label class="font-bold text-slate-700">نوع القرار <span class="text-rose-600">*</span></label>
                                 @if(\App\Models\AppUser::canCurrent('master_data.create'))

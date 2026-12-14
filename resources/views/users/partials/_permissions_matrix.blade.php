@@ -76,10 +76,10 @@
             @endif
             <input type="hidden" name="scope_configured" value="1">
 
-            {{-- شريط موحّد ومختصر: اسم الدور/المستخدم + النطاق المكاني والنوعي + تحديد الكل --}}
-            <div class="p-2.5 sm:px-3 sm:py-1.5 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 text-xs shrink-0 select-none">
-                <div class="flex flex-wrap items-center justify-between gap-2 min-w-0 w-full sm:w-auto">
-                    <div class="flex items-center gap-2 min-w-0">
+            {{-- شريط التحكم المنظم: السطر الأول (الهوية + مبدل الأدوار/المستخدمين + تحديد الكل) --}}
+            <div class="bg-slate-50/80 border-b border-slate-200 px-3 py-2 space-y-2 text-xs shrink-0 select-none">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0 flex-1">
                         <i class="fa-solid fa-table-cells text-primary text-xs shrink-0"></i>
                         @if($matrixMode === 'roles')
                             <span class="font-extrabold text-primary truncate">{{ $activeRole->role_name }}</span>
@@ -87,144 +87,153 @@
                             @php $activeUserParts = $activeMatrixUser->matrixDisplayParts(); @endphp
                             <span class="font-extrabold text-primary truncate">{{ $activeUserParts['name'] }}</span>
                             @if($activeUserParts['meta'] !== '')
-                                <span class="text-compact font-normal text-slate-500 truncate">{{ $activeUserParts['meta'] }}</span>
+                                <span class="hidden sm:inline text-compact font-normal text-slate-500 truncate">{{ $activeUserParts['meta'] }}</span>
                             @endif
                         @endif
                     </div>
 
-                    <div class="sm:hidden inline-flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 shrink-0"
-                         aria-label="نوع مصفوفة الصلاحيات">
-                        <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $activeRole?->role_id]) }}"
-                           onclick="event.preventDefault(); loadMatrixSection(this.href)"
-                           class="px-2 py-1 rounded text-2xs font-bold transition whitespace-nowrap {{ $matrixMode === 'roles' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
-                            الأدوار
-                        </a>
-                        <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $activeMatrixUser?->user_id]) }}"
-                           onclick="event.preventDefault(); loadMatrixSection(this.href)"
-                           class="px-2 py-1 rounded text-2xs font-bold transition whitespace-nowrap {{ $matrixMode === 'users' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
-                            المستخدمون
-                        </a>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <x-button type="button" variant="secondary" size="xs" onclick="toggleMatrixAll()" id="btn-matrix-select-all"
+                                class="hidden sm:inline-flex px-2.5 py-1 rounded-md text-primary border-slate-200 hover:border-primary"
+                                title="تحديد / إلغاء تحديد كافة الصلاحيات"
+                                icon="fa-solid fa-check-double text-compact">
+                            تحديد الكل
+                        </x-button>
+
+                        <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 shrink-0"
+                             aria-label="نوع مصفوفة الصلاحيات">
+                            <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $activeRole?->role_id]) }}"
+                               onclick="event.preventDefault(); loadMatrixSection(this.href)"
+                               class="px-2.5 py-1 rounded text-2xs sm:text-soft font-bold transition whitespace-nowrap {{ $matrixMode === 'roles' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                                الأدوار
+                            </a>
+                            <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $activeMatrixUser?->user_id]) }}"
+                               onclick="event.preventDefault(); loadMatrixSection(this.href)"
+                               class="px-2.5 py-1 rounded text-2xs sm:text-soft font-bold transition whitespace-nowrap {{ $matrixMode === 'users' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                                المستخدمون
+                            </a>
+                        </div>
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-                    @if($matrixMode === 'roles')
-                        <select onchange="if(this.value) loadMatrixSection(this.value)"
-                                aria-label="اختر الدور الوظيفي"
-                                title="تغيير الدور المعروض"
-                                class="col-span-2 sm:col-span-1 w-full min-w-0 sm:w-44 sm:flex-none bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
-                            @foreach($roles as $roleOption)
-                                <option value="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $roleOption->role_id]) }}"
-                                        {{ $activeRole->role_id === $roleOption->role_id ? 'selected' : '' }}>
-                                    {{ $roleOption->role_name }}
-                                </option>
+                {{-- السطر الثاني: اختيار الدور + النطاق والوحدة + فئات الكادر (مع زر طي للهاتف) --}}
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70">
+                    <div class="flex items-center gap-1.5 w-full sm:w-auto">
+                        @if($matrixMode === 'roles')
+                            <select onchange="if(this.value) loadMatrixSection(this.value)"
+                                    aria-label="اختر الدور الوظيفي"
+                                    title="تغيير الدور المعروض"
+                                    class="flex-1 sm:flex-none sm:w-48 min-w-0 bg-white border border-slate-300 rounded-md px-2 py-1 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
+                                @foreach($roles as $roleOption)
+                                    <option value="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $roleOption->role_id]) }}"
+                                            {{ $activeRole->role_id === $roleOption->role_id ? 'selected' : '' }}>
+                                        {{ $roleOption->role_name }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        @endif
+
+                        <button type="button"
+                                onclick="document.getElementById('matrix-scope-controls').classList.toggle('hidden')"
+                                class="sm:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-slate-300 text-slate-700 text-xs font-bold shrink-0 cursor-pointer">
+                            <i class="fa-solid fa-sliders text-primary text-compact"></i>
+                            <span>النطاق والفئات</span>
+                        </button>
+
+                        <button type="button"
+                                onclick="toggleMatrixAll()"
+                                class="sm:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-slate-300 text-primary text-xs font-bold shrink-0 cursor-pointer">
+                            <i class="fa-solid fa-check-double text-compact"></i>
+                            <span>الكل</span>
+                        </button>
+                    </div>
+
+                    <div id="matrix-scope-controls" class="hidden sm:flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 w-full sm:flex-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                            @php
+                                $scopeOptions = \App\Support\StaffConstants::assignableScopeLevels(false);
+                                if ($currentScopeLevel && ! array_key_exists($currentScopeLevel, $scopeOptions)) {
+                                    $scopeOptions[$currentScopeLevel] = \App\Support\StaffConstants::SCOPE_LEVELS[$currentScopeLevel] ?? $currentScopeLevel;
+                                }
+                                $isMatrixUnitScoped = $currentScopeLevel !== 'self';
+                                $selectedMatrixUnitId = $matrixMode === 'roles'
+                                    ? ($activeRole->effectiveScopeUnitId() ?? '')
+                                    : ($activeMatrixUser->scope_unit_id ?? '');
+                            @endphp
+                            <select name="{{ $matrixMode === 'roles' ? 'default_scope_level' : 'scope_level' }}"
+                                    id="matrix-scope-level"
+                                    aria-label="النطاق المكاني"
+                                    onchange="toggleMatrixScopeUnit(this.value)"
+                                    title="النطاق المكاني"
+                                    class="w-full sm:w-auto min-w-0 bg-white border border-slate-300 rounded-md px-2 py-1 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
+                                @foreach($scopeOptions as $sKey => $sLabel)
+                                    <option value="{{ $sKey }}" {{ $currentScopeLevel === $sKey ? 'selected' : '' }}>{{ $sLabel }}</option>
+                                @endforeach
+                            </select>
+
+                            <select name="{{ $matrixMode === 'roles' ? 'default_scope_unit_id' : 'scope_unit_id' }}"
+                                    id="matrix-scope-unit-id"
+                                    aria-label="الوحدة التنظيمية المرتبطة بالنطاق"
+                                    onchange="syncMatrixUnitToScope(this)"
+                                    title="الوحدة التنظيمية المرتبطة بالنطاق"
+                                    class="{{ $isMatrixUnitScoped ? '' : 'hidden' }} w-full sm:w-auto sm:max-w-[240px] min-w-0 bg-white border border-slate-300 rounded-md px-2 py-1 text-xs font-semibold text-slate-800 focus:border-primary focus:outline-none truncate">
+                                <option value="">-- حدد الوحدة التنظيمية --</option>
+                                @foreach($units as $u)
+                                    <option value="{{ $u->organizational_unit_id }}"
+                                            data-scope-level="{{ $u->effectiveScopeLevel() }}"
+                                            data-is-root="{{ $u->isRootUniversity() ? '1' : '0' }}"
+                                            {{ $selectedMatrixUnitId === $u->organizational_unit_id ? 'selected' : '' }}>
+                                        {{ $u->unit_name_ar }} ({{ $u->unit_type_name }}){{ $matrixMode === 'users' && $u->activeManager && $u->activeManager->user_id !== $activeMatrixUser?->user_id ? ' — مديرها: ' . $u->activeManager->username : '' }}
+                                    </option>
+                                @endforeach
+                            </select>
+
+                            @if($matrixMode === 'roles' && $activeRole->role_code !== 'SUPER_ADMIN')
+                                <label class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-md px-2 py-1 cursor-pointer hover:border-primary transition text-compact shrink-0"
+                                       title="عند التفعيل يتم تعميم النطاق والوحدة المحددة على المستخدمين أصحاب هذا الدور">
+                                    <input type="checkbox" name="apply_scope_to_users" value="1" class="rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
+                                    <span class="font-semibold text-slate-700">تعميم النطاق</span>
+                                </label>
+                            @endif
+
+                            @if($matrixMode === 'users')
+                                @php $isMatrixSuperAdmin = $activeMatrixUser->hasRole('SUPER_ADMIN'); @endphp
+                                <label id="matrix-unit-manager-wrap"
+                                       data-is-super-admin="{{ $isMatrixSuperAdmin ? '1' : '0' }}"
+                                       class="{{ ($isMatrixUnitScoped && ! $isMatrixSuperAdmin) ? 'inline-flex' : 'hidden' }} items-center gap-1 bg-white border border-slate-200 rounded-md px-2 py-1 cursor-pointer hover:border-primary transition text-compact shrink-0">
+                                    <input type="hidden" name="is_unit_manager" value="0">
+                                    <input type="checkbox" name="is_unit_manager" value="1" id="matrix-is-unit-manager"
+                                           {{ ($activeMatrixUser->is_unit_manager && ! $isMatrixSuperAdmin) ? 'checked' : '' }}
+                                           class="rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
+                                    <span class="font-bold text-slate-700">مدير الوحدة</span>
+                                </label>
+                            @endif
+                        </div>
+
+                        <div class="flex items-center gap-1.5 sm:mr-auto">
+                            @foreach(\App\Support\StaffConstants::STAFF_CATEGORY_OPTIONS as $catKey => $catLabel)
+                                @php $catChecked = $isAllTypes || in_array($catKey, $currentStaffTypes, true); @endphp
+                                <label class="flex-1 sm:flex-initial min-w-0 inline-flex items-center justify-center gap-1 bg-white border border-slate-200 rounded-md px-2 py-1 cursor-pointer hover:border-primary transition whitespace-nowrap text-compact">
+                                    <input type="checkbox"
+                                           name="allowed_staff_types[]"
+                                           value="{{ $catKey }}"
+                                           {{ $catChecked ? 'checked' : '' }}
+                                           class="matrix-staff-type-chk rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
+                                    <span class="font-bold text-slate-700">{{ $catLabel }}</span>
+                                </label>
                             @endforeach
-                        </select>
-                    @endif
-
-                    @php
-                        $scopeOptions = \App\Support\StaffConstants::assignableScopeLevels(false);
-                        if ($currentScopeLevel && ! array_key_exists($currentScopeLevel, $scopeOptions)) {
-                            $scopeOptions[$currentScopeLevel] = \App\Support\StaffConstants::SCOPE_LEVELS[$currentScopeLevel] ?? $currentScopeLevel;
-                        }
-                        $isMatrixUnitScoped = $currentScopeLevel !== 'self';
-                        $selectedMatrixUnitId = $matrixMode === 'roles'
-                            ? ($activeRole->effectiveScopeUnitId() ?? '')
-                            : ($activeMatrixUser->scope_unit_id ?? '');
-                    @endphp
-                    <select name="{{ $matrixMode === 'roles' ? 'default_scope_level' : 'scope_level' }}"
-                            id="matrix-scope-level"
-                            aria-label="النطاق المكاني"
-                            onchange="toggleMatrixScopeUnit(this.value)"
-                            title="النطاق المكاني"
-                            class="{{ $matrixMode === 'roles' && $activeRole->role_code !== 'SUPER_ADMIN' ? '' : 'col-span-2' }} w-full min-w-0 sm:w-auto bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
-                        @foreach($scopeOptions as $sKey => $sLabel)
-                            <option value="{{ $sKey }}" {{ $currentScopeLevel === $sKey ? 'selected' : '' }}>{{ $sLabel }}</option>
-                        @endforeach
-                    </select>
-
-                    <select name="{{ $matrixMode === 'roles' ? 'default_scope_unit_id' : 'scope_unit_id' }}"
-                            id="matrix-scope-unit-id"
-                            aria-label="الوحدة التنظيمية المرتبطة بالنطاق"
-                            onchange="syncMatrixUnitToScope(this)"
-                            title="الوحدة التنظيمية المرتبطة بالنطاق"
-                            class="{{ $isMatrixUnitScoped ? '' : 'hidden' }} col-span-2 sm:col-span-1 w-full min-w-0 sm:w-auto bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800 focus:border-primary focus:outline-none">
-                        <option value="">-- حدد الوحدة التنظيمية --</option>
-                        @foreach($units as $u)
-                            <option value="{{ $u->organizational_unit_id }}"
-                                    data-scope-level="{{ $u->effectiveScopeLevel() }}"
-                                    data-is-root="{{ $u->isRootUniversity() ? '1' : '0' }}"
-                                    {{ $selectedMatrixUnitId === $u->organizational_unit_id ? 'selected' : '' }}>
-                                {{ $u->unit_name_ar }} ({{ $u->unit_type_name }}){{ $matrixMode === 'users' && $u->activeManager && $u->activeManager->user_id !== $activeMatrixUser?->user_id ? ' — مديرها: ' . $u->activeManager->username : '' }}
-                            </option>
-                        @endforeach
-                    </select>
-
-                    @if($matrixMode === 'roles' && $activeRole->role_code !== 'SUPER_ADMIN')
-                        <label class="inline-flex items-center justify-center sm:justify-start gap-1 bg-white border border-slate-200 rounded px-2 py-1 cursor-pointer hover:border-primary transition text-compact"
-                               title="عند التفعيل يتم تعميم النطاق والوحدة المحددة على المستخدمين أصحاب هذا الدور">
-                            <input type="checkbox" name="apply_scope_to_users" value="1" class="rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
-                            <span class="font-semibold text-slate-700">تعميم النطاق</span>
-                        </label>
-                    @endif
-
-                    @if($matrixMode === 'users')
-                        @php $isMatrixSuperAdmin = $activeMatrixUser->hasRole('SUPER_ADMIN'); @endphp
-                        <label id="matrix-unit-manager-wrap"
-                               data-is-super-admin="{{ $isMatrixSuperAdmin ? '1' : '0' }}"
-                               class="{{ ($isMatrixUnitScoped && ! $isMatrixSuperAdmin) ? 'inline-flex' : 'hidden' }} items-center gap-1 bg-white border border-slate-200 rounded px-2 py-1 cursor-pointer hover:border-primary transition text-compact">
-                            <input type="hidden" name="is_unit_manager" value="0">
-                            <input type="checkbox" name="is_unit_manager" value="1" id="matrix-is-unit-manager"
-                                   {{ ($activeMatrixUser->is_unit_manager && ! $isMatrixSuperAdmin) ? 'checked' : '' }}
-                                   class="rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
-                            <span class="font-bold text-slate-700">مدير الوحدة</span>
-                        </label>
-                    @endif
-
-                    <div class="col-span-2 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
-                        @foreach(\App\Support\StaffConstants::STAFF_CATEGORY_OPTIONS as $catKey => $catLabel)
-                            @php $catChecked = $isAllTypes || in_array($catKey, $currentStaffTypes, true); @endphp
-                            <label class="flex-1 sm:flex-initial min-w-0 inline-flex items-center justify-center gap-1 bg-white border border-slate-200 rounded px-2 py-1.5 sm:py-1 cursor-pointer hover:border-primary transition whitespace-nowrap text-compact">
-                                <input type="checkbox"
-                                       name="allowed_staff_types[]"
-                                       value="{{ $catKey }}"
-                                       {{ $catChecked ? 'checked' : '' }}
-                                       class="matrix-staff-type-chk rounded text-primary border-slate-300 focus:ring-primary cursor-pointer">
-                                <span class="font-bold text-slate-700">{{ $catLabel }}</span>
-                            </label>
-                        @endforeach
+                        </div>
                     </div>
-
-                    <x-button type="button" variant="link-primary" size="xs" onclick="toggleMatrixAll()" id="btn-matrix-select-all"
-                            class="col-span-2 w-full sm:w-auto justify-center py-1.5 sm:py-1 px-2 bg-white sm:bg-transparent border border-slate-200 sm:border-0 rounded hover:no-underline hover:text-primary-dark"
-                            title="تحديد / إلغاء تحديد كافة الصلاحيات"
-                            icon="fa-solid fa-check-double text-compact">
-                        تحديد الكل
-                    </x-button>
                 </div>
-
-            <div class="hidden sm:inline-flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 shrink-0 self-center"
-                 aria-label="نوع مصفوفة الصلاحيات">
-                <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $activeRole?->role_id]) }}"
-                   onclick="event.preventDefault(); loadMatrixSection(this.href)"
-                   class="px-2 py-1 rounded text-soft font-bold transition whitespace-nowrap {{ $matrixMode === 'roles' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
-                    الأدوار
-                </a>
-                <a href="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $activeMatrixUser?->user_id]) }}"
-                   onclick="event.preventDefault(); loadMatrixSection(this.href)"
-                   class="px-2 py-1 rounded text-soft font-bold transition whitespace-nowrap {{ $matrixMode === 'users' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
-                    صلاحيات المستخدمين
-                </a>
-            </div>
             </div>
 
-            <div class="flex-1 overflow-x-hidden md:overflow-x-auto overflow-y-auto overscroll-x-contain no-scrollbar min-h-0">
-            <table class="w-full md:min-w-[760px] text-right text-xs border-separate border-spacing-0 block md:table">
-                <thead class="hidden md:table-header-group bg-slate-50/90 text-slate-700 font-bold sticky top-0 z-10 border-b border-slate-200 select-none">
+            <div class="flex-1 overflow-x-hidden md:overflow-x-auto overflow-y-auto overscroll-x-contain no-scrollbar min-h-0 p-2 md:p-0 bg-slate-50/50 md:bg-white">
+            <table class="w-full md:min-w-[740px] text-right text-xs border-separate border-spacing-0 block md:table">
+                <thead class="hidden md:table-header-group bg-slate-50 text-slate-700 font-bold sticky top-0 z-10 border-b border-slate-200 select-none">
                     <tr>
-                        <th class="sticky right-0 z-20 bg-slate-50 py-2.5 px-4 w-56 text-slate-800">الشاشة</th>
+                        <th class="sticky right-0 z-20 bg-slate-50 border-b border-l border-slate-200 py-2.5 px-4 w-52 text-slate-800">الشاشة</th>
                         @foreach($actions as $actionKey => $actionMeta)
-                            <th class="py-2 px-2 text-center w-24">
+                            <th class="border-b border-slate-200 py-2 px-2 text-center w-20">
                                 <div class="flex flex-col items-center justify-center gap-1">
                                     <span class="inline-flex items-center gap-1 text-soft text-slate-700">
                                         <i class="fa-solid {{ $actionMeta['icon'] }} text-2xs text-slate-500"></i>
@@ -238,30 +247,48 @@
                                 </div>
                             </th>
                         @endforeach
-                        <th class="py-2.5 px-3 w-20 text-center text-slate-700">الكل</th>
+                        <th class="border-b border-slate-200 py-2.5 px-3 w-16 text-center text-slate-700">الكل</th>
                     </tr>
                 </thead>
-                <tbody class="block md:table-row-group divide-y divide-slate-200 md:divide-slate-100">
+                <tbody class="block md:table-row-group space-y-2 md:space-y-0 md:divide-y md:divide-slate-100">
                     @foreach($screens as $screenKey => $screenMeta)
-                        @php $rowIndex = $loop->index; @endphp
-                        <tr class="block md:table-row p-3 md:p-0 group hover:bg-slate-50/70 transition-colors {{ $loop->even ? 'bg-slate-50/40 md:bg-slate-50/30' : 'bg-white' }}"
+                        @php
+                            $rowIndex = $loop->index;
+                            $isSuperAdminRoleRow = $matrixMode === 'roles'
+                                && $activeRole->role_code === 'SUPER_ADMIN'
+                                && $screenKey === 'roles';
+                            $rowToggleTitle = $isSuperAdminRoleRow
+                                ? 'صلاحيات شاشة الصلاحيات ثابتة لمدير النظام'
+                                : ($screenKey === 'master_data' && !$canManageMasterDataScope
+                                    ? 'صلاحيات الهيكل متاحة فقط لنطاق الجامعة ككل أو النظام الشامل'
+                                    : 'تحديد / إلغاء تحديد كافة صلاحيات '.$screenMeta['name']);
+                        @endphp
+                        <tr class="grid grid-cols-2 gap-1.5 md:table-row p-2.5 md:p-0 rounded-xl md:rounded-none border border-slate-200 md:border-0 bg-white md:group hover:bg-slate-50/70 transition-colors {{ $loop->even ? 'md:bg-slate-50/30' : '' }}"
                             data-matrix-row="{{ $rowIndex }}"
                             data-matrix-screen="{{ $screenKey }}"
                             {{ $screenKey === 'master_data' && !$canManageMasterDataScope ? 'data-master-data-disabled="1"' : '' }}>
-                            <td class="block md:table-cell md:sticky md:right-0 md:z-[1] md:bg-white md:group-hover:bg-slate-50/70 pb-2 mb-2 border-b border-slate-100 md:border-b-0 md:mb-0 md:py-2.5 md:px-4 font-bold text-slate-800 md:whitespace-nowrap">
-                                <div class="flex items-center gap-2.5">
-                                    <span class="w-7 h-7 rounded-md bg-slate-100 text-primary flex items-center justify-center shrink-0 text-xs">
-                                        <i class="fa-solid {{ $screenMeta['icon'] }}"></i>
-                                    </span>
-                                    <span>{{ $screenMeta['name'] }}</span>
+                            <td class="col-span-2 md:table-cell md:sticky md:right-0 md:z-[1] md:bg-white md:border-l md:border-slate-200 pb-2 mb-0.5 border-b border-slate-100 md:border-b-0 md:mb-0 md:py-2.5 md:px-4 font-bold text-slate-800 md:whitespace-nowrap">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <span class="w-7 h-7 rounded-md bg-slate-100 text-primary flex items-center justify-center shrink-0 text-xs">
+                                            <i class="fa-solid {{ $screenMeta['icon'] }}"></i>
+                                        </span>
+                                        <span class="truncate">{{ $screenMeta['name'] }}</span>
+                                    </div>
+                                    <label class="md:hidden inline-flex items-center gap-1.5 bg-primary/5 border border-primary/20 rounded-md px-2 py-1 cursor-pointer shrink-0">
+                                        <input type="checkbox"
+                                               class="matrix-row-toggle w-3.5 h-3.5 rounded text-primary border-slate-300 focus:ring-primary cursor-pointer"
+                                               data-row="{{ $rowIndex }}"
+                                               onchange="toggleMatrixRow({{ $rowIndex }}, this.checked)"
+                                               {{ $isSuperAdminRoleRow || ($screenKey === 'master_data' && !$canManageMasterDataScope) ? 'disabled' : '' }}
+                                               title="{{ $rowToggleTitle }}">
+                                        <span class="text-2xs font-bold text-primary select-none">الكل</span>
+                                    </label>
                                 </div>
                             </td>
 
                             @foreach($actions as $actionKey => $actionMeta)
                                 @php
-                                    $isSuperAdminRoleRow = $matrixMode === 'roles'
-                                        && $activeRole->role_code === 'SUPER_ADMIN'
-                                        && $screenKey === 'roles';
                                     $perm = $permsByMatrix[$screenKey][$actionKey] ?? null;
                                     $viewPerm = $permsByMatrix[$screenKey]['view'] ?? null;
                                     $rowHasView = !$viewPerm
@@ -270,7 +297,7 @@
                                             ? in_array($viewPerm->permission_id, $activeRolePermIds, true)
                                             : in_array($viewPerm->permission_id, $directPermIds, true));
                                 @endphp
-                                <td class="{{ $perm ? 'inline-flex md:table-cell items-center gap-1.5 bg-slate-50 md:bg-transparent border border-slate-200 md:border-0 rounded-md px-2.5 py-1.5 md:py-2.5 md:px-2 ml-1.5 mb-1.5 md:m-0' : 'hidden md:table-cell py-2.5 px-2' }} text-center align-middle">
+                                <td class="{{ $perm ? 'flex md:table-cell items-center justify-between gap-1.5 bg-slate-50/80 md:bg-transparent border border-slate-200/80 md:border-0 rounded-lg px-2.5 py-2 md:py-2.5 md:px-2' : 'hidden md:table-cell py-2.5 px-2' }} text-center align-middle">
                                     @if(!$perm)
                                         <span class="text-slate-300 font-bold select-none">—</span>
                                     @else
@@ -324,21 +351,13 @@
                                 </td>
                             @endforeach
 
-                            <td class="inline-flex md:table-cell items-center gap-1.5 bg-primary/5 md:bg-transparent border border-primary/20 md:border-0 rounded-md px-2.5 py-1.5 md:py-2.5 md:px-3 mb-1.5 md:m-0 text-center align-middle">
-                                @php
-                                    $rowToggleTitle = $isSuperAdminRoleRow
-                                        ? 'صلاحيات شاشة الصلاحيات ثابتة لمدير النظام'
-                                        : ($screenKey === 'master_data' && !$canManageMasterDataScope
-                                            ? 'صلاحيات الهيكل متاحة فقط لنطاق الجامعة ككل أو النظام الشامل'
-                                            : 'تحديد / إلغاء تحديد كافة صلاحيات '.$screenMeta['name']);
-                                @endphp
+                            <td class="hidden md:table-cell py-2.5 px-3 text-center align-middle">
                                 <input type="checkbox"
                                        class="matrix-row-toggle w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary cursor-pointer"
                                        data-row="{{ $rowIndex }}"
                                        onchange="toggleMatrixRow({{ $rowIndex }}, this.checked)"
                                        {{ $isSuperAdminRoleRow || ($screenKey === 'master_data' && !$canManageMasterDataScope) ? 'disabled' : '' }}
                                        title="{{ $rowToggleTitle }}">
-                                <span class="md:hidden text-2xs font-bold text-primary select-none">الكل</span>
                             </td>
                         </tr>
                     @endforeach

@@ -73,7 +73,7 @@
 @endsection
 
 @section('content')
-<div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-1.5 lg:overflow-hidden pb-12 lg:pb-0">
+<div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-1.5 overflow-hidden">
     @include('master_data.partials._sidebar')
 
     <div class="flex-1 min-w-0 min-h-0 w-full flex flex-col lg:flex-row gap-1.5 lg:h-full lg:overflow-hidden">

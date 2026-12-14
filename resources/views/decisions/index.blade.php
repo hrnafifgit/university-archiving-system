@@ -71,7 +71,7 @@
 @endsection
 
 @section('content')
-<div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-12 lg:pb-0">
+<div class="flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden">
 
     <x-data-table
         :url="route('decisions.index')"

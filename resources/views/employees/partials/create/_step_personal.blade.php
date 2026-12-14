@@ -1,5 +1,5 @@
             {{-- التبويب 1: الشخصية --}}
-            <div data-step-pane="personal" class="space-y-4">
+            <div data-step-pane="personal" class="space-y-3">
             {{-- القسم 1: البيانات الشخصية والأساسية --}}
             <div class="{{ $cardCls }}">
                 <div class="{{ $cardHeaderCls }}">
@@ -9,7 +9,7 @@
                     </div>
                     <span class="text-xs text-slate-500">الحقول المشتركة لجميع أنواع الكوادر</span>
                 </div>
-                <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div class="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div class="sm:col-span-2">
                         <label class="{{ $labelCls }}">الاسم الكامل <span class="text-rose-600">*</span></label>
                         <input type="text" id="full_name_ar" name="full_name_ar" required maxlength="250" autocomplete="name" value="{{ old('full_name_ar') }}" placeholder="الاسم الرباعي واللقب"

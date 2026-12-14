@@ -56,7 +56,7 @@
 @endsection
 
 @section('content')
-<div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-12 lg:pb-0">
+<div class="flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden">
     {{-- سجل الطلبات (بطاقات للهاتف + جدول مكتبي هادئ للديسكتوب) --}}
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
 

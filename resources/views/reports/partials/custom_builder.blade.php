@@ -22,59 +22,55 @@
                 <input type="hidden" name="type" value="custom_builder">
                 <input type="hidden" name="staff_type" id="custom-staff-type-input" value="{{ $currentCustomStaff }}">
 
-                <!-- شريط الإجراءات والفلترة العلوي المدمج (سطر واحد) -->
-                <div class="px-3 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 w-full max-w-full text-xs">
-                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <div class="relative w-44 sm:w-48 shrink-0">
-                            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                                   placeholder="بحث بالاسم أو الرقم..."
-                                   class="w-full bg-slate-50 border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
-                            <i class="fa-solid fa-magnifying-glass absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-                        </div>
-                        <div class="inline-flex flex-wrap items-center bg-slate-100/80 border border-slate-200 rounded-md p-0.5 gap-0.5">
-                            @foreach($customStaffPills as $stVal => $stLabel)
-                                <x-button type="button"
-                                        :variant="$currentCustomStaff === $stVal ? 'primary' : 'plain'"
-                                        size="none"
-                                        onclick="document.getElementById('custom-staff-type-input').value='{{ $stVal }}'; this.form.requestSubmit();"
-                                        class="px-2 py-0.5 rounded text-compact {{ $currentCustomStaff === $stVal ? 'shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-white' }}">
-                                    {{ $stLabel }}
-                                </x-button>
-                            @endforeach
-                        </div>
-
-                        <x-button type="button"
-                                :variant="$activeCustomAdvCount > 0 ? 'primary-soft' : 'secondary'"
-                                size="xs"
-                                onclick="document.getElementById('custom-adv-filters').classList.toggle('hidden')"
-                                class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeCustomAdvCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                            <i class="fa-solid fa-sliders text-compact"></i>
-                            <span>تصفية</span>
-                            @if($activeCustomAdvCount > 0)
-                                <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeCustomAdvCount }}</span>
-                            @endif
-                        </x-button>
-
-                        <x-button type="button" variant="secondary" size="xs" onclick="toggleColumnsPanel()" id="btn-toggle-columns"
-                                class="px-2.5 text-xs gap-1.5 rounded-md"
-                                title="طي أو إظهار لوحة اختيار الأعمدة">
-                            <i id="icon-toggle-columns" class="fa-solid fa-table-columns text-primary text-compact"></i>
-                            <span id="text-toggle-columns">الأعمدة</span>
-                            <span id="custom-selected-count-badge" class="bg-primary/10 text-primary font-mono px-1.5 py-0.2 rounded-full text-2xs">{{ count($selectedColumns) }}</span>
-                        </x-button>
-
-                        @if($hasCustomFilter)
-                            <x-button :href="route('reports.index', ['type' => 'custom_builder'])" variant="subtle" size="xs" class="rounded-md text-slate-600" title="إعادة ضبط التصفية" icon="fa-solid fa-rotate-left" />
-                        @endif
+                <!-- شريط الإجراءات والفلترة العلوي المدمج -->
+                <div class="px-2.5 sm:px-3 py-2 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 w-full max-w-full text-xs">
+                    <div class="inline-flex items-center justify-between sm:justify-start bg-slate-100/80 border border-slate-200 rounded-md p-0.5 gap-0.5 w-full sm:w-auto overflow-x-auto no-scrollbar">
+                        @foreach($customStaffPills as $stVal => $stLabel)
+                            <x-button type="button"
+                                    :variant="$currentCustomStaff === $stVal ? 'primary' : 'plain'"
+                                    size="none"
+                                    onclick="document.getElementById('custom-staff-type-input').value='{{ $stVal }}'; this.form.requestSubmit();"
+                                    class="flex-1 sm:flex-initial text-center px-2 py-0.5 rounded text-compact whitespace-nowrap {{ $currentCustomStaff === $stVal ? 'shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-white' }}">
+                                {{ $stLabel }}
+                            </x-button>
+                        @endforeach
                     </div>
 
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="text-compact font-mono bg-slate-50 border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold">
-                            النتائج: <span id="custom-loaded-count" data-count-mode="number">{{ count($customReportData) }}</span> / <strong class="text-primary">{{ $customTotalCount ?? count($customReportData) }}</strong>
-                        </span>
-                        <x-button type="submit" variant="primary" size="xs" class="text-xs px-3 py-1 rounded-md border-primary-dark shadow-2xs" icon="fa-solid fa-arrows-rotate text-gold text-2xs">
-                            توليد
-                        </x-button>
+                    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
+                        <div class="flex items-center gap-1.5">
+                            <x-button type="button"
+                                    :variant="$activeCustomAdvCount > 0 ? 'primary-soft' : 'secondary'"
+                                    size="xs"
+                                    onclick="document.getElementById('custom-adv-filters').classList.toggle('hidden')"
+                                    class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeCustomAdvCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
+                                <i class="fa-solid fa-sliders text-compact"></i>
+                                <span>تصفية</span>
+                                @if($activeCustomAdvCount > 0)
+                                    <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeCustomAdvCount }}</span>
+                                @endif
+                            </x-button>
+
+                            <x-button type="button" variant="secondary" size="xs" onclick="toggleColumnsPanel()" id="btn-toggle-columns"
+                                    class="px-2.5 text-xs gap-1.5 rounded-md"
+                                    title="طي أو إظهار لوحة اختيار الأعمدة">
+                                <i id="icon-toggle-columns" class="fa-solid fa-table-columns text-primary text-compact"></i>
+                                <span id="text-toggle-columns">الأعمدة</span>
+                                <span id="custom-selected-count-badge" class="bg-primary/10 text-primary font-mono px-1.5 py-0.2 rounded-full text-2xs">{{ count($selectedColumns) }}</span>
+                            </x-button>
+
+                            @if($hasCustomFilter)
+                                <x-button :href="route('reports.index', ['type' => 'custom_builder'])" variant="subtle" size="xs" class="rounded-md text-slate-600" title="إعادة ضبط التصفية" icon="fa-solid fa-rotate-left" />
+                            @endif
+                        </div>
+
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="text-compact font-mono bg-slate-50 border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold">
+                                <span id="custom-loaded-count" data-count-mode="number">{{ count($customReportData) }}</span> / <strong class="text-primary">{{ $customTotalCount ?? count($customReportData) }}</strong>
+                            </span>
+                            <x-button type="submit" variant="primary" size="xs" class="text-xs px-3 py-1 rounded-md border-primary-dark shadow-2xs" icon="fa-solid fa-arrows-rotate text-gold text-2xs">
+                                توليد
+                            </x-button>
+                        </div>
                     </div>
                 </div>
 
@@ -144,10 +140,10 @@
             <!-- منطقة عرض التقرير المخصص المتكاملة الممتدة لأسفل الشاشة (Data Grid) -->
             <div class="flex-1 bg-white border border-slate-300 shadow-2xs flex flex-col min-h-0 rounded-xs overflow-hidden print:border-none print:shadow-none">
                 
-                <div class="flex-1 overflow-auto no-scrollbar min-h-0 p-3 pb-12 md:pb-3 print:p-0">
+                <div class="flex-1 overflow-auto no-scrollbar min-h-0 p-2.5 sm:p-3 print:p-0">
                     
-                    <!-- الترويسة المعتمدة للتقرير المخصص (تظهر في الطباعة والمعاينة) -->
-                    <div class="border-b-2 border-primary pb-2 mb-2 select-none print:pb-1 print:mb-1">
+                    <!-- الترويسة المعتمدة للتقرير المخصص (تظهر في الطباعة فقط) -->
+                    <div class="hidden print:block border-b-2 border-primary pb-2 mb-2 select-none print:pb-1 print:mb-1">
                         <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 mb-1">
                             <div class="text-right text-compact font-bold text-slate-700 leading-snug print:text-[8px]">
                                 <div class="font-black text-primary">الجمهورية اليمنية</div>

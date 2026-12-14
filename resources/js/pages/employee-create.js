@@ -324,8 +324,22 @@
             }
         }
 
+        syncCreateTabErrorIndicators();
+
         return errors;
     };
+
+    function syncCreateTabErrorIndicators() {
+        document.querySelectorAll('#create-step-tabs [data-step-tab]').forEach(function (btn) {
+            const key = btn.getAttribute('data-step-tab');
+            const pane = document.querySelector('[data-step-pane="' + key + '"]');
+            const hasErr = Boolean(pane && pane.querySelector('.border-rose-500'));
+            const isActive = (key === window.__activeCreateTabKey);
+            btn.classList.toggle('ring-1', hasErr && !isActive);
+            btn.classList.toggle('ring-rose-400', hasErr && !isActive);
+            btn.classList.toggle('text-rose-700', hasErr && !isActive);
+        });
+    }
 
     window.__activeCreateTabKey = 'personal';
 
@@ -340,13 +354,16 @@
         const idx = Math.max(0, keys.indexOf(window.__activeCreateTabKey));
         const prevBtn = document.getElementById('btn-step-prev');
         const nextBtn = document.getElementById('btn-step-next');
+        const submitBtn = document.getElementById('btn-step-submit');
         const progressEl = document.getElementById('create-step-progress');
 
         if (prevBtn) prevBtn.disabled = (idx <= 0);
         if (nextBtn) nextBtn.classList.toggle('hidden', idx >= keys.length - 1);
+        if (submitBtn) submitBtn.classList.toggle('hidden', idx < keys.length - 1);
         if (progressEl && keys.length > 0) {
             progressEl.textContent = 'الخطوة ' + (idx + 1) + ' من ' + keys.length;
         }
+        syncCreateTabErrorIndicators();
     };
 
     window.switchCreateTab = function (tabKey) {
@@ -372,6 +389,8 @@
 
         const scrollBody = document.getElementById('create-form-scroll-body');
         if (scrollBody) scrollBody.scrollTop = 0;
+        const mainContainer = document.getElementById('system-main-container');
+        if (mainContainer) mainContainer.scrollTop = 0;
 
         window.updateCreateStepControls();
     };

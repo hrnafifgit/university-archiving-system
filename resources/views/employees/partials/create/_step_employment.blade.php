@@ -1,5 +1,5 @@
             {{-- التبويب 2: الوظيفية --}}
-            <div data-step-pane="employment" class="hidden space-y-4">
+            <div data-step-pane="employment" class="hidden space-y-3">
             {{-- القسم 2: الجهة المعين فيها والوضع الوظيفي --}}
             <div class="{{ $cardCls }}">
                 <div class="{{ $cardHeaderCls }}">
@@ -9,7 +9,7 @@
                     </div>
                     <span class="text-xs text-slate-500">ربط الكادر بالكلية أو الوحدة الإدارية وحالته الوظيفية</span>
                 </div>
-                <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div class="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
                         <label class="{{ $labelCls }}">الجهة / الكلية / المركز</label>
                         <select id="create_faculty_select" onchange="filterCreateDeptSelect();"

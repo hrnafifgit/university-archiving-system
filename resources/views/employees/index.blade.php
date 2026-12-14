@@ -85,9 +85,6 @@
                             @if($canFilterAcad || $canFilterAdmin)
                                 <option value="hourly" {{ request('staff_type') == 'hourly' ? 'selected' : '' }}>متعاقد (أكاديمي / إداري)</option>
                             @endif
-                            @if($canFilterAcad && $canFilterAdmin)
-                                <option value="dual" {{ request('staff_type') == 'dual' ? 'selected' : '' }}>مزدوج المهام (ملاحظة)</option>
-                            @endif
                         </select>
                     </div>
 

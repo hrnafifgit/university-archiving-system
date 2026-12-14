@@ -1,5 +1,5 @@
             {{-- التبويب 4: المؤهلات --}}
-            <div data-step-pane="qualifications" class="hidden space-y-4">
+            <div data-step-pane="qualifications" class="hidden space-y-3">
             {{-- القسم 4: المؤهلات العلمية (متعدد السجلات) --}}
             <div class="{{ $cardCls }}">
                 <div class="{{ $cardHeaderCls }}">
@@ -12,7 +12,7 @@
                         إضافة مؤهل آخر
                     </x-button>
                 </div>
-                <div id="qualifications-list" class="p-4 space-y-3" data-next-index="{{ count($oldQuals) }}">
+                <div id="qualifications-list" class="p-3 sm:p-3.5 space-y-2.5" data-next-index="{{ count($oldQuals) }}">
                     @foreach($oldQuals as $qIdx => $qRow)
                         <div class="repeater-row bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-3">
                             <div class="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-2">

@@ -7,10 +7,9 @@
     $createAuthUser = \App\Models\AppUser::current();
     $canCreateAcademic = ! $createAuthUser || $createAuthUser->canAccessStaffType('academic');
     $canCreateAdmin = ! $createAuthUser || $createAuthUser->canAccessStaffType('administrative');
-    $canCreateDual = $canCreateAcademic && $canCreateAdmin;
     $defaultType = $canCreateAcademic ? 'academic' : 'administrative';
     $selectedType = old('staff_type', $defaultType);
-    if (! in_array($selectedType, ['academic', 'administrative', 'dual', 'hourly'], true)) {
+    if (! in_array($selectedType, ['academic', 'administrative', 'hourly'], true)) {
         $selectedType = $defaultType;
     }
 
@@ -19,10 +18,10 @@
             ?? (in_array('SUPER_ADMIN', session('logged_role_codes', []), true) || session('logged_role_code') === 'SUPER_ADMIN'));
     $defaultApproval = $canApproveDirect ? 'approved' : 'pending';
 
-    $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
+    $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
     $labelCls = 'block text-xs font-bold text-slate-700 mb-1';
     $cardCls = 'bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden';
-    $cardHeaderCls = 'bg-slate-50/90 border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2';
+    $cardHeaderCls = 'bg-slate-50/90 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2';
 
     $oldRanks = old('rank_histories', [[]]);
     if (!is_array($oldRanks) || empty($oldRanks)) { $oldRanks = [[]]; }
@@ -37,9 +36,9 @@
     if (!is_array($oldDocs) || empty($oldDocs)) { $oldDocs = [[]]; }
 @endphp
 
-<div class="w-full max-w-[1440px] mx-auto flex-1 flex flex-col min-h-0">
+<div class="w-full max-w-[1440px] mx-auto pb-2">
     <form id="main-staff-form" data-has-validation-errors="{{ $errors->any() ? '1' : '0' }}" method="POST" action="{{ route('employees.store') }}" enctype="multipart/form-data"
-          class="bg-slate-50/50 border border-slate-200 rounded-xl shadow-xs flex-1 flex flex-col min-h-0 overflow-hidden">
+          class="bg-slate-50/50 border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         @csrf
 
         {{-- شريط علوي مضغوط: أزرار التنقل الأفقية + زر الحفظ (أيقونة فقط) --}}
@@ -52,23 +51,23 @@
                 'documents' => ['label' => 'الوثائق', 'icon' => 'fa-folder-open'],
             ];
         @endphp
-        <div class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
-            <div id="create-step-tabs" class="flex flex-wrap items-center gap-1.5" role="tablist">
+        <div class="bg-white border-b border-slate-200 px-2.5 sm:px-4 py-2 flex flex-col-reverse sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 shrink-0 select-none">
+            <div id="create-step-tabs" class="flex items-center gap-1 overflow-x-auto no-scrollbar w-full sm:w-auto pb-0.5 sm:pb-0" role="tablist">
                 @foreach($createStepTabs as $tabKey => $tabMeta)
                     <x-button type="button"
                             variant="plain"
                             size="none"
                             data-step-tab="{{ $tabKey }}"
                             onclick="switchCreateTab('{{ $tabKey }}')"
-                            class="px-3 py-1.5 rounded-lg text-xs gap-1.5 {{ $loop->first ? 'bg-primary text-white shadow-2xs' : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70' }}">
+                            class="px-2.5 sm:px-3 py-1.5 rounded-lg text-xs gap-1.5 shrink-0 whitespace-nowrap {{ $loop->first ? 'bg-primary text-white shadow-2xs' : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70' }}">
                         <i class="fa-solid {{ $tabMeta['icon'] }} text-compact"></i>
                         <span>{{ $tabMeta['label'] }}</span>
                     </x-button>
                 @endforeach
             </div>
 
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <div class="inline-flex flex-wrap items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg p-1" role="radiogroup" aria-label="نوع الكادر">
+            <div class="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
+                <div class="inline-flex flex-1 sm:flex-initial items-center justify-between sm:justify-start gap-1 bg-slate-50 border border-slate-200 rounded-lg p-1 overflow-x-auto no-scrollbar" role="radiogroup" aria-label="نوع الكادر">
                     @php
                         $allowedCreateTypes = array_filter([
                             'academic' => $canCreateAcademic ? 'أكاديمي' : null,
@@ -77,9 +76,9 @@
                         ]);
                     @endphp
                     @foreach($allowedCreateTypes as $typeKey => $typeLabel)
-                        @php $isTypeSelected = ($selectedType === $typeKey) || ($selectedType === 'dual' && $typeKey === 'academic'); @endphp
+                        @php $isTypeSelected = ($selectedType === $typeKey); @endphp
                         <label data-type-card="{{ $typeKey }}"
-                               class="cursor-pointer rounded-md border px-2 py-1 text-xs font-bold flex items-center gap-1.5 transition select-none {{ $isTypeSelected ? 'bg-white text-primary border-primary/40 shadow-2xs' : 'text-slate-600 border-transparent hover:text-slate-900' }}">
+                               class="flex-1 sm:flex-initial justify-center cursor-pointer rounded-md border px-2 py-1 text-xs font-bold flex items-center gap-1.5 transition select-none whitespace-nowrap {{ $isTypeSelected ? 'bg-white text-primary border-primary/40 shadow-2xs' : 'text-slate-600 border-transparent hover:text-slate-900' }}">
                             <input type="radio"
                                    name="staff_type"
                                    value="{{ $typeKey }}"
@@ -89,13 +88,6 @@
                             <span>{{ $typeLabel }}</span>
                         </label>
                     @endforeach
-                    @if($canCreateDual)
-                        <label class="cursor-pointer rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold flex items-center gap-1.5 text-amber-800"
-                               title="عند وجود مهام أكاديمية وإدارية معاً يُسجّل في التصنيف الأساسي وتُضاف ملاحظة الازدواجية تلقائياً">
-                            <input type="checkbox" name="is_dual_role" value="1" @checked(old('is_dual_role') || $selectedType === 'dual') class="rounded text-primary cursor-pointer">
-                            <span>مزدوج (ملاحظة)</span>
-                        </label>
-                    @endif
                 </div>
 
                 <x-button type="submit" id="btn-save-staff"
@@ -108,7 +100,7 @@
             </div>
         </div>
 
-        <div id="create-form-scroll-body" class="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4">
+        <div id="create-form-scroll-body" class="p-3 sm:p-3.5 space-y-3">
             {{-- صندوق تنبيه أخطاء التحقق الموحد في أعلى الواجهة --}}
             <div id="global-validation-alert" class="@if(!$errors->any()) hidden @endif bg-rose-50 border border-rose-300 text-rose-900 rounded-xl px-4 py-3 text-xs space-y-1.5 shadow-xs transition-colors">
                 <div class="font-extrabold flex items-center justify-between text-sm text-rose-800 border-b border-rose-200/80 pb-2">
@@ -134,25 +126,30 @@
             @include('employees.partials.create._step_documents')
         </div>
 
-        {{-- شريط التنقل السفلي بين الخطوات (السابق / التالي) --}}
-        <div class="bg-white border-t border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 shrink-0 select-none">
-            <x-button type="button" id="btn-step-prev" variant="secondary" size="sm" class="px-4 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none" onclick="prevCreateTab()" icon="fa-solid fa-arrow-right">
+        {{-- شريط التنقل السفلي بين الخطوات (السابق / التالي / الحفظ) --}}
+        <div class="bg-white border-t border-slate-200 px-3 py-2 flex items-center justify-between gap-2 select-none">
+            <x-button type="button" id="btn-step-prev" variant="secondary" size="sm" class="px-3 sm:px-4 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none shrink-0" onclick="prevCreateTab()" icon="fa-solid fa-arrow-right">
                 السابق
             </x-button>
 
-            <span id="create-step-progress" class="text-xs font-bold text-slate-500">الخطوة 1 من 5</span>
+            <span id="create-step-progress" class="text-compact sm:text-xs font-bold text-slate-500 whitespace-nowrap">الخطوة 1 من 5</span>
 
-            <x-button type="button" id="btn-step-next" variant="primary" size="sm" class="px-4 rounded-lg shadow-2xs" onclick="nextCreateTab()">
-                <span>التالي</span>
-                <i class="fa-solid fa-arrow-left"></i>
-            </x-button>
+            <div class="flex items-center gap-2 shrink-0">
+                <x-button type="button" id="btn-step-next" variant="primary" size="sm" class="px-3 sm:px-4 rounded-lg shadow-2xs" onclick="nextCreateTab()">
+                    <span>التالي</span>
+                    <i class="fa-solid fa-arrow-left"></i>
+                </x-button>
+                <x-button type="submit" id="btn-step-submit" variant="primary" size="sm" class="hidden px-3 sm:px-4 rounded-lg shadow-2xs" icon="fa-solid fa-floppy-disk">
+                    حفظ الملف
+                </x-button>
+            </div>
         </div>
     </form>
 </div>
 
 {{-- قوالب التكرار الديناميكية --}}
 <template id="tpl-rank-history">
-    <div class="repeater-row bg-white border border-sky-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+    <div class="repeater-row bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
         <div class="lg:col-span-5">
             <label class="{{ $labelCls }}">الرتبة العلمية</label>
             <select name="rank_histories[__INDEX__][academic_rank_id]" class="{{ $inputCls }} font-bold rank-select" onchange="validateFormBusinessRules()">
@@ -179,7 +176,7 @@
 </template>
 
 <template id="tpl-grade-history">
-    <div class="repeater-row bg-white border border-amber-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+    <div class="repeater-row bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
         <div class="lg:col-span-5">
             <label class="{{ $labelCls }}">الدرجة الوظيفية</label>
             <select name="grade_histories[__INDEX__][job_grade_id]" class="{{ $inputCls }} font-bold">

@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - استيراد الكوادر من ملفات Excel')
 
 @section('content')
-<div class="flex-1 flex flex-col gap-3 min-h-0 overflow-y-auto pb-12 lg:pb-4">
+<div class="flex-1 flex flex-col gap-2.5 min-h-0 overflow-y-auto pb-3 lg:pb-4">
 
     {{-- شريط الإجراءات --}}
     <div class="bg-white border border-slate-200 p-2.5 px-3 rounded-lg shadow-xs flex flex-wrap items-center justify-between gap-2">
@@ -53,7 +53,7 @@
             </div>
 
             <div class="md:col-span-4 flex justify-end pt-2 border-t border-slate-100">
-                <x-button type="submit" variant="primary" size="sm" class="px-4" icon="fa-solid fa-magnifying-glass-chart">
+                <x-button type="submit" variant="primary" size="sm" class="w-full sm:w-auto justify-center px-4" icon="fa-solid fa-magnifying-glass-chart">
                     فحص ومعاينة
                 </x-button>
             </div>
@@ -67,29 +67,31 @@
             $canCommit = ($stats['valid_create'] + $stats['valid_update']) > 0;
         @endphp
 
-        <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-4 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                <div class="flex flex-wrap items-center gap-2 text-xs">
-                    <span class="font-bold text-slate-800 ml-2">
+        <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-3 sm:p-4 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 border-b border-slate-200 pb-3">
+                <div class="space-y-2 w-full sm:w-auto">
+                    <div class="font-bold text-slate-800 text-xs">
                         نتيجة فحص: <span class="font-mono text-primary">{{ $uploadedFilename ?? 'Excel' }}</span>
-                    </span>
-                    <span class="px-2.5 py-1 rounded bg-slate-100 border border-slate-200 font-bold">الإجمالي: <span class="font-mono">{{ $stats['total'] }}</span></span>
-                    <span class="px-2.5 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">إضافة جديدة: <span class="font-mono">{{ $stats['valid_create'] }}</span></span>
-                    <span class="px-2.5 py-1 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold">تحديث قائم: <span class="font-mono">{{ $stats['valid_update'] }}</span></span>
-                    <span class="px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">تخطي: <span class="font-mono">{{ $stats['skipped'] }}</span></span>
-                    <span class="px-2.5 py-1 rounded bg-rose-50 text-rose-800 border border-rose-200 font-bold">أخطاء: <span class="font-mono">{{ $stats['errors'] }}</span></span>
+                    </div>
+                    <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 text-compact">
+                        <span class="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 font-bold text-slate-700 flex items-center justify-between gap-2"><span>الإجمالي</span><strong class="font-mono text-slate-900">{{ $stats['total'] }}</strong></span>
+                        <span class="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 font-bold text-slate-700 flex items-center justify-between gap-2"><span>إضافة جديدة</span><strong class="font-mono text-primary">{{ $stats['valid_create'] }}</strong></span>
+                        <span class="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 font-bold text-slate-700 flex items-center justify-between gap-2"><span>تحديث قائم</span><strong class="font-mono text-slate-900">{{ $stats['valid_update'] }}</strong></span>
+                        <span class="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 font-bold text-slate-700 flex items-center justify-between gap-2"><span>تخطي</span><strong class="font-mono text-slate-600">{{ $stats['skipped'] }}</strong></span>
+                        <span class="col-span-2 sm:col-span-1 px-2.5 py-1 rounded-md {{ $stats['errors'] > 0 ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-slate-50 text-slate-700 border-slate-200' }} border font-bold flex items-center justify-between gap-2"><span>أخطاء</span><strong class="font-mono">{{ $stats['errors'] }}</strong></span>
+                    </div>
                 </div>
 
                 @if($canCommit)
-                    <form method="POST" action="{{ route('employees.import.commit') }}" data-confirm="تأكيد حفظ السجلات الصالحة في قاعدة البيانات؟">
+                    <form method="POST" action="{{ route('employees.import.commit') }}" data-confirm="تأكيد حفظ السجلات الصالحة في قاعدة البيانات؟" class="w-full sm:w-auto">
                         @csrf
                         <input type="hidden" name="import_token" value="{{ $preview['token'] }}">
-                        <x-button type="submit" variant="success" size="md" class="px-5 py-2 text-xs rounded-md shadow-sm gap-2" icon="fa-solid fa-check-double text-emerald-200">
+                        <x-button type="submit" variant="success" size="md" class="w-full sm:w-auto justify-center px-5 py-2 text-xs rounded-md shadow-sm gap-2" icon="fa-solid fa-check-double text-emerald-200">
                             اعتماد وحفظ السجلات الصالحة ({{ $stats['valid_create'] + $stats['valid_update'] }})
                         </x-button>
                     </form>
                 @else
-                    <span class="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded">
+                    <span class="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded w-full sm:w-auto text-center">
                         لا توجد سجلات صالحة للحفظ؛ يرجى تصحيح الأخطاء وإعادة الرفع.
                     </span>
                 @endif

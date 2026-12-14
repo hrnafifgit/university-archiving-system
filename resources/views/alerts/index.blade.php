@@ -66,7 +66,7 @@
     </x-subnav-toolbar>
 @endsection
 
-<div class="w-full space-y-3 pb-12 lg:pb-4">
+<div class="w-full space-y-3 pb-3 lg:pb-4">
 
     {{-- الترويسة الرئيسية وإجراءات إدارة الإشعارات --}}
     <div class="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">

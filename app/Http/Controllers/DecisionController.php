@@ -514,11 +514,33 @@ class DecisionController extends Controller
             $contracts = $query->orderBy('contract_end_date')->get();
             $contractsActualTotal = $contracts->count();
             $contractsCapReached = false;
+            $contractsHasMore = false;
+            $startIndex = 0;
         } else {
             $paged = BrowseLimitService::paginate($query->orderBy('contract_end_date'), $request, 25);
             $contracts = $paged['paginator'];
             $contractsActualTotal = $paged['actualTotal'];
             $contractsCapReached = $paged['capReached'];
+            $contractsHasMore = $paged['hasMore'];
+            $startIndex = $contracts->firstItem() ? ($contracts->firstItem() - 1) : 0;
+        }
+
+        if ($request->ajax() || $request->boolean('ajax')) {
+            return response()->json([
+                'html' => view('decisions.partials._contractors_report_rows', [
+                    'contracts' => $contracts,
+                    'startIndex' => $startIndex,
+                    'isAppend' => true,
+                ])->render(),
+                'mobile_html' => view('decisions.partials._contractors_report_mobile_cards', [
+                    'contracts' => $contracts,
+                    'isAppend' => true,
+                ])->render(),
+                'hasMore' => $contractsHasMore,
+                'nextPage' => $contractsHasMore ? $contracts->currentPage() + 1 : null,
+                'browseCapReached' => $contractsCapReached,
+                'actualTotal' => $contractsActualTotal,
+            ]);
         }
 
         // ملخص إحصائي ومالي عبر تجميع SQL مباشر بدون تحميل كل العقود في الذاكرة
@@ -580,6 +602,8 @@ class DecisionController extends Controller
             'contracts',
             'contractsActualTotal',
             'contractsCapReached',
+            'contractsHasMore',
+            'startIndex',
             'summary',
             'financialSummary',
             'faculties',

@@ -1,5 +1,5 @@
             {{-- التبويب 3: التخصصية --}}
-            <div data-step-pane="specialty" class="hidden space-y-4">
+            <div data-step-pane="specialty" class="hidden space-y-3">
             {{-- القسم 3: التفاصيل التخصصية وسجل الترقيات حسب نوع الكادر --}}
             <div class="{{ $cardCls }}">
                 <div class="{{ $cardHeaderCls }}">
@@ -9,9 +9,9 @@
                     </div>
                 </div>
 
-                <div class="p-4 space-y-4">
+                <div class="p-3 sm:p-3.5 space-y-3">
                     {{-- المسار الأكاديمي + سجل الرتب والترقيات --}}
-                    <div id="panel-academic" class="subtype-panel bg-sky-50/50 border border-sky-200/80 rounded-xl p-4 space-y-4" data-staff-panel="academic">
+                    <div id="panel-academic" class="subtype-panel bg-sky-50/50 border border-sky-200/80 rounded-xl p-3.5 space-y-3" data-staff-panel="academic">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="flex items-center gap-2 text-sky-900 font-extrabold text-xs">
                                 <i class="fa-solid fa-graduation-cap text-sky-600"></i>
@@ -65,7 +65,7 @@
                     </div>
 
                     {{-- المسار الإداري + سجل الدرجات والترقيات --}}
-                    <div id="panel-administrative" class="subtype-panel hidden bg-amber-50/50 border border-amber-200/80 rounded-xl p-4 space-y-4" data-staff-panel="administrative">
+                    <div id="panel-administrative" class="subtype-panel hidden bg-amber-50/50 border border-amber-200/80 rounded-xl p-3.5 space-y-3" data-staff-panel="administrative">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="flex items-center gap-2 text-amber-900 font-extrabold text-xs">
                                 <i class="fa-solid fa-briefcase text-amber-600"></i>
@@ -76,7 +76,7 @@
                             </x-button>
                         </div>
 
-                        <div class="grid grid-cols-1 gap-3.5">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ التعيين الإداري</label>
                                 <input type="date" id="admin_appointment_date" name="admin_appointment_date" value="{{ old('admin_appointment_date') }}"
@@ -98,11 +98,11 @@
                                     </div>
                                     <div class="lg:col-span-3">
                                         <label class="{{ $labelCls }}">تاريخ الاستحقاق</label>
-                                        <input type="date" name="grade_histories[{{ $gIdx }}][start_date]" value="{{ $gRow['start_date'] ?? '' }}" class="{{ $inputCls }} font-mono">
+                                        <input type="date" name="grade_histories[{{ $gIdx }}][start_date]" value="{{ $gRow['start_date'] ?? '' }}" class="{{ $inputCls }} font-mono grade-start-date" onchange="validateFormBusinessRules()">
                                     </div>
                                     <div class="lg:col-span-3">
                                         <label class="{{ $labelCls }}">تاريخ الانتهاء (فارغ = حالية)</label>
-                                        <input type="date" name="grade_histories[{{ $gIdx }}][end_date]" value="{{ $gRow['end_date'] ?? '' }}" class="{{ $inputCls }} font-mono">
+                                        <input type="date" name="grade_histories[{{ $gIdx }}][end_date]" value="{{ $gRow['end_date'] ?? '' }}" class="{{ $inputCls }} font-mono grade-end-date" onchange="validateFormBusinessRules()">
                                     </div>
                                     <div class="lg:col-span-1 flex items-center justify-end pb-1">
                                         <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs" title="حذف السجل"><i class="fa-solid fa-trash-can"></i></x-button>
@@ -113,12 +113,12 @@
                     </div>
 
                     {{-- بيانات المتعاقد --}}
-                    <div id="panel-hourly" class="subtype-panel hidden bg-emerald-50/50 border border-emerald-200/80 rounded-xl p-4" data-staff-panel="hourly">
-                        <div class="flex items-center gap-2 mb-3 text-emerald-900 font-extrabold text-xs">
+                    <div id="panel-hourly" class="subtype-panel hidden bg-emerald-50/50 border border-emerald-200/80 rounded-xl p-3.5" data-staff-panel="hourly">
+                        <div class="flex items-center gap-2 mb-2.5 text-emerald-900 font-extrabold text-xs">
                             <i class="fa-solid fa-file-signature text-emerald-600"></i>
                             <span>بيانات التعاقد والأجر</span>
                         </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ التعاقد الأول</label>
                                 <input type="date" id="first_contract_date" name="first_contract_date" value="{{ old('first_contract_date') }}"
@@ -161,7 +161,7 @@
                                 <input type="date" id="contract_end_date" name="contract_end_date" value="{{ old('contract_end_date') }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_end_date')])>
                             </div>
-                            <div class="sm:col-span-2 lg:col-span-4">
+                            <div class="sm:col-span-2 lg:col-span-2">
                                 <label class="{{ $labelCls }}">ملاحظات العقد</label>
                                 <input type="text" id="contract_notes" name="contract_notes" maxlength="1000" value="{{ old('contract_notes') }}" placeholder="تفاصيل إضافية حول العقد"
                                        @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_notes')])>

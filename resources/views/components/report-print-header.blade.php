@@ -1,7 +1,7 @@
 @props([
     'title',
     'subtitle' => 'نيابة الشؤون الأكاديمية',
-    'wrapperClass' => 'border-b-2 border-slate-700 pb-2 mb-3 flex items-center justify-between flex-wrap gap-2 select-none print:pb-1.5 print:mb-2',
+    'wrapperClass' => 'hidden print:flex border-b-2 border-slate-700 pb-2 mb-3 items-center justify-between flex-wrap gap-2 select-none print:pb-1.5 print:mb-2',
 ])
 
 <div {{ $attributes->merge(['class' => $wrapperClass]) }}>

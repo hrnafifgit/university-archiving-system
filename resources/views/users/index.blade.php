@@ -204,7 +204,7 @@
 @endsection
 
 @section('content')
-<div id="users-workspace" class="flex-1 flex flex-col gap-1.5 lg:min-h-0 pb-12 lg:pb-0">
+<div id="users-workspace" class="flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden">
 
     @if($activeTab === 'users')
     <!-- لوحة جدول المستخدمين -->

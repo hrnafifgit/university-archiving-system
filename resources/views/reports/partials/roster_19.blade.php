@@ -25,12 +25,6 @@
 
                 <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
-                        <div class="relative w-44 sm:w-48 shrink-0">
-                            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
-                                   placeholder="بحث بالاسم أو الرقم..."
-                                   class="w-full bg-white border border-slate-300 pr-7 pl-2 py-1 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary font-medium rounded-md">
-                            <i class="fa-solid fa-magnifying-glass absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-                        </div>
                         <div class="inline-flex flex-wrap items-center justify-between sm:justify-start bg-white border border-slate-200 rounded-md p-0.5 gap-0.5 w-full sm:w-auto">
                             @foreach($staffTypePills as $stVal => $stLabel)
                                 @php
@@ -161,11 +155,11 @@
                  data-spinner-id="roster-scroll-spinner"
                  data-count-id="roster-loaded-count"
                  data-cap-banner-id="roster-scroll-container-cap-banner"
-                 class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 pb-12 md:pb-3 print:p-0">
+                 class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 print:p-0">
                 <div class="bg-white print:p-0">
                     
-                    <!-- ترويسة الكشف الرسمية + بطاقة الفلاتر العلوية (مطابقة لـ Sheet2 Row 1-4) -->
-                    <div class="border-b-2 border-primary pb-2 mb-2 print:pb-1 print:mb-1">
+                    <!-- ترويسة الكشف الرسمية + بطاقة الفلاتر العلوية (تظهر في الطباعة فقط) -->
+                    <div class="hidden print:block border-b-2 border-primary pb-2 mb-2 print:pb-1 print:mb-1">
                         <div class="flex justify-between items-center mb-1.5 print:mb-1">
                             <div class="text-right">
                                 <h4 class="text-2xs font-bold text-slate-600 print:text-[8px]">جامعة إب | الشؤون الأكاديمية</h4>

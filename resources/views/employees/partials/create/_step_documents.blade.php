@@ -1,17 +1,17 @@
-            {{-- التبويب 6: الوثائق --}}
-            <div data-step-pane="documents" class="hidden space-y-4">
+            {{-- التبويب 5: الوثائق --}}
+            <div data-step-pane="documents" class="hidden space-y-3">
                 {{-- الأرشيف والوثائق المرفقة (متعدد السجلات) --}}
                 <div class="{{ $cardCls }}">
                     <div class="{{ $cardHeaderCls }}">
                         <div class="flex items-center gap-2">
                             <i class="fa-solid fa-folder-open text-primary"></i>
-                            <h2 class="text-sm font-extrabold text-slate-800">6. الأرشيف والوثائق المرفقة</h2>
+                            <h2 class="text-sm font-extrabold text-slate-800">5. الأرشيف والوثائق المرفقة</h2>
                         </div>
                         <x-button type="button" variant="primary-soft" size="sm" class="px-3 rounded-lg border-transparent hover:bg-primary/20 hover:text-primary" onclick="addRepeaterRow('documents-list', 'tpl-document')" icon="fa-solid fa-plus">
                             إضافة وثيقة أخرى
                         </x-button>
                     </div>
-                    <div id="documents-list" class="p-4 space-y-3" data-next-index="{{ count($oldDocs) }}">
+                    <div id="documents-list" class="p-3 sm:p-3.5 space-y-2.5" data-next-index="{{ count($oldDocs) }}">
                         @foreach($oldDocs as $dIdx => $dRow)
                             <div class="repeater-row bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
                                 <div class="flex items-center justify-between">

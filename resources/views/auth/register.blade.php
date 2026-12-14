@@ -96,13 +96,6 @@
                     <input type="text" id="phone_number" name="phone_number" maxlength="40" dir="ltr" autocomplete="tel" value="{{ old('phone_number') }}"
                            @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('phone_number')])>
                 </div>
-
-                <div class="sm:col-span-2 md:col-span-3">
-                    <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">
-                        <input type="checkbox" name="is_dual_role" value="1" @checked(old('is_dual_role')) class="rounded text-primary">
-                        <span>مزدوج المهام (يُسجّل في التصنيف الأساسي مع تدوين ملاحظة الازدواجية)</span>
-                    </label>
-                </div>
             </div>
 
             <div class="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
