@@ -118,13 +118,6 @@ class StoreEmployeeRequest extends FormRequest
             'contract_start_date' => 'nullable|date',
             'contract_end_date' => 'required_with:contract_start_date,contract_number|nullable|date|after_or_equal:contract_start_date',
 
-            // كشف الراتب الأولي (payroll_records)
-            'payroll_month' => 'nullable|string|max:20',
-            'payroll_status_id' => 'nullable|exists:payroll_statuses,payroll_status_id',
-            'payroll_job_title_id' => 'nullable|exists:job_titles,job_title_id',
-            'payroll_job_grade_id' => 'nullable|exists:job_grades,job_grade_id',
-            'payroll_notes' => 'nullable|string|max:1000',
-
             // المؤهلات العلمية (employee_qualifications 1:N)
             'qualifications' => 'nullable|array',
             'qualifications.*.qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',

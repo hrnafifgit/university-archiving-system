@@ -529,16 +529,6 @@ if (!window.__uasPjaxInitialized) {
             actionUrl.search = params.toString();
             pjaxNavigate(actionUrl.toString(), true);
         });
-
-        const preventPinch = (e) => {
-            if (e.touches.length <= 1) return;
-            const targetEl = e.target instanceof Element ? e.target : null;
-            if (!targetEl?.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]')) {
-                e.preventDefault();
-            }
-        };
-        document.addEventListener('touchstart', preventPinch, { passive: false });
-        document.addEventListener('touchmove', preventPinch, { passive: false });
     }
 }
 

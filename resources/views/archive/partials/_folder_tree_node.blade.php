@@ -31,10 +31,17 @@
     $totalDocs = $sumArchiveDocs($node);
     $hasChildren = $nodeChildren->isNotEmpty();
     $isSelected = $activeUnitId === (string) $nodeId;
+    $isTopBranch = ($depth ?? 2) <= 2;
     $isExpanded = $hasChildren && ($isSelected || $hasActiveDescendant($node));
     $nodeUrl = route('archive.index', array_merge(request()->except(['unit_id', 'page']), ['unit_id' => $nodeId]));
-    $isTopBranch = ($depth ?? 2) <= 2;
     $indentPrefix = str_repeat('— ', max(0, ($depth ?? 2) - 2));
+    $unitTypeCode = strtolower((string) ($node->unit_type ?? ''));
+    $unitIcon = match ($unitTypeCode) {
+        'faculty', 'college', 'center', 'institute', 'administration' => 'fa-building-columns',
+        'department' => 'fa-sitemap',
+        'office', 'unit', 'other' => 'fa-building',
+        default => $isTopBranch ? 'fa-building-columns' : 'fa-sitemap',
+    };
 @endphp
 
 @if(!empty($renderAsSelectOption))
@@ -52,45 +59,72 @@
         ])
     @endforeach
 @else
-    <li class="archive-tree-item"
+    <li class="archive-tree-item {{ $isTopBranch ? 'archive-root-branch' : '' }} {{ !$hasChildren ? 'archive-dept-card' : '' }}"
         data-unit-id="{{ $nodeId }}"
+        @if($isTopBranch) data-root-branch-id="{{ $nodeId }}" @endif
         data-search-text="{{ $collectSearch($node) }}">
-        <div data-archive-unit-row
+        <div data-archive-center-row
              data-unit-id="{{ $nodeId }}"
-             class="w-full shrink-0 rounded-md px-2 py-1.5 text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors select-none {{ $isSelected ? 'bg-primary text-white' : 'text-slate-700 hover:bg-slate-50' }}">
+             class="group flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-1 px-2 lg:px-2.5 py-2.5 lg:py-1.5 rounded-lg lg:rounded-md border transition-colors cursor-pointer select-none {{ $isSelected ? 'bg-primary/10 border-primary/30 text-primary' : 'border-transparent hover:bg-slate-50 text-slate-800' }}">
             @if($hasChildren)
                 <button type="button"
                         onclick="event.stopPropagation(); toggleArchiveUnitNode(this)"
-                        class="archive-toggle-btn w-4 h-4 rounded-sm border text-compact font-mono leading-none shrink-0 flex items-center justify-center cursor-pointer {{ $isSelected ? 'border-white/40 bg-white/10 text-white' : 'border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary' }}">{{ $isExpanded ? '−' : '+' }}</button>
+                        class="archive-toggle-btn w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm flex items-center justify-center cursor-pointer">{{ $isExpanded ? '−' : '+' }}</button>
             @else
-                <i class="fa-solid {{ $isTopBranch ? 'fa-building-columns' : 'fa-folder' }} text-compact w-4 text-center shrink-0 opacity-80"></i>
+                <button type="button"
+                        onclick="event.stopPropagation(); toggleArchiveDeptEmployees(this, '{{ $nodeId }}')"
+                        class="archive-dept-toggle-btn w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm flex items-center justify-center cursor-pointer"
+                        title="عرض ملفات الكوادر">+</button>
             @endif
+
+            <i class="fa-solid {{ $unitIcon }} {{ $isTopBranch ? 'text-primary' : 'text-amber-500' }} text-xs shrink-0"></i>
+
             <a href="{{ $nodeUrl }}"
                data-archive-unit-link
                data-archive-unit-target="unit"
                data-archive-unit-id="{{ $nodeId }}"
+               data-archive-root-id="{{ $rootId ?? $nodeId }}"
                data-archive-unit-name="{{ $node->unit_name_ar }}"
-               class="flex-1 min-w-0 flex items-center justify-between gap-2 text-right"
+               class="flex-1 min-w-0 flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-0.5 text-right"
                title="{{ $node->unit_name_ar }}">
-                <span class="flex-1 min-w-0 truncate">{{ $node->unit_name_ar }}</span>
-                <span class="archive-unit-count w-9 px-1.5 py-0.5 rounded text-2xs font-mono text-center shrink-0 {{ $isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500' }}">
-                    {{ number_format($totalDocs) }}
+                <span class="{{ $isTopBranch ? 'font-bold text-slate-900' : 'font-semibold text-slate-800' }} min-w-0 flex-1 lg:flex-initial leading-snug line-clamp-2 lg:line-clamp-none lg:truncate">{{ $node->unit_name_ar }}</span>
+                <span class="w-full lg:w-auto text-slate-400 font-normal text-compact shrink-0">
+                    @if($hasChildren)
+                        ({{ $nodeChildren->count() }} {{ $nodeChildren->count() === 1 ? 'فرع' : 'فروع' }} · {{ number_format($totalDocs) }} وثيقة)
+                    @else
+                        ({{ number_format($totalDocs) }} وثيقة)
+                    @endif
                 </span>
             </a>
+
+            <button type="button"
+                    data-archive-mobile-stats-btn
+                    data-unit-id="{{ $nodeId }}"
+                    data-unit-name="{{ $node->unit_name_ar }}"
+                    class="lg:hidden shrink-0 w-7 h-7 rounded-md bg-slate-100 hover:bg-primary/10 text-slate-600 hover:text-primary border border-slate-200 inline-flex items-center justify-center cursor-pointer"
+                    title="إحصائيات الوحدة"
+                    aria-label="إحصائيات الوحدة">
+                <i class="fa-solid fa-chart-pie text-xs"></i>
+            </button>
         </div>
 
         @if($hasChildren)
-            <ul class="archive-children-list {{ $isExpanded ? '' : 'hidden' }} border-r border-slate-200 mr-3 pr-2 py-0.5 space-y-0.5">
+            <ul class="archive-children-list {{ $isExpanded ? '' : 'hidden' }} border-r border-slate-200 mr-2 pr-2 lg:mr-5 lg:pr-2.5 py-0.5 space-y-1 lg:space-y-0.5">
                 @foreach($nodeChildren as $childNode)
                     @include('archive.partials._folder_tree_node', [
                         'node'                 => $childNode,
                         'depth'                => ($depth ?? 2) + 1,
+                        'rootId'               => $rootId ?? $nodeId,
                         'archiveUnitsByParent' => $archiveUnitsByParent,
                         'staffCountsByUnit'    => $staffCountsByUnit,
                         'docCountsByUnit'      => $docCountsByUnit,
                     ])
                 @endforeach
             </ul>
+        @else
+            <div class="archive-dept-employees hidden border-r border-slate-200 mr-2 pr-2 lg:mr-5 lg:pr-2.5 py-1 space-y-1"
+                 data-unit-id="{{ $nodeId }}"
+                 data-loaded="0"></div>
         @endif
     </li>
 @endif

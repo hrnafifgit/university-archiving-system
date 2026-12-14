@@ -116,11 +116,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::put('/employees/{id}/assignments/{assignmentId}', [EmployeeAssignmentController::class, 'updateAssignment'])->whereUuid(['id', 'assignmentId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.assignments.update');
     Route::delete('/employees/{id}/assignments/{assignmentId}', [EmployeeAssignmentController::class, 'deleteAssignment'])->whereUuid(['id', 'assignmentId'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.assignments.destroy');
 
-    // كشوف الراتب المستقلة (كيان كشف راتب الضعيف)
-    Route::post('/employees/{id}/payrolls', [EmployeeCareerRecordController::class, 'storePayrollRecord'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.payrolls.store');
-    Route::put('/employees/{id}/payrolls/{payrollId}', [EmployeeCareerRecordController::class, 'updatePayrollRecord'])->whereUuid(['id', 'payrollId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.payrolls.update');
-    Route::delete('/employees/{id}/payrolls/{payrollId}', [EmployeeCareerRecordController::class, 'deletePayrollRecord'])->whereUuid(['id', 'payrollId'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.payrolls.destroy');
-
     // المؤهلات والوثائق
     Route::post('/employees/{id}/qualifications', [EmployeeCareerRecordController::class, 'storeQualification'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.qualifications.store');
     Route::put('/employees/{employeeId}/qualifications/{qualId}', [EmployeeCareerRecordController::class, 'updateQualification'])->whereUuid(['employeeId', 'qualId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.qualifications.update');
@@ -158,7 +153,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/master-data/grades', [PersonnelReferenceController::class, 'storeGrade'])->name('master_data.grades.store');
         Route::post('/master-data/statuses', [PersonnelReferenceController::class, 'storeStatus'])->name('master_data.statuses.store');
         Route::post('/master-data/positions', [PersonnelReferenceController::class, 'storeJobPosition'])->name('master_data.positions.store');
-        Route::post('/master-data/payroll-statuses', [PersonnelReferenceController::class, 'storePayrollStatus'])->name('master_data.payroll_statuses.store');
         Route::post('/master-data/job-titles', [PersonnelReferenceController::class, 'storeJobTitle'])->name('master_data.jobtitles.store');
         Route::post('/master-data/decision-types', [ArchiveReferenceController::class, 'storeDecisionType'])->name('master_data.decisiontypes.store');
         Route::post('/master-data/universities', [AcademicReferenceController::class, 'storeUniversity'])->name('master_data.universities.store');
@@ -176,7 +170,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::put('/master-data/grades/{id}', [PersonnelReferenceController::class, 'updateGrade'])->whereUuid('id')->name('master_data.grades.update');
         Route::put('/master-data/statuses/{id}', [PersonnelReferenceController::class, 'updateStatus'])->whereNumber('id')->name('master_data.statuses.update');
         Route::put('/master-data/positions/{id}', [PersonnelReferenceController::class, 'updateJobPosition'])->whereNumber('id')->name('master_data.positions.update');
-        Route::put('/master-data/payroll-statuses/{id}', [PersonnelReferenceController::class, 'updatePayrollStatus'])->whereNumber('id')->name('master_data.payroll_statuses.update');
         Route::put('/master-data/job-titles/{id}', [PersonnelReferenceController::class, 'updateJobTitle'])->whereUuid('id')->name('master_data.jobtitles.update');
         Route::put('/master-data/decision-types/{id}', [ArchiveReferenceController::class, 'updateDecisionType'])->whereNumber('id')->name('master_data.decisiontypes.update');
         Route::put('/master-data/universities/{id}', [AcademicReferenceController::class, 'updateUniversity'])->whereUuid('id')->name('master_data.universities.update');
@@ -194,7 +187,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::delete('/master-data/grades/{id}', [PersonnelReferenceController::class, 'destroyGrade'])->whereUuid('id')->name('master_data.grades.destroy');
         Route::delete('/master-data/statuses/{id}', [PersonnelReferenceController::class, 'destroyStatus'])->whereNumber('id')->name('master_data.statuses.destroy');
         Route::delete('/master-data/positions/{id}', [PersonnelReferenceController::class, 'destroyJobPosition'])->whereNumber('id')->name('master_data.positions.destroy');
-        Route::delete('/master-data/payroll-statuses/{id}', [PersonnelReferenceController::class, 'destroyPayrollStatus'])->whereNumber('id')->name('master_data.payroll_statuses.destroy');
         Route::delete('/master-data/job-titles/{id}', [PersonnelReferenceController::class, 'destroyJobTitle'])->whereUuid('id')->name('master_data.jobtitles.destroy');
         Route::delete('/master-data/decision-types/{id}', [ArchiveReferenceController::class, 'destroyDecisionType'])->whereNumber('id')->name('master_data.decisiontypes.destroy');
         Route::delete('/master-data/universities/{id}', [AcademicReferenceController::class, 'destroyUniversity'])->whereUuid('id')->name('master_data.universities.destroy');
@@ -301,7 +293,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/quick-add/grade', [QuickAddController::class, 'storeGrade'])->name('quick.add.grade');
         Route::post('/quick-add/status', [QuickAddController::class, 'storeStatus'])->name('quick.add.status');
         Route::post('/quick-add/job-position', [QuickAddController::class, 'storeJobPosition'])->name('quick.add.jobposition');
-        Route::post('/quick-add/payroll-status', [QuickAddController::class, 'storePayrollStatus'])->name('quick.add.payrollstatus');
         Route::post('/quick-add/doc-type', [QuickAddController::class, 'storeDocType'])->name('quick.add.doctype');
         Route::post('/quick-add/qual-level', [QuickAddController::class, 'storeQualificationLevel'])->name('quick.add.quallevel');
         Route::post('/quick-add/specialization', [QuickAddController::class, 'storeSpecialization'])->name('quick.add.specialization');

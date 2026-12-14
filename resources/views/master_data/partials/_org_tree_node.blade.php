@@ -71,19 +71,23 @@
         data-dept-text="{{ trim(implode(' ', array_filter([$node->unit_name_ar, $node->unit_name_en]))) }}"
     @endif>
 
-    <div class="{{ $isTopBranch ? 'org-row org-root-row' : 'org-dept-row org-row' }} group flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-transparent hover:bg-slate-50 transition-colors cursor-pointer select-none"
+    <div class="{{ $isTopBranch ? 'org-row org-root-row' : 'org-dept-row org-row' }} group flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-1 px-2 lg:px-2.5 py-2.5 lg:py-1.5 rounded-lg lg:rounded-md border border-transparent hover:bg-slate-50 transition-colors cursor-pointer select-none"
          data-unit="{{ json_encode($nodePayload, JSON_UNESCAPED_UNICODE) }}"
          onclick="selectOrgUnit(this); toggleOrgTreeNode(this)">
-        <x-button type="button"
-                variant="plain"
-                size="none"
-                onclick="event.stopPropagation(); {{ $isTopBranch ? 'toggleOrgNode(this)' : 'toggleDeptNode(this)' }}"
-                class="{{ $isTopBranch ? 'org-toggle-btn' : 'dept-toggle-btn' }} w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm">+</x-button>
+        @if($nodeChildren->isNotEmpty())
+            <x-button type="button"
+                    variant="plain"
+                    size="none"
+                    onclick="event.stopPropagation(); {{ $isTopBranch ? 'toggleOrgNode(this)' : 'toggleDeptNode(this)' }}"
+                    class="{{ $isTopBranch ? 'org-toggle-btn' : 'dept-toggle-btn' }} w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm">+</x-button>
+        @else
+            <span class="w-5 h-5 lg:w-4 lg:h-4 shrink-0 inline-flex items-center justify-center text-slate-300 text-2xs">•</span>
+        @endif
 
         <i class="{{ $isTopBranch ? 'org-folder-icon' : 'dept-folder-icon' }} fa-solid {{ $unitIcon }} {{ $isTopBranch ? 'text-primary' : 'text-amber-500' }} text-xs shrink-0"></i>
 
-        <span class="{{ $isTopBranch ? 'font-bold text-slate-900' : 'font-semibold ' . ($node->is_active ? 'text-slate-800' : 'text-slate-400 line-through') }} min-w-0 flex-1 sm:flex-initial truncate">{{ $node->unit_name_ar }}</span>
-        <span class="w-full sm:w-auto order-last sm:order-none pr-6 sm:pr-0 text-slate-400 font-normal text-compact shrink-0">
+        <span class="{{ $isTopBranch ? 'font-bold text-slate-900' : 'font-semibold ' . ($node->is_active ? 'text-slate-800' : 'text-slate-400 line-through') }} min-w-0 flex-1 lg:flex-initial leading-snug line-clamp-2 lg:line-clamp-none lg:truncate">{{ $node->unit_name_ar }}</span>
+        <span class="w-full lg:w-auto order-last lg:order-none pr-7 lg:pr-0 text-slate-400 font-normal text-compact shrink-0">
             @if($nodeChildren->isNotEmpty())
                 ({{ $nodeChildren->count() }} {{ $nodeChildren->count() === 1 ? 'فرع' : 'فروع' }} · {{ $nodeTotalMembers }} كادر نشط)
             @else
@@ -94,12 +98,19 @@
             <span class="text-2xs text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0">معطلة</span>
         @endif
         <div class="mr-auto flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+            <button type="button"
+                    data-org-mobile-stats-btn
+                    class="lg:hidden w-7 h-7 rounded-md bg-slate-100 hover:bg-primary/10 text-slate-600 hover:text-primary border border-slate-200 inline-flex items-center justify-center shrink-0 cursor-pointer"
+                    title="إحصائيات وتفاصيل الوحدة"
+                    aria-label="إحصائيات وتفاصيل الوحدة">
+                <i class="fa-solid fa-chart-pie text-xs"></i>
+            </button>
             @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
                 <x-button type="button"
                         variant="bordered-icon"
                         size="icon-xs"
                         onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
-                        class="text-compact"
+                        class="hidden lg:inline-flex text-compact"
                         title="تعديل">
                     <i class="fa-solid fa-pen-to-square"></i>
                 </x-button>
@@ -109,7 +120,7 @@
                         variant="secondary"
                         size="icon-xs"
                         onclick="deleteOrgUnitRow(this.closest('.org-row'))"
-                        class="hover:bg-rose-50 text-slate-500 hover:text-rose-600 border-slate-200 hover:border-rose-300 text-compact"
+                        class="hidden lg:inline-flex hover:bg-rose-50 text-slate-500 hover:text-rose-600 border-slate-200 hover:border-rose-300 text-compact"
                         title="حذف">
                     <i class="fa-solid fa-trash-can"></i>
                 </x-button>
@@ -117,7 +128,7 @@
         </div>
     </div>
 
-    <ul class="dept-list hidden border-r border-slate-200 mr-2.5 pr-2 sm:mr-4 sm:pr-3 py-1 space-y-1">
+    <ul class="dept-list hidden border-r border-slate-200 mr-2 pr-2 lg:mr-4 lg:pr-3 py-1 space-y-1">
         @forelse($nodeChildren as $childNode)
             @include('master_data.partials._org_tree_node', [
                 'node'             => $childNode,

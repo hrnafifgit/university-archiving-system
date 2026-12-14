@@ -32,9 +32,8 @@ function syncCrBulkUi() {
         if (!btn) return;
         const isApprove = btn === topApprove;
         btn.disabled = !hasSelection;
-        btn.classList.toggle('hidden', !hasSelection);
-        btn.classList.toggle('md:inline-flex', !hasSelection);
-        btn.classList.toggle('inline-flex', hasSelection);
+        btn.classList.remove('hidden', 'md:inline-flex');
+        btn.classList.add('inline-flex');
         btn.classList.toggle('opacity-40', !hasSelection);
         btn.classList.toggle('pointer-events-none', !hasSelection);
         btn.classList.toggle('cursor-not-allowed', !hasSelection);

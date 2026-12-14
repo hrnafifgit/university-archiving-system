@@ -816,13 +816,6 @@ final class StaffConstants
             'end_date',
             'is_current',
         ],
-        'payroll_records' => [
-            'payroll_month',
-            'payroll_status_id',
-            'job_title_id',
-            'job_grade_id',
-            'notes',
-        ],
         'employee_qualifications' => [
             'qualification_level_id',
             'specialization_id',

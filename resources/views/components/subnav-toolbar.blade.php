@@ -44,7 +44,7 @@
             @if($hasFilter)
                 {{ $filter }}
             @else
-                <x-subnav-action icon="fa-solid fa-sliders" label="تصفية" :disabled="true" title="غير متاح في هذه الواجهة" />
+                <x-subnav-action icon="fa-solid fa-sliders" label="تصفية" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
             @endif
         </div>
     @endif
@@ -58,25 +58,25 @@
                 @if($hasPreview)
                     {{ $preview }}
                 @else
-                    <x-subnav-action icon="fa-regular fa-eye" label="معاينة" :disabled="true" title="غير متاح في هذه الواجهة" />
+                    <x-subnav-action icon="fa-regular fa-eye" label="معاينة" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
 
                 @if($hasDelete)
                     {{ $delete }}
                 @else
-                    <x-subnav-action variant="danger" icon="fa-solid fa-trash-can" label="حذف" :disabled="true" title="غير متاح في هذه الواجهة" />
+                    <x-subnav-action variant="danger" icon="fa-solid fa-trash-can" label="حذف" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
 
                 @if($hasEdit)
                     {{ $edit }}
                 @else
-                    <x-subnav-action icon="fa-solid fa-pen-to-square" label="تعديل" :disabled="true" title="غير متاح في هذه الواجهة" />
+                    <x-subnav-action icon="fa-solid fa-pen-to-square" label="تعديل" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
 
                 @if($hasAdd)
                     {{ $add }}
                 @else
-                    <x-subnav-action variant="primary" icon="fa-solid fa-plus" label="إضافة" :disabled="true" title="غير متاح في هذه الواجهة" />
+                    <x-subnav-action variant="primary" icon="fa-solid fa-plus" label="إضافة" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
             @else
                 {{ $actions }}

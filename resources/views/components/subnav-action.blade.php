@@ -5,6 +5,7 @@
     'label' => '',
     'variant' => 'secondary',
     'disabled' => false,
+    'hideOnMobileWhenDisabled' => false,
     'badge' => null,
 ])
 
@@ -17,7 +18,9 @@
         'active' => 'bg-primary text-white border-primary shadow-2xs',
         default => 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200',
     };
-    $displayClass = $disabled ? 'hidden md:inline-flex opacity-40 pointer-events-none' : 'inline-flex cursor-pointer';
+    $displayClass = $disabled
+        ? ($hideOnMobileWhenDisabled ? 'hidden md:inline-flex opacity-40 pointer-events-none' : 'inline-flex opacity-40 pointer-events-none')
+        : 'inline-flex cursor-pointer';
     $hasBadge = $badge !== null && (string) $badge !== '' && (int) $badge > 0;
     $hasSlot = trim((string) $slot) !== '';
     $isIconOnly = $icon !== '';

@@ -8,7 +8,6 @@ const QUICK_ADD_CONFIG = {
     grade: { routeKey: 'grade', buildPayload: (name) => ({ grade_name_ar: name }) },
     status: { routeKey: 'status', buildPayload: (name) => ({ status_name_ar: name }) },
     job_position: { routeKey: 'jobposition', buildPayload: (name) => ({ position_name_ar: name }) },
-    payroll_status: { routeKey: 'payrollstatus', buildPayload: (name) => ({ status_name_ar: name }) },
     doc_type: { routeKey: 'doctype', buildPayload: (name) => ({ type_name_ar: name }) },
     qual_level: { routeKey: 'quallevel', buildPayload: (name) => ({ level_name_ar: name }) },
     specialization: { routeKey: 'specialization', buildPayload: (name) => ({ specialization_name_ar: name }) },

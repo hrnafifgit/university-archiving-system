@@ -49,7 +49,6 @@
                 'employment' => ['label' => 'الوظيفية', 'icon' => 'fa-building'],
                 'specialty' => ['label' => 'التخصصية', 'icon' => 'fa-award'],
                 'qualifications' => ['label' => 'المؤهلات', 'icon' => 'fa-graduation-cap'],
-                'payroll' => ['label' => 'المالية', 'icon' => 'fa-money-check-dollar'],
                 'documents' => ['label' => 'الوثائق', 'icon' => 'fa-folder-open'],
             ];
         @endphp
@@ -132,7 +131,6 @@
             @include('employees.partials.create._step_employment')
             @include('employees.partials.create._step_specialty')
             @include('employees.partials.create._step_qualifications')
-            @include('employees.partials.create._step_payroll')
             @include('employees.partials.create._step_documents')
         </div>
 
@@ -142,7 +140,7 @@
                 السابق
             </x-button>
 
-            <span id="create-step-progress" class="text-xs font-bold text-slate-500">الخطوة 1 من 6</span>
+            <span id="create-step-progress" class="text-xs font-bold text-slate-500">الخطوة 1 من 5</span>
 
             <x-button type="button" id="btn-step-next" variant="primary" size="sm" class="px-4 rounded-lg shadow-2xs" onclick="nextCreateTab()">
                 <span>التالي</span>

@@ -539,7 +539,6 @@ class AiDataBridgeController extends Controller
             'unit_id' => $u->organizational_unit_id,
             'unit_name_ar' => $u->unit_name_ar,
             'unit_type' => $u->unit_type_name ?: ($u->unit_type ?? '-'),
-            'type_code' => (string) ($u->unit_type ?? ''),
         ])->values()->all();
 
         $facultiesCount = $allUnits->filter(fn ($u) => $u->unit_type === 'faculty')->count();
@@ -575,8 +574,8 @@ class AiDataBridgeController extends Controller
             ],
             'table' => [
                 'title' => 'الوحدات التنظيمية ('.count($items).')',
-                'columns' => ['الرمز', 'اسم الوحدة', 'النوع'],
-                'rows' => array_map(fn ($u) => [$u['unit_code'] ?? '-', $u['unit_name_ar'], $u['unit_type'] ?? '-'], array_slice($items, 0, 30)),
+                'columns' => ['اسم الوحدة', 'النوع'],
+                'rows' => array_map(fn ($u) => [$u['unit_name_ar'], $u['unit_type'] ?? '-'], array_slice($items, 0, 30)),
             ],
         ]);
     }

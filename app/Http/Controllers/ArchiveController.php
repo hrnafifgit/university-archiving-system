@@ -309,24 +309,33 @@ class ArchiveController extends Controller
             ->withCount('versions')
             ->orderByDesc('created_at');
 
-        $docs = $docsQuery->get()->map(function (Document $doc) use ($employee) {
+        $canDelete = ($user?->isSystemOwner() ?? false) && $user->hasPermission('archive.delete');
+        $docs = $docsQuery->get()->map(function (Document $doc) use ($employee, $canDelete) {
             $v = $doc->currentVersion;
             $hasFile = $v && ! empty($v->storage_key);
             $fileSizeBytes = $hasFile ? (int) $v->file_size_bytes : 0;
 
             return [
                 'document_id' => $doc->document_id,
+                'document_type_id' => $doc->document_type_id,
                 'document_title' => $doc->document_title,
                 'type_id' => $doc->document_type_id,
                 'type_name' => $doc->documentType?->type_name_ar ?? 'عام',
                 'auto_link_number' => $doc->auto_link_number,
                 'is_confidential' => (bool) $doc->is_confidential,
+                'document_date' => $doc->document_date ? $doc->document_date->format('Y-m-d') : null,
                 'doc_date' => $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—'),
                 'has_file' => $hasFile,
                 'size_kb' => $fileSizeBytes > 0 ? (int) max(1, round($fileSizeBytes / 1024)) : 0,
                 'versions_count' => (int) ($doc->versions_count ?? 0),
                 'preview_url' => $v ? route('archive.preview', $v->document_version_id, false) : null,
                 'download_url' => $hasFile ? route('archive.download', $v->document_version_id, false) : null,
+                'update_url' => route('archive.update_metadata', $doc->document_id, false),
+                'upgrade_url' => route('archive.versions.store', $doc->document_id, false),
+                'delete_url' => $canDelete ? route('archive.destroy', $doc->document_id, false) : '',
+                'employee' => [
+                    'full_name_ar' => $employee->full_name_ar,
+                ],
                 'viewer' => $v ? [
                     'title' => $doc->document_title,
                     'typeName' => $doc->documentType?->type_name_ar ?? 'عام',

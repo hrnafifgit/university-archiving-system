@@ -164,7 +164,6 @@ class EmployeeController extends Controller
         $employmentStatuses = ReferenceCacheService::employmentStatuses();
         $jobPositions = ReferenceCacheService::jobPositions();
         $jobTitles = ReferenceCacheService::jobTitles();
-        $payrollStatuses = ReferenceCacheService::payrollStatuses();
         $universities = ReferenceCacheService::universities();
         $countries = ReferenceCacheService::countries();
         $documentTypes = ReferenceCacheService::documentTypes();
@@ -182,7 +181,6 @@ class EmployeeController extends Controller
             'employmentStatuses',
             'jobPositions',
             'jobTitles',
-            'payrollStatuses',
             'universities',
             'countries',
             'documentTypes',
@@ -377,12 +375,6 @@ class EmployeeController extends Controller
             'latestEmployment.employmentStatus',
             'latestEmployment.jobPosition',
             'latestEmployment.jobTitle',
-            'payrollRecords.payrollStatus',
-            'payrollRecords.jobTitle',
-            'payrollRecords.jobGrade',
-            'latestPayroll.payrollStatus',
-            'latestPayroll.jobTitle',
-            'latestPayroll.jobGrade',
             'qualifications.level',
             'qualifications.university.country',
             'qualifications.specialization',
@@ -403,7 +395,6 @@ class EmployeeController extends Controller
         $specializations = ReferenceCacheService::specializations();
         $statuses = ReferenceCacheService::employmentStatuses();
         $positions = ReferenceCacheService::jobPositions();
-        $payrollStatuses = ReferenceCacheService::payrollStatuses();
         $decisionTypes = ReferenceCacheService::decisionTypes()->where('is_active', true)->values();
         $qualLevels = ReferenceCacheService::qualificationLevels();
         $docTypes = ReferenceCacheService::documentTypes();
@@ -423,7 +414,6 @@ class EmployeeController extends Controller
             'specializations',
             'statuses',
             'positions',
-            'payrollStatuses',
             'decisionTypes',
             'qualLevels',
             'docTypes',
@@ -587,11 +577,6 @@ class EmployeeController extends Controller
                     ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentEmployment'))
                     ->where('job_position_id', $positionId);
             });
-        }
-
-        if ($request->filled('payroll_status_id')) {
-            $payrollStatusId = $request->input('payroll_status_id');
-            $query->whereHas('latestPayroll', fn (Builder $p) => $p->where('payroll_status_id', $payrollStatusId));
         }
 
         if ($request->filled('appointing_authority_id')) {

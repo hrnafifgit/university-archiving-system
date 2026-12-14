@@ -307,7 +307,6 @@
             'grade' => route('quick.add.grade'),
             'status' => route('quick.add.status'),
             'jobposition' => route('quick.add.jobposition'),
-            'payrollstatus' => route('quick.add.payrollstatus'),
             'doctype' => route('quick.add.doctype'),
             'quallevel' => route('quick.add.quallevel'),
             'specialization' => route('quick.add.specialization'),

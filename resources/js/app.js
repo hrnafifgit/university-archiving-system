@@ -565,4 +565,28 @@ window.addEventListener('load', () => {
    });
 });
 
+if (!window.__uasZoomGuardBound) {
+    window.__uasZoomGuardBound = true;
+    const isZoomAllowedTarget = (target) => {
+        const el = target instanceof Element ? target : null;
+        return Boolean(el?.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]'));
+    };
+    const preventPinch = (e) => {
+        if (e.touches && e.touches.length <= 1) return;
+        if (!isZoomAllowedTarget(e.target)) {
+            e.preventDefault();
+        }
+    };
+    document.addEventListener('touchstart', preventPinch, { passive: false });
+    document.addEventListener('touchmove', preventPinch, { passive: false });
+    document.addEventListener('gesturestart', (e) => {
+        if (!isZoomAllowedTarget(e.target)) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('wheel', (e) => {
+        if (e.ctrlKey && !isZoomAllowedTarget(e.target)) {
+            e.preventDefault();
+        }
+    }, { passive: false });
+}
+
 initPjaxShell();

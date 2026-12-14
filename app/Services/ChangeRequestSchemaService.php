@@ -45,9 +45,6 @@ class ChangeRequestSchemaService
             'employment_records' => $targetRecordId
                 ? $employee->employmentRecords()->where('employment_record_id', $targetRecordId)->first()
                 : null,
-            'payroll_records' => $targetRecordId
-                ? $employee->payrollRecords()->where('payroll_id', $targetRecordId)->first()
-                : null,
             'employee_qualifications' => $targetRecordId
                 ? $employee->qualifications()->where('qualification_id', $targetRecordId)->first()
                 : null,
@@ -151,11 +148,6 @@ class ChangeRequestSchemaService
                 $fieldDef['type'] = 'select';
                 $fieldDef['options'] = ReferenceCacheService::jobTitles()
                     ->map(fn ($t) => ['value' => $t->job_title_id, 'label' => $t->title_name_ar])
-                    ->values()->all();
-            } elseif ($key === 'payroll_status_id') {
-                $fieldDef['type'] = 'select';
-                $fieldDef['options'] = ReferenceCacheService::payrollStatuses()
-                    ->map(fn ($p) => ['value' => (string) $p->payroll_status_id, 'label' => $p->status_name_ar])
                     ->values()->all();
             } elseif (in_array($key, ['exact_specialization_id', 'specialization_id'], true)) {
                 $fieldDef['type'] = 'select';

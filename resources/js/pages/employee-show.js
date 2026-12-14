@@ -13,7 +13,7 @@ function getEmployeeShowConfig() {
 
 window.filterDocsTable = function (query) {
     const q = (query || '').toLowerCase().trim();
-    document.querySelectorAll('#table-all-documents .doc-row').forEach((el) => {
+    document.querySelectorAll('#cards-all-documents .doc-row').forEach((el) => {
         const text = el.getAttribute('data-search') || '';
         el.style.display = text.includes(q) ? '' : 'none';
     });
@@ -210,34 +210,6 @@ window.openRankModal = function (btn) {
     window.openModal('modal-rank-history');
 };
 
-window.openPayrollModal = function (btn) {
-    const cfg = getEmployeeShowConfig();
-    const form = document.getElementById('form-payroll-record');
-    const methodInput = document.getElementById('payroll_form_method');
-    const title = document.getElementById('payroll_modal_title');
-    if (btn) {
-        const pr = JSON.parse(btn.getAttribute('data-payroll') || '{}');
-        form.action = btn.getAttribute('data-update-url');
-        methodInput.value = 'PUT';
-        title.textContent = 'تعديل كشف الراتب';
-        document.getElementById('payroll_modal_month').value = pr.payroll_month || '';
-        document.getElementById('payroll_modal_status_id').value = pr.payroll_status_id || '';
-        document.getElementById('payroll_modal_title_id').value = pr.job_title_id || '';
-        document.getElementById('payroll_modal_grade_id').value = pr.job_grade_id || '';
-        document.getElementById('payroll_modal_notes').value = pr.notes || '';
-    } else {
-        form.action = cfg.payrollsStoreUrl || '';
-        methodInput.value = 'POST';
-        title.textContent = 'إضافة كشف راتب شهري';
-        document.getElementById('payroll_modal_month').value = cfg.month || '';
-        document.getElementById('payroll_modal_status_id').value = '';
-        document.getElementById('payroll_modal_title_id').value = '';
-        document.getElementById('payroll_modal_grade_id').value = '';
-        document.getElementById('payroll_modal_notes').value = '';
-    }
-    window.openModal('modal-payroll-record');
-};
-
 const CR_ALL_GROUPS = [
     'personal',
     'academic_profile',
@@ -249,7 +221,6 @@ const CR_ALL_GROUPS = [
     'unit_assignment',
     'employment',
     'qualification',
-    'payroll',
     'document',
     'custom',
 ];
@@ -265,7 +236,6 @@ const CR_CATEGORY_META = {
     unit_assignment: { table: 'employee_organizational_units', category: 'unit_data', reqType: 'modification', targetSelectId: 'cr_target_unit_assignment_id' },
     employment: { table: 'employment_records', category: 'employment_data', reqType: 'modification', targetSelectId: 'cr_target_employment_id' },
     qualification: { table: 'employee_qualifications', category: 'qualification', reqType: 'modification', targetSelectId: 'cr_target_qual_id' },
-    payroll: { table: 'payroll_records', category: 'payroll_data', reqType: 'modification', targetSelectId: 'cr_target_payroll_id' },
     document: { table: 'documents', category: 'document_upload', reqType: 'document_attachment', targetSelectId: 'cr_target_doc_id' },
 };
 
@@ -484,12 +454,6 @@ window.hydrateCrRecordSelection = function (selectEl, groupKey) {
         setFieldVal('cr_qual_gpa', rec.grade_or_gpa);
         setFieldVal('cr_qual_dispatch_dec_id', rec.dispatch_decision_id);
         setFieldVal('cr_qual_grad_date', rec.graduation_date);
-    } else if (groupKey === 'payroll') {
-        setFieldVal('cr_payroll_month', rec.payroll_month);
-        setFieldVal('cr_payroll_status_id', rec.payroll_status_id);
-        setFieldVal('cr_payroll_job_title_id', rec.job_title_id);
-        setFieldVal('cr_payroll_job_grade_id', rec.job_grade_id);
-        setFieldVal('cr_payroll_notes', rec.notes);
     } else if (groupKey === 'document') {
         setFieldVal('cr_doc_type_id', rec.document_type_id);
         setFieldVal('cr_doc_title', rec.document_title);
@@ -745,19 +709,6 @@ window.prepareChangeRequest = function (event) {
         if (gpa) payload.grade_or_gpa = gpa;
         if (disp) payload.dispatch_decision_id = disp;
         if (gd) payload.graduation_date = gd;
-    } else if (cat === 'payroll') {
-        const targetSel = document.getElementById('cr_target_payroll_id');
-        document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
-        const pm = document.getElementById('cr_payroll_month')?.value.trim();
-        const ps = document.getElementById('cr_payroll_status_id')?.value;
-        const pt = document.getElementById('cr_payroll_job_title_id')?.value;
-        const pg = document.getElementById('cr_payroll_job_grade_id')?.value;
-        const notes = document.getElementById('cr_payroll_notes')?.value.trim();
-        if (pm) payload.payroll_month = pm;
-        if (ps) payload.payroll_status_id = ps;
-        if (pt) payload.job_title_id = pt;
-        if (pg) payload.job_grade_id = pg;
-        if (notes) payload.notes = notes;
     } else if (cat === 'document') {
         const targetSel = document.getElementById('cr_target_doc_id');
         const targetDocId = targetSel ? targetSel.value : '';

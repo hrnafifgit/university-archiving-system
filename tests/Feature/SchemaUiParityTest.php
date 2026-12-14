@@ -137,14 +137,7 @@ class SchemaUiParityTest extends TestCase
             'is_active' => '0',
         ])->assertRedirect();
         $this->assertFalse((bool) JobPosition::where('position_code', 'PS_'.$suffix)->value('is_active'));
-
-        $this->post(route('master_data.payroll_statuses.store'), [
-            'status_code' => 'PR_'.$suffix,
-            'status_name_ar' => 'صرف '.$suffix,
-            'scope' => 'academic',
-            'is_active' => '0',
-        ])->assertRedirect();
-        $this->assertFalse((bool) PayrollStatus::where('status_code', 'PR_'.$suffix)->value('is_active'));
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('master_data.payroll_statuses.store'));
     }
 
     public function test_stage2_employee_360_qualification_verification_and_decisions_tab(): void
@@ -174,7 +167,7 @@ class SchemaUiParityTest extends TestCase
             ->assertSee('weekly_hours')
             ->assertSee('organizational_unit_id')
             ->assertSee('employment_status_id')
-            ->assertSee('payroll_status_id')
+            ->assertDontSee('payroll_status_id')
             ->assertSee('qualification_level_id')
             ->assertDontSee('dual_role_notes');
 

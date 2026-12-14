@@ -6,7 +6,6 @@
         ['key' => 'grades',               'label' => 'الدرجات الوظيفية', 'icon' => 'fa-briefcase',       'count' => $lookupCounts['grades'] ?? 0],
         ['key' => 'statuses',             'label' => 'الحالات الوظيفية', 'icon' => 'fa-user-check',      'count' => $lookupCounts['statuses'] ?? 0],
         ['key' => 'job_positions',        'label' => 'المواقف الوظيفية', 'icon' => 'fa-user-tie',        'count' => $lookupCounts['job_positions'] ?? 0],
-        ['key' => 'payroll_statuses',     'label' => 'حالات الراتب', 'icon' => 'fa-money-bill-wave', 'count' => $lookupCounts['payroll_statuses'] ?? 0],
         ['key' => 'doc_types',            'label' => 'أنواع الوثائق', 'icon' => 'fa-file-lines',      'count' => $lookupCounts['doc_types'] ?? 0],
         ['key' => 'job_titles',           'label' => 'المسميات الوظيفية', 'icon' => 'fa-id-badge',        'count' => $lookupCounts['job_titles'] ?? 0],
         ['key' => 'decision_types',       'label' => 'أنواع القرارات', 'icon' => 'fa-gavel',           'count' => $lookupCounts['decision_types'] ?? 0],

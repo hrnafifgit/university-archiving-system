@@ -14,7 +14,6 @@
             'grades' => 'modal-add-grade',
             'statuses' => 'modal-add-status',
             'job_positions' => 'modal-add-position',
-            'payroll_statuses' => 'modal-add-payrollstatus',
             'doc_types' => 'modal-add-doctype',
             'job_titles' => 'modal-add-jobtitle',
             'decision_types' => 'modal-add-decisiontype',
@@ -34,7 +33,7 @@
         </x-slot:extra>
 
         <x-slot:search>
-            @if($tab === 'org_units' || in_array($tab, ['unit_types','ranks','grades','statuses','job_positions','payroll_statuses','doc_types','job_titles','decision_types','specializations','qualification_levels','countries'], true))
+            @if($tab === 'org_units' || in_array($tab, ['unit_types','ranks','grades','statuses','job_positions','doc_types','job_titles','decision_types','specializations','qualification_levels','countries'], true))
                 <label for="org-tree-search" class="sr-only">ابحث في البيانات المرجعية</label>
                 <div class="relative w-full md:w-52">
                     <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>

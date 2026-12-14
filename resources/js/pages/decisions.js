@@ -6,9 +6,8 @@ if (!window.__uasDecisionsPageBound) {
 
     function setDecisionHeaderBtnState(el, enabled) {
         if (!el) return;
-        el.classList.toggle('hidden', !enabled);
-        el.classList.toggle('md:inline-flex', !enabled);
-        el.classList.toggle('inline-flex', enabled);
+        el.classList.remove('hidden', 'md:inline-flex');
+        el.classList.add('inline-flex');
         el.classList.toggle('opacity-40', !enabled);
         el.classList.toggle('pointer-events-none', !enabled);
         el.classList.toggle('cursor-pointer', enabled);

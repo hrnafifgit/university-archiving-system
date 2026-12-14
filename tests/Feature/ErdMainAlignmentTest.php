@@ -108,37 +108,24 @@ class ErdMainAlignmentTest extends TestCase
         $this->assertEquals($newRank->academic_rank_id, $emp->academicStaff->currentRankAssignment->academic_rank_id);
     }
 
-    public function test_payroll_records_weak_entity_crud_and_unique_month_guard(): void
+    public function test_payroll_routes_and_ui_are_disabled_as_deferred(): void
     {
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
-        $lookups = $this->ensureLookupFixtures();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
 
-        // createEmployeeInUnit أنشأت بالفعل كشف 2026-01
-        $this->post(route('employees.payrolls.store', $emp->employee_id), [
-            'payroll_month' => '2026-01',
-            'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
-        ])->assertSessionHasErrors('payroll_month');
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('employees.payrolls.store'));
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('employees.payrolls.update'));
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('employees.payrolls.destroy'));
 
-        // إضافة شهر جديد ثم تعديله
-        $this->post(route('employees.payrolls.store', $emp->employee_id), [
-            'payroll_month' => '2026-04',
-            'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
-            'job_title_id' => $lookups['jobTitle']->job_title_id,
-            'job_grade_id' => $lookups['jobGrade']->job_grade_id,
-            'notes' => 'راتب أبريل',
-        ])->assertRedirect();
+        $this->get(route('employees.create'))
+            ->assertOk()
+            ->assertDontSee('panel-payroll')
+            ->assertDontSee('payroll_status_id');
 
-        $pr = PayrollRecord::where('employee_id', $emp->employee_id)->where('payroll_month', '2026-04')->firstOrFail();
-
-        $this->put(route('employees.payrolls.update', [$emp->employee_id, $pr->payroll_id]), [
-            'payroll_month' => '2026-04',
-            'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
-            'notes' => 'تم التحديث',
-        ])->assertRedirect();
-
-        $this->assertEquals('تم التحديث', $pr->fresh()->notes);
+        $this->get(route('employees.show', $emp->employee_id))
+            ->assertOk()
+            ->assertDontSee('modal-payroll-record');
     }
 
     public function test_exceptional_user_permissions_grant_only_override(): void

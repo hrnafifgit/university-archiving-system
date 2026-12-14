@@ -41,7 +41,6 @@
     @include('employees.partials.show._career')
     @include('employees.partials.show._decisions')
     @include('employees.partials.show._documents')
-    @include('employees.partials.show._payroll')
     @include('employees.partials.show._change_requests')
 <!-- النوافذ المنبثقة للعمليات التفاعلية (Modals) -->
 @if($canUpdateEmp)
@@ -57,7 +56,6 @@
     @include('employees.modals.new_assignment')
     @include('employees.modals.new_unit_assignment')
     @include('employees.modals.new_rank_history')
-    @include('employees.modals.new_payroll')
     @include('employees.modals.new_qual')
 @endif
 @if($canCreateDecisions || $canUpdateDecisions)
@@ -79,14 +77,12 @@
         'decisionsStoreUrl' => route('decisions.store'),
         'unitsStoreUrl' => route('employees.units.store', $employee->employee_id),
         'ranksStoreUrl' => route('employees.ranks.store', $employee->employee_id),
-        'payrollsStoreUrl' => route('employees.payrolls.store', $employee->employee_id),
         'today' => date('Y-m-d'),
         'year' => date('Y'),
         'month' => now()->format('Y-m'),
         'crEmpRecordId' => $employee->active_employment?->employment_record_id ?? '',
         'crRankHistoryId' => $employee->academicStaff?->currentRankAssignment?->rank_history_id ?? '',
         'crGradeHistoryId' => $employee->administrativeStaff?->currentGradeAssignment?->admin_grade_history_id ?? '',
-        'crPayrollId' => $employee->latestPayroll?->payroll_id ?? '',
     ];
 @endphp
 <script type="application/json" id="employee-show-config">@json($employeeShowConfig)</script>

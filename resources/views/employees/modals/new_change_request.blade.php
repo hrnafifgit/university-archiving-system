@@ -12,7 +12,6 @@
     $activeEmpRecord = $employee->active_employment;
     $activeRankHist = $employee->academicStaff?->currentRankAssignment;
     $activeGradeHist = $employee->administrativeStaff?->currentGradeAssignment;
-    $latestPayrollRec = $employee->latestPayroll;
 @endphp
 
 <x-modal id="modal-new-change-request" title="تقديم طلب اعتماد أو تعديل رسمي" icon="fa-solid fa-code-pull-request" iconClass="text-amber-400" headerClass="bg-indigo-900 text-white border-b border-indigo-800" maxWidth="max-w-2xl">
@@ -35,21 +34,20 @@
                 <option value="">-- اختر التصنيف المطلوب تعديله أو إضافته --</option>
                 <option value="personal">البيانات الأساسية والشخصية (الاسم، الهوية، التواصل، التعيين الأول)</option>
                 @if($employee->isAcademic() && $crCanAcad)
-                    <option value="academic_profile">بيانات الكادر الأكاديمي (تاريخ التعيين الأكاديمي / رئاسة القسم)</option>
+                    <option value="academic_profile">بيانات الكادر الأكاديمي (تاريخ التعيين الأكاديمي)</option>
                     <option value="rank">الرتبة العلمية للأكاديمي (ترقية أو تعديل سجل)</option>
                 @endif
                 @if($employee->isAdministrative() && $crCanAdmin)
-                    <option value="admin_profile">بيانات الكادر الإداري (تاريخ التعيين / طبيعة العقد)</option>
+                    <option value="admin_profile">بيانات الكادر الإداري (تاريخ التعيين الإداري)</option>
                     <option value="grade">الدرجة الوظيفية للإداري (إضافة أو تعديل درجة)</option>
                 @endif
                 @if($employee->isHourly())
                     <option value="hourly_profile">بيانات تصنيف المتعاقد (تاريخ التعاقد الأول / التصنيف)</option>
-                    <option value="contract">عقود المتعاقد والأجر (إضافة أو تعديل عقد)</option>
+                    <option value="contract">عقود المتعاقد (إضافة أو تعديل عقد)</option>
                 @endif
                 <option value="unit_assignment">الوحدة التنظيمية والتكليف / النقل (هيكل الجامعة)</option>
                 <option value="employment">السجل الوظيفي (الموقف، الحالة، المسمى الوظيفي)</option>
                 <option value="qualification">المؤهلات العلمية والشهادات</option>
-                <option value="payroll">كشف الراتب الشهري (الحالة، الوظيفة، الدرجة)</option>
                 <option value="document">الأرشيف الرقمي والوثائق (إرفاق وثيقة أو تعديل بياناتها)</option>
                 @if($crIsSuperAdmin)
                     <option value="custom">وضع متقدم (JSON مباشر لمدير النظام)</option>
@@ -442,50 +440,6 @@
                 </div>
             </div>
 
-            {{-- 7. كشف الراتب الشهري --}}
-            <div id="cr-group-payroll" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
-                <x-form.select id="cr_target_payroll_id" label="2. اختر العملية أو سجل كشف الراتب" onchange="hydrateCrRecordSelection(this, 'payroll')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['payroll_month' => date('Y-m'), 'payroll_status_id' => '', 'job_title_id' => '', 'job_grade_id' => '', 'notes' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة سجل كشف راتب جديد</option>
-                    @foreach($employee->payrollRecords as $pr)
-                        <option value="{{ $pr->payroll_id }}"
-                                @selected($latestPayrollRec?->payroll_id === $pr->payroll_id)
-                                data-record="{{ json_encode(['payroll_month' => $pr->payroll_month ?? date('Y-m'), 'payroll_status_id' => (string) ($pr->payroll_status_id ?? ''), 'job_title_id' => $pr->job_title_id ?? '', 'job_grade_id' => $pr->job_grade_id ?? '', 'notes' => $pr->notes ?? ''], JSON_UNESCAPED_UNICODE) }}">
-                            تعديل كشف: {{ $pr->payroll_month }} ({{ $pr->payrollStatus?->status_name_ar ?? 'كشف' }})
-                        </option>
-                    @endforeach
-                </x-form.select>
-                <div data-cr-picker-wrap class="space-y-1.5"></div>
-                <div data-cr-fields-list class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div data-cr-field-row="payroll_month" data-cr-label="شهر الكشف">
-                        <x-form.input id="cr_payroll_month" label="شهر الكشف" :value="$latestPayrollRec?->payroll_month ?? date('Y-m')" placeholder="2026-12" data-field="payroll_month" class="font-mono focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="payroll_status_id" data-cr-label="الحالة بكشف الراتب">
-                        <x-form.select id="cr_payroll_status_id" label="الحالة بكشف الراتب" placeholder="-- بدون تغيير --" data-field="payroll_status_id" class="font-bold focus:border-indigo-600">
-                            @foreach($payrollStatuses as $ps)
-                                <option value="{{ $ps->payroll_status_id }}" @selected($latestPayrollRec?->payroll_status_id === $ps->payroll_status_id)>{{ $ps->status_name_ar }}</option>
-                            @endforeach
-                        </x-form.select>
-                    </div>
-                    <div data-cr-field-row="job_title_id" data-cr-label="الوظيفة بكشف الراتب">
-                        <x-form.select id="cr_payroll_job_title_id" label="الوظيفة بكشف الراتب" placeholder="-- بدون تغيير --" data-field="job_title_id" class="font-bold focus:border-indigo-600">
-                            @foreach($titles as $jt)
-                                <option value="{{ $jt->job_title_id }}" @selected($latestPayrollRec?->job_title_id === $jt->job_title_id)>{{ $jt->title_name_ar }}</option>
-                            @endforeach
-                        </x-form.select>
-                    </div>
-                    <div data-cr-field-row="job_grade_id" data-cr-label="الدرجة بكشف الراتب">
-                        <x-form.select id="cr_payroll_job_grade_id" label="الدرجة بكشف الراتب" placeholder="-- بدون تغيير --" data-field="job_grade_id" class="font-bold focus:border-indigo-600">
-                            @foreach($grades as $jg)
-                                <option value="{{ $jg->job_grade_id }}" @selected($latestPayrollRec?->job_grade_id === $jg->job_grade_id)>{{ $jg->grade_name_ar }}</option>
-                            @endforeach
-                        </x-form.select>
-                    </div>
-                    <div data-cr-field-row="notes" data-cr-label="ملاحظات الكشف" class="sm:col-span-2">
-                        <x-form.textarea id="cr_payroll_notes" label="ملاحظات الكشف" :value="$latestPayrollRec?->notes ?? ''" data-field="notes" rows="2" class="focus:border-indigo-600" />
-                    </div>
-                </div>
-            </div>
-
             {{-- 8. الأرشيف الرقمي والوثائق --}}
             <div id="cr-group-document" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_doc_id" label="2. اختر العملية الأرشيفية" onchange="hydrateCrRecordSelection(this, 'document')" class="font-bold focus:border-indigo-600">
@@ -571,7 +525,6 @@
                     @endif
                     <option value="employment_records">employment_records</option>
                     <option value="administrative_grade_histories">administrative_grade_histories</option>
-                    <option value="payroll_records">payroll_records</option>
                     <option value="employee_qualifications">employee_qualifications</option>
                     <option value="documents">documents</option>
                 </x-form.select>

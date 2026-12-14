@@ -6,7 +6,6 @@ use App\Models\AppointingAuthority;
 use App\Models\DocumentType;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
-use App\Models\PayrollStatus;
 use App\Models\Specialization;
 use App\Models\UnitType;
 use App\Services\MasterDataTreeService;
@@ -22,7 +21,7 @@ class MasterDataController extends Controller
         $currentUser = $this->currentUser();
         $allowedTabs = [
             'org_units', 'unit_types', 'ranks', 'grades', 'statuses', 'job_positions',
-            'payroll_statuses', 'doc_types', 'job_titles', 'decision_types',
+            'doc_types', 'job_titles', 'decision_types',
             'specializations', 'qualification_levels', 'countries', 'appointing_authorities',
         ];
         $requestedTab = (string) $request->query('tab', 'org_units');
@@ -35,7 +34,6 @@ class MasterDataController extends Controller
             "SELECT 'grades' AS lookup_key, COUNT(*) AS total FROM job_grades",
             "SELECT 'statuses' AS lookup_key, COUNT(*) AS total FROM employment_statuses",
             "SELECT 'job_positions' AS lookup_key, COUNT(*) AS total FROM job_positions",
-            "SELECT 'payroll_statuses' AS lookup_key, COUNT(*) AS total FROM payroll_statuses",
             "SELECT 'doc_types' AS lookup_key, COUNT(*) AS total FROM document_types",
             "SELECT 'job_titles' AS lookup_key, COUNT(*) AS total FROM job_titles",
             "SELECT 'decision_types' AS lookup_key, COUNT(*) AS total FROM decision_types",
@@ -82,7 +80,6 @@ class MasterDataController extends Controller
         $grades = $tab === 'grades' ? ReferenceCacheService::jobGrades() : $emptyCollection;
         $statuses = $tab === 'statuses' ? ReferenceCacheService::employmentStatuses() : $emptyCollection;
         $jobPositions = $tab === 'job_positions' ? JobPosition::orderBy('position_name_ar')->get() : $emptyCollection;
-        $payrollStatuses = $tab === 'payroll_statuses' ? PayrollStatus::orderBy('status_name_ar')->get() : $emptyCollection;
         $documentTypes = $tab === 'doc_types' ? DocumentType::orderBy('type_name_ar')->get() : $emptyCollection;
         $jobTitles = $tab === 'job_titles' ? JobTitle::orderBy('title_name_ar')->get() : $emptyCollection;
         $decisionTypes = $tab === 'decision_types' ? ReferenceCacheService::decisionTypes() : $emptyCollection;
@@ -117,7 +114,6 @@ class MasterDataController extends Controller
             'grades',
             'statuses',
             'jobPositions',
-            'payrollStatuses',
             'documentTypes',
             'jobTitles',
             'decisionTypes',

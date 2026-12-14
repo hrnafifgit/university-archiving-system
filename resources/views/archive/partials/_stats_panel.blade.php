@@ -1,30 +1,39 @@
 @php
+    $activeUnitId = (string) request('unit_id', '');
     $digitalPct = $filteredDocsCount > 0 ? round(($filteredDigitalCount / $filteredDocsCount) * 100) : 0;
     $sizeLabel = $filteredTotalBytes >= 1073741824
         ? number_format($filteredTotalBytes / 1073741824, 2).' GB'
         : ($filteredTotalBytes >= 1048576
             ? number_format($filteredTotalBytes / 1048576, 1).' MB'
             : number_format($filteredTotalBytes / 1024, 0).' KB');
-    $maxTypeTotal = max(1, (int) ($topTypesBreakdown->max('total') ?? 1));
-    $maxUnitTotal = max(1, (int) ($topUnitsBreakdown->max('total') ?? 1));
     $ringCircumference = 97.4;
     $digitalArc = round(($digitalPct / 100) * $ringCircumference, 2);
     $paperArc = round(max(0, $ringCircumference - $digitalArc), 2);
+    $initialUnitTitle = 'ملخص الأرشيف';
+    if ($activeUnitId !== '') {
+        $initialUnitTitle = $faculties->firstWhere('organizational_unit_id', $activeUnitId)?->unit_name_ar
+            ?? collect($archiveUnitsByParent ?? [])->flatten(1)->firstWhere('organizational_unit_id', $activeUnitId)?->unit_name_ar
+            ?? 'ملخص الوحدة';
+    }
 @endphp
 
 <aside id="archive-stats-panel"
-       class="hidden lg:flex w-full lg:w-72 xl:w-80 shrink-0 bg-white rounded-lg border border-slate-200 shadow-xs p-3.5 lg:overflow-y-auto no-scrollbar flex-col gap-3 lg:h-full lg:min-h-0 text-xs">
+       onclick="if (event.target === this && !window.matchMedia('(min-width: 1024px)').matches) toggleArchiveMobileStats(false)"
+       class="{{ $activeUnitId !== '' ? 'hidden lg:flex' : 'hidden' }} fixed inset-0 z-[9950] bg-slate-900/45 backdrop-blur-[1px] items-end justify-center lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:items-stretch lg:justify-start lg:w-80 shrink-0 text-xs">
 
-    {{-- اسم الوحدة على العرض الكامل (مطابق لصندوق التفاصيل في واجهة الهيكل) --}}
-    <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-        <div class="font-extrabold text-slate-900 text-sm leading-snug w-full truncate" id="archive-stats-title">ملخص الأرشيف</div>
-        <button type="button" onclick="toggleArchiveMobileStats(false)" class="lg:hidden w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center shrink-0 cursor-pointer" title="إغلاق">
-            <i class="fa-solid fa-xmark text-xs"></i>
-        </button>
-    </div>
+    <div class="w-full max-h-[82vh] overflow-y-auto no-scrollbar bg-white rounded-t-2xl lg:rounded-lg border border-slate-200 shadow-2xl lg:shadow-xs p-4 lg:p-3.5 flex flex-col gap-3 lg:h-full lg:max-h-none lg:min-h-0">
+        {{-- مقبض السحب للهاتف --}}
+        <div class="lg:hidden w-10 h-1 bg-slate-300 rounded-full mx-auto -mt-1 mb-0.5 shrink-0"></div>
 
-    <div id="archive-stats-body" class="flex flex-col gap-3 flex-1 min-h-0">
+        {{-- اسم الوحدة على العرض الكامل (مطابق لصندوق التفاصيل في واجهة الهيكل) --}}
+        <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div class="font-extrabold text-slate-900 text-sm leading-snug w-full truncate" id="archive-stats-title">{{ $initialUnitTitle }}</div>
+            <button type="button" onclick="toggleArchiveMobileStats(false)" class="lg:hidden w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-slate-800 inline-flex items-center justify-center shrink-0 cursor-pointer" title="إغلاق">
+                <i class="fa-solid fa-xmark text-xs"></i>
+            </button>
+        </div>
 
+    <div id="archive-stats-body" class="flex flex-col gap-3">
         <div class="grid grid-cols-2 gap-2">
             <div class="flex items-center gap-2.5 min-h-20 bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs">
                 <span class="w-10 h-10 shrink-0 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
@@ -41,7 +50,7 @@
                 </span>
                 <div class="min-w-0">
                     <div class="text-compact text-slate-500">الحجم</div>
-                    <div id="archive-stats-size" class="text-sm font-extrabold font-mono text-slate-900 leading-tight">{{ $sizeLabel }}</div>
+                    <div id="archive-stats-size" class="text-base font-extrabold font-mono text-slate-900 leading-tight" dir="ltr">{{ $sizeLabel }}</div>
                 </div>
             </div>
         </div>
@@ -80,42 +89,6 @@
                 </div>
             </div>
         </div>
-
-        <div id="archive-stats-types" class="space-y-1.5 pt-2 border-t border-slate-100 {{ $topTypesBreakdown->count() > 1 ? '' : 'hidden' }}">
-            <div class="font-bold text-slate-700 text-compact">أبرز التصنيفات</div>
-            <div id="archive-stats-types-items" class="space-y-1.5">
-                @foreach($topTypesBreakdown as $tb)
-                    @php $w = round(($tb->total / $maxTypeTotal) * 100); @endphp
-                    <div class="space-y-0.5">
-                        <div class="flex items-center justify-between gap-1.5 text-compact">
-                            <span class="text-slate-700 truncate">{{ $tb->label }}</span>
-                            <span class="font-mono font-bold text-slate-900 shrink-0">{{ number_format($tb->total) }}</span>
-                        </div>
-                        <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
-                            <div class="h-full bg-emerald-900 rounded-full" style="width: {{ $w }}%"></div>
-                        </div>
-                    </div>
-                @endforeach
-            </div>
-        </div>
-
-        <div id="archive-stats-units" class="space-y-1.5 pt-2 border-t border-slate-100 {{ $topUnitsBreakdown->isNotEmpty() ? '' : 'hidden' }}">
-            <div class="font-bold text-slate-700 text-compact">أبرز الجهات</div>
-            <div id="archive-stats-units-items" class="space-y-1.5">
-                @foreach($topUnitsBreakdown as $ub)
-                    @php $w = round(($ub->total / $maxUnitTotal) * 100); @endphp
-                    <div class="space-y-0.5">
-                        <div class="flex items-center justify-between gap-1.5 text-compact">
-                            <span class="text-slate-700 truncate">{{ $ub->label }}</span>
-                            <span class="font-mono font-bold text-slate-900 shrink-0">{{ number_format($ub->total) }}</span>
-                        </div>
-                        <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
-                            <div class="h-full bg-amber-500 rounded-full" style="width: {{ $w }}%"></div>
-                        </div>
-                    </div>
-                @endforeach
-            </div>
-        </div>
-
+    </div>
     </div>
 </aside>

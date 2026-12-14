@@ -20,7 +20,6 @@ class ProcessChangeRequestRequest extends FormRequest
             // approval_level محذوف: يُحدَّد تلقائياً من صلاحية المستخدم في الـ Controller
             'action' => 'required|in:approved,rejected,revision_requested',
             'notes' => 'nullable|string|max:1000',
-            'digital_signature' => 'nullable|string|max:200',
         ];
     }
 }

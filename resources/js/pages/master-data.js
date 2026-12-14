@@ -128,20 +128,12 @@ window.openEditUnitType = function (btn) {
 };
 
 window.openEditStatus = function (btn) {
-    const data = JSON.parse(btn.getAttribute('data-payload') || '{}');
     window.openEditModalFromBtn(btn, 'form-edit-status', 'modal-edit-status', {
         status_code: 'edit_status_code',
         status_name_ar: 'edit_status_name_ar',
         status_name_en: 'edit_status_name_en',
         is_active_status: 'edit_status_is_active',
     });
-    const apEl = document.getElementById('edit_status_allows_payroll');
-    if (apEl) {
-        apEl.checked =
-            data.allows_active_payroll !== undefined
-                ? Boolean(data.allows_active_payroll)
-                : Boolean(data.is_active_status);
-    }
 };
 
 window.openEditJobTitle = function (btn) {

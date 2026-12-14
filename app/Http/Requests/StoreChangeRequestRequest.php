@@ -54,7 +54,6 @@ class StoreChangeRequestRequest extends FormRequest
                 'academic_rank_histories' => 'rank_data',
                 'administrative_grade_histories' => 'admin_data',
                 'employment_records' => 'employment_data',
-                'payroll_records' => 'payroll_data',
                 'employee_qualifications' => 'qualification',
                 'documents' => 'document_upload',
             ];

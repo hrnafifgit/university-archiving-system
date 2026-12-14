@@ -391,24 +391,39 @@ window.toggleAllArchiveNodes = function (expand) {
 
 window.filterArchiveTree = function (query) {
     const ql = (query || '').trim().toLowerCase();
-    const items = Array.from(document.querySelectorAll('#archive-tree-list li.archive-tree-item'));
+    const groups = Array.from(document.querySelectorAll('#archive-center-tree-list .archive-center-root-group'));
+    const activeRootId = document.getElementById('archive-folder-explorer')?.dataset.activeRootId || '';
 
-    items.forEach((item) => {
-        const match = !ql || (item.dataset.searchText || '').toLowerCase().includes(ql);
-        item.classList.toggle('hidden', !match);
-        if (!ql || !match) return;
-
-        let parentList = item.parentElement?.closest('ul.archive-children-list');
-        while (parentList) {
-            parentList.classList.remove('hidden');
-            const parentItem = parentList.closest('li.archive-tree-item');
-            if (!parentItem) break;
-
-            parentItem.classList.remove('hidden');
-            const toggle = parentItem.querySelector(':scope > div .archive-toggle-btn');
-            if (toggle) toggle.textContent = '−';
-            parentList = parentItem.parentElement?.closest('ul.archive-children-list');
+    groups.forEach((group) => {
+        const gId = String(group.dataset.rootGroupId || '');
+        if (ql === '') {
+            const visible = activeRootId === '' || gId === activeRootId;
+            group.classList.toggle('hidden', !visible);
+            group.querySelectorAll('li.archive-tree-item').forEach((item) => item.classList.remove('hidden'));
+            return;
         }
+
+        const items = Array.from(group.querySelectorAll('li.archive-tree-item'));
+        let anyMatch = false;
+        items.forEach((item) => {
+            const match = (item.dataset.searchText || '').toLowerCase().includes(ql);
+            item.classList.toggle('hidden', !match);
+            if (!match) return;
+            anyMatch = true;
+
+            let parentList = item.parentElement?.closest('ul.archive-children-list');
+            while (parentList) {
+                parentList.classList.remove('hidden');
+                const parentItem = parentList.closest('li.archive-tree-item');
+                if (!parentItem) break;
+
+                parentItem.classList.remove('hidden');
+                const toggle = parentItem.querySelector(':scope > div .archive-toggle-btn');
+                if (toggle) toggle.textContent = '−';
+                parentList = parentItem.parentElement?.closest('ul.archive-children-list');
+            }
+        });
+        group.classList.toggle('hidden', !anyMatch);
     });
 };
 
@@ -443,28 +458,47 @@ async function toggleInlineEmpDocs(btn, employeeId) {
 
         docs.forEach((d) => {
             const dRow = document.createElement('div');
-            dRow.className = 'flex min-w-0 items-center gap-2 px-2 py-1 rounded border border-slate-100 bg-slate-50/40 hover:bg-slate-50 text-compact';
+            dRow.className = 'archive-doc-row flex min-w-0 items-center gap-2 px-2.5 py-2 lg:py-1 rounded-md border border-slate-100 bg-slate-50/50 hover:bg-slate-50 text-compact cursor-pointer select-none transition';
+            dRow.dataset.previewUrl = d.preview_url || '';
+            dRow.dataset.downloadUrl = d.download_url || '';
+            dRow.dataset.updateUrl = d.update_url || '';
+            dRow.dataset.upgradeUrl = d.upgrade_url || '';
+            dRow.dataset.deleteUrl = d.delete_url || '';
+            dRow.dataset.doc = JSON.stringify(d);
+            dRow.dataset.viewer = d.viewer ? JSON.stringify(d.viewer) : 'null';
+            dRow.onclick = (event) => window.selectArchiveRow(dRow, event);
+            dRow.ondblclick = (event) => window.previewSelectedArchiveRow(dRow, event);
 
             const left = document.createElement('div');
             left.className = 'min-w-0 flex items-center gap-1.5 flex-1';
-            left.innerHTML = '<i class="fa-regular fa-file-lines text-slate-400 shrink-0"></i>';
+            left.innerHTML = '<i class="fa-regular fa-file-lines text-primary/70 shrink-0"></i>';
             const t = document.createElement('span');
             t.className = 'min-w-0 flex-1 font-semibold text-slate-800 truncate';
             t.textContent = d.document_title || 'وثيقة بدون عنوان';
             t.title = d.document_title || 'وثيقة بدون عنوان';
             left.appendChild(t);
 
+            if (d.type_name) {
+                const badge = document.createElement('span');
+                badge.className = 'hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded bg-white border border-slate-200 text-2xs text-slate-500 font-semibold';
+                badge.textContent = d.type_name;
+                dRow.appendChild(left);
+                dRow.appendChild(badge);
+            } else {
+                dRow.appendChild(left);
+            }
+
             const previewButton = document.createElement('button');
             previewButton.type = 'button';
-            previewButton.className = 'shrink-0 px-2 py-0.5 rounded bg-white border border-slate-200 text-primary hover:bg-primary hover:text-white font-bold transition';
+            previewButton.className = 'shrink-0 px-2.5 py-1 lg:py-0.5 rounded bg-white border border-slate-200 text-primary hover:bg-primary hover:text-white font-bold transition cursor-pointer';
             previewButton.textContent = 'معاينة';
             previewButton.title = 'معاينة الوثيقة';
             previewButton.onclick = (event) => {
                 event.stopPropagation();
+                window.selectArchiveRow(dRow);
                 window.openArchiveDocumentInCenter(d);
             };
 
-            dRow.appendChild(left);
             dRow.appendChild(previewButton);
             docsBox.appendChild(dRow);
         });
@@ -624,7 +658,7 @@ async function updateArchiveStats(unitId, unitName) {
     const params = archiveQueryParams(unitId);
     const url = new URL(explorer.dataset.summaryUrl, window.location.href);
     url.search = params.toString();
-    title.textContent = unitName ? 'ملخص ' + unitName : 'ملخص الأرشيف';
+    title.textContent = unitName || 'ملخص الأرشيف';
 
     const requestId = ++archiveStatsRequestId;
     try {
@@ -656,8 +690,6 @@ async function updateArchiveStats(unitId, unitName) {
             paperRing.setAttribute('stroke-dasharray', `${pArc.toFixed(2)} ${c}`);
             paperRing.setAttribute('stroke-dashoffset', `-${dArc.toFixed(2)}`);
         }
-        renderArchiveStatsBreakdown('archive-stats-types', 'archive-stats-types-items', data.types || [], 'bg-primary/80');
-        renderArchiveStatsBreakdown('archive-stats-units', 'archive-stats-units-items', data.units || [], 'bg-gold');
     } catch (error) {
         if (requestId !== archiveStatsRequestId) return;
         console.error('Unable to update archive statistics.', error);
@@ -670,8 +702,16 @@ let archiveSearchDebounceTimer = null;
 
 function selectArchiveTreeUnit(unitId) {
     const normalized = String(unitId || '');
+    const centerRow = normalized
+        ? document.querySelector(`#archive-center-tree-list [data-archive-center-row][data-unit-id="${CSS.escape(normalized)}"]`)
+        : null;
+    const activeRootGroup = centerRow?.closest('.archive-center-root-group');
+    const rootId = activeRootGroup ? String(activeRootGroup.dataset.rootGroupId || '') : normalized;
+
+    // 1. تحديث القائمة اليمنى (الوحدات الرئيسية فقط)
     document.querySelectorAll('#archive-tree-list [data-archive-unit-row]').forEach((row) => {
-        const selected = (row.dataset.unitId || '') === normalized;
+        const rowId = String(row.dataset.unitId || '');
+        const selected = normalized === '' ? rowId === '' : rowId === rootId;
         row.classList.toggle('bg-primary', selected);
         row.classList.toggle('text-white', selected);
         row.classList.toggle('text-slate-700', !selected);
@@ -684,17 +724,61 @@ function selectArchiveTreeUnit(unitId) {
             badge.classList.toggle('bg-slate-100', !selected);
             badge.classList.toggle('text-slate-500', !selected);
         }
+    });
 
-        const toggleBtn = row.querySelector('.archive-toggle-btn');
-        if (toggleBtn) {
-            toggleBtn.classList.toggle('border-white/40', selected);
-            toggleBtn.classList.toggle('bg-white/10', selected);
-            toggleBtn.classList.toggle('text-white', selected);
-            toggleBtn.classList.toggle('border-slate-300', !selected);
-            toggleBtn.classList.toggle('bg-white', !selected);
-            toggleBtn.classList.toggle('text-slate-500', !selected);
+    // 2. تحديث شجرة الوحدات الفرعية في الوسط
+    const explorer = document.getElementById('archive-folder-explorer');
+    if (explorer) explorer.dataset.activeRootId = rootId;
+
+    const rootGroups = document.querySelectorAll('#archive-center-tree-list .archive-center-root-group');
+
+    rootGroups.forEach((group) => {
+        const gId = String(group.dataset.rootGroupId || '');
+        const visible = rootId === '' || gId === rootId;
+        group.classList.toggle('lg:hidden', !visible);
+        group.classList.remove('hidden');
+
+        if (visible && rootId !== '' && gId === rootId) {
+            const rootChildren = group.querySelector('ul.archive-children-list');
+            if (rootChildren) {
+                rootChildren.classList.remove('hidden');
+                const rootToggle = group.querySelector(':scope > li > div .archive-toggle-btn');
+                if (rootToggle) rootToggle.textContent = '−';
+            }
         }
     });
+
+    document.querySelectorAll('#archive-center-tree-list [data-archive-center-row]').forEach((row) => {
+        const selected = normalized !== '' && String(row.dataset.unitId || '') === normalized;
+        row.classList.toggle('bg-primary/10', selected);
+        row.classList.toggle('border-primary/30', selected);
+        row.classList.toggle('text-primary', selected);
+        row.classList.toggle('border-transparent', !selected);
+        row.classList.toggle('hover:bg-slate-50', !selected);
+        row.classList.toggle('text-slate-800', !selected);
+    });
+
+    if (centerRow) {
+        let parentList = centerRow.closest('ul.archive-children-list');
+        while (parentList) {
+            parentList.classList.remove('hidden');
+            const parentLi = parentList.closest('li.archive-tree-item');
+            const toggleBtn = parentLi?.querySelector(':scope > div .archive-toggle-btn');
+            if (toggleBtn) toggleBtn.textContent = '−';
+            parentList = parentLi?.parentElement?.closest('ul.archive-children-list') || null;
+        }
+    }
+
+    // 3. إظهار أو إخفاء لوحة الإحصائيات الجانبية عند الضغط على وحدة
+    const statsPanel = document.getElementById('archive-stats-panel');
+    if (statsPanel) {
+        const showStats = normalized !== '';
+        statsPanel.classList.toggle('lg:flex', showStats);
+        if (!showStats) {
+            statsPanel.classList.add('hidden');
+            statsPanel.classList.remove('flex');
+        }
+    }
 
     const mobileSelect = document.getElementById('archive-mobile-unit-select');
     if (mobileSelect && mobileSelect.value !== normalized) {
@@ -741,6 +825,11 @@ async function loadArchiveDocumentsList() {
 }
 
 window.handleArchiveHeaderSearch = function (query) {
+    const desktopSearch = document.getElementById('archive-tree-search');
+    const mobileSearch = document.getElementById('archive-mobile-search');
+    if (desktopSearch && desktopSearch.value !== query) desktopSearch.value = query;
+    if (mobileSearch && mobileSearch.value !== query) mobileSearch.value = query;
+
     window.filterArchiveTree(query);
 
     clearTimeout(archiveSearchDebounceTimer);
@@ -754,7 +843,6 @@ window.handleArchiveHeaderSearch = function (query) {
         if (nextUrl.href !== window.location.href) {
             window.history.replaceState(window.history.state || {}, '', nextUrl);
         }
-        loadArchiveDocumentsList();
         const activeUnitId = nextUrl.searchParams.get('unit_id');
         const activeLink = activeUnitId
             ? document.querySelector(`#archive-tree-list a[data-archive-unit-id="${CSS.escape(activeUnitId)}"]`)
@@ -783,11 +871,29 @@ window.toggleArchiveStatsPanel = function (forceShow) {
     const show = typeof forceShow === 'boolean' ? forceShow : !isCurrentlyVisible;
 
     if (isDesktop) {
+        if (stats._origParent && stats.parentElement === document.body) {
+            stats._origParent.appendChild(stats);
+        }
+        stats.style.display = '';
         stats.classList.toggle('lg:hidden', !show);
         stats.classList.toggle('lg:flex', show);
     } else {
-        stats.classList.toggle('hidden', !show);
-        stats.classList.toggle('flex', show);
+        if (show) {
+            if (!stats._origParent) stats._origParent = stats.parentElement;
+            if (stats.parentElement !== document.body) {
+                document.body.appendChild(stats);
+            }
+            stats.classList.remove('hidden');
+            stats.classList.add('flex');
+            stats.style.display = 'flex';
+        } else {
+            stats.classList.add('hidden');
+            stats.classList.remove('flex');
+            stats.style.display = '';
+            if (stats._origParent && stats.parentElement === document.body) {
+                stats._origParent.appendChild(stats);
+            }
+        }
     }
 
     if (btn) {
@@ -802,6 +908,12 @@ window.toggleArchiveStatsPanel = function (forceShow) {
 
 window.toggleArchiveMobileStats = function (forceShow) {
     window.toggleArchiveStatsPanel(forceShow);
+};
+
+window.openArchiveUnitMobileStats = async function (unitId, unitName) {
+    selectArchiveTreeUnit(unitId);
+    window.toggleArchiveMobileStats(true);
+    await updateArchiveStats(unitId, unitName || '');
 };
 
 function expandArchiveUnitForDocuments(link, unitId) {
@@ -866,14 +978,14 @@ window.navigateArchiveUnit = async function (link, pushHistory = true, unitIdOve
 
 window.openArchiveDocumentInCenter = function (doc) {
     const preview = document.getElementById('archive-inline-preview');
-    const documentList = document.getElementById('archive-document-list');
+    const treeContainer = document.getElementById('archive-tree-container');
     const iframe = document.getElementById('archive-inline-preview-iframe');
     const imageWrap = document.getElementById('archive-inline-preview-image-wrap');
     const image = document.getElementById('archive-inline-preview-image');
     const placeholder = document.getElementById('archive-inline-preview-placeholder');
     const message = document.getElementById('archive-inline-preview-message');
     const download = document.getElementById('archive-inline-preview-download');
-    if (!preview || !documentList || !iframe || !imageWrap || !image || !placeholder || !message) return;
+    if (!preview || !treeContainer || !iframe || !imageWrap || !image || !placeholder || !message) return;
 
     const viewer = doc.viewer || {};
     const previewUrl = viewer.previewUrl || doc.preview_url || '';
@@ -897,7 +1009,7 @@ window.openArchiveDocumentInCenter = function (doc) {
         download.classList.remove('inline-flex');
     }
 
-    documentList.classList.add('hidden');
+    treeContainer.classList.add('hidden');
     preview.classList.remove('hidden');
     preview.classList.add('flex');
     const listToggleLabel = document.getElementById('archive-document-list-toggle-label');
@@ -925,12 +1037,12 @@ window.openArchiveDocumentInCenter = function (doc) {
 
 window.toggleArchiveDocumentList = function () {
     const preview = document.getElementById('archive-inline-preview');
-    const documentList = document.getElementById('archive-document-list');
+    const treeContainer = document.getElementById('archive-tree-container');
     const label = document.getElementById('archive-document-list-toggle-label');
-    if (!preview || !documentList) return;
+    if (!preview || !treeContainer) return;
 
-    const showList = documentList.classList.contains('hidden');
-    documentList.classList.toggle('hidden', !showList);
+    const showList = treeContainer.classList.contains('hidden');
+    treeContainer.classList.toggle('hidden', !showList);
     preview.classList.toggle('hidden', showList);
     preview.classList.toggle('flex', !showList);
     if (label) label.textContent = showList ? 'معاينة الوثائق' : 'قائمة الوثائق';
@@ -938,17 +1050,17 @@ window.toggleArchiveDocumentList = function () {
 
 window.closeArchiveDocumentInCenter = function () {
     const preview = document.getElementById('archive-inline-preview');
-    const documentList = document.getElementById('archive-document-list');
+    const treeContainer = document.getElementById('archive-tree-container');
     const iframe = document.getElementById('archive-inline-preview-iframe');
     const image = document.getElementById('archive-inline-preview-image');
     const placeholder = document.getElementById('archive-inline-preview-placeholder');
     const message = document.getElementById('archive-inline-preview-message');
     const download = document.getElementById('archive-inline-preview-download');
-    if (!preview || !documentList) return;
+    if (!preview || !treeContainer) return;
     preview.classList.add('hidden');
     preview.classList.remove('flex');
-    documentList.classList.remove('hidden');
-    documentList.classList.add('flex');
+    treeContainer.classList.remove('hidden');
+    treeContainer.classList.add('flex');
     if (iframe) iframe.src = 'about:blank';
     if (image) image.removeAttribute('src');
     if (placeholder) placeholder.classList.remove('hidden');
@@ -991,9 +1103,24 @@ if (!window.__archiveEventsBound) {
     document.addEventListener('click', (event) => {
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
         const target = event.target instanceof Element ? event.target : null;
+        const statsBtn = target?.closest('[data-archive-mobile-stats-btn]');
+        if (statsBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            window.openArchiveUnitMobileStats(statsBtn.dataset.unitId || '', statsBtn.dataset.unitName || '');
+            return;
+        }
         const unitLink = target?.closest('a[data-archive-unit-link], a[data-archive-all-units]');
         if (!unitLink) return;
         event.preventDefault();
+        if (unitLink.closest('#archive-center-tree-list')) {
+            const row = unitLink.closest('[data-archive-center-row]');
+            const unitToggle = row?.querySelector('.archive-toggle-btn');
+            const deptToggle = row?.querySelector('.archive-dept-toggle-btn');
+            if (unitToggle) window.toggleArchiveUnitNode(unitToggle);
+            else if (deptToggle) window.toggleArchiveDeptEmployees(deptToggle, unitLink.dataset.archiveUnitId || '');
+            return;
+        }
         window.navigateArchiveUnit(unitLink);
     }, true);
     window.addEventListener('popstate', (event) => {

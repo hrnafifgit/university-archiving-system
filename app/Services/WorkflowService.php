@@ -321,13 +321,6 @@ class WorkflowService
                 'end_date' => 'nullable|date',
                 'is_current' => 'nullable|boolean',
             ],
-            'payroll_records' => [
-                'payroll_month' => 'nullable|string|max:20',
-                'payroll_status_id' => 'nullable|integer|exists:payroll_statuses,payroll_status_id',
-                'job_title_id' => 'nullable|uuid|exists:job_titles,job_title_id',
-                'job_grade_id' => 'nullable|uuid|exists:job_grades,job_grade_id',
-                'notes' => 'nullable|string|max:1000',
-            ],
             'documents' => [
                 'document_type_id' => ($isNewRecord ? 'required' : 'sometimes|required').'|uuid|exists:document_types,document_type_id',
                 'document_title' => ($isNewRecord ? 'required' : 'sometimes|required').'|string|max:250',
@@ -931,20 +924,6 @@ class WorkflowService
                                 }
                                 $appliedToTarget = true;
                             }
-                            break;
-
-                        case 'payroll_records':
-                            if (! empty($changeRequest->target_record_id)) {
-                                PayrollRecord::where('employee_id', $employeeId)
-                                    ->where('payroll_id', $changeRequest->target_record_id)
-                                    ->update($data);
-                            } else {
-                                PayrollRecord::create(array_merge([
-                                    'employee_id' => $employeeId,
-                                    'payroll_month' => now()->format('Y-m'),
-                                ], $data));
-                            }
-                            $appliedToTarget = true;
                             break;
 
                         case 'employee_qualifications':

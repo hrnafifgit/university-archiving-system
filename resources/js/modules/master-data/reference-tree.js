@@ -10,7 +10,7 @@ window.toggleReferenceTreeNode = function (button) {
 
 const numberFormatter = new Intl.NumberFormat('en-US');
 
-window.selectReferenceTreeNode = function (row) {
+window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
     if (!row) return;
     document.querySelectorAll('[data-reference-tab] .reference-tree-row, [data-reference-tab] .org-row')
         .forEach((node) => node.classList.remove('bg-primary/5', 'border-primary/30'));
@@ -26,8 +26,24 @@ window.selectReferenceTreeNode = function (row) {
 
     const panel = document.getElementById('reference-detail-panel');
     if (panel) {
-        panel.classList.remove('hidden');
         panel.dataset.selectedEntity = node.entity_type || '';
+        const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
+        if (isDesktop) {
+            if (panel._origParent && panel.parentElement === document.body) {
+                panel._origParent.appendChild(panel);
+            }
+            panel.style.display = '';
+            panel.classList.remove('hidden');
+            panel.classList.add('lg:flex');
+        } else if (openMobileSheet) {
+            if (!panel._origParent) panel._origParent = panel.parentElement;
+            if (panel.parentElement !== document.body) {
+                document.body.appendChild(panel);
+            }
+            panel.classList.remove('hidden');
+            panel.classList.add('flex');
+            panel.style.display = 'flex';
+        }
     }
 
     const setText = (id, value) => {
@@ -181,14 +197,27 @@ function referenceActionButtons(row, item) {
     const container = lazyReferenceContainer();
     const canUpdate = container?.dataset.canUpdate === '1' && item.can_manage && item.update_url;
     const canDelete = container?.dataset.canDelete === '1' && item.can_delete && item.destroy_url;
-    if (!canUpdate && !canDelete) return null;
 
     const actions = document.createElement('span');
     actions.className = 'mr-auto inline-flex items-center gap-1 shrink-0';
+
+    const statsBtn = document.createElement('button');
+    statsBtn.type = 'button';
+    statsBtn.className = 'lg:hidden w-7 h-7 rounded-md bg-slate-100 hover:bg-primary/10 text-slate-600 hover:text-primary border border-slate-200 inline-flex items-center justify-center shrink-0 cursor-pointer';
+    statsBtn.title = 'إحصائيات وتفاصيل السجل';
+    statsBtn.setAttribute('aria-label', 'إحصائيات وتفاصيل ' + (item.name || 'السجل'));
+    statsBtn.innerHTML = '<i class="fa-solid fa-chart-pie text-xs"></i>';
+    statsBtn.onclick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        window.selectReferenceTreeNode(row, true);
+    };
+    actions.appendChild(statsBtn);
+
     if (canUpdate) {
         const edit = document.createElement('button');
         edit.type = 'button';
-        edit.className = 'w-6 h-6 rounded border border-slate-200 bg-white text-slate-500 hover:text-primary hover:border-primary';
+        edit.className = 'hidden lg:inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white text-slate-500 hover:text-primary hover:border-primary';
         edit.title = 'تعديل';
         edit.setAttribute('aria-label', 'تعديل ' + item.name);
         edit.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
@@ -202,7 +231,7 @@ function referenceActionButtons(row, item) {
     if (canDelete) {
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.className = 'w-6 h-6 rounded border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-300';
+        remove.className = 'hidden lg:inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-300';
         remove.title = 'حذف';
         remove.setAttribute('aria-label', 'حذف ' + item.name);
         remove.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
@@ -215,6 +244,17 @@ function referenceActionButtons(row, item) {
     }
     return actions;
 }
+
+window.closeReferenceDetailMobile = function () {
+    const panel = document.getElementById('reference-detail-panel');
+    if (!panel) return;
+    panel.classList.add('hidden');
+    panel.classList.remove('flex');
+    panel.style.display = '';
+    if (panel._origParent && panel.parentElement === document.body) {
+        panel._origParent.appendChild(panel);
+    }
+};
 
 window.openEditReferenceDetail = function () {
     const panel = document.getElementById('reference-detail-panel');
@@ -329,7 +369,7 @@ function createLazyReferenceNode(item, level, context = {}) {
     node.setAttribute('data-search-text', `${item.name || ''} ${item.code || ''}`.toLocaleLowerCase());
 
     const row = document.createElement('div');
-    row.className = `reference-tree-row org-row group flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-transparent hover:bg-slate-50 transition-colors cursor-pointer select-none ${level === 'root' ? 'org-root-row' : 'org-dept-row'}`;
+    row.className = `reference-tree-row org-row group flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-1 px-2 lg:px-2.5 py-2.5 lg:py-1.5 rounded-lg lg:rounded-md border border-transparent hover:bg-slate-50 transition-colors cursor-pointer select-none ${level === 'root' ? 'org-root-row' : 'org-dept-row'}`;
     row.dataset.node = JSON.stringify({
         ...item,
         parent_name: item.parent_name || context.parentName || '',
@@ -345,23 +385,24 @@ function createLazyReferenceNode(item, level, context = {}) {
     if (hasChildren) {
         const toggle = document.createElement('button');
         toggle.type = 'button';
-        toggle.className = `${level === 'root' ? 'org-toggle-btn' : 'dept-toggle-btn'} w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm`;
+        toggle.className = `${level === 'root' ? 'org-toggle-btn' : 'dept-toggle-btn'} w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm`;
         toggle.textContent = '+';
         toggle.setAttribute('aria-label', 'توسيع ' + item.name);
         row.appendChild(toggle);
     } else {
         const spacer = document.createElement('span');
-        spacer.className = 'w-4 shrink-0';
+        spacer.className = 'w-5 h-5 lg:w-4 lg:h-4 shrink-0 inline-flex items-center justify-center text-slate-300 text-2xs';
+        spacer.textContent = '•';
         row.appendChild(spacer);
     }
 
     const icon = document.createElement('i');
     icon.className = `${level === 'root' ? 'org-folder-icon' : 'dept-folder-icon'} fa-solid ${item.icon || 'fa-folder'} ${level === 'root' ? 'text-primary' : 'text-amber-500'} text-xs shrink-0`;
     const name = document.createElement('span');
-    name.className = `${level === 'root' ? 'font-bold text-slate-900' : 'font-semibold text-slate-800'} truncate`;
+    name.className = `${level === 'root' ? 'font-bold text-slate-900' : 'font-semibold text-slate-800'} min-w-0 flex-1 lg:flex-initial leading-snug line-clamp-2 lg:line-clamp-none lg:truncate`;
     name.textContent = item.name || '';
     const count = document.createElement('span');
-    count.className = 'text-slate-400 font-normal text-compact shrink-0';
+    count.className = 'w-full lg:w-auto order-last lg:order-none pr-7 lg:pr-0 text-slate-400 font-normal text-compact shrink-0';
     count.textContent = lazyItemCountText(item, tab, level);
     row.append(icon, name, count);
 
@@ -371,7 +412,7 @@ function createLazyReferenceNode(item, level, context = {}) {
 
     if (hasChildren) {
         const children = document.createElement('ul');
-        children.className = `${level === 'root' ? 'dept-list' : 'dept-list'} hidden border-r border-slate-200 mr-4 pr-3 py-1 space-y-1`;
+        children.className = `${level === 'root' ? 'dept-list' : 'dept-list'} hidden border-r border-slate-200 mr-2 pr-2 lg:mr-4 lg:pr-3 py-1 space-y-1`;
         node.appendChild(children);
         const toggle = row.querySelector('button');
         toggle.onclick = function (event) {

@@ -713,6 +713,8 @@
     function setHeaderBtnState(btn, enabled) {
         if (!btn) return;
         btn.disabled = !enabled;
+        btn.classList.remove('hidden', 'md:inline-flex');
+        btn.classList.add('inline-flex');
         btn.classList.toggle('opacity-40', !enabled);
         btn.classList.toggle('pointer-events-none', !enabled);
         btn.classList.toggle('cursor-not-allowed', !enabled);

@@ -139,9 +139,6 @@
                     ['name' => 'status_name_ar', 'editId' => 'edit_status_name_ar', 'label' => 'اسم الحالة بالعربية', 'required' => true],
                 ]],
                 ['fields' => [['type' => 'select', 'name' => 'is_active_status', 'editId' => 'edit_status_is_active', 'label' => 'التصنيف الإحصائي', 'required' => true, 'options' => ['1' => 'على رأس العمل (نشط)', '0' => 'خارج رأس العمل / متوقف']]]],
-                ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'allows_active_payroll', 'editId' => 'edit_status_allows_payroll', 'label' => 'يسمح بصرف راتب نشط', 'defaultChecked' => true, 'hiddenZero' => true],
-                ]],
             ],
         ],
         [
@@ -189,20 +186,6 @@
                 ['fields' => [['name' => 'position_name_ar', 'editId' => 'edit_position_name_ar', 'label' => 'الاسم بالعربية', 'required' => true]]],
                 ['type' => 'checkboxes', 'items' => [
                     ['name' => 'is_active', 'editId' => 'edit_position_is_active', 'label' => 'مفعل', 'defaultChecked' => true],
-                ]],
-            ],
-        ],
-        [
-            'key' => 'payrollstatus',
-            'addTitle' => 'إضافة حالة كشف راتب',
-            'editTitle' => 'تعديل حالة كشف الراتب',
-            'storeRoute' => 'master_data.payroll_statuses.store',
-            'rows' => [
-                ['fields' => [['name' => 'status_name_ar', 'editId' => 'edit_ps_name_ar', 'label' => 'اسم الحالة', 'required' => true]]],
-                ['fields' => [['type' => 'select', 'name' => 'scope', 'editId' => 'edit_ps_scope', 'label' => 'النطاق', 'required' => true, 'options' => ['all' => 'الجميع', 'academic' => 'أكاديمي', 'administrative' => 'إداري']]]],
-                ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'is_active', 'editId' => 'edit_ps_is_active', 'label' => 'مفعل', 'defaultChecked' => true],
-                    ['name' => 'is_active_disbursement', 'editId' => 'edit_ps_is_disbursement', 'label' => 'صرف راتب فعلي/مستمر', 'hiddenZero' => true],
                 ]],
             ],
         ],
@@ -299,7 +282,6 @@
         'doc_types' => 'doctype',
         'job_titles' => 'jobtitle',
         'job_positions' => 'position',
-        'payroll_statuses' => 'payrollstatus',
         'decision_types' => 'decisiontype',
         'specializations' => 'specialization',
         'qualification_levels' => 'quallevel',

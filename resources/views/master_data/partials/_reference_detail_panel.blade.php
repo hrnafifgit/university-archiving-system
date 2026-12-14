@@ -1,10 +1,20 @@
 <aside id="reference-detail-panel"
-       class="hidden w-full lg:w-80 shrink-0 bg-white rounded-lg border border-slate-200 shadow-xs p-3.5 overflow-y-auto no-scrollbar flex flex-col gap-3 min-h-0 text-xs"
+       onclick="if (event.target === this && !window.matchMedia('(min-width: 1024px)').matches) closeReferenceDetailMobile()"
+       class="hidden fixed inset-0 z-[9950] bg-slate-900/45 backdrop-blur-[1px] items-end justify-center lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:items-stretch lg:justify-start lg:w-80 shrink-0 text-xs"
        aria-live="polite">
-    <div class="pb-2 border-b border-slate-100">
-        <div id="rd-name" class="font-extrabold text-slate-900 text-sm leading-snug w-full truncate">—</div>
-        <span id="rd-type" class="inline-block text-2xs-plus text-slate-500 mt-1">—</span>
-    </div>
+    <div class="w-full max-h-[82vh] overflow-y-auto no-scrollbar bg-white rounded-t-2xl lg:rounded-lg border border-slate-200 shadow-2xl lg:shadow-xs p-4 lg:p-3.5 flex flex-col gap-3 lg:h-full lg:max-h-none lg:min-h-0">
+        {{-- مقبض السحب للهاتف --}}
+        <div class="lg:hidden w-10 h-1 bg-slate-300 rounded-full mx-auto -mt-1 mb-0.5 shrink-0"></div>
+
+        <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+            <div class="min-w-0 flex-1">
+                <div id="rd-name" class="font-extrabold text-slate-900 text-sm leading-snug w-full truncate">—</div>
+                <span id="rd-type" class="inline-block text-2xs-plus text-slate-500 mt-1">—</span>
+            </div>
+            <button type="button" onclick="closeReferenceDetailMobile()" class="lg:hidden w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-slate-800 inline-flex items-center justify-center shrink-0 cursor-pointer" title="إغلاق">
+                <i class="fa-solid fa-xmark text-xs"></i>
+            </button>
+        </div>
 
     <div id="rd-summary-grid" class="grid grid-cols-2 gap-2">
         <div id="rd-children-card" class="flex items-center gap-2.5 min-h-20 bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs">
@@ -81,4 +91,5 @@
             @endif
         </div>
     @endif
+    </div>
 </aside>

@@ -45,45 +45,49 @@
             </div>
         </div>
 
-        <div id="archive-document-list" class="flex flex-1 lg:min-h-0 flex-col md:overflow-hidden">
-        <!-- بطاقات الهاتف لوثائق الأرشيف -->
-        <div id="archive-mobile-list" class="md:hidden divide-y divide-slate-200">
-            @include('archive.partials._mobile_cards')
-        </div>
+        @php
+            $centerActiveUnitId = (string) request('unit_id', '');
+            $centerActiveRootId = '';
+            if ($centerActiveUnitId !== '') {
+                $findCenterRoot = function ($node, string $targetId) use (&$findCenterRoot, $archiveUnitsByParent): bool {
+                    if ((string) $node->organizational_unit_id === $targetId) return true;
+                    foreach ($archiveUnitsByParent[$node->organizational_unit_id] ?? [] as $child) {
+                        if ($findCenterRoot($child, $targetId)) return true;
+                    }
+                    return false;
+                };
+                foreach ($faculties as $fac) {
+                    if ($findCenterRoot($fac, $centerActiveUnitId)) {
+                        $centerActiveRootId = (string) $fac->organizational_unit_id;
+                        break;
+                    }
+                }
+            }
+            $showSubunitsBox = $faculties->count() > 0 && ($centerActiveRootId === '' || ($archiveUnitsByParent[$centerActiveRootId] ?? collect())->isNotEmpty());
+        @endphp
 
-        <div id="archive-scroll-container"
-             data-infinite-scroll
-             data-url="{{ route('archive.index') }}"
-             data-has-more="{{ ($documentsHasMore ?? $documents->hasMorePages()) ? '1' : '0' }}"
-             data-tbody-id="archive-tbody"
-             data-mobile-list-id="archive-mobile-list"
-             data-spinner-id="archive-infinite-spinner"
-             data-cap-banner-id="archive-cap-banner"
-             class="hidden md:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative">
-            <table class="w-full table-fixed text-right text-xs border-collapse">
-                <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
-                    <tr>
-                        <th class="py-2.5 px-3 text-slate-900">عنوان الوثيقة</th>
-                        <th class="py-2.5 px-2 w-[36%] xl:w-[30%] text-slate-700">الكادر المعني</th>
-                        <th class="hidden xl:table-cell py-2.5 px-2 w-32 text-slate-700">التصنيف</th>
-                    </tr>
-                </thead>
-                <tbody id="archive-tbody" class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
-                    @include('archive.partials._rows')
-                </tbody>
-            </table>
-        </div>
-
-        <div id="archive-infinite-spinner" class="hidden py-2.5 text-center text-xs text-slate-500 font-bold border-t border-slate-100 shrink-0">
-            <i class="fa-solid fa-circle-notch fa-spin text-primary ml-1.5"></i>
-            جاري تحميل المزيد...
-        </div>
-
-        <x-browse-cap-banner
-            id="archive-cap-banner"
-            :capReached="$documentsCapReached ?? false"
-            :actualTotal="$documentsActualTotal ?? 0"
-            searchTarget="#archive-tree-search" />
+        <div id="archive-tree-container" class="flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar px-2.5 py-2 text-xs">
+            @if($faculties->count() > 0)
+                <ul id="archive-center-tree-list" class="space-y-1 lg:space-y-0.5">
+                    @foreach($faculties as $fac)
+                        @php
+                            $isRootVisible = $centerActiveRootId === '' || $centerActiveRootId === (string) $fac->organizational_unit_id;
+                        @endphp
+                        <div class="archive-center-root-group {{ $isRootVisible ? '' : 'lg:hidden' }}" data-root-group-id="{{ $fac->organizational_unit_id }}">
+                            @include('archive.partials._folder_tree_node', [
+                                'node'                 => $fac,
+                                'depth'                => 2,
+                                'rootId'               => $fac->organizational_unit_id,
+                                'archiveUnitsByParent' => $archiveUnitsByParent ?? collect(),
+                                'staffCountsByUnit'    => $staffCountsByUnit,
+                                'docCountsByUnit'      => $docCountsByUnit,
+                            ])
+                        </div>
+                    @endforeach
+                </ul>
+            @else
+                <x-empty-state title="لا توجد كليات أو وحدات تنظيمية مسجلة" />
+            @endif
         </div>
     </div>
 

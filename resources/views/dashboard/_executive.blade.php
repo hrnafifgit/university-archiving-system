@@ -36,7 +36,9 @@
                      class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-3 flex flex-col justify-between gap-2 min-h-[165px] lg:min-h-0 lg:h-full star1-print-sheet">
                 <div class="flex items-center justify-between gap-2 shrink-0 border-b border-slate-100 pb-1.5">
                     @if($primaryHref)
-                        <a href="{{ $primaryHref }}" class="text-xs font-extrabold text-slate-800 hover:text-primary transition truncate">{{ $panelLabel }}</a>
+                        <a href="{{ $primaryHref }}" class="hover:text-primary transition min-w-0">
+                            <h3 class="text-xs font-extrabold text-slate-800 hover:text-primary truncate">{{ $panelLabel }}</h3>
+                        </a>
                     @else
                         <h3 class="text-xs font-extrabold text-slate-800 truncate">{{ $panelLabel }}</h3>
                     @endif

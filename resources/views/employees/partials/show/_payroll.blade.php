@@ -8,7 +8,38 @@
                     @endif
                 </div>
                 @if($employee->payrollRecords->count() > 0)
-                    <div class="overflow-x-auto border border-slate-300 rounded">
+                    {{-- بطاقات الهاتف لكشوف الراتب --}}
+                    <div class="md:hidden space-y-2.5">
+                        @foreach($employee->payrollRecords as $pr)
+                            <div class="border border-slate-200 rounded-lg bg-slate-50/40 p-3 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-extrabold text-primary text-xs font-mono">{{ $pr->payroll_month }}</span>
+                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200 text-2xs font-bold text-slate-700">{{ $pr->payrollStatus?->status_name_ar ?? '—' }}</span>
+                                </div>
+                                <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-200/70 text-compact">
+                                    <div>
+                                        <span class="text-slate-400 block">الوظيفة</span>
+                                        <span class="font-bold text-slate-800">{{ $pr->jobTitle?->title_name_ar ?? '—' }}</span>
+                                    </div>
+                                    <div>
+                                        <span class="text-slate-400 block">الدرجة</span>
+                                        <span class="font-bold text-slate-800">{{ $pr->jobGrade?->grade_name_ar ?? '—' }}</span>
+                                    </div>
+                                </div>
+                                @if($canManage)
+                                    <div class="flex items-center justify-end gap-2 pt-1.5 border-t border-slate-200/70">
+                                        <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.payrolls.update', [$employee->employee_id, $pr->payroll_id]) }}" :data-payroll="$pr->toJson()" onclick="openPayrollModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                        <form method="POST" action="{{ route('employees.payrolls.destroy', [$employee->employee_id, $pr->payroll_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                            @csrf @method('DELETE')
+                                            <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
+                                        </form>
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+
+                    <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                         <table class="w-full text-right text-xs border-collapse">
                             <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
                                 <tr>

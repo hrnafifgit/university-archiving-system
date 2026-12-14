@@ -157,6 +157,11 @@ window.toggleDeptNode = function (btn) {
 };
 
 window.filterOrgTree = function (query) {
+    const desktopSearch = document.getElementById('org-tree-search');
+    const mobileSearch = document.getElementById('org-mobile-search');
+    if (desktopSearch && desktopSearch.value !== query) desktopSearch.value = query;
+    if (mobileSearch && mobileSearch.value !== query) mobileSearch.value = query;
+
     if (lazyReferenceContainer()) {
         searchLazyReferenceTree(query);
         return;
@@ -181,7 +186,7 @@ window.filterOrgTree = function (query) {
     });
 };
 
-window.selectOrgUnit = function (rowEl, payloadArg) {
+window.selectOrgUnit = function (rowEl, payloadArg, openMobileSheet = false) {
     let payload = payloadArg;
     if (!payload && rowEl) {
         try {
@@ -204,7 +209,25 @@ window.selectOrgUnit = function (rowEl, payloadArg) {
     populateOrgDetailPanel(payload);
 
     const panel = document.getElementById('org-detail-panel');
-    if (panel) panel.classList.remove('hidden');
+    if (panel) {
+        const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
+        if (isDesktop) {
+            if (panel._origParent && panel.parentElement === document.body) {
+                panel._origParent.appendChild(panel);
+            }
+            panel.style.display = '';
+            panel.classList.remove('hidden');
+            panel.classList.add('lg:flex');
+        } else if (openMobileSheet) {
+            if (!panel._origParent) panel._origParent = panel.parentElement;
+            if (panel.parentElement !== document.body) {
+                document.body.appendChild(panel);
+            }
+            panel.classList.remove('hidden');
+            panel.classList.add('flex');
+            panel.style.display = 'flex';
+        }
+    }
 
     ['md-hdr-edit', 'md-hdr-delete'].forEach((id) => {
         const btn = document.getElementById(id);
@@ -214,6 +237,30 @@ window.selectOrgUnit = function (rowEl, payloadArg) {
         btn.classList.add('inline-flex', 'cursor-pointer');
     });
 };
+
+window.closeOrgDetailMobile = function () {
+    const panel = document.getElementById('org-detail-panel');
+    if (!panel) return;
+    panel.classList.add('hidden');
+    panel.classList.remove('flex');
+    panel.style.display = '';
+    if (panel._origParent && panel.parentElement === document.body) {
+        panel._origParent.appendChild(panel);
+    }
+};
+
+if (!window.__orgTreeMobileStatsBound) {
+    window.__orgTreeMobileStatsBound = true;
+    document.addEventListener('click', (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const statsBtn = target?.closest('[data-org-mobile-stats-btn]');
+        if (!statsBtn) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const row = statsBtn.closest('.org-row');
+        if (row) window.selectOrgUnit(row, null, true);
+    });
+}
 
 window.toggleOrgDetailPanel = function () {
     const panel = document.getElementById('org-detail-panel');

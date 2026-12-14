@@ -16,7 +16,6 @@ use App\Models\EmployeeQualification;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
 use App\Models\HourlyContractor;
-use App\Models\PayrollRecord;
 use App\Models\QualificationLevel;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
@@ -416,25 +415,6 @@ class EmployeeOnboardingService
             ]);
 
             $employee->syncDerivedActiveFlag();
-        }
-
-        if (
-            $employee->staff_type !== 'hourly'
-            && (
-                ! empty($validated['payroll_status_id'])
-                || ! empty($validated['payroll_month'])
-                || ! empty($validated['payroll_job_title_id'])
-                || ! empty($validated['payroll_job_grade_id'])
-            )
-        ) {
-            PayrollRecord::create([
-                'employee_id' => $employee->employee_id,
-                'payroll_month' => ! empty($validated['payroll_month']) ? trim($validated['payroll_month']) : now()->format('Y-m'),
-                'payroll_status_id' => $validated['payroll_status_id'] ?? null,
-                'job_title_id' => $validated['payroll_job_title_id'] ?? ($validated['job_title_id'] ?? null),
-                'job_grade_id' => $validated['payroll_job_grade_id'] ?? ($validated['job_grade_id'] ?? null),
-                'notes' => $validated['payroll_notes'] ?? 'كشف الراتب الأولي عند فتح الملف',
-            ]);
         }
     }
 

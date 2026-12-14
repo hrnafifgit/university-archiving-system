@@ -102,24 +102,6 @@
             if (!showEmpNum) empNumInput.value = '';
         }
 
-        const payrollPanel = document.getElementById('panel-payroll');
-        const payrollTabBtn = document.querySelector('[data-step-tab="payroll"]');
-        const showPayroll = (type !== 'hourly');
-        if (payrollPanel) {
-            payrollPanel.classList.toggle('hidden', !showPayroll);
-            payrollPanel.querySelectorAll('input, select, textarea').forEach(function (ctrl) {
-                ctrl.disabled = !showPayroll;
-            });
-        }
-        if (payrollTabBtn) {
-            payrollTabBtn.classList.toggle('hidden', !showPayroll);
-            if (!showPayroll && window.__activeCreateTabKey === 'payroll') {
-                window.switchCreateTab('documents');
-            } else {
-                window.updateCreateStepControls();
-            }
-        }
-
         const activePanels = {
             academic: ['academic'],
             administrative: ['administrative'],

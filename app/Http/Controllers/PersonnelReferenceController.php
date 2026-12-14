@@ -162,15 +162,9 @@ class PersonnelReferenceController extends MasterDataMutationController
             'status_name_ar' => 'required|string|max:120|unique:employment_statuses,status_name_ar',
             'status_name_en' => 'nullable|string|max:120',
             'is_active_status' => 'required|boolean',
-            'allows_active_payroll' => 'nullable|boolean',
         ]);
 
-        $status = $this->lookups->createStatus($validated, isQuickAdd: false, isActiveStatus: (bool) $validated['is_active_status']);
-        $status->update([
-            'allows_active_payroll' => $request->has('allows_active_payroll')
-                ? $request->boolean('allows_active_payroll')
-                : (bool) $validated['is_active_status'],
-        ]);
+        $this->lookups->createStatus($validated, isQuickAdd: false, isActiveStatus: (bool) $validated['is_active_status']);
 
         return redirect()->route('master_data.index', ['tab' => 'statuses'])->with('success', 'تم إضافة الحالة الوظيفية بنجاح.');
     }
@@ -184,7 +178,6 @@ class PersonnelReferenceController extends MasterDataMutationController
             'status_name_ar' => 'required|string|max:120|unique:employment_statuses,status_name_ar,'.$status->employment_status_id.',employment_status_id',
             'status_name_en' => 'nullable|string|max:120',
             'is_active_status' => 'required|boolean',
-            'allows_active_payroll' => 'nullable|boolean',
         ]);
 
         $old = ['status_name_ar' => $status->status_name_ar];
@@ -193,9 +186,6 @@ class PersonnelReferenceController extends MasterDataMutationController
             'status_name_ar' => $validated['status_name_ar'],
             'status_name_en' => $validated['status_name_en'] ?? $status->status_name_en,
             'is_active_status' => (bool) $validated['is_active_status'],
-            'allows_active_payroll' => $request->has('allows_active_payroll')
-                ? $request->boolean('allows_active_payroll')
-                : $status->allows_active_payroll,
         ]);
 
         return $this->finishLookupMutation('statuses', 'STATUS_UPDATE', 'employment_statuses', null, $old, $validated, 'تم تحديث الحالة الوظيفية بنجاح.');
