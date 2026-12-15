@@ -105,6 +105,65 @@ window.openEditModalFromBtn = function (btn, formId, modalId, fieldMap) {
     window.openModal(modalId);
 };
 
+window.syncUnitTreePickerValue = function (input) {
+    const picker = input?.closest('[data-unit-tree-picker]');
+    if (!picker) return;
+    const val = String(input.value || '');
+    const labelEl = picker.querySelector('[data-unit-picker-label]');
+    const emptyLabel = picker.dataset.emptyLabel || '-- مستوى جذري --';
+    let matchedLabel = emptyLabel;
+
+    picker.querySelectorAll('[data-unit-picker-row]').forEach((row) => {
+        const isMatch = String(row.dataset.unitPickerRow || '') === val;
+        row.classList.toggle('bg-primary/10', isMatch);
+        row.classList.toggle('text-primary', isMatch);
+        if (isMatch) {
+            matchedLabel = row.textContent.replace(/^[+−•]\s*/, '').trim() || emptyLabel;
+            let parentList = row.closest('ul.unit-picker-children');
+            while (parentList) {
+                parentList.classList.remove('hidden');
+                const parentLi = parentList.closest('li.unit-picker-item');
+                const toggleBtn = parentLi?.querySelector(':scope > div .unit-picker-toggle');
+                if (toggleBtn) toggleBtn.textContent = '−';
+                parentList = parentLi?.parentElement?.closest('ul.unit-picker-children') || null;
+            }
+        }
+    });
+
+    if (labelEl) labelEl.textContent = matchedLabel;
+};
+
+window.toggleUnitTreePicker = function (btn) {
+    const picker = btn?.closest('[data-unit-tree-picker]');
+    const panel = picker?.querySelector('[data-unit-picker-panel]');
+    if (!panel) return;
+    panel.classList.toggle('hidden');
+};
+
+window.toggleUnitTreePickerBranch = function (btn) {
+    const item = btn?.closest('li.unit-picker-item');
+    const list = item?.querySelector(':scope > ul.unit-picker-children');
+    if (!list) return;
+    const isHidden = list.classList.contains('hidden');
+    list.classList.toggle('hidden', !isHidden);
+    btn.textContent = isHidden ? '−' : '+';
+};
+
+window.selectUnitTreePickerNode = function (row, unitId, label) {
+    const picker = row?.closest('[data-unit-tree-picker]');
+    const input = picker?.querySelector('input[type="hidden"]');
+    const labelEl = picker?.querySelector('[data-unit-picker-label]');
+    const panel = picker?.querySelector('[data-unit-picker-panel]');
+    if (input) input.value = unitId || '';
+    if (labelEl) labelEl.textContent = label || (picker?.dataset.emptyLabel || '-- مستوى جذري --');
+    picker?.querySelectorAll('[data-unit-picker-row]').forEach((r) => {
+        const active = r === row;
+        r.classList.toggle('bg-primary/10', active);
+        r.classList.toggle('text-primary', active);
+    });
+    if (panel) panel.classList.add('hidden');
+};
+
 window.openEditUnit = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-unit', 'modal-edit-unit', {
         unit_name_ar: 'edit_unit_name_ar',
@@ -113,6 +172,7 @@ window.openEditUnit = function (btn) {
         parent_unit_id: 'edit_unit_parent_id',
         is_active: 'edit_unit_is_active',
     });
+    window.syncUnitTreePickerValue(document.getElementById('edit_unit_parent_id'));
 };
 
 window.openEditUnitType = function (btn) {

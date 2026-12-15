@@ -1140,6 +1140,25 @@ if (!window.__archiveEventsBound) {
             resultsEl.classList.add('hidden');
         }
     });
+    document.addEventListener('uas:rt:archive', () => {
+        const workspace = document.getElementById('archive-workspace');
+        if (!workspace || !window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
+        window.UasRealtime.debounce('archive-live', 700, () => {
+            if (typeof window.refreshArchiveStatsSummary === 'function') {
+                window.refreshArchiveStatsSummary();
+            }
+            const tbody = document.getElementById('archive-tbody');
+            const mobileList = document.getElementById('archive-mobile-list');
+            if (tbody || mobileList) {
+                window.UasRealtime.refreshTable({
+                    key: 'archive',
+                    url: window.location.href,
+                    tbodyId: 'archive-tbody',
+                    mobileListId: 'archive-mobile-list',
+                });
+            }
+        });
+    });
     document.addEventListener('uas:page-load', initArchivePage);
 }
 

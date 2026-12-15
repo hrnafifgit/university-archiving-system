@@ -40,6 +40,16 @@ class SecurityHeadersMiddleware
         $response->headers->set('X-XSS-Protection', '0', true);
 
         if (! $response->headers->has('Content-Security-Policy')) {
+            $httpHost = $request->getHttpHost();
+            $wsSources = ["'self'"];
+            if ($httpHost !== '') {
+                $wsSources[] = ($request->isSecure() ? 'wss://' : 'ws://').$httpHost;
+                if (! $request->isSecure()) {
+                    $wsSources[] = 'ws://'.$request->getHost().':'.config('reverb.servers.reverb.port', 8080);
+                }
+            }
+            $connectSrc = 'connect-src '.implode(' ', array_unique($wsSources));
+
             $directives = [
                 "default-src 'self'",
                 "script-src 'self' 'nonce-{$cspNonce}'",
@@ -48,7 +58,7 @@ class SecurityHeadersMiddleware
                 "style-src 'self' 'unsafe-inline'",
                 "img-src 'self' data: blob:",
                 "font-src 'self' data:",
-                "connect-src 'self'",
+                $connectSrc,
                 "frame-src 'self' blob:",
                 "frame-ancestors 'self'",
                 "object-src 'none'",

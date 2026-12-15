@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\DecisionChanged;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
 use App\Models\DecisionType;
@@ -15,6 +16,7 @@ use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use App\Services\DocumentStorageService;
 use App\Services\ReferenceCacheService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -228,6 +230,13 @@ class DecisionController extends Controller
 
         StaffConstants::clearStatsCache();
 
+        RealtimeDispatcher::dispatch(new DecisionChanged(
+            (string) $decision->decision_id,
+            'created',
+            $memberIds[0] ?? null,
+            $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
+        ));
+
         if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
             return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
                 ->with('success', 'تم توثيق وإصدار القرار الإداري في السجل بنجاح.');
@@ -329,6 +338,13 @@ class DecisionController extends Controller
 
         StaffConstants::clearStatsCache();
 
+        RealtimeDispatcher::dispatch(new DecisionChanged(
+            (string) $decision->decision_id,
+            'updated',
+            $memberIds[0] ?? null,
+            $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
+        ));
+
         if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
             return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
                 ->with('success', 'تم تعديل وتحديث القرار الإداري بنجاح.');
@@ -364,6 +380,13 @@ class DecisionController extends Controller
 
         $decision->delete();
         StaffConstants::clearStatsCache();
+
+        RealtimeDispatcher::dispatch(new DecisionChanged(
+            (string) $id,
+            'deleted',
+            $empId ? (string) $empId : null,
+            $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
+        ));
 
         if ($request->input('redirect_to') === 'employee' && $empId) {
             return redirect()->route('employees.show', ['id' => $empId, 'tab' => 'decisions'])

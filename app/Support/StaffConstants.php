@@ -2,8 +2,10 @@
 
 namespace App\Support;
 
+use App\Events\Realtime\DashboardMetricsInvalidated;
 use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
+use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -1011,7 +1013,13 @@ final class StaffConstants
         Cache::forget('dashboard_core_metrics');
         $version = (int) Cache::get('uas_stats_version', 1);
         Cache::forever('uas_stats_version', $version + 1);
-        ReferenceCacheService::clearCache();
+        ReferenceCacheService::clearCache(false);
         OperationalAlertService::clearSnapshotCache();
+
+        RealtimeDispatcher::dispatchThrottled(
+            'dashboard_metrics',
+            1,
+            static fn () => new DashboardMetricsInvalidated(['all'])
+        );
     }
 }

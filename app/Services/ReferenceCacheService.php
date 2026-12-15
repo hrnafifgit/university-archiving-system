@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\Realtime\ReferenceDataUpdated;
 use App\Models\AcademicRank;
 use App\Models\AppointingAuthority;
 use App\Models\Country;
@@ -17,6 +18,7 @@ use App\Models\QualificationLevel;
 use App\Models\Specialization;
 use App\Models\UnitType;
 use App\Models\University;
+use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
@@ -37,10 +39,18 @@ final class ReferenceCacheService
         return is_numeric($val) ? (int) $val : 1;
     }
 
-    public static function clearCache(): void
+    public static function clearCache(bool $broadcast = true, string $entityType = 'all'): void
     {
         $next = self::version() + 1;
         Cache::forever('uas_ref_version', $next);
+
+        if ($broadcast) {
+            RealtimeDispatcher::dispatchThrottled(
+                'reference_data',
+                1,
+                static fn () => new ReferenceDataUpdated($entityType, 'updated')
+            );
+        }
     }
 
     private static function rememberArray(string $suffix, callable $resolver): array

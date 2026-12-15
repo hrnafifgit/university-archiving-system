@@ -505,6 +505,10 @@
     if (!window.__uasEmpCreateBound) {
         window.__uasEmpCreateBound = true;
         document.addEventListener('uas:page-load', initCreateEmployeePage);
+        document.addEventListener('uas:rt:reference-data', () => {
+            if (!document.getElementById('main-staff-form')) return;
+            window.showUasToast?.('تم تحديث البيانات المرجعية في النظام بواسطة مستخدم آخر.', 'info', 3000);
+        });
     }
 
     if (document.readyState === 'loading') {

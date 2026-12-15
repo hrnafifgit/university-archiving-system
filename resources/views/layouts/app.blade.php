@@ -47,6 +47,9 @@
         @yield('scripts')
         @stack('scripts')
     </div>
+    @if($authUser)
+        <script type="application/json" id="uas-realtime-config">@json(\App\Support\Realtime\BroadcastChannelMap::frontendConfig(request(), $authUser))</script>
+    @endif
 </body>
 </html>
 @else
@@ -63,6 +66,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body data-ai-assistant-path="{{ rtrim(parse_url(route('ai_assistant.index'), PHP_URL_PATH) ?? '/ai-assistant', '/') }}"
+      data-login-url="{{ route('login') }}"
       class="uas-app-shell bg-white text-dark h-full h-dvh lg:h-screen flex overflow-hidden w-full max-w-full text-sm leading-normal">
 
     <!-- شريط تقدم التحميل المتدرج العلوي (Progressive Navigation Top Bar) -->
@@ -286,7 +290,15 @@
 
         <footer id="system-role-footer"
                 class="shrink-0 bg-white border-t border-slate-200 px-3 sm:px-5 py-1 sm:py-0.5 flex items-center justify-between gap-2 text-compact leading-tight text-slate-600 print:hidden select-none">
-            <div class="text-slate-400 text-2xs min-w-0 truncate">جامعة إب &copy; نظام إدارة وأرشفة الكادر</div>
+            <div class="flex items-center gap-2 min-w-0">
+                <div class="text-slate-400 text-2xs min-w-0 truncate">جامعة إب &copy; نظام إدارة وأرشفة الكادر</div>
+                <span id="uas-realtime-status"
+                      class="hidden sm:inline-flex items-center gap-1 text-2xs font-medium text-slate-400 shrink-0"
+                      title="حالة الاتصال اللحظي">
+                    <span data-rt-dot class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
+                    <span data-rt-label>مزامنة</span>
+                </span>
+            </div>
             <span class="inline-flex items-center gap-1.5 font-semibold text-slate-800 shrink-0 max-w-[50%] truncate">
                 <i class="fa-solid fa-user-shield text-2xs text-primary shrink-0"></i>
                 <span class="truncate">{{ $footerRoleDisplay }}</span>
@@ -359,6 +371,9 @@
         @yield('scripts')
         @stack('scripts')
     </div>
+    @if($authUser)
+        <script type="application/json" id="uas-realtime-config">@json(\App\Support\Realtime\BroadcastChannelMap::frontendConfig(request(), $authUser))</script>
+    @endif
 </body>
 </html>
 @endif

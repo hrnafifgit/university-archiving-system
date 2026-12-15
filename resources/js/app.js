@@ -2,6 +2,8 @@
  * Shared offline client helpers across authentication, workspace, and report layouts.
  */
 import './modules/flash-toasts';
+import './modules/realtime';
+import './modules/live-forms';
 import './modules/alerts-badge';
 import './modules/sidebar';
 import './modules/quick-add';
@@ -114,8 +116,29 @@ window.toggleHeaderAlerts = window.toggleHeaderAlerts || function () {
     const toggle = document.getElementById('header-alerts-toggle');
     if (!panel) return;
 
+    const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
     const opening = panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !opening);
+
+    if (opening) {
+        if (!isDesktop) {
+            if (!panel._origParent) panel._origParent = panel.parentElement;
+            if (panel.parentElement !== document.body) {
+                document.body.appendChild(panel);
+            }
+            panel.style.display = 'block';
+        } else if (panel._origParent && panel.parentElement === document.body) {
+            panel._origParent.appendChild(panel);
+            panel.style.display = '';
+        }
+        panel.classList.remove('hidden');
+    } else {
+        panel.classList.add('hidden');
+        panel.style.display = '';
+        if (panel._origParent && panel.parentElement === document.body) {
+            panel._origParent.appendChild(panel);
+        }
+    }
+
     toggle?.setAttribute('aria-expanded', String(opening));
     if (opening) {
         document.dispatchEvent(new CustomEvent('uas:header-alerts-open'));

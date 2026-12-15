@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\ChangeRequestChanged;
+use App\Events\Realtime\EmployeeDirectoryChanged;
 use App\Http\Requests\StoreEmployeeRequest;
 use App\Models\AcademicRank;
 use App\Models\Employee;
@@ -15,9 +17,11 @@ use App\Services\CareerProgressionService;
 use App\Services\EmployeeOnboardingService;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -81,6 +85,7 @@ class EmployeeController extends Controller
             return response()->json(array_merge([
                 'html' => $isEmptyAppendPage ? '' : view('employees._rows', compact('employees', 'startIndex'))->render(),
                 'mobile_html' => $isEmptyAppendPage ? '' : view('employees._mobile_cards', compact('employees', 'startIndex'))->render(),
+                'total_matched' => $totalMatched,
             ], BrowseLimitService::jsonPaginationMeta($paged)));
         }
 
@@ -285,6 +290,16 @@ class EmployeeController extends Controller
                     $rankHistoryInputs
                 );
 
+                RealtimeDispatcher::dispatch(new ChangeRequestChanged(
+                    (string) $changeRequest->request_id,
+                    'submitted',
+                    (string) $changeRequest->status,
+                    (string) $user->user_id,
+                    null,
+                    $validated['organizational_unit_id'] ?? null,
+                    (string) $user->user_id
+                ));
+
                 return redirect()->route('change_requests.index')
                     ->with('success', "تم رفع طلب اعتماد إنشاء ملف كادر جديد (#{$changeRequest->reference_code})؛ لن يُدرج الموظف في السجل الرسمي إلا بعد الاعتماد النهائي.");
             }
@@ -313,6 +328,15 @@ class EmployeeController extends Controller
 
         StaffConstants::clearStatsCache();
 
+        RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
+            'created',
+            (string) $employee->employee_id,
+            $validated['organizational_unit_id'] ?? null,
+            $validated['staff_type'] ?? null,
+            null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
         return redirect()->route('employees.show', $employee->employee_id)
             ->with('success', 'تم فتح ملف الكادر وإنشاء جميع السجلات والروابط بنجاح.');
     }
@@ -335,6 +359,81 @@ class EmployeeController extends Controller
      * عرض الملف الموحد للكادر 360° بجميع التبويبات التاريخية والمرفقات
      */
     public function show($id)
+    {
+        return view('employees.show', $this->buildEmployeeShowViewData((string) $id));
+    }
+
+    /**
+     * إرجاع أجزاء ملف الموظف المحدّثة بشكل غير متزامن لتحديث الواجهة لحظياً بدون إعادة تحميل.
+     */
+    public function liveSections(Request $request, string $id): JsonResponse
+    {
+        $viewData = $this->buildEmployeeShowViewData($id);
+        $employee = $viewData['employee'];
+        $user = $this->currentUser();
+
+        $photoDocId = $employee->photoDocument?->document_id;
+        $archivedDocs = $employee->documents
+            ->filter(fn ($d) => $d->document_id !== $photoDocId && $d->documentType?->type_code !== 'PHOTO')
+            ->sortByDesc('created_at');
+        $curr = $employee->active_employment;
+        $currUnit = $employee->current_unit;
+        $acadRank = $employee->current_academic_rank;
+
+        $canCreateEmp = $user?->hasPermission('employees.create') ?? false;
+        $canUpdateEmp = $user?->hasPermission('employees.update') ?? false;
+        $canDeleteEmp = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('employees.delete') ?? false);
+        $canManage = $canUpdateEmp;
+        $canCreateDecisions = $user?->hasPermission('decisions.create') ?? false;
+        $canUpdateDecisions = $user?->hasPermission('decisions.update') ?? false;
+        $canDeleteDecisions = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('decisions.delete') ?? false);
+        $canManageDecisions = $canCreateDecisions || $canUpdateDecisions;
+        $canDownloadDocsZip = $user?->hasPermission('archive.view|employees.export|reports.view') ?? false;
+        $canArchiveCreate = $user?->hasPermission('archive.create') ?? false;
+        $canArchiveUpdate = $user?->hasPermission('archive.update') ?? false;
+        $canDeleteDocs = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('archive.delete') ?? false);
+        $canViewReports = $user?->hasPermission('reports.view') ?? false;
+        $canManageChangeRequests = $user?->hasPermission('change_requests.create') ?? false;
+        $isSelf = $user?->isSelfOnly() ?? false;
+        $hasConflict = $employee->hasDualRoleConflict();
+        $empDecisions = $employee->decisions->sortByDesc('issue_date');
+
+        $html = view('employees.partials.show._all_sections', array_merge($viewData, compact(
+            'photoDocId',
+            'archivedDocs',
+            'curr',
+            'currUnit',
+            'acadRank',
+            'canCreateEmp',
+            'canUpdateEmp',
+            'canDeleteEmp',
+            'canManage',
+            'canCreateDecisions',
+            'canUpdateDecisions',
+            'canDeleteDecisions',
+            'canManageDecisions',
+            'canDownloadDocsZip',
+            'canArchiveCreate',
+            'canArchiveUpdate',
+            'canDeleteDocs',
+            'canViewReports',
+            'canManageChangeRequests',
+            'isSelf',
+            'hasConflict',
+            'empDecisions'
+        )))->render();
+
+        return response()->json([
+            'ok' => true,
+            'employee_id' => $employee->employee_id,
+            'html' => $html,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildEmployeeShowViewData(string $id): array
     {
         $user = $this->currentUser();
         $sessionEmpId = session('logged_employee_id');
@@ -404,7 +503,7 @@ class EmployeeController extends Controller
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
 
-        return view('employees.show', compact(
+        return compact(
             'employee',
             'colleges',
             'unitHierarchyOptions',
@@ -420,7 +519,7 @@ class EmployeeController extends Controller
             'universities',
             'countries',
             'appointingAuthorities'
-        ));
+        );
     }
 
     /**
@@ -446,6 +545,15 @@ class EmployeeController extends Controller
         ]);
         StaffConstants::clearStatsCache();
 
+        RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
+            'archived',
+            (string) $employee->employee_id,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            null,
+            null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
         return redirect()->route('employees.index')
             ->with('success', 'تم أرشفة ملف الكادر وتعطيله دون المساس بسجلاته التاريخية.');
     }
@@ -468,6 +576,15 @@ class EmployeeController extends Controller
             'is_active_record' => true,
         ]);
         StaffConstants::clearStatsCache();
+
+        RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
+            'restored',
+            (string) $employee->employee_id,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            null,
+            null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
 
         return redirect()->route('employees.show', $employee->employee_id)
             ->with('success', 'تم إعادة تنشيط ملف الكادر بنجاح.');
@@ -516,6 +633,16 @@ class EmployeeController extends Controller
             'employee_ids' => $employees->pluck('employee_id')->all(),
         ]);
         StaffConstants::clearStatsCache();
+
+        RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
+            'bulk_'.$validated['action'],
+            null,
+            null,
+            null,
+            null,
+            $user?->user_id ? (string) $user->user_id : null,
+            $employees->count()
+        ));
 
         $label = $activeFlag ? 'إعادة تنشيط' : 'أرشفة وتعطيل';
 

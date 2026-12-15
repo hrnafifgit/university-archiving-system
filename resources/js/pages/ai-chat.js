@@ -700,45 +700,118 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
             if (stageEl && startData.stage) stageEl.textContent = startData.stage;
 
             let data = null;
-            while (busy && activeAbortController && !activeAbortController.signal.aborted) {
-                await new Promise((resolve) => setTimeout(resolve, 220));
-                if (!busy || !activeAbortController || activeAbortController.signal.aborted) break;
+            let lastRtPushAt = 0;
 
-                const pollRes = await fetch(`${taskStatusBaseUrl}/${taskId}`, {
-                    signal: activeAbortController.signal,
-                    headers: { 'Accept': 'application/json' },
-                });
-                const pollData = await pollRes.json();
-                if (stageEl && pollData.stage) stageEl.textContent = pollData.stage;
+            const applyTaskPayload = (payload) => {
+                if (!payload || typeof payload !== 'object') return false;
+                if (stageEl && payload.stage) stageEl.textContent = payload.stage;
 
-                if (typeof pollData.thinking === 'string' && pollData.thinking.length > 0) {
+                if (typeof payload.thinking === 'string' && payload.thinking.length > 0) {
                     if (!thinkStartAt) thinkStartAt = performance.now();
-                    if (!pollData.thinking.startsWith(targetThinking.slice(0, shownThinkingLen))) {
+                    if (!payload.thinking.startsWith(targetThinking.slice(0, shownThinkingLen))) {
                         shownThinkingLen = 0;
                     }
-                    targetThinking = pollData.thinking;
+                    targetThinking = payload.thinking;
                 }
 
-                if (typeof pollData.partial_reply === 'string') {
-                    if (!pollData.partial_reply.startsWith(targetReply.slice(0, shownReplyLen))) {
+                if (typeof payload.partial_reply === 'string') {
+                    if (!payload.partial_reply.startsWith(targetReply.slice(0, shownReplyLen))) {
                         shownReplyLen = 0;
                     }
-                    if (pollData.partial_reply.length > 0 && !thinkEndAt && thinkStartAt) {
+                    if (payload.partial_reply.length > 0 && !thinkEndAt && thinkStartAt) {
                         thinkEndAt = performance.now();
                     }
-                    targetReply = pollData.partial_reply;
+                    targetReply = payload.partial_reply;
                 }
 
-                if (pollData.status === 'done' && pollData.result) {
-                    data = pollData.result;
-                    break;
+                if (payload.status === 'done' && payload.result) {
+                    data = payload.result;
+                    return 'done';
                 }
-                if (pollData.status === 'error' || pollData.status === 'cancelled' || !pollData.ok) {
-                    stopLiveDrain();
-                    liveRow.remove();
-                    renderRetryNode(question);
-                    return;
+                if (payload.status === 'error' || payload.status === 'cancelled' || payload.ok === false) {
+                    return 'error';
                 }
+                return 'running';
+            };
+
+            let wsTerminalState = null;
+            let wakeWaiter = null;
+            const onAiRtTask = (ev) => {
+                const d = ev?.detail;
+                if (!d || String(d.task_id || '') !== String(taskId)) return;
+                lastRtPushAt = Date.now();
+                const state = applyTaskPayload(d);
+                if (state === 'done' || state === 'error') {
+                    wsTerminalState = state;
+                }
+                if (wakeWaiter) {
+                    const fn = wakeWaiter;
+                    wakeWaiter = null;
+                    fn();
+                }
+            };
+            document.addEventListener('uas:rt:ai-task', onAiRtTask);
+
+            try {
+                while (busy && activeAbortController && !activeAbortController.signal.aborted) {
+                    if (wsTerminalState === 'done') break;
+                    if (wsTerminalState === 'error') {
+                        stopLiveDrain();
+                        liveRow.remove();
+                        renderRetryNode(question);
+                        return;
+                    }
+
+                    const rtConnected = Boolean(window.UasRealtime?.isConnected?.());
+                    const waitMs = rtConnected && (lastRtPushAt === 0 || Date.now() - lastRtPushAt < 1800) ? 900 : 250;
+
+                    await new Promise((resolve) => {
+                        let done = false;
+                        const timer = setTimeout(() => {
+                            if (done) return;
+                            done = true;
+                            wakeWaiter = null;
+                            resolve();
+                        }, waitMs);
+                        wakeWaiter = () => {
+                            if (done) return;
+                            done = true;
+                            clearTimeout(timer);
+                            resolve();
+                        };
+                    });
+
+                    if (!busy || !activeAbortController || activeAbortController.signal.aborted) break;
+                    if (wsTerminalState === 'done') break;
+                    if (wsTerminalState === 'error') {
+                        stopLiveDrain();
+                        liveRow.remove();
+                        renderRetryNode(question);
+                        return;
+                    }
+
+                    // Fallback poll only when WebSocket hasn't pushed recent frames
+                    if (rtConnected && lastRtPushAt > 0 && Date.now() - lastRtPushAt < 1200) {
+                        continue;
+                    }
+
+                    const pollRes = await fetch(`${taskStatusBaseUrl}/${taskId}`, {
+                        signal: activeAbortController.signal,
+                        headers: { 'Accept': 'application/json' },
+                    });
+                    const pollData = await pollRes.json();
+                    const state = applyTaskPayload(pollData);
+                    if (state === 'done') break;
+                    if (state === 'error') {
+                        stopLiveDrain();
+                        liveRow.remove();
+                        renderRetryNode(question);
+                        return;
+                    }
+                }
+            } finally {
+                document.removeEventListener('uas:rt:ai-task', onAiRtTask);
+                wakeWaiter = null;
             }
 
             if (data) {

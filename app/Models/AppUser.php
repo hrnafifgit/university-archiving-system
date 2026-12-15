@@ -119,6 +119,21 @@ class AppUser extends Model
         return $this->locked_until !== null && $this->locked_until->isFuture();
     }
 
+    public function getAuthIdentifierName(): string
+    {
+        return 'user_id';
+    }
+
+    public function getAuthIdentifier(): mixed
+    {
+        return $this->user_id;
+    }
+
+    public function getAuthIdentifierForBroadcasting(): string
+    {
+        return (string) $this->user_id;
+    }
+
     public function decryptedTwoFactorSecret(): ?string
     {
         if (empty($this->two_factor_secret)) {

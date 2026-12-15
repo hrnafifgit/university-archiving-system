@@ -19,7 +19,7 @@
     'tbodyClass' => 'divide-y divide-slate-100 font-semibold text-slate-800 text-xs',
 ])
 
-<div {{ $attributes->merge(['class' => 'flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative']) }}>
+<div {{ $attributes->merge(['class' => 'flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg md:overflow-hidden relative']) }}>
     {{ $filters ?? '' }}
 
     <div id="{{ $mobileListId }}" class="md:hidden divide-y divide-slate-200">

@@ -784,3 +784,41 @@ document.addEventListener('uas:page-load', () => {
         window.toggleCrFields(sel?.value || '');
     }
 });
+
+if (!window.__uasEmployeeShowRealtimeBound) {
+    window.__uasEmployeeShowRealtimeBound = true;
+    let pendingProfileRefresh = false;
+
+    async function refreshEmployeeShowSections() {
+        const container = document.getElementById('employee-show-sections');
+        if (!container || !window.UasRealtime) return;
+        if (window.UasRealtime.hasOpenModal()) {
+            pendingProfileRefresh = true;
+            window.showUasToast?.('تم تحديث بيانات هذا الكادر؛ سيتم تطبيق العرض فور إغلاق النافذة.', 'info', 3000);
+            return;
+        }
+        pendingProfileRefresh = false;
+        await window.UasRealtime.refreshContainer('#employee-show-sections');
+    }
+
+    function handleEmployeeShowEvent(e) {
+        const container = document.getElementById('employee-show-sections');
+        if (!container) return;
+        const empId = container.getAttribute('data-employee-id') || '';
+        const detail = e?.detail || {};
+        if (detail.employee_id && empId && String(detail.employee_id) !== String(empId)) {
+            return;
+        }
+        window.UasRealtime?.debounce('employee-show', 400, refreshEmployeeShowSections);
+    }
+
+    ['uas:rt:employees', 'uas:rt:change-requests', 'uas:rt:decisions', 'uas:rt:archive'].forEach((evName) => {
+        document.addEventListener(evName, handleEmployeeShowEvent);
+    });
+
+    document.addEventListener('uas:modal-close', () => {
+        if (pendingProfileRefresh && document.getElementById('employee-show-sections')) {
+            refreshEmployeeShowSections();
+        }
+    });
+}

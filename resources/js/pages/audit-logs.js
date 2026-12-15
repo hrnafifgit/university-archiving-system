@@ -128,4 +128,17 @@ if (!window.__uasAuditLogsPageBound) {
             document.getElementById('payloadModal')?.classList.add('hidden');
         }
     };
+
+    document.addEventListener('uas:rt:audit-logs', () => {
+        const tbody = document.getElementById('audit-logs-tbody');
+        if (!tbody || !window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
+        window.UasRealtime.debounce('audit-logs-live', 800, () => {
+            window.UasRealtime.refreshTable({
+                key: 'audit-logs',
+                url: window.location.href,
+                tbodyId: 'audit-logs-tbody',
+                mobileListId: 'audit-logs-mobile-list',
+            });
+        });
+    });
 }

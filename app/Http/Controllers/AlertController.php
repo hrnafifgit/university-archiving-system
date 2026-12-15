@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\OperationalAlertsUpdated;
 use App\Jobs\ScanOperationalAlertsJob;
 use App\Models\Alert;
 use App\Models\AppUser;
 use App\Services\OperationalAlertService;
+use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,7 +22,7 @@ class AlertController extends Controller
     /**
      * واجهة مركز الإشعارات والتنبيهات التشغيلية المستقلة.
      */
-    public function index(Request $request): View
+    public function index(Request $request): View|JsonResponse
     {
         $user = AppUser::current($request);
         if (! $user) {
@@ -64,7 +66,7 @@ class AlertController extends Controller
             15
         );
 
-        return view('alerts.index', [
+        $viewData = [
             'alerts' => $filteredAlerts,
             'totalActiveCount' => (int) ($alertsData['unread_count'] ?? $allAlerts->count()),
             'dismissedCount' => (int) ($alertsData['dismissed_count'] ?? 0),
@@ -82,7 +84,18 @@ class AlertController extends Controller
             'selectedPersistedType' => $selectedPersistedType,
             'selectedPersistedStatus' => $selectedPersistedStatus,
             'activeTab' => $activeTab,
-        ]);
+        ];
+
+        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax'))) {
+            return response()->json([
+                'ok' => true,
+                'html' => view('alerts._workspace', $viewData)->render(),
+                'total_active_count' => $viewData['totalActiveCount'],
+                'filtered_count' => $filteredAlerts->count(),
+            ]);
+        }
+
+        return view('alerts.index', $viewData);
     }
 
     /**
@@ -117,6 +130,7 @@ class AlertController extends Controller
         } else {
             $this->alertService->scanAndCache(true);
             $this->alertService->scanMonthlyPersistedAlerts();
+            RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('manual_scan'));
         }
 
         if ($request->expectsJson()) {
@@ -141,9 +155,11 @@ class AlertController extends Controller
         }
 
         $this->alertService->dismissForUser($user, (string) $request->input('alert_key'));
+        $summary = $this->alertService->alertsForUser($user);
+        RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('dismiss', (string) $user->user_id, null, (int) ($summary['unread_count'] ?? 0)));
 
         if ($request->expectsJson()) {
-            return response()->json($this->alertService->alertsForUser($user));
+            return response()->json($summary);
         }
 
         return back();
@@ -160,9 +176,11 @@ class AlertController extends Controller
         }
 
         $this->alertService->resetDismissedForUser($user);
+        $summary = $this->alertService->alertsForUser($user);
+        RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('reset', (string) $user->user_id, null, (int) ($summary['unread_count'] ?? 0)));
 
         if ($request->expectsJson()) {
-            return response()->json($this->alertService->alertsForUser($user));
+            return response()->json($summary);
         }
 
         return back()->with('success', 'تمت استعادة كافة التنبيهات المتاحة.');
@@ -183,6 +201,7 @@ class AlertController extends Controller
         ]);
 
         $alert = $this->alertService->updatePersistedAlertStatus($user, $id, (string) $validated['status']);
+        RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('persisted_status'));
 
         if ($request->expectsJson()) {
             return response()->json([

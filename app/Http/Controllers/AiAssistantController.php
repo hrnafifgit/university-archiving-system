@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\AiTaskUpdated;
+use App\Jobs\StreamAiTaskToReverbJob;
 use App\Models\AiChatMessage;
 use App\Models\AiChatSession;
 use App\Models\AppUser;
@@ -11,6 +13,7 @@ use App\Services\AiBridgeService;
 use App\Services\AuditLogService;
 use App\Services\DocumentStorageService;
 use App\Services\EncryptionAtRestService;
+use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -301,6 +304,22 @@ class AiAssistantController extends Controller
         session()->put('ai_task_session_'.$started['task_id'], $chatSession->session_id);
         $started['session_id'] = $chatSession->session_id;
 
+        if (config('broadcasting.default', 'null') === 'reverb') {
+            RealtimeDispatcher::dispatch(new AiTaskUpdated((string) $user->user_id, (string) $started['task_id'], [
+                'ok' => true,
+                'status' => 'running',
+                'stage' => $started['stage'] ?? 'جارٍ بدء المعالجة...',
+                'thinking' => '',
+                'partial_reply' => '',
+            ]));
+            StreamAiTaskToReverbJob::dispatch(
+                (string) $user->user_id,
+                (string) $started['task_id'],
+                (string) $chatSession->session_id,
+                mb_substr($messageText, 0, 500)
+            );
+        }
+
         return response()->json($started);
     }
 
@@ -321,12 +340,13 @@ class AiAssistantController extends Controller
 
         $res = $this->aiBridge->getTaskStatus($taskId, $user);
         if (($res['status'] ?? '') === 'done' && is_array($res['result'] ?? null)) {
+            $alreadySaved = ! Cache::add('ai_task_saved:'.$taskId, 1, 3600);
             Cache::forget('ai_task_owner:'.$taskId);
             session()->forget('ai_task_owner_'.$taskId);
             $data = $res['result'];
             $question = session()->pull('ai_task_question_'.$taskId, '');
             $sessionId = session()->pull('ai_task_session_'.$taskId);
-            if ($sessionId) {
+            if (! $alreadySaved && $sessionId) {
                 $chatSession = AiChatSession::where('session_id', $sessionId)
                     ->where('user_id', $user->user_id)
                     ->first();
@@ -345,12 +365,14 @@ class AiAssistantController extends Controller
                     ]);
                 }
             }
-            AuditLogService::log('AI_QUERY', 'ai_assistant', null, null, [
-                'question' => $question,
-                'model' => $data['model_used'] ?? 'default',
-                'tools_used' => array_map(fn ($t) => $t['name'] ?? '', $data['tools_used'] ?? []),
-                'duration_ms' => $data['duration_ms'] ?? null,
-            ]);
+            if (! $alreadySaved) {
+                AuditLogService::log('AI_QUERY', 'ai_assistant', null, null, [
+                    'question' => $question,
+                    'model' => $data['model_used'] ?? 'default',
+                    'tools_used' => array_map(fn ($t) => $t['name'] ?? '', $data['tools_used'] ?? []),
+                    'duration_ms' => $data['duration_ms'] ?? null,
+                ]);
+            }
         }
 
         return response()->json($res);

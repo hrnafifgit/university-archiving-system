@@ -95,6 +95,7 @@ class EnsureDesktopAuthenticated
         $authPayload = $user->hydratedAuthPayload();
 
         $request->attributes->set('auth_user', $user);
+        $request->setUserResolver(static fn (): AppUser => $user);
         View::share('currentUser', $user);
 
         $sessionState = [

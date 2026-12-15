@@ -2,11 +2,13 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\EnsureDesktopAuthenticated;
 use App\Models\AppUser;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -23,6 +25,13 @@ class AppServiceProvider extends ServiceProvider
         Blade::if('perm', function (string $permission): bool {
             return AppUser::canCurrent($permission);
         });
+
+        Broadcast::routes([
+            'middleware' => ['web', EnsureDesktopAuthenticated::class],
+        ]);
+        if (is_file(base_path('routes/channels.php'))) {
+            require base_path('routes/channels.php');
+        }
 
         if ($this->app->environment('production')) {
             URL::forceScheme('https');

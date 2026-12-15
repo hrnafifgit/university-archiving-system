@@ -170,10 +170,12 @@
         </div>
     @endif
 
+    <script type="application/json" id="matrices-chart-config">@json(['matrixCode' => 'star1', 'matrices' => $matrixData['matrices'] ?? [], 'modules' => $chartModulesPayload])</script>
 </div>
 
+@if(empty($omitScripts))
 @push('scripts')
 <script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
 <script src="{{ asset('vendor/chartjs/chartjs-plugin-datalabels.min.js') }}" nonce="{{ $cspNonce ?? '' }}"></script>
-<script type="application/json" id="matrices-chart-config">@json(['matrixCode' => 'star1', 'matrices' => $matrixData['matrices'] ?? [], 'modules' => $chartModulesPayload])</script>
 @endpush
+@endif

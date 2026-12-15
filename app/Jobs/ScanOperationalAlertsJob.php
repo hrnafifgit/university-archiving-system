@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Events\Realtime\OperationalAlertsUpdated;
 use App\Services\OperationalAlertService;
+use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -18,5 +20,7 @@ class ScanOperationalAlertsJob implements ShouldQueue
     public function handle(OperationalAlertService $alertService): void
     {
         $alertService->scanAndCache(true);
+
+        RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('background_scan'));
     }
 }

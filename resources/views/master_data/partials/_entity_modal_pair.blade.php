@@ -101,6 +101,57 @@
                                             <option value="{{ $optVal }}" @if(isset($optAttrMap['data-code'])) data-code="{{ $optAttrMap['data-code'] }}" @endif @if(isset($optAttrMap['title'])) title="{{ $optAttrMap['title'] }}" @endif @selected($isSelected)>{{ $optText }}</option>
                                         @endforeach
                                     </select>
+                                @elseif($fType === 'unit_tree')
+                                    @php
+                                        $defaultRootId = (!$isEdit && isset($rootUniv)) ? (string) $rootUniv->organizational_unit_id : '';
+                                        $selectedUnitVal = $restoreSubmittedForm
+                                            ? (string) old($field['name'], '')
+                                            : $defaultRootId;
+                                        $selectedUnitLabel = $selectedUnitVal !== '' && isset($parentUnitOptions[$selectedUnitVal])
+                                            ? $parentUnitOptions[$selectedUnitVal]['label']
+                                            : ($field['editEmptyLabel'] ?? '-- مستوى جذري --');
+                                    @endphp
+                                    <div class="unit-tree-picker" data-unit-tree-picker data-empty-label="{{ $field['editEmptyLabel'] ?? '-- مستوى جذري --' }}">
+                                        <input type="hidden"
+                                               name="{{ $field['name'] }}"
+                                               id="{{ $fieldId }}"
+                                               value="{{ $selectedUnitVal }}">
+                                        <button type="button"
+                                                onclick="toggleUnitTreePicker(this)"
+                                                class="w-full flex items-center justify-between gap-2 bg-white border {{ $fieldHasError ? 'border-rose-500' : 'border-slate-300' }} rounded-md px-2.5 py-1.5 text-xs font-bold text-slate-800 hover:border-primary focus:border-primary focus:outline-none cursor-pointer">
+                                            <span data-unit-picker-label class="truncate">{{ $selectedUnitLabel }}</span>
+                                            <i class="fa-solid fa-chevron-down text-2xs text-slate-400 shrink-0"></i>
+                                        </button>
+                                        <div data-unit-picker-panel class="hidden mt-1.5 max-h-52 overflow-y-auto no-scrollbar border border-slate-200 rounded-lg bg-slate-50/70 p-1.5 space-y-0.5">
+                                            @if($isEdit && !empty($field['editEmptyLabel']))
+                                                <div class="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-white transition cursor-pointer select-none text-xs font-semibold text-slate-600"
+                                                     data-unit-picker-row=""
+                                                     onclick="selectUnitTreePickerNode(this, '', @js($field['editEmptyLabel']))">
+                                                    <span class="w-4 h-4 shrink-0 inline-flex items-center justify-center text-slate-300 text-2xs">•</span>
+                                                    <span>{{ $field['editEmptyLabel'] }}</span>
+                                                </div>
+                                            @endif
+                                            @if(isset($rootUniv))
+                                                <ul class="space-y-0.5">
+                                                    @include('master_data.partials._unit_tree_picker_node', [
+                                                        'node' => $rootUniv,
+                                                        'depth' => 1,
+                                                        'orgUnitsByParent' => $orgUnitsByParent ?? collect(),
+                                                    ])
+                                                </ul>
+                                            @elseif(isset($faculties))
+                                                <ul class="space-y-0.5">
+                                                    @foreach($faculties as $fac)
+                                                        @include('master_data.partials._unit_tree_picker_node', [
+                                                            'node' => $fac,
+                                                            'depth' => 1,
+                                                            'orgUnitsByParent' => $orgUnitsByParent ?? collect(),
+                                                        ])
+                                                    @endforeach
+                                                </ul>
+                                            @endif
+                                        </div>
+                                    </div>
                                 @else
                                     <input type="{{ $fType }}"
                                            name="{{ $field['name'] }}"

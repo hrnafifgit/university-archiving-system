@@ -381,7 +381,12 @@ window.submitCrBulk = function (action) {
         container.appendChild(inp);
     });
     document.getElementById('cr-bulk-action').value = action;
-    document.getElementById('cr-bulk-form').submit();
+    const bulkForm = document.getElementById('cr-bulk-form');
+    if (typeof bulkForm.requestSubmit === 'function') {
+        bulkForm.requestSubmit();
+    } else {
+        bulkForm.submit();
+    }
 };
 
 window.clearCrBulk = function () {
@@ -393,6 +398,30 @@ function initChangeRequestsPage() {
     selectedCrIds.clear();
     changeRequestDetailsCache.clear();
     syncCrBulkUi();
+}
+
+let pendingCrRefresh = false;
+
+async function refreshChangeRequestsLive() {
+    const workspace = document.getElementById('cr-live-workspace');
+    if (!workspace || !window.UasRealtime) return;
+
+    if (window.UasRealtime.hasOpenModal()) {
+        pendingCrRefresh = true;
+        return;
+    }
+    pendingCrRefresh = false;
+    changeRequestDetailsCache.clear();
+
+    await window.UasRealtime.refreshTable({
+        key: 'change-requests',
+        url: window.location.href,
+        tbodyId: 'cr-tbody',
+        mobileListId: 'cr-mobile-list',
+        onDone: () => {
+            syncCrBulkUi();
+        },
+    });
 }
 
 if (!window.__uasChangeRequestsBound) {
@@ -412,6 +441,15 @@ if (!window.__uasChangeRequestsBound) {
             if (e.target.checked) selectedCrIds.add(e.target.value);
             else selectedCrIds.delete(e.target.value);
             syncCrBulkUi();
+        }
+    });
+    document.addEventListener('uas:rt:change-requests', () => {
+        if (!document.getElementById('cr-live-workspace')) return;
+        window.UasRealtime?.debounce('cr-live', 350, refreshChangeRequestsLive);
+    });
+    document.addEventListener('uas:modal-close', () => {
+        if (pendingCrRefresh && document.getElementById('cr-live-workspace')) {
+            refreshChangeRequestsLive();
         }
     });
     document.addEventListener('uas:page-load', initChangeRequestsPage);

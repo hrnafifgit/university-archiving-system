@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\ChangeRequestChanged;
+use App\Events\Realtime\EmployeeDirectoryChanged;
 use App\Http\Requests\ProcessChangeRequestRequest;
 use App\Http\Requests\StoreChangeRequestRequest;
 use App\Models\AppUser;
@@ -14,6 +16,7 @@ use App\Services\ChangeRequestSchemaService;
 use App\Services\DocumentStorageService;
 use App\Services\EncryptionAtRestService;
 use App\Services\WorkflowService;
+use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -213,6 +216,49 @@ class ChangeRequestController extends Controller
         }
 
         $durationMs = round((hrtime(true) - $startedAt) / 1_000_000, 2);
+
+        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax'))) {
+            $canApproveCr = AppUser::canCurrent('change_requests.approve');
+            $statusClasses = [
+                'pending' => 'bg-white text-slate-700 border-slate-200',
+                'in_review' => 'bg-white text-slate-700 border-slate-200',
+                'approved' => 'bg-primary/5 text-primary border-primary/20',
+                'applied' => 'bg-primary/5 text-primary border-primary/20',
+                'rejected' => 'bg-white text-rose-700 border-rose-200',
+            ];
+            $statusDots = [
+                'pending' => 'bg-amber-500',
+                'in_review' => 'bg-primary',
+                'approved' => 'bg-primary',
+                'applied' => 'bg-primary',
+                'rejected' => 'bg-rose-500',
+            ];
+            $statusLabels = [
+                'pending' => 'بانتظار المراجعة',
+                'in_review' => 'قيد المراجعة',
+                'approved' => 'معتمد',
+                'applied' => 'معتمد ومطبّق',
+                'rejected' => 'مرفوض',
+            ];
+            $partialData = compact(
+                'requests',
+                'user',
+                'myTurnIds',
+                'stageByRequestId',
+                'canApproveCr',
+                'statusClasses',
+                'statusDots',
+                'statusLabels'
+            );
+
+            return response()->json([
+                'ok' => true,
+                'html' => view('change_requests.partials._rows', $partialData)->render(),
+                'mobile_html' => view('change_requests.partials._mobile_cards', $partialData)->render(),
+                'stats' => $stats,
+                'total' => $requests->total(),
+            ]);
+        }
 
         return response()->view('change_requests.index', compact(
             'requests',
@@ -536,7 +582,7 @@ class ChangeRequestController extends Controller
         $resolvedChannel = $validated['request_channel']
             ?? (($user->isFacultyAdmin() || $user->isDeptAdmin() || $user->isUnitAdmin()) ? 'college_office' : 'web_portal');
 
-        WorkflowService::submitChangeRequest(
+        $createdRequest = WorkflowService::submitChangeRequest(
             $user,
             $employee,
             $validated['change_category'],
@@ -550,7 +596,22 @@ class ChangeRequestController extends Controller
             $resolvedChannel
         );
 
-        return back()->with('success', 'تم تقديم الطلب وتوجيهه تلقائياً حسب السلم الإداري والاختصاص بنجاح.');
+        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
+            (string) $createdRequest->request_id,
+            'submitted',
+            (string) $createdRequest->status,
+            (string) $user->user_id,
+            $employee?->employee_id ? (string) $employee->employee_id : null,
+            $employee?->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            (string) $user->user_id
+        ));
+
+        $successMsg = 'تم تقديم الطلب وتوجيهه تلقائياً حسب السلم الإداري والاختصاص بنجاح.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $successMsg, 'request_id' => $createdRequest->request_id]);
+        }
+
+        return back()->with('success', $successMsg);
     }
 
     /**
@@ -602,7 +663,36 @@ class ChangeRequestController extends Controller
                 $validated['digital_signature'] ?? null
             );
         } catch (\RuntimeException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+
             return back()->with('error', $e->getMessage());
+        }
+
+        $freshRequest = $changeRequest->fresh();
+        $unitId = $changeRequest->employee?->active_unit_assignment?->organizational_unit_id
+            ?? ($changeRequest->requested_values['organizational_unit_id'] ?? null);
+
+        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
+            (string) $changeRequest->request_id,
+            $action,
+            (string) ($freshRequest?->status ?? $action),
+            $changeRequest->requested_by_user_id ? (string) $changeRequest->requested_by_user_id : null,
+            $changeRequest->employee_id ? (string) $changeRequest->employee_id : null,
+            $unitId ? (string) $unitId : null,
+            (string) $user->user_id
+        ));
+
+        if ($level === 'system' && $action === 'approved' && $changeRequest->employee_id) {
+            RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
+                'updated',
+                (string) $changeRequest->employee_id,
+                $unitId ? (string) $unitId : null,
+                null,
+                null,
+                (string) $user->user_id
+            ));
         }
 
         $approvedMsg = $level === 'system'
@@ -614,8 +704,13 @@ class ChangeRequestController extends Controller
             'rejected' => 'تم رفض طلب التعديل وتوثيق السبب في السجل.',
             'revision_requested' => 'تم إعادة الطلب للمراجعة وتعديل البيانات من مقدم الطلب.',
         ];
+        $msg = $actionMessages[$action] ?? 'تمت معالجة الإجراء بنجاح.';
 
-        return back()->with('success', $actionMessages[$action] ?? 'تمت معالجة الإجراء بنجاح.');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg]);
+        }
+
+        return back()->with('success', $msg);
     }
 
     /**
@@ -699,10 +794,29 @@ class ChangeRequestController extends Controller
                 DocumentStorageService::deleteStagedWorkflowDocument($requestedValues['_staged_file']);
             }
 
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+
             return back()->with('error', $e->getMessage());
         }
 
-        return back()->with('success', 'تم تعديل الطلب وإعادة إرساله لدورة المراجعة والاعتماد.');
+        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
+            (string) $changeRequest->request_id,
+            'resubmitted',
+            (string) ($changeRequest->fresh()?->status ?? 'pending'),
+            $changeRequest->requested_by_user_id ? (string) $changeRequest->requested_by_user_id : null,
+            $changeRequest->employee_id ? (string) $changeRequest->employee_id : null,
+            $changeRequest->employee?->current_unit?->organizational_unit_id ? (string) $changeRequest->employee->current_unit->organizational_unit_id : null,
+            (string) $user->user_id
+        ));
+
+        $resubmitMsg = 'تم تعديل الطلب وإعادة إرساله لدورة المراجعة والاعتماد.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $resubmitMsg]);
+        }
+
+        return back()->with('success', $resubmitMsg);
     }
 
     /**
@@ -773,39 +887,68 @@ class ChangeRequestController extends Controller
 
         $processedCount = 0;
         $failedCount = 0;
-        foreach ($items as $cr) {
-            if (in_array($cr->status, ['applied', 'approved', 'rejected'], true)) {
-                continue;
+        RealtimeDispatcher::withoutBurst(function () use ($items, $user, $validated, $level, &$processedCount, &$failedCount): void {
+            foreach ($items as $cr) {
+                if (in_array($cr->status, ['applied', 'approved', 'rejected'], true)) {
+                    continue;
+                }
+                try {
+                    WorkflowService::processApproval(
+                        $cr,
+                        $user,
+                        $validated['action'],
+                        $level,
+                        $validated['notes'] ?? 'معالجة جماعية عبر مسار الموافقات',
+                        $validated['digital_signature'] ?? $user->username
+                    );
+                    $processedCount++;
+                } catch (\RuntimeException) {
+                    $failedCount++;
+                }
             }
-            try {
-                WorkflowService::processApproval(
-                    $cr,
-                    $user,
-                    $validated['action'],
-                    $level,
-                    $validated['notes'] ?? 'معالجة جماعية عبر مسار الموافقات',
-                    $validated['digital_signature'] ?? $user->username
-                );
-                $processedCount++;
-            } catch (\RuntimeException) {
-                $failedCount++;
-            }
-        }
+        });
 
         if ($processedCount === 0 && $failedCount > 0) {
-            return back()->with('error', 'تعذر تطبيق الطلبات المحددة بسبب تعارض بياناتها مع قيود قاعدة البيانات أو عدم وصولها لمرحلتك بعد.');
+            $errMsg = 'تعذر تطبيق الطلبات المحددة بسبب تعارض بياناتها مع قيود قاعدة البيانات أو عدم وصولها لمرحلتك بعد.';
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $errMsg], 422)
+                : back()->with('error', $errMsg);
         }
 
         if ($processedCount === 0) {
-            return back()->with('error', 'جميع الطلبات المحددة مغلقة مسبقاً أو لم تصل بعد لمرحلتك في التسلسل.');
+            $errMsg = 'جميع الطلبات المحددة مغلقة مسبقاً أو لم تصل بعد لمرحلتك في التسلسل.';
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $errMsg], 422)
+                : back()->with('error', $errMsg);
+        }
+
+        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
+            (string) ($items->first()?->request_id ?? ''),
+            'bulk_'.$validated['action'],
+            (string) $validated['action'],
+            null,
+            null,
+            null,
+            (string) $user->user_id
+        ));
+
+        if ($level === 'system' && $validated['action'] === 'approved') {
+            RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged('bulk_updated', null, null, null, null, (string) $user->user_id, $processedCount));
         }
 
         $verb = $validated['action'] === 'approved'
             ? ($level === 'system' ? 'الاعتماد النهائي وتطبيق' : 'موافقة ورفع')
             : 'رفض';
         $suffix = $failedCount > 0 ? " (تعذر تطبيق {$failedCount} طلب لتعارض قيود البيانات)" : '';
+        $successMsg = "تم {$verb} ({$processedCount}) طلب تعديل بنجاح.{$suffix}";
 
-        return back()->with('success', "تم {$verb} ({$processedCount}) طلب تعديل بنجاح.{$suffix}");
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $successMsg]);
+        }
+
+        return back()->with('success', $successMsg);
     }
 
     /**

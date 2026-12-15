@@ -85,6 +85,30 @@ if (!window.__uasHeaderAlertsAsyncBound) {
         fetchHeaderAlertsSummary(false);
     });
 
+    document.addEventListener('uas:rt:alerts', (e) => {
+        window.UasRealtime?.debounce('alerts-summary', 350, () => {
+            fetchHeaderAlertsSummary(true);
+            if (document.getElementById('alerts-live-workspace')) {
+                window.UasRealtime?.refreshContainer('#alerts-live-workspace').then((data) => {
+                    if (data && typeof data.filtered_count === 'number') {
+                        const badge = document.getElementById('alerts-result-count');
+                        if (badge) badge.textContent = `${data.filtered_count.toLocaleString('en-US')} نتيجة`;
+                    }
+                });
+            }
+            const detail = e?.detail || {};
+            if (detail.reason === 'background_scan' && detail.severity === 'danger') {
+                window.showUasToast?.('تم رصد تنبيه تشغيلي عاجل جديد.', 'warning', 4500);
+            }
+        });
+    });
+
+    document.addEventListener('uas:rt:change-requests', () => {
+        window.UasRealtime?.debounce('alerts-summary', 500, () => {
+            fetchHeaderAlertsSummary(true);
+        });
+    });
+
     if (document.readyState !== 'loading') {
         scheduleHeaderAlertsFetch(false);
     }

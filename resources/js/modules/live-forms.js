@@ -1,0 +1,84 @@
+/**
+ * Live AJAX form submission handler (`form[data-live-form]`) for zero-reload mutations.
+ */
+if (!window.__uasLiveFormsBound) {
+    window.__uasLiveFormsBound = true;
+
+    document.addEventListener('submit', async (e) => {
+        const form = e.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        const domain = form.getAttribute('data-live-form');
+        if (!domain) return;
+        if (e.defaultPrevented) return;
+
+        e.preventDefault();
+
+        const submitBtn = e.submitter instanceof HTMLElement
+            ? e.submitter
+            : form.querySelector('button[type="submit"], input[type="submit"]');
+        const prevDisabled = submitBtn ? submitBtn.disabled : false;
+        if (submitBtn) submitBtn.disabled = true;
+
+        try {
+            const actionUrl = form.getAttribute('action') || window.location.href;
+            const method = (form.getAttribute('method') || 'POST').toUpperCase();
+            const formData = new FormData(form);
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+            const res = await fetch(actionUrl, {
+                method: method === 'GET' ? 'GET' : 'POST',
+                body: method === 'GET' ? undefined : formData,
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+                },
+                credentials: 'same-origin',
+            });
+
+            let data = null;
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+                data = await res.json();
+            }
+
+            if (!res.ok || (data && data.ok === false)) {
+                let errMsg = data?.message || data?.error || 'تعذر تنفيذ العملية.';
+                if (data?.errors && typeof data.errors === 'object') {
+                    const firstField = Object.values(data.errors)[0];
+                    if (Array.isArray(firstField) && firstField[0]) {
+                        errMsg = firstField[0];
+                    }
+                }
+                window.showUasToast?.(errMsg, 'error', 4500);
+                return;
+            }
+
+            const modalId = form.getAttribute('data-live-modal');
+            if (modalId && typeof window.closeModal === 'function') {
+                window.closeModal(modalId);
+            }
+
+            if (data?.message) {
+                window.showUasToast?.(data.message, 'success', 3200);
+            }
+
+            const refreshTarget = form.getAttribute('data-live-refresh-target');
+            if (refreshTarget && window.UasRealtime?.refreshContainer) {
+                await window.UasRealtime.refreshContainer(refreshTarget);
+            }
+
+            document.dispatchEvent(new CustomEvent(`uas:live-form:${domain}`, { detail: data || {} }));
+            if (domain === 'alerts') {
+                document.dispatchEvent(new CustomEvent('uas:rt:alerts', { detail: { reason: 'local_action' } }));
+            } else if (domain === 'change-requests') {
+                document.dispatchEvent(new CustomEvent('uas:rt:change-requests', { detail: { reason: 'local_action' } }));
+            }
+        } catch (err) {
+            console.error('Live form error:', err);
+            window.showUasToast?.('حدث خطأ في الاتصال أثناء تنفيذ الإجراء.', 'error', 4000);
+        } finally {
+            if (submitBtn) submitBtn.disabled = prevDisabled;
+        }
+    });
+}

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\ArchiveChanged;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
 use App\Models\Document;
@@ -17,6 +18,7 @@ use App\Services\BrowseLimitService;
 use App\Services\DocumentStorageService;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -511,9 +513,17 @@ class ArchiveController extends Controller
 
         $validated['is_confidential'] = ($user && $user->isSuperAdmin()) && $request->boolean('is_confidential');
 
-        DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), $validated);
+        $storedDoc = DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), $validated);
 
         StaffConstants::clearStatsCache();
+
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $storedDoc->document_id,
+            'created',
+            (string) $employee->employee_id,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
 
         return redirect()->route('archive.index')
             ->with('success', 'تمت أرشفة الوثيقة في المستودع الرقمي المحمي بنجاح وحفظ الملف إلكترونياً.');
@@ -616,6 +626,14 @@ class ArchiveController extends Controller
 
         StaffConstants::clearStatsCache();
 
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $document->document_id,
+            'metadata_updated',
+            $document->employee_id ? (string) $document->employee_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
         if ($request->input('redirect_to') === 'employee' && $document->employee_id) {
             return redirect()->route('employees.show', ['id' => $document->employee_id, 'tab' => 'docs'])
                 ->with('success', 'تم تحديث البيانات الوصفية للوثيقة وربطها بنجاح.');
@@ -650,6 +668,14 @@ class ArchiveController extends Controller
         $version = DocumentStorageService::storeNewVersion($document, $request->file('document_file'));
 
         StaffConstants::clearStatsCache();
+
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $document->document_id,
+            'version_uploaded',
+            $document->employee_id ? (string) $document->employee_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
 
         return back()->with('success', "تم رفع النسخة الجديدة (الإصدار v{$version->version_number}) للوثيقة بنجاح وتحديث البصمة الرقمية.");
     }
@@ -800,6 +826,14 @@ class ArchiveController extends Controller
             'version_number' => $version->version_number,
         ]);
 
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $document->document_id,
+            'version_activated',
+            $document->employee_id ? (string) $document->employee_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
         return back()->with('success', "تم اعتماد الإصدار (v{$version->version_number}) كنسخة حالية للوثيقة بنجاح.");
     }
 
@@ -849,6 +883,14 @@ class ArchiveController extends Controller
         AuditLogService::log('DOCUMENT_VERSION_DELETE', 'document_versions', $versionId, $old, null);
         StaffConstants::clearStatsCache();
 
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $document->document_id,
+            'version_deleted',
+            $document->employee_id ? (string) $document->employee_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
         return back()->with('success', "تم حذف الإصدار (v{$old['version_number']}) بنجاح.");
     }
 
@@ -863,8 +905,18 @@ class ArchiveController extends Controller
 
         $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.');
 
+        $empId = $document->employee_id ? (string) $document->employee_id : null;
+        $unitId = $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null;
         DocumentStorageService::deleteDocument($document);
         StaffConstants::clearStatsCache();
+
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $docId,
+            'deleted',
+            $empId,
+            $unitId,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
 
         $returnTo = (string) $request->input('return_to', '');
         $returnToParts = parse_url($returnTo);

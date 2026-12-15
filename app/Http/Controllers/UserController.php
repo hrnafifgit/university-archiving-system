@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\UserSecurityStateChanged;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
@@ -13,6 +14,7 @@ use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use App\Services\UserAccessPolicyService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -795,6 +797,12 @@ class UserController extends Controller
             'direct_deny_count' => count($denyPermissionIds),
         ]);
 
+        RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+            (string) $user->user_id,
+            'permissions_updated',
+            'تم تحديث صلاحيات أو نطاق حسابك من قبل مدير النظام.'
+        ));
+
         if ($request->input('redirect_tab') === 'matrix') {
             return redirect()
                 ->route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $user->user_id])
@@ -845,6 +853,14 @@ class UserController extends Controller
 
         AuditLogService::log('TOGGLE_USER_STATUS', 'app_users', $user->user_id, null, ['is_active' => $user->is_active]);
 
+        if (! $user->is_active) {
+            RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+                (string) $user->user_id,
+                'account_disabled',
+                'تم تعطيل هذا الحساب من قبل مدير النظام.'
+            ));
+        }
+
         $statusText = $user->is_active ? 'تفعيل' : 'تعطيل';
 
         return back()->with('success', "تم {$statusText} حساب المستخدم [{$user->username}] بنجاح.");
@@ -887,6 +903,12 @@ class UserController extends Controller
             'locked_until' => $lockedUntil->toIso8601String(),
         ]);
 
+        RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+            (string) $user->user_id,
+            'account_locked',
+            "تم قفل حسابك مؤقتاً لمدة {$minutes} دقيقة من قبل مدير النظام."
+        ));
+
         return back()->with('success', "تم قفل حساب المستخدم [{$user->username}] لمدة {$minutes} دقيقة.");
     }
 
@@ -898,6 +920,12 @@ class UserController extends Controller
         AuditLogService::log('FORCE_PASSWORD_CHANGE', 'app_users', $user->user_id, null, [
             'username' => $user->username,
         ]);
+
+        RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+            (string) $user->user_id,
+            'force_password_change',
+            'مطلوب تغيير كلمة المرور الحالية قبل متابعة استخدام النظام.'
+        ));
 
         return back()->with('success', "سيتم إلزام المستخدم [{$user->username}] بتغيير كلمة المرور عند الدخول التالي.");
     }

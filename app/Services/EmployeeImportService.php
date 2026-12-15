@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Events\Realtime\ChangeRequestChanged;
+use App\Events\Realtime\DashboardMetricsInvalidated;
+use App\Events\Realtime\EmployeeDirectoryChanged;
 use App\Models\AcademicRank;
 use App\Models\AcademicRankHistory;
 use App\Models\AcademicStaff;
@@ -23,6 +26,7 @@ use App\Models\PayrollRecord;
 use App\Models\PayrollStatus;
 use App\Models\Specialization;
 use App\Models\UnitType;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -429,7 +433,8 @@ class EmployeeImportService
 
         try {
             $canCreateMasterData = $user->isSuperAdmin() || $user->hasPermission('master_data.create');
-            DB::transaction(function () use ($rows, $user, $canCreateMasterData, &$created, &$updated, &$skipped) {
+            RealtimeDispatcher::withoutBurst(function () use ($rows, $user, $canCreateMasterData, &$created, &$updated, &$skipped): void {
+                DB::transaction(function () use ($rows, $user, $canCreateMasterData, &$created, &$updated, &$skipped) {
                 $rootUnit = OrganizationalUnit::rootUnit()
                     ?? OrganizationalUnit::create([
                         'unit_name_ar' => 'جامعة إب',
@@ -808,6 +813,7 @@ class EmployeeImportService
                     }
                 }
             });
+            });
         } catch (\Throwable $e) {
             @rename($processingPath, $path);
             throw $e;
@@ -821,6 +827,31 @@ class EmployeeImportService
             'skipped' => $skipped,
         ]);
         StaffConstants::clearStatsCache();
+
+        if (($created + $updated) > 0) {
+            if ($user->isSuperAdmin()) {
+                RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
+                    'batch_import',
+                    null,
+                    null,
+                    null,
+                    null,
+                    (string) $user->user_id,
+                    $created + $updated
+                ));
+            } else {
+                RealtimeDispatcher::dispatch(new ChangeRequestChanged(
+                    '',
+                    'batch_import',
+                    'pending',
+                    (string) $user->user_id,
+                    null,
+                    null,
+                    (string) $user->user_id
+                ));
+            }
+            RealtimeDispatcher::dispatch(new DashboardMetricsInvalidated(['employees', 'change_requests']));
+        }
 
         return [
             'created' => $created,

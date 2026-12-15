@@ -1,0 +1,107 @@
+<?php
+
+namespace App\Support\Realtime;
+
+use App\Models\AppUser;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+/**
+ * خريطة القنوات الخاصة وإعدادات الاتصال اللحظي الآمنة للواجهة الأمامية.
+ */
+final class BroadcastChannelMap
+{
+    /**
+     * قائمة القنوات الخاصة التي يُسمح للمستخدم الحالي بالاشتراك فيها عبر Echo.
+     *
+     * @return list<string>
+     */
+    public static function channelsForUser(?AppUser $user): array
+    {
+        if (! $user || ! $user->is_active) {
+            return [];
+        }
+
+        $channels = [
+            "user.{$user->user_id}",
+            'domain.master-data',
+        ];
+
+        $isAdmin = $user->isSuperAdmin();
+        $isSelf = $user->isSelfOnly();
+
+        if ($isAdmin || (! $isSelf && $user->hasPermission('dashboard.view'))) {
+            $channels[] = 'domain.dashboard';
+        }
+
+        if ($isAdmin || $user->canAccessEmployeesDirectory()) {
+            $channels[] = 'domain.employees';
+        }
+
+        if (
+            $isAdmin
+            || $user->hasPermission('change_requests.view')
+            || $user->hasPermission('change_requests.create')
+            || $user->hasPermission('change_requests.approve')
+        ) {
+            $channels[] = 'domain.change-requests';
+        }
+
+        if ($isAdmin || $user->hasPermission('decisions.view')) {
+            $channels[] = 'domain.decisions';
+        }
+
+        if ($isAdmin || $user->canAccessArchiveDirectory()) {
+            $channels[] = 'domain.archive';
+        }
+
+        if ($user->isSystemOwner() && $user->hasPermission('audit_logs.view')) {
+            $channels[] = 'domain.audit-logs';
+        }
+
+        if (! $isSelf && ! $isAdmin && $user->scope_unit_id) {
+            $channels[] = "scope.unit.{$user->scope_unit_id}";
+        }
+
+        return array_values(array_unique($channels));
+    }
+
+    /**
+     * إعدادات Echo/Reverb الآمنة لتضمينها في تخطيط app.blade.php بدون أي أسرار خاصة.
+     *
+     * @return array<string, mixed>
+     */
+    public static function frontendConfig(Request $request, ?AppUser $user): array
+    {
+        $driver = (string) config('broadcasting.default', 'null');
+        $reverb = (array) config('broadcasting.connections.reverb', []);
+        $key = (string) ($reverb['key'] ?? '');
+        $enabled = $driver === 'reverb' && $key !== '' && $user !== null;
+
+        $isSecure = $request->isSecure();
+        $host = $request->getHost() ?: '127.0.0.1';
+        $requestPort = $request->getPort();
+        $reverbServerPort = (int) config('reverb.servers.reverb.port', 8080);
+
+        // عند العمل عبر Nginx على المنفذ القياسي 80/443 أو أي منفذ proxy غير خادم التطوير 8000،
+        // يُوجَّه /app عبر نفس منفذ المضيف؛ وفي بيئة php artisan serve (:8000) يتصل مباشرة بمنفذ Reverb.
+        $isDevPhpServer = ! $isSecure && $requestPort === 8000;
+        $wsPort = $isDevPhpServer ? $reverbServerPort : ($requestPort ?: 80);
+        $wssPort = $isSecure ? ($requestPort ?: 443) : $wsPort;
+
+        return [
+            'enabled' => $enabled,
+            'broadcaster' => 'reverb',
+            'key' => $key,
+            'wsHost' => $host,
+            'wsPort' => $wsPort,
+            'wssPort' => $wssPort,
+            'forceTLS' => $isSecure,
+            'authEndpoint' => Route::has('broadcasting.auth')
+                ? route('broadcasting.auth', [], false)
+                : '/broadcasting/auth',
+            'userId' => $user ? (string) $user->user_id : null,
+            'channels' => self::channelsForUser($user),
+        ];
+    }
+}

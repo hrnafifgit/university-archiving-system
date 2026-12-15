@@ -153,11 +153,38 @@ function initDashboardCharts() {
     legacySpecs.forEach((spec) => renderDashboardChart(ChartCtor, matrices, spec));
 }
 
+async function refreshDashboardLive() {
+    const root = document.getElementById('dashboard-live-root');
+    const liveUrl = root?.getAttribute('data-live-url');
+    if (!root || !liveUrl || !window.UasRealtime) return;
+
+    const u = new URL(liveUrl, window.location.origin);
+    const currentParams = new URLSearchParams(window.location.search);
+    if (currentParams.has('college_id')) {
+        u.searchParams.set('college_id', currentParams.get('college_id'));
+    }
+
+    const data = await window.UasRealtime.fetchJson('dashboard:live', u.toString());
+    if (!data || !data.ok || typeof data.html !== 'string') return;
+
+    root.innerHTML = data.html;
+    dashboardChartAttempts = 0;
+    initDashboardCharts();
+}
+
 if (!window.__dashboardChartsBound) {
     window.__dashboardChartsBound = true;
     document.addEventListener('uas:page-load', () => {
         dashboardChartAttempts = 0;
         initDashboardCharts();
+    });
+    document.addEventListener('uas:rt:dashboard', () => {
+        if (!document.getElementById('dashboard-live-root')) return;
+        window.UasRealtime?.debounce('dashboard-live', 750, refreshDashboardLive);
+    });
+    document.addEventListener('uas:rt:change-requests', () => {
+        if (!document.getElementById('dashboard-live-root')) return;
+        window.UasRealtime?.debounce('dashboard-live', 900, refreshDashboardLive);
     });
 }
 

@@ -1,0 +1,95 @@
+@forelse ($requests as $req)
+    @php
+        $isOpenCr = in_array($req->status, ['pending', 'in_review']);
+        $slaHours = $req->submitted_at ? (int) \Carbon\Carbon::parse($req->submitted_at)->diffInHours(now()) : 0;
+        $isSlaOverdue = $isOpenCr && $slaHours > 48;
+        $currentStage = $stageByRequestId[$req->request_id] ?? null;
+        $stageLabel = $currentStage === null
+            ? $req->status_label
+            : \App\Services\WorkflowService::levelLabel($currentStage);
+        $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
+        $canProcessThisMobile = $isOpenCr && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
+        $latestRevMobile = $req->approvals->sortByDesc('acted_at')->first();
+        $canResubmitThisMobile = $isOpenCr
+            && $latestRevMobile
+            && $latestRevMobile->action === 'revision_requested'
+            && ($req->requested_by_user_id === $user->user_id || $user->isSuperAdmin())
+            && $user->hasPermission('change_requests.create');
+    @endphp
+    <div class="px-3 py-2.5 space-y-1.5 text-xs">
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+                @if($canProcessThisMobile)
+                    <input type="checkbox" value="{{ $req->request_id }}" class="cr-bulk-checkbox rounded border-slate-300 text-primary cursor-pointer shrink-0">
+                @endif
+                @if($req->employee_id)
+                    <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline truncate">
+                        {{ $req->employee->full_name_ar ?? 'غير محدد' }}
+                    </a>
+                @else
+                    <span class="font-bold text-slate-800 truncate">
+                        {{ $req->requested_values['full_name_ar'] ?? 'كادر جديد قيد الاعتماد' }}
+                    </span>
+                @endif
+            </div>
+            <span class="px-2 py-0.5 rounded text-2xs font-medium border shrink-0 {{ $statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200' }}">
+                {{ $statusLabels[$req->status] ?? $req->status }}
+            </span>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-2xs-plus text-slate-500">
+            <span class="truncate">{{ $req->action_summary }}</span>
+            <span class="font-mono text-slate-400 shrink-0">{{ $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d') : '—' }}</span>
+        </div>
+
+        @php $formattedChanges = $req->formatted_changes; @endphp
+        @if(count($formattedChanges) > 0 || $canResubmitThisMobile || $canProcessThisMobile)
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                @if(count($formattedChanges) > 0)
+                    <details class="text-2xs-plus">
+                        <summary class="text-primary hover:underline font-semibold cursor-pointer select-none">التغييرات ({{ count($formattedChanges) }})</summary>
+                        <div class="mt-1 space-y-1 pt-1 border-t border-slate-100">
+                            @foreach($formattedChanges as $chg)
+                                <div class="flex items-start justify-between gap-2">
+                                    <span class="text-slate-600 shrink-0">{{ $chg['label'] }}:</span>
+                                    <span class="font-mono font-bold text-primary break-all">{{ $chg['new'] }}</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </details>
+                @else
+                    <span></span>
+                @endif
+                <div class="flex items-center gap-1.5 shrink-0">
+                    @if($canResubmitThisMobile)
+                        <x-button type="button"
+                                variant="warning"
+                                size="xs"
+                                data-resubmit-url="{{ route('change_requests.resubmit', $req->request_id) }}"
+                                data-details-url="{{ route('change_requests.details', $req->request_id) }}"
+                                :data-proposed="json_encode($req->requested_values ?? [], JSON_UNESCAPED_UNICODE)"
+                                data-notes="{{ $req->notes ?? '' }}"
+                                data-emp-name="{{ $req->employee->full_name_ar ?? '' }}"
+                                onclick="openResubmitModal(this)"
+                                class="px-2.5 rounded">
+                            تعديل وإرسال
+                        </x-button>
+                    @endif
+                    @if($canProcessThisMobile)
+                        <x-button type="button"
+                                variant="primary"
+                                size="xs"
+                                data-process-url="{{ route('change_requests.process', $req->request_id) }}"
+                                data-details-url="{{ route('change_requests.details', $req->request_id) }}"
+                                onclick="openApprovalModal(this)"
+                                class="px-2.5 rounded">
+                            مراجعة
+                        </x-button>
+                    @endif
+                </div>
+            </div>
+        @endif
+    </div>
+@empty
+    <div class="py-10 text-center text-slate-400 text-xs">لا توجد طلبات.</div>
+@endforelse

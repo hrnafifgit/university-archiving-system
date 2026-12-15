@@ -126,6 +126,23 @@ if (!window.__uasDecisionsPageBound) {
         updateDecisionsHeaderActions(null);
     }
 
+    function refreshDecisionsLive() {
+        const tbody = document.getElementById('decisions-tbody');
+        if (!tbody || !window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
+        window.UasRealtime.refreshTable({
+            key: 'decisions',
+            url: window.location.href,
+            tbodyId: 'decisions-tbody',
+            mobileListId: 'decisions-mobile-list',
+            onDone: () => resetDecisionsSelection(),
+        });
+    }
+
+    document.addEventListener('uas:rt:decisions', () => {
+        if (!document.getElementById('decisions-tbody')) return;
+        window.UasRealtime?.debounce('decisions-live', 450, refreshDecisionsLive);
+    });
+
     document.addEventListener('uas:page-load', resetDecisionsSelection);
     resetDecisionsSelection();
 }

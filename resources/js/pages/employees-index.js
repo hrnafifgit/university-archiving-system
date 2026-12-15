@@ -48,6 +48,27 @@ if (!window.__uasEmployeesBound) {
         updateEmployeesHeaderRowActions(null);
     }
 
+    function refreshEmployeesDirectoryLive() {
+        const tbody = document.getElementById('employees-tbody');
+        if (!tbody || !window.UasRealtime) return;
+        if (window.UasRealtime.hasOpenModal()) return;
+
+        window.UasRealtime.refreshTable({
+            key: 'employees-index',
+            url: window.location.href,
+            tbodyId: 'employees-tbody',
+            mobileListId: 'employees-mobile-list',
+            onDone: () => {
+                resetEmployeesSelection();
+            },
+        });
+    }
+
+    document.addEventListener('uas:rt:employees', () => {
+        if (!document.getElementById('employees-tbody')) return;
+        window.UasRealtime?.debounce('employees-index', 450, refreshEmployeesDirectoryLive);
+    });
+
     document.addEventListener('uas:page-load', resetEmployeesSelection);
     resetEmployeesSelection();
 }

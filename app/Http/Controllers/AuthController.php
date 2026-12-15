@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\UserSecurityStateChanged;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\Employee;
@@ -11,6 +12,7 @@ use App\Models\OrganizationalUnit;
 use App\Services\AuditLogService;
 use App\Services\EncryptionAtRestService;
 use App\Services\WorkflowService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use App\Support\TotpAuthenticator;
 use Illuminate\Http\Request;
@@ -500,6 +502,12 @@ class AuthController extends Controller
                 'terminated_session_hash' => substr($previousTokenHash, 0, 12).'...',
                 'new_ip' => $request->ip(),
             ]);
+
+            RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+                (string) $user->user_id,
+                'session_replaced',
+                'تم تسجيل الدخول إلى هذا الحساب من جهاز أو متصفح آخر، فتم إنهاء هذه الجلسة.'
+            ));
         }
 
         $user->loadMissing(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit']);

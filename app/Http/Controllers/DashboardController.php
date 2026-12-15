@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Services\DashboardStatisticsService;
 use App\Support\DashboardContext;
 use App\Support\StaffConstants;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
@@ -35,6 +36,45 @@ class DashboardController extends Controller
             StaffConstants::clearStatsCache();
         }
 
+        $metrics = $this->buildMetrics($user, $context);
+
+        return response()
+            ->view('dashboard', $metrics)
+            ->header('Cache-Control', 'no-cache, no-store, max-age=0, must-revalidate')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', '0');
+    }
+
+    /**
+     * نقطة نهاية التحديث اللحظي للوحة المؤشرات بدون إعادة تحميل الصفحة.
+     */
+    public function liveData(Request $request): JsonResponse
+    {
+        $user = AppUser::current($request);
+        $context = DashboardContext::fromUser($user, $request->get('college_id'));
+
+        if (! $context->showSelfPortal && ! $context->canViewDashboard) {
+            return response()->json(['ok' => false, 'message' => 'غير مصرح.'], 403);
+        }
+
+        $metrics = $this->buildMetrics($user, $context);
+        $metrics['omitScripts'] = true;
+
+        $partial = ($metrics['isSelf'] ?? false) ? 'dashboard._self' : 'dashboard._admin';
+
+        return response()->json([
+            'ok' => true,
+            'is_self' => (bool) ($metrics['isSelf'] ?? false),
+            'html' => view($partial, $metrics)->render(),
+            'staff_counts' => $metrics['staffCounts'] ?? [],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildMetrics(?AppUser $user, DashboardContext $context): array
+    {
         $metrics = [
             'isSelf' => $context->showSelfPortal,
             'canViewEmployees' => $context->can('employees'),
@@ -85,11 +125,7 @@ class DashboardController extends Controller
             'enabled_modules_count' => $context->moduleCount(),
         ];
 
-        return response()
-            ->view('dashboard', $metrics)
-            ->header('Cache-Control', 'no-cache, no-store, max-age=0, must-revalidate')
-            ->header('Pragma', 'no-cache')
-            ->header('Expires', '0');
+        return $metrics;
     }
 
     /**

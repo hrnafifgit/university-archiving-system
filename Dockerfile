@@ -11,7 +11,7 @@ RUN apk add --no-cache \
     unzip \
     curl \
     supervisor \
-    && docker-php-ext-install pdo pdo_pgsql bcmath gd zip opcache
+    && docker-php-ext-install pdo pdo_pgsql bcmath gd zip opcache pcntl sockets
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

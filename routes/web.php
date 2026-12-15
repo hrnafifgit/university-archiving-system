@@ -64,6 +64,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     // لوحة العمليات المركزية
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/live-data', [DashboardController::class, 'liveData'])->name('dashboard.live_data');
     Route::get('/search/global', GlobalSearchController::class)->middleware('throttle:browse-search')->name('search.global');
 
     // بوابة الحساب الذاتي والأمان والملف الشخصي للموظف
@@ -86,6 +87,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::get('/employees/create', [EmployeeController::class, 'create'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.create');
     Route::post('/employees', [EmployeeController::class, 'store'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.store');
     Route::get('/employees/{id}', [EmployeeController::class, 'show'])->whereUuid('id')->name('employees.show');
+    Route::get('/employees/{id}/live-sections', [EmployeeController::class, 'liveSections'])->whereUuid('id')->name('employees.live_sections');
     Route::post('/employees/{id}/restore', [EmployeeController::class, 'restore'])->whereUuid('id')->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.restore');
     Route::delete('/employees/{id}', [EmployeeController::class, 'destroy'])->whereUuid('id')->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.destroy');
 

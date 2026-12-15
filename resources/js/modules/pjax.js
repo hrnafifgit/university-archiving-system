@@ -15,8 +15,8 @@ if (!window.__uasPjaxInitialized) {
     const pjaxPrefetchCache = new Map();
     const pjaxInflight = new Map();
     const PJAX_PREFETCH_TTL_MS = 4000;
-    // Temporary A/B switch to compare full document navigation with PJAX.
-    const USE_FULL_PAGE_NAVIGATION_TRIAL = true;
+    // Keep single persistent WebSocket & shell state across SPA-like PJAX transitions.
+    const USE_FULL_PAGE_NAVIGATION_TRIAL = false;
 
     function isPjaxEligibleLink(link) {
         if (

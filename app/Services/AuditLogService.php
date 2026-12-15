@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Events\Realtime\AuditLogRecorded;
 use App\Models\AppUser;
 use App\Models\AuditLog;
+use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Request;
@@ -94,7 +96,7 @@ class AuditLogService
                 $normalizedResult = 'success';
             }
 
-            return AuditLog::create([
+            $record = AuditLog::create([
                 'user_id' => $userId,
                 'action_code' => strtoupper($actionCode),
                 'action_result' => $normalizedResult,
@@ -105,6 +107,19 @@ class AuditLogService
                 'old_values' => self::redactSensitiveData($oldValues),
                 'new_values' => self::redactSensitiveData($newValues),
             ]);
+
+            RealtimeDispatcher::dispatchThrottled(
+                'audit_log',
+                1,
+                static fn () => new AuditLogRecorded(
+                    $record->action_code,
+                    $record->entity_name,
+                    $record->action_result,
+                    $record->log_id ? (string) $record->log_id : null
+                )
+            );
+
+            return $record;
         } catch (\Exception $e) {
             // سجل التدقيق لا ينبغي أن يعطل العملية الرئيسية في حال حدوث استثناء عابر
             Log::warning('فشل تسجيل حركة التدقيق: '.$e->getMessage());

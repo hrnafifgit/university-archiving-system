@@ -20,7 +20,14 @@ window.toggleMobileSidebarVisibility = function (forceHidden) {
             : !slot.classList.contains('mobile-sidebar-hidden');
     slot.classList.toggle('mobile-sidebar-hidden', isHidden);
     if (isHidden) {
-        document.getElementById('header-alerts-popover')?.classList.add('hidden');
+        const popover = document.getElementById('header-alerts-popover');
+        if (popover) {
+            popover.classList.add('hidden');
+            popover.style.display = '';
+            if (popover._origParent && popover.parentElement === document.body) {
+                popover._origParent.appendChild(popover);
+            }
+        }
     }
     try {
         localStorage.setItem('uas_mobile_sidebar_hidden', isHidden ? 'true' : 'false');

@@ -43,44 +43,44 @@
 @endsection
 
 @section('content')
-<div class="flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden">
+<div class="flex-1 flex flex-col gap-1.5 lg:min-h-0 lg:overflow-hidden">
 
     {{-- ملخص إحصائيات العمليات --}}
     @if(!empty($auditStats))
-        <div id="audit-stats-cards" class="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs shrink-0">
-            <div class="bg-white border border-slate-200 rounded-lg px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
-                <div>
-                    <div class="text-2xs-plus font-bold text-slate-500">إجمالي الحركات</div>
-                    <div class="text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['total'] ?? 0) }}</div>
+        <div id="audit-stats-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2 text-xs shrink-0">
+            <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">إجمالي الحركات</div>
+                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['total'] ?? 0) }}</div>
                 </div>
-                <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-clipboard-list text-xs"></i>
                 </span>
             </div>
-            <div class="bg-white border border-slate-200 rounded-lg px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
-                <div>
-                    <div class="text-2xs-plus font-bold text-slate-500">حركات اليوم</div>
-                    <div class="text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['today'] ?? 0) }}</div>
+            <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">حركات اليوم</div>
+                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['today'] ?? 0) }}</div>
                 </div>
-                <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
                     <i class="fa-regular fa-calendar-check text-xs"></i>
                 </span>
             </div>
-            <div class="bg-white border border-slate-200 rounded-lg px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
-                <div>
-                    <div class="text-2xs-plus font-bold text-slate-500">إضافة وتعديل واعتماد</div>
-                    <div class="text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['mutations'] ?? 0) }}</div>
+            <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">إضافة وتعديل</div>
+                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['mutations'] ?? 0) }}</div>
                 </div>
-                <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-100 text-primary flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-pen-to-square text-xs"></i>
                 </span>
             </div>
-            <div class="bg-white border border-slate-200 rounded-lg px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
-                <div>
-                    <div class="text-2xs-plus font-bold text-slate-500">حذف ورفض وفشل</div>
-                    <div class="text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['critical'] ?? 0) }}</div>
+            <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">حذف ورفض</div>
+                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['critical'] ?? 0) }}</div>
                 </div>
-                <span class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-triangle-exclamation text-xs"></i>
                 </span>
             </div>
@@ -90,14 +90,36 @@
     {{-- تقرير أكثر الموظفين نشاطاً (v_most_active_employees) --}}
     @if(!empty($mostActiveEmployees) && $mostActiveEmployees->isNotEmpty())
         <details class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
-            <summary class="px-3.5 py-2 cursor-pointer flex items-center justify-between text-xs font-extrabold text-slate-800 bg-slate-50/70 hover:bg-slate-100/70 select-none">
-                <span class="flex items-center gap-2">
-                    <i class="fa-solid fa-ranking-star text-primary"></i>
-                    <span>الموظفون الأكثر نشاطاً في النظام (أعلى {{ $mostActiveEmployees->count() }})</span>
+            <summary class="px-3 py-2 cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800 bg-slate-50/70 hover:bg-slate-100/70 select-none">
+                <span class="flex items-center gap-2 min-w-0">
+                    <i class="fa-solid fa-ranking-star text-primary shrink-0"></i>
+                    <span class="truncate">الأكثر نشاطاً (أعلى {{ $mostActiveEmployees->count() }})</span>
                 </span>
-                <span class="text-2xs font-semibold text-slate-500">انقر للعرض / الإخفاء</span>
+                <span class="text-2xs font-semibold text-slate-500 shrink-0 hidden sm:inline">انقر للعرض / الإخفاء</span>
             </summary>
-            <div class="p-2.5 border-t border-slate-200 overflow-x-auto">
+            <div class="md:hidden p-2 border-t border-slate-200 space-y-2 max-h-60 overflow-y-auto no-scrollbar">
+                @foreach($mostActiveEmployees as $idx => $activeEmp)
+                    <div class="border border-slate-200 rounded-lg bg-slate-50/50 p-2.5 text-xs space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <a href="{{ route('employees.show', $activeEmp->employee_id) }}" class="font-bold text-slate-900 hover:text-primary truncate">
+                                <span class="font-mono text-slate-400 ml-1">#{{ $idx + 1 }}</span>{{ $activeEmp->employee_name_ar }}
+                            </a>
+                            <span class="font-mono text-2xs text-slate-500 shrink-0" dir="ltr">{{ $activeEmp->username }}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-1.5 text-2xs">
+                            <div class="flex items-center gap-2 font-mono">
+                                <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-bold text-slate-800">الكل: {{ number_format((int) $activeEmp->total_actions) }}</span>
+                                <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-bold text-primary">ناجح: {{ number_format((int) $activeEmp->successful_actions) }}</span>
+                                @if((int) $activeEmp->failed_actions > 0)
+                                    <span class="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 font-bold text-rose-700">فشل: {{ number_format((int) $activeEmp->failed_actions) }}</span>
+                                @endif
+                            </div>
+                            <span class="font-mono text-slate-400" dir="ltr">{{ $activeEmp->last_activity_at ? \Carbon\Carbon::parse($activeEmp->last_activity_at)->format('m-d H:i') : '—' }}</span>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+            <div class="hidden md:block p-2.5 border-t border-slate-200 overflow-x-auto no-scrollbar">
                 <table class="w-full text-right text-xs border-collapse">
                     <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-2xs-plus">
                         <tr>

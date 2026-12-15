@@ -26,23 +26,23 @@
 @endsection
 
 @section('content')
-<div class="flex-1 flex flex-col gap-2.5 min-h-0 overflow-y-auto pb-3 lg:pb-4">
+<div class="flex-1 flex flex-col gap-2 min-h-0 overflow-y-auto no-scrollbar pb-2 lg:pb-4">
 
     {{-- فحص سلامة الأرشيف --}}
-    <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-3 shrink-0">
+    <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-2.5 sm:p-3 shrink-0">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                 <i class="fa-solid fa-shield-halved text-primary"></i>
                 <span>فحص بصمات SHA-256</span>
             </span>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5">
                 @if(!empty($integrityReport))
-                    <span class="px-2 py-0.5 rounded text-compact font-bold {{ ($integrityReport['issues_count'] ?? 0) === 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200 font-mono' }}">
+                    <span class="px-2 py-0.5 rounded text-2xs sm:text-compact font-bold {{ ($integrityReport['issues_count'] ?? 0) === 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200 font-mono' }}">
                         {{ ($integrityReport['issues_count'] ?? 0) === 0 ? 'سليم' : $integrityReport['issues_count'] . ' ملاحظة' }}
                     </span>
                 @endif
                 @if(!empty($integrityReport['checked_at']))
-                    <span class="text-compact font-mono text-slate-500" dir="ltr">
+                    <span class="text-2xs sm:text-compact font-mono text-slate-500" dir="ltr">
                         {{ \Carbon\Carbon::parse($integrityReport['checked_at'])->format('Y-m-d H:i') }}
                     </span>
                 @endif
@@ -50,28 +50,28 @@
         </div>
 
         @if(!empty($integrityReport))
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
-                    <div class="text-slate-500 text-compact">الإصدارات</div>
-                    <div class="font-mono font-black text-base text-slate-900">{{ number_format($integrityReport['total_versions']) }}</div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 text-xs">
+                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
+                    <div class="text-slate-500 text-2xs sm:text-compact">الإصدارات</div>
+                    <div class="font-mono font-black text-sm sm:text-base text-slate-900">{{ number_format($integrityReport['total_versions']) }}</div>
                 </div>
-                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
-                    <div class="text-slate-500 text-compact flex items-center gap-1.5">
+                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
+                    <div class="text-slate-500 text-2xs sm:text-compact flex items-center gap-1.5">
                         <span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span> سليمة
                     </div>
-                    <div class="font-mono font-black text-base text-primary">{{ number_format($integrityReport['healthy_count']) }}</div>
+                    <div class="font-mono font-black text-sm sm:text-base text-primary">{{ number_format($integrityReport['healthy_count']) }}</div>
                 </div>
-                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
-                    <div class="text-slate-500 text-compact flex items-center gap-1.5">
+                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
+                    <div class="text-slate-500 text-2xs sm:text-compact flex items-center gap-1.5">
                         <span class="w-1.5 h-1.5 rounded-full {{ ($integrityReport['missing_count'] ?? 0) > 0 ? 'bg-amber-500' : 'bg-slate-300' }} inline-block"></span> مفقودة
                     </div>
-                    <div class="font-mono font-black text-base {{ ($integrityReport['missing_count'] ?? 0) > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ number_format($integrityReport['missing_count']) }}</div>
+                    <div class="font-mono font-black text-sm sm:text-base {{ ($integrityReport['missing_count'] ?? 0) > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ number_format($integrityReport['missing_count']) }}</div>
                 </div>
-                <div class="bg-white border border-slate-200 rounded-md p-2.5 px-3">
-                    <div class="text-slate-500 text-compact flex items-center gap-1.5">
+                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
+                    <div class="text-slate-500 text-2xs sm:text-compact flex items-center gap-1.5">
                         <span class="w-1.5 h-1.5 rounded-full {{ ($integrityReport['mismatch_count'] ?? 0) > 0 ? 'bg-rose-500' : 'bg-slate-300' }} inline-block"></span> تضارب SHA-256
                     </div>
-                    <div class="font-mono font-black text-base {{ ($integrityReport['mismatch_count'] ?? 0) > 0 ? 'text-rose-700' : 'text-slate-400' }}">{{ number_format($integrityReport['mismatch_count']) }}</div>
+                    <div class="font-mono font-black text-sm sm:text-base {{ ($integrityReport['mismatch_count'] ?? 0) > 0 ? 'text-rose-700' : 'text-slate-400' }}">{{ number_format($integrityReport['mismatch_count']) }}</div>
                 </div>
             </div>
 
@@ -130,7 +130,7 @@
     </div>
 
     {{-- حزم النسخ الاحتياطي --}}
-    <div class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden flex-1 flex flex-col min-h-[220px]">
+    <div class="bg-white border border-slate-200 rounded-lg shadow-xs md:overflow-hidden md:flex-1 flex flex-col md:min-h-[220px]">
         <div class="bg-slate-50 border-b border-slate-200 px-3 py-2 flex items-center justify-between text-xs shrink-0">
             <span class="font-bold text-slate-800">النسخ المحفوظة ({{ count($backups) }})</span>
         </div>
@@ -179,7 +179,7 @@
             @endforelse
         </div>
 
-        <div class="hidden md:block overflow-auto flex-1">
+        <div class="hidden md:block overflow-auto no-scrollbar flex-1">
             <table class="w-full min-w-[780px] text-right text-xs border-collapse">
                 <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-compact sticky top-0 z-10">
                     <tr>

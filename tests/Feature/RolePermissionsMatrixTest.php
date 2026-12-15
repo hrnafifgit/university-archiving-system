@@ -72,7 +72,7 @@ class RolePermissionsMatrixTest extends TestCase
 
         $this->get(route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $admin->user_id]))
             ->assertOk()
-            ->assertSee('صلاحيات المستخدمين')
+            ->assertSee('مصفوفة الصلاحيات')
             ->assertSee($admin->username);
     }
 

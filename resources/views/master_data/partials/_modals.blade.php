@@ -57,7 +57,7 @@
                     ['type' => 'select', 'name' => 'unit_type_id', 'editId' => 'edit_unit_type_id', 'label' => 'نوع الوحدة', 'required' => true, 'options' => $unitTypeOptionsAdd, 'optionsEdit' => $unitTypeOptionsEdit, 'defaultSelected' => $facultyTypeId],
                 ]],
                 ['fields' => [
-                    ['type' => 'select', 'name' => 'parent_unit_id', 'editId' => 'edit_unit_parent_id', 'label' => 'يتبع للوحدة العليا', 'options' => $parentUnitOptions, 'editEmptyLabel' => '-- مستوى جذري --'],
+                    ['type' => 'unit_tree', 'name' => 'parent_unit_id', 'editId' => 'edit_unit_parent_id', 'label' => 'يتبع للوحدة العليا', 'editEmptyLabel' => '-- مستوى جذري --'],
                 ]],
                 ['type' => 'checkboxes', 'items' => [
                     ['name' => 'is_active', 'editId' => 'edit_unit_is_active', 'label' => 'وحدة تنظيمية نشطة ومفعلة', 'defaultChecked' => true, 'hiddenZero' => true],

@@ -33,15 +33,15 @@
 
 <div class="w-full pb-12 md:pb-4">
     {{-- قالب ورقة سيرة ذاتية موحدة بخلفية بيضاء متصلة وحدود خطية رفيعة --}}
-    <div class="w-full bg-white border border-slate-300 rounded-md divide-y divide-slate-200">
-
-    @include('employees.partials.show._header')
-    @include('employees.partials.show._personal')
-    @include('employees.partials.show._qualifications')
-    @include('employees.partials.show._career')
-    @include('employees.partials.show._decisions')
-    @include('employees.partials.show._documents')
-    @include('employees.partials.show._change_requests')
+    <div class="w-full bg-white border border-slate-300 rounded-md overflow-hidden">
+        <div id="employee-show-sections"
+             data-employee-id="{{ $employee->employee_id }}"
+             data-live-url="{{ route('employees.live_sections', $employee->employee_id) }}"
+             class="divide-y divide-slate-200">
+            @include('employees.partials.show._all_sections')
+        </div>
+    </div>
+</div>
 <!-- النوافذ المنبثقة للعمليات التفاعلية (Modals) -->
 @if($canUpdateEmp)
     @include('employees.modals.edit_basic')
