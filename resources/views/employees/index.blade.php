@@ -33,11 +33,6 @@
                              icon="fa-solid fa-sliders" label="تصفية" title="خيارات التصفية" />
         </x-slot:filter>
 
-        <x-slot:preview>
-            <x-subnav-action id="emp-hdr-show" href="#" :disabled="true"
-                             icon="fa-regular fa-eye" label="معاينة" title="عرض ملف الكادر" />
-        </x-slot:preview>
-
         @if($canCreateEmp)
             <x-slot:add>
                 <x-subnav-action :href="route('employees.create')" variant="primary"

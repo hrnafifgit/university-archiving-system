@@ -31,11 +31,6 @@
                 </div>
             </x-slot:search>
 
-            <x-slot:preview>
-                <x-subnav-action id="archive-hdr-preview" onclick="previewSelectedArchiveDoc()" :disabled="true"
-                                 icon="fa-regular fa-eye" label="معاينة" title="معاينة الوثيقة" />
-            </x-slot:preview>
-
             @if($canDeleteArchiveTab)
                 <x-slot:delete>
                     <form id="archive-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟" class="inline-flex shrink-0 m-0">

@@ -38,11 +38,6 @@
                              icon="fa-solid fa-sliders" label="تصفية" title="تصفية حسب نوع القرار" />
         </x-slot:filter>
 
-        <x-slot:preview>
-            <x-subnav-action id="dec-hdr-preview" onclick="previewSelectedDecision()" :disabled="true"
-                             icon="fa-regular fa-eye" label="معاينة" title="معاينة وثيقة القرار" />
-        </x-slot:preview>
-
         @if($canDeleteDecisions)
             <x-slot:delete>
                 <form id="dec-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف هذا القرار؟" class="inline-flex shrink-0 m-0">

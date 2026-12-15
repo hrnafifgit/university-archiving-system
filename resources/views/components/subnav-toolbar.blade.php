@@ -57,8 +57,6 @@
             @if($crud)
                 @if($hasPreview)
                     {{ $preview }}
-                @else
-                    <x-subnav-action icon="fa-regular fa-eye" label="معاينة" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
 
                 @if($hasDelete)

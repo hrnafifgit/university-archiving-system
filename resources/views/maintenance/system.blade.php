@@ -30,7 +30,7 @@
 @endsection
 
 @section('content')
-<div class="flex-1 flex flex-col gap-2.5 lg:min-h-0 overflow-y-auto pb-12 lg:pb-4">
+<div class="flex-1 flex flex-col gap-2.5 min-h-0 overflow-y-auto pb-3 lg:pb-4">
 
     {{-- مؤشرات الحالة --}}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs shrink-0">

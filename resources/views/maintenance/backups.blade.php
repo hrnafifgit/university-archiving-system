@@ -26,7 +26,7 @@
 @endsection
 
 @section('content')
-<div class="flex-1 flex flex-col gap-2.5 lg:min-h-0 overflow-y-auto pb-12 lg:pb-4">
+<div class="flex-1 flex flex-col gap-2.5 min-h-0 overflow-y-auto pb-3 lg:pb-4">
 
     {{-- فحص سلامة الأرشيف --}}
     <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-3 shrink-0">
