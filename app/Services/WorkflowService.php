@@ -143,6 +143,10 @@ class WorkflowService
         }
 
         if ($table === 'employment_records') {
+            if ($employee->isHourly()) {
+                return ['requested_values' => 'المتعاقد بالساعات لا يملك سجلاً وظيفياً؛ تُدار عقوده من قسم العقود.'];
+            }
+
             $isPrimary = array_key_exists('is_primary', $filtered) ? (bool) $filtered['is_primary'] : true;
             $leadershipError = $careerService->validateLeadershipTitleAssignment(
                 $employee,
@@ -858,6 +862,10 @@ class WorkflowService
                             break;
 
                         case 'employment_records':
+                            $targetEmpForRec = Employee::find($employeeId);
+                            if (! $targetEmpForRec || $targetEmpForRec->isHourly()) {
+                                break;
+                            }
                             if (! empty($changeRequest->target_record_id)) {
                                 if (! empty($data['is_primary']) && empty($data['end_date'])) {
                                     EmploymentRecord::where('employee_id', $employeeId)

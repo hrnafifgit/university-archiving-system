@@ -276,8 +276,9 @@ window.openEditUnitFromDetail = function () {
 window.deleteSelectedOrgUnit = function () {
     const form = document.getElementById('od-form-delete');
     const name = orgSelectedUnit && orgSelectedUnit.unit_name_ar ? orgSelectedUnit.unit_name_ar : 'هذه الوحدة';
-    if (form && orgSelectedUnit && confirm('تأكيد حذف [' + name + ']؟')) {
-        form.submit();
+    if (form && orgSelectedUnit) {
+        form.setAttribute('data-confirm', `تأكيد حذف [${name}]؟`);
+        form.requestSubmit();
     }
 };
 
@@ -286,7 +287,8 @@ window.deleteOrgUnitRow = function (rowEl) {
     window.selectOrgUnit(rowEl);
     const form = document.getElementById('od-form-delete');
     const name = orgSelectedUnit && orgSelectedUnit.unit_name_ar ? orgSelectedUnit.unit_name_ar : 'هذه الوحدة';
-    if (form && confirm('تأكيد حذف [' + name + ']؟')) {
-        form.submit();
+    if (form) {
+        form.setAttribute('data-confirm', `تأكيد حذف [${name}]؟`);
+        form.requestSubmit();
     }
 };

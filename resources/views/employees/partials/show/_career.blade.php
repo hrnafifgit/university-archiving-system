@@ -5,7 +5,9 @@
                 @if($canManage)
                     <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
                         <x-button type="button" variant="link-primary" size="inline" onclick="openUnitModal()">+ وحدة</x-button>
-                        <x-button type="button" variant="link-primary" size="inline" onclick="openModal('modal-new-assignment')">+ حركة وظيفية</x-button>
+                        @if(!$employee->isHourly())
+                            <x-button type="button" variant="link-primary" size="inline" onclick="openModal('modal-new-assignment')">+ حركة وظيفية</x-button>
+                        @endif
                         @if($employee->isAcademic())
                             <x-button type="button" variant="link-primary" size="inline" onclick="openRankModal()">+ رتبة علمية</x-button>
                         @endif
@@ -43,7 +45,7 @@
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $ua->unit_assignment_id]) }}" :data-unit="$ua->toJson()" onclick="openUnitModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @endif
                                         @if($canDeleteEmp && $employee->unitAssignments->count() > 1)
-                                            <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                            <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>
@@ -84,7 +86,7 @@
                                                 <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $ua->unit_assignment_id]) }}" :data-unit="$ua->toJson()" onclick="openUnitModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                             @endif
                                             @if($canDeleteEmp && $employee->unitAssignments->count() > 1)
-                                                <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                                <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                     @csrf @method('DELETE')
                                                     <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
                                                 </form>
@@ -122,7 +124,7 @@
                                 @if($canManage)
                                     <div class="flex items-center gap-2">
                                         <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rh->rank_history_id]) }}" :data-rank="$rh->toJson()" onclick="openRankModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
-                                        <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                        <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                             @csrf @method('DELETE')
                                             <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
                                         </form>
@@ -160,7 +162,7 @@
                                     @if($canManage)
                                         <td class="p-2.5 text-center whitespace-nowrap">
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rh->rank_history_id]) }}" :data-rank="$rh->toJson()" onclick="openRankModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
-                                            <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                            <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>
@@ -195,7 +197,7 @@
                                     <div class="flex items-center gap-2">
                                         <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.assignments.update', [$employee->employee_id, $hist->employment_record_id]) }}" :data-hist="$hist->toJson()" onclick="editAssignment(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @if($employee->employmentRecords->count() > 1)
-                                            <form method="POST" action="{{ route('employees.assignments.destroy', [$employee->employee_id, $hist->employment_record_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                            <form method="POST" action="{{ route('employees.assignments.destroy', [$employee->employee_id, $hist->employment_record_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>
@@ -229,7 +231,7 @@
                                         <td class="p-2.5 text-center whitespace-nowrap">
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.assignments.update', [$employee->employee_id, $hist->employment_record_id]) }}" :data-hist="$hist->toJson()" onclick="editAssignment(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                             @if($employee->employmentRecords->count() > 1)
-                                                <form method="POST" action="{{ route('employees.assignments.destroy', [$employee->employee_id, $hist->employment_record_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                                <form method="POST" action="{{ route('employees.assignments.destroy', [$employee->employee_id, $hist->employment_record_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                     @csrf @method('DELETE')
                                                     <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
                                                 </form>
@@ -268,7 +270,7 @@
                                     <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.contracts.update', [$employee->employee_id, $cnt->contract_id]) }}" :data-contract="$cnt->toJson()" onclick="openContractModal(this)" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                 @endif
                                 @if($canDeleteEmp)
-                                    <form method="POST" action="{{ route('employees.contracts.destroy', [$employee->employee_id, $cnt->contract_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                    <form method="POST" action="{{ route('employees.contracts.destroy', [$employee->employee_id, $cnt->contract_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                         @csrf @method('DELETE')
                                         <x-button type="submit" variant="icon-danger" size="inline" title="حذف"><i class="fa-solid fa-trash-can"></i></x-button>
                                     </form>
@@ -302,7 +304,7 @@
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.contracts.update', [$employee->employee_id, $cnt->contract_id]) }}" :data-contract="$cnt->toJson()" onclick="openContractModal(this)" class="mr-1" title="تعديل"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @endif
                                         @if($canDeleteEmp)
-                                            <form method="POST" action="{{ route('employees.contracts.destroy', [$employee->employee_id, $cnt->contract_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                            <form method="POST" action="{{ route('employees.contracts.destroy', [$employee->employee_id, $cnt->contract_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline" class="mr-1" title="حذف"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>

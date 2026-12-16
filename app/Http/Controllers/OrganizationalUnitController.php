@@ -7,7 +7,6 @@ use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
 use App\Models\UnitType;
 use App\Services\AuditLogService;
-use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 
 class OrganizationalUnitController extends MasterDataMutationController
@@ -34,9 +33,10 @@ class OrganizationalUnitController extends MasterDataMutationController
             $existingRootId = OrganizationalUnit::rootUnitId();
             if ($existingRootId !== null) {
                 if ($unitType->effectiveScopeLevel() === 'university') {
-                    return back()->withErrors([
-                        'parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
-                    ])->withInput();
+                    return $this->masterLiveError(
+                        'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
+                        ['parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.']
+                    );
                 }
                 $validated['parent_unit_id'] = $existingRootId;
             }
@@ -45,7 +45,7 @@ class OrganizationalUnitController extends MasterDataMutationController
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
         $this->lookups->createUnit($validated, isQuickAdd: false, isActive: $isActive);
 
-        return redirect()->route('master_data.index', ['tab' => 'org_units'])->with('success', 'تمت إضافة الوحدة التنظيمية بنجاح.');
+        return $this->masterLiveSuccess('org_units', 'تمت إضافة الوحدة التنظيمية بنجاح.');
     }
 
     public function updateUnit(Request $request, $id)
@@ -72,9 +72,10 @@ class OrganizationalUnitController extends MasterDataMutationController
                 ->exists();
             if ($otherRootExists) {
                 if ($unitType->effectiveScopeLevel() === 'university') {
-                    return back()->withErrors([
-                        'parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
-                    ])->withInput();
+                    return $this->masterLiveError(
+                        'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.',
+                        ['parent_unit_id' => 'لا يمكن وجود أكثر من جذر واحد (الجامعة) في الهيكل التنظيمي.']
+                    );
                 }
                 $parentId = OrganizationalUnit::rootUnitId();
                 $validated['parent_unit_id'] = $parentId;
@@ -82,16 +83,19 @@ class OrganizationalUnitController extends MasterDataMutationController
         }
 
         if ($parentId === $unit->organizational_unit_id || ($parentId && $this->lookups->wouldCreateCycle(OrganizationalUnit::class, 'organizational_unit_id', 'parent_unit_id', $unit->organizational_unit_id, $parentId))) {
-            return back()->withErrors(['parent_unit_id' => 'لا يمكن ربط الوحدة بنفسها أو إنشاء حلقة تبعية هرمية مغلقة.'])->withInput();
+            return $this->masterLiveError(
+                'لا يمكن ربط الوحدة بنفسها أو إنشاء حلقة تبعية هرمية مغلقة.',
+                ['parent_unit_id' => 'لا يمكن ربط الوحدة بنفسها أو إنشاء حلقة تبعية هرمية مغلقة.']
+            );
         }
 
         $targetActive = $request->has('is_active') ? $request->boolean('is_active') : $unit->is_active;
         if (! $targetActive && $unit->is_active) {
             if ($unit->isRootUniversity()) {
-                return back()->with('error', 'لا يمكن تعطيل وحدة الجذر الأساسية للجامعة.');
+                return $this->masterLiveError('لا يمكن تعطيل وحدة الجذر الأساسية للجامعة.');
             }
             if (AppUser::where('scope_unit_id', $unit->organizational_unit_id)->where('is_active', true)->exists()) {
-                return back()->with('error', 'لا يمكن تعطيل هذه الوحدة لوجود حسابات مستخدمين نشطة مرتبطة بنطاقها الجغرافي.');
+                return $this->masterLiveError('لا يمكن تعطيل هذه الوحدة لوجود حسابات مستخدمين نشطة مرتبطة بنطاقها الجغرافي.');
             }
         }
 
@@ -105,9 +109,8 @@ class OrganizationalUnitController extends MasterDataMutationController
         ]);
 
         AuditLogService::log('UNIT_UPDATE', 'organizational_units', $unit->organizational_unit_id, $old, array_merge($validated, ['unit_type_id' => $unitType->unit_type_id]));
-        StaffConstants::clearStatsCache();
 
-        return redirect()->route('master_data.index', ['tab' => 'org_units'])->with('success', 'تم تحديث الوحدة التنظيمية بنجاح.');
+        return $this->masterLiveSuccess('org_units', 'تم تحديث الوحدة التنظيمية بنجاح.');
     }
 
     private function resolveUnitTypeModel(array $validated): UnitType
@@ -137,7 +140,7 @@ class OrganizationalUnitController extends MasterDataMutationController
         }
         $this->lookups->createUnitType($validated, isActive: $isActive);
 
-        return redirect()->route('master_data.index', ['tab' => 'unit_types'])->with('success', 'تمت إضافة نوع الوحدة بنجاح.');
+        return $this->masterLiveSuccess('unit_types', 'تمت إضافة نوع الوحدة بنجاح.');
     }
 
     public function updateUnitType(Request $request, $id)
@@ -191,7 +194,7 @@ class OrganizationalUnitController extends MasterDataMutationController
     {
         $unitType = UnitType::findOrFail($id);
         if ($unitType->effectiveScopeLevel() === 'university') {
-            return back()->with('error', 'لا يمكن حذف نوع الجذر الأساسي للجامعة.');
+            return $this->masterLiveError('لا يمكن حذف نوع الجذر الأساسي للجامعة.');
         }
 
         return $this->destroyLookupRecord(

@@ -2,7 +2,7 @@
         @php
             $latestC = $employee->hourlyContractor?->latestContract;
         @endphp
-        <form method="POST" action="{{ route('employees.update.hourly', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form method="POST" action="{{ route('employees.update.hourly', $employee->employee_id) }}" data-live-form="employees" data-live-modal="modal-edit-hourly" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

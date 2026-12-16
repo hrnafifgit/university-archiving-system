@@ -151,9 +151,12 @@ class DecisionController extends Controller
         $employee = $members->first();
 
         if (! $request->hasFile('decision_file') && empty($validated['existing_document_id'])) {
-            return back()->withInput()->withErrors([
-                'decision_file' => 'لا يمكن إصدار قرار إداري دون إرفاق الوثيقة الموقعة للقرار (ملف جديد أو وثيقة أرشيفية غير مرتبطة بكيان آخر).',
-            ]);
+            $err = 'لا يمكن إصدار قرار إداري دون إرفاق الوثيقة الموقعة للقرار (ملف جديد أو وثيقة أرشيفية غير مرتبطة بكيان آخر).';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['decision_file' => [$err]]], 422);
+            }
+
+            return back()->withInput()->withErrors(['decision_file' => $err]);
         }
 
         if ($redirectResp = $this->authorizeDecisionDocumentAttachment($request, $validated, $memberIds)) {
@@ -162,9 +165,12 @@ class DecisionController extends Controller
 
         $decType = DecisionType::find($validated['decision_type_id']);
         if ($decType && $decType->requires_end_date && empty($validated['effective_end_date'])) {
-            return back()->withInput()->withErrors([
-                'effective_end_date' => 'هذا النوع من القرارات الإدارية يتطلب تحديد تاريخ انتهاء.',
-            ]);
+            $err = 'هذا النوع من القرارات الإدارية يتطلب تحديد تاريخ انتهاء.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['effective_end_date' => [$err]]], 422);
+            }
+
+            return back()->withInput()->withErrors(['effective_end_date' => $err]);
         }
 
         $generated = EmployeeDecision::resolveNumbering(
@@ -179,9 +185,12 @@ class DecisionController extends Controller
                 ->where('annual_number', (string) $generated['annual_number'])
                 ->exists();
             if ($duplicateAnnual) {
-                return back()->withInput()->withErrors([
-                    'annual_number' => 'الرقم السنوي للقرار مستخدم مسبقاً في نفس السنة ('.$generated['decision_year'].').',
-                ]);
+                $err = 'الرقم السنوي للقرار مستخدم مسبقاً في نفس السنة ('.$generated['decision_year'].').';
+                if ($request->expectsJson()) {
+                    return response()->json(['ok' => false, 'message' => $err, 'errors' => ['annual_number' => [$err]]], 422);
+                }
+
+                return back()->withInput()->withErrors(['annual_number' => $err]);
             }
         }
 
@@ -237,13 +246,18 @@ class DecisionController extends Controller
             $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
         ));
 
+        $msg = 'تم توثيق وإصدار القرار الإداري في السجل بنجاح.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'decision_id' => $decision->decision_id]);
+        }
+
         if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
             return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
-                ->with('success', 'تم توثيق وإصدار القرار الإداري في السجل بنجاح.');
+                ->with('success', $msg);
         }
 
         return redirect()->route('decisions.index')
-            ->with('success', 'تم توثيق وإصدار القرار الإداري في السجل بنجاح.');
+            ->with('success', $msg);
     }
 
     public function update(Request $request, $id)
@@ -278,8 +292,13 @@ class DecisionController extends Controller
 
         $decType = DecisionType::find($validated['decision_type_id']);
         if ($decType && $decType->requires_end_date && empty($validated['effective_end_date'])) {
+            $err = 'هذا النوع من القرارات الإدارية يتطلب تحديد تاريخ انتهاء.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['effective_end_date' => [$err]]], 422);
+            }
+
             return back()->withInput()->withErrors([
-                'effective_end_date' => 'هذا النوع من القرارات الإدارية يتطلب تحديد تاريخ انتهاء.',
+                'effective_end_date' => $err,
             ]);
         }
 
@@ -345,13 +364,18 @@ class DecisionController extends Controller
             $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
         ));
 
+        $msg = 'تم تعديل وتحديث القرار الإداري بنجاح.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'decision_id' => $decision->decision_id]);
+        }
+
         if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
             return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
-                ->with('success', 'تم تعديل وتحديث القرار الإداري بنجاح.');
+                ->with('success', $msg);
         }
 
         return redirect()->route('decisions.index')
-            ->with('success', 'تم تعديل وتحديث القرار الإداري بنجاح.');
+            ->with('success', $msg);
     }
 
     public function destroy(Request $request, $id)
@@ -388,13 +412,18 @@ class DecisionController extends Controller
             $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
         ));
 
+        $msg = 'تم حذف القرار الإداري بنجاح.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg]);
+        }
+
         if ($request->input('redirect_to') === 'employee' && $empId) {
             return redirect()->route('employees.show', ['id' => $empId, 'tab' => 'decisions'])
-                ->with('success', 'تم حذف القرار الإداري بنجاح.');
+                ->with('success', $msg);
         }
 
         return redirect()->route('decisions.index')
-            ->with('success', 'تم حذف القرار الإداري بنجاح.');
+            ->with('success', $msg);
     }
 
     /**

@@ -85,6 +85,12 @@ if (!window.__uasRealtimeInitialized) {
             dispatchRtEvent('uas:rt:security', { channel: channelName, ...payload });
             handleSecuritySignal(payload);
         });
+        channel.listen('.user_directory.changed', (payload) => {
+            dispatchRtEvent('uas:rt:users', { channel: channelName, ...payload });
+        });
+        channel.listen('.maintenance.updated', (payload) => {
+            dispatchRtEvent('uas:rt:maintenance', { channel: channelName, ...payload });
+        });
     }
 
     function handleSecuritySignal(payload) {

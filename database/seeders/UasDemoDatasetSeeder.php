@@ -665,7 +665,6 @@ class UasDemoDatasetSeeder extends Seeder
             'notes' => 'عقد تدريس مقررات برمجة الويب والهندسة العكسية',
         ]);
         EmployeeUnitAssignment::create(['employee_id' => $emp4001->employee_id, 'organizational_unit_id' => $units['ENG_D1']->organizational_unit_id, 'start_date' => '2024-09-01', 'is_primary_unit' => true]);
-        EmploymentRecord::create(['employee_id' => $emp4001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['CONTRACT']->job_position_id, 'job_title_id' => $titles['محاضر متعاقد بالساعات']->job_title_id, 'start_date' => '2024-09-01', 'is_primary' => true]);
         EmployeeQualification::create(['employee_id' => $emp4001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['se']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'graduation_date' => '2014-07-01']);
         $employees['4001'] = $emp4001;
         $employees['4001_contract'] = $activeContract4001;
@@ -697,7 +696,6 @@ class UasDemoDatasetSeeder extends Seeder
             'notes' => 'عقد تدريس دورات التوفل والترجمة الفورية',
         ]);
         EmployeeUnitAssignment::create(['employee_id' => $emp4002->employee_id, 'organizational_unit_id' => $units['LANG_CENTER_D1']->organizational_unit_id, 'start_date' => '2025-01-01', 'is_primary_unit' => true]);
-        EmploymentRecord::create(['employee_id' => $emp4002->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['CONTRACT']->job_position_id, 'job_title_id' => $titles['محاضر متعاقد بالساعات']->job_title_id, 'start_date' => '2025-01-01', 'is_primary' => true]);
         $employees['4002'] = $emp4002;
 
         // 16. م. بلال الصبري (طلب اعتماد متعاقد فني معلق — مُرجأ الإنشاء وفق الهيكلة الجديدة)

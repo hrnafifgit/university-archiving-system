@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\UserDirectoryChanged;
 use App\Events\Realtime\UserSecurityStateChanged;
 use App\Models\AppPermission;
 use App\Models\AppRole;
@@ -17,6 +18,8 @@ use App\Services\UserAccessPolicyService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -172,6 +175,32 @@ class UserController extends Controller
             ];
         }
 
+        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
+            $html = view('users.partials._workspace', compact(
+                'users',
+                'usersActualTotal',
+                'usersCapReached',
+                'roles',
+                'permissions',
+                'activeMatrixUser',
+                'activeTab',
+                'matrixMode',
+                'selectedRoleId',
+                'selectedUserId',
+                'units',
+                'rootUnitId',
+                'assignableScopeLevels',
+                'allScopeLevels',
+                'stats'
+            ))->render();
+
+            return response()->json([
+                'ok' => true,
+                'html' => $html,
+                'total' => $users ? (int) $users->total() : 0,
+            ]);
+        }
+
         return view('users.index', compact(
             'users',
             'usersActualTotal',
@@ -298,14 +327,14 @@ class UserController extends Controller
         }
 
         if ($hasSuperRole && $hasSelfRole) {
-            return back()->withInput()->withErrors([
+            return $this->liveErrorResponse($request, 'لا يمكن الجمع بين دور مدير النظام (SUPER_ADMIN) ودور الخدمة الذاتية للموظف.', [
                 'role_ids' => 'لا يمكن الجمع بين دور مدير النظام (SUPER_ADMIN) ودور الخدمة الذاتية للموظف.',
             ]);
         }
 
         $username = strtolower(trim($validated['username']));
         if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
-            return back()->withInput()->withErrors([
+            return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً.', [
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً.',
             ]);
         }
@@ -318,7 +347,9 @@ class UserController extends Controller
             null
         );
         if ($scopeErrors !== null) {
-            return back()->withInput($request->except(['password']))->withErrors($scopeErrors);
+            $firstErr = is_array($scopeErrors) ? (string) reset($scopeErrors) : 'بيانات النطاق غير صالحة.';
+
+            return $this->liveErrorResponse($request, $firstErr, $scopeErrors);
         }
 
         $isActive = $request->boolean('is_active', true);
@@ -351,7 +382,7 @@ class UserController extends Controller
             if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
                 DB::rollBack();
 
-                return back()->withInput($request->except(['password']))->withErrors([
+                return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً.', [
                     'username' => 'اسم المستخدم هذا محجوز مسبقاً.',
                 ]);
             }
@@ -385,17 +416,26 @@ class UserController extends Controller
 
             DB::commit();
 
-            return back()->with('success', "تم إنشاء حساب المستخدم [{$user->username}] بنجاح وتطبيق صلاحيات الدور المحدد.");
+            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+                'created',
+                (string) $user->user_id,
+                null,
+                $actingUser?->user_id ? (string) $actingUser->user_id : null
+            ));
+
+            return $this->liveSuccessResponse($request, "تم إنشاء حساب المستخدم [{$user->username}] بنجاح وتطبيق صلاحيات الدور المحدد.", [
+                'user_id' => (string) $user->user_id,
+            ]);
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to create app user', ['exception' => $e->getMessage()]);
             if (str_contains($e->getMessage(), 'uq_active_unit_manager')) {
-                return back()->withInput($request->except(['password']))->withErrors([
+                return $this->liveErrorResponse($request, 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.', [
                     'scope_unit_id' => 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.',
                 ]);
             }
 
-            return back()->withInput($request->except(['password']))->with('error', 'تعذر إنشاء الحساب بسبب تعارض أو خطأ غير متوقع، يرجى مراجعة البيانات.');
+            return $this->liveErrorResponse($request, 'تعذر إنشاء الحساب بسبب تعارض أو خطأ غير متوقع، يرجى مراجعة البيانات.');
         }
     }
 
@@ -457,7 +497,7 @@ class UserController extends Controller
         $isActive = $request->boolean('is_active', true);
 
         if ($user->isSystemOwner() && (! $hasSuperRole || ! $isActive)) {
-            return back()->withInput()->withErrors([
+            return $this->liveErrorResponse($request, 'لا يمكن إزالة دور SUPER_ADMIN أو تعطيل حساب مسؤول النظام الحساس قبل نقل الامتياز إلى حساب آخر.', [
                 'role_ids' => 'لا يمكن إزالة دور SUPER_ADMIN أو تعطيل حساب مسؤول النظام الحساس قبل نقل الامتياز إلى حساب آخر.',
             ]);
         }
@@ -475,32 +515,32 @@ class UserController extends Controller
 
         if ($isCoreAdmin) {
             if (strtolower($newUsername) !== 'admin') {
-                return back()->withInput()->withErrors([
+                return $this->liveErrorResponse($request, 'لا يمكن تغيير اسم المستخدم لحساب المدير العام الأساسي (admin).', [
                     'username' => 'لا يمكن تغيير اسم المستخدم لحساب المدير العام الأساسي (admin).',
                 ]);
             }
             if (! $isActive) {
-                return back()->withInput()->with('error', 'لا يمكن تعطيل حساب المدير العام الأساسي للمنظومة.');
+                return $this->liveErrorResponse($request, 'لا يمكن تعطيل حساب المدير العام الأساسي للمنظومة.');
             }
             if (! $hasSuperRole) {
-                return back()->withInput()->withErrors([
+                return $this->liveErrorResponse($request, 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) عن الحساب الرئيسي admin.', [
                     'role_ids' => 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) عن الحساب الرئيسي admin.',
                 ]);
             }
         }
 
         if (AppUser::where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = LOWER(?)', [$newUsername])->exists()) {
-            return back()->withInput()->withErrors([
+            return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.', [
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.',
             ]);
         }
 
         if ($user->user_id === Session::get('logged_user_id') && ! $isActive) {
-            return back()->withInput()->with('error', 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
+            return $this->liveErrorResponse($request, 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
         }
 
         if ($hasSuperRole && $hasSelfRole) {
-            return back()->withInput()->withErrors([
+            return $this->liveErrorResponse($request, 'لا يمكن الجمع بين دور مدير النظام (SUPER_ADMIN) ودور الخدمة الذاتية للموظف.', [
                 'role_ids' => 'لا يمكن الجمع بين دور مدير النظام (SUPER_ADMIN) ودور الخدمة الذاتية للموظف.',
             ]);
         }
@@ -513,7 +553,9 @@ class UserController extends Controller
             $user
         );
         if ($scopeErrors !== null) {
-            return back()->withInput($request->except(['password']))->withErrors($scopeErrors);
+            $firstErr = is_array($scopeErrors) ? (string) reset($scopeErrors) : 'بيانات النطاق غير صالحة.';
+
+            return $this->liveErrorResponse($request, $firstErr, $scopeErrors);
         }
 
         $isActive = $request->boolean('is_active', true);
@@ -543,7 +585,7 @@ class UserController extends Controller
             if (AppUser::where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = ?', [$newUsername])->exists()) {
                 DB::rollBack();
 
-                return back()->withInput($request->except(['password']))->withErrors([
+                return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.', [
                     'username' => 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.',
                 ]);
             }
@@ -636,17 +678,26 @@ class UserController extends Controller
             DB::commit();
             AppUser::forgetAuthCache((string) $user->user_id);
 
-            return back()->with('success', "تم تحديث حساب المستخدم [{$user->username}] بنجاح.");
+            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+                'updated',
+                (string) $user->user_id,
+                null,
+                $actingUser?->user_id ? (string) $actingUser->user_id : null
+            ));
+
+            return $this->liveSuccessResponse($request, "تم تحديث حساب المستخدم [{$user->username}] بنجاح.", [
+                'user_id' => (string) $user->user_id,
+            ]);
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to update app user', ['user_id' => $user->user_id, 'exception' => $e->getMessage()]);
             if (str_contains($e->getMessage(), 'uq_active_unit_manager')) {
-                return back()->withInput($request->except(['password']))->withErrors([
+                return $this->liveErrorResponse($request, 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.', [
                     'scope_unit_id' => 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.',
                 ]);
             }
 
-            return back()->with('error', 'تعذر تعديل الحساب بسبب تعارض في البيانات أو خطأ غير متوقع.');
+            return $this->liveErrorResponse($request, 'تعذر تعديل الحساب بسبب تعارض في البيانات أو خطأ غير متوقع.');
         }
     }
 
@@ -690,12 +741,12 @@ class UserController extends Controller
             $newScope = $validated['scope_level'] ?? $user->scope_level;
             if ($newScope === 'system') {
                 if (! $user->hasRole('SUPER_ADMIN')) {
-                    return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+                    return $this->liveErrorResponse($request, 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
                 }
                 $newScope = 'university';
             }
             if ((strtolower((string) $user->username) === 'admin' || $user->hasRole('SUPER_ADMIN')) && $newScope !== 'university') {
-                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الإداري لحساب مدير النظام عن مستوى الجامعة ككل.');
+                return $this->liveErrorResponse($request, 'لا يمكن خفض النطاق الإداري لحساب مدير النظام عن مستوى الجامعة ككل.');
             }
             $newUnit = $validated['scope_unit_id'] ?? $user->scope_unit_id;
             if ($newScope === 'university' && empty($newUnit)) {
@@ -710,7 +761,7 @@ class UserController extends Controller
 
             $newIsUnitManager = $this->resolveUnitManagerFlag($request, $user, $newScope, $newUnit);
             if ($unitError = $this->policy->validateUnitScopeAndSingleManager($newScope, $newUnit, $newIsUnitManager, (bool) $user->is_active, (string) $user->user_id, $user->scope_unit_id)) {
-                return back()->withInput()->with('error', $unitError);
+                return $this->liveErrorResponse($request, $unitError);
             }
 
             $existingStaffTypes = $user->effectiveStaffTypes();
@@ -803,13 +854,29 @@ class UserController extends Controller
             'تم تحديث صلاحيات أو نطاق حسابك من قبل مدير النظام.'
         ));
 
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+            'permissions_updated',
+            (string) $user->user_id,
+            null,
+            $actingUser?->user_id ? (string) $actingUser->user_id : null
+        ));
+
+        $successMessage = "تم تحديث الصلاحيات الاستثنائية للمستخدم [{$user->username}] بنجاح.";
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $successMessage,
+                'user_id' => (string) $user->user_id,
+            ]);
+        }
+
         if ($request->input('redirect_tab') === 'matrix') {
             return redirect()
                 ->route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $user->user_id])
-                ->with('success', "تم تحديث الصلاحيات الاستثنائية للمستخدم [{$user->username}] بنجاح.");
+                ->with('success', $successMessage);
         }
 
-        return back()->with('success', "تم تحديث الصلاحيات الاستثنائية للمستخدم [{$user->username}] بنجاح.");
+        return back()->with('success', $successMessage);
     }
 
     public function toggleStatus($id)
@@ -830,17 +897,17 @@ class UserController extends Controller
         }
 
         if (strtolower((string) $user->username) === 'admin') {
-            return back()->with('error', 'لا يمكن تعطيل حساب المدير العام الأساسي للمنظومة.');
+            return $this->liveErrorResponse(request(), 'لا يمكن تعطيل حساب المدير العام الأساسي للمنظومة.');
         }
 
         if ($user->user_id === Session::get('logged_user_id')) {
-            return back()->with('error', 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
+            return $this->liveErrorResponse(request(), 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
         }
 
         $targetActive = ! $user->is_active;
         if ($targetActive && $user->is_unit_manager && $user->scope_unit_id) {
             if ($unitError = $this->policy->validateUnitScopeAndSingleManager($user->scope_level, $user->scope_unit_id, true, true, (string) $user->user_id, $user->scope_unit_id)) {
-                return back()->with('error', $unitError);
+                return $this->liveErrorResponse(request(), $unitError);
             }
         }
 
@@ -861,9 +928,19 @@ class UserController extends Controller
             ));
         }
 
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+            'status_toggled',
+            (string) $user->user_id,
+            null,
+            $actingUser?->user_id ? (string) $actingUser->user_id : null
+        ));
+
         $statusText = $user->is_active ? 'تفعيل' : 'تعطيل';
 
-        return back()->with('success', "تم {$statusText} حساب المستخدم [{$user->username}] بنجاح.");
+        return $this->liveSuccessResponse(request(), "تم {$statusText} حساب المستخدم [{$user->username}] بنجاح.", [
+            'user_id' => (string) $user->user_id,
+            'is_active' => (bool) $user->is_active,
+        ]);
     }
 
     public function unlockAccount(string $id)
@@ -878,7 +955,12 @@ class UserController extends Controller
             'username' => $user->username,
         ]);
 
-        return back()->with('success', "تم فك قفل حساب المستخدم [{$user->username}] وتصفير محاولات الدخول الفاشلة.");
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged('unlocked', (string) $user->user_id));
+
+        return $this->liveSuccessResponse(request(), "تم فك قفل حساب المستخدم [{$user->username}] وتصفير محاولات الدخول الفاشلة.", [
+            'user_id' => (string) $user->user_id,
+            'is_locked' => false,
+        ]);
     }
 
     public function lockAccount(Request $request, string $id)
@@ -909,7 +991,12 @@ class UserController extends Controller
             "تم قفل حسابك مؤقتاً لمدة {$minutes} دقيقة من قبل مدير النظام."
         ));
 
-        return back()->with('success', "تم قفل حساب المستخدم [{$user->username}] لمدة {$minutes} دقيقة.");
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged('locked', (string) $user->user_id));
+
+        return $this->liveSuccessResponse($request, "تم قفل حساب المستخدم [{$user->username}] لمدة {$minutes} دقيقة.", [
+            'user_id' => (string) $user->user_id,
+            'is_locked' => true,
+        ]);
     }
 
     public function forcePasswordReset(string $id)
@@ -927,7 +1014,11 @@ class UserController extends Controller
             'مطلوب تغيير كلمة المرور الحالية قبل متابعة استخدام النظام.'
         ));
 
-        return back()->with('success', "سيتم إلزام المستخدم [{$user->username}] بتغيير كلمة المرور عند الدخول التالي.");
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged('force_password_change', (string) $user->user_id));
+
+        return $this->liveSuccessResponse(request(), "سيتم إلزام المستخدم [{$user->username}] بتغيير كلمة المرور عند الدخول التالي.", [
+            'user_id' => (string) $user->user_id,
+        ]);
     }
 
     public function resetTwoFactor(string $id)
@@ -942,7 +1033,11 @@ class UserController extends Controller
             'username' => $user->username,
         ]);
 
-        return back()->with('success', "تمت إعادة تعيين المصادقة الثنائية للمستخدم [{$user->username}].");
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged('reset_2fa', (string) $user->user_id));
+
+        return $this->liveSuccessResponse(request(), "تمت إعادة تعيين المصادقة الثنائية للمستخدم [{$user->username}].", [
+            'user_id' => (string) $user->user_id,
+        ]);
     }
 
     private function resolveManageableTargetUser(string $id): AppUser
@@ -979,18 +1074,18 @@ class UserController extends Controller
         }
 
         if (strtolower((string) $user->username) === 'admin') {
-            return back()->with('error', 'لا يمكن حذف حساب المدير العام الأساسي للنظام.');
+            return $this->liveErrorResponse(request(), 'لا يمكن حذف حساب المدير العام الأساسي للنظام.');
         }
 
         if ($user->user_id === Session::get('logged_user_id')) {
-            return back()->with('error', 'لا يمكنك حذف حسابك الحالي أثناء تسجيل الدخول به.');
+            return $this->liveErrorResponse(request(), 'لا يمكنك حذف حسابك الحالي أثناء تسجيل الدخول به.');
         }
 
         if (
             ChangeRequest::where('requested_by_user_id', $id)->exists()
             || ChangeRequestApproval::where('approver_user_id', $id)->exists()
         ) {
-            return back()->with('error', 'لا يمكن حذف هذا المستخدم لارتباطه بطلبات تعديل أو موافقات مسجلة في سجل سير العمل؛ يمكنك تعطيل الحساب بدلاً من الحذف.');
+            return $this->liveErrorResponse(request(), 'لا يمكن حذف هذا المستخدم لارتباطه بطلبات تعديل أو موافقات مسجلة في سجل سير العمل؛ يمكنك تعطيل الحساب بدلاً من الحذف.');
         }
 
         DB::beginTransaction();
@@ -1004,13 +1099,57 @@ class UserController extends Controller
 
             DB::commit();
 
-            return back()->with('success', "تم حذف حساب المستخدم [{$username}] بنجاح.");
+            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+                'deleted',
+                (string) $id,
+                null,
+                $actingUser?->user_id ? (string) $actingUser->user_id : null
+            ));
+
+            return $this->liveSuccessResponse(request(), "تم حذف حساب المستخدم [{$username}] بنجاح.", [
+                'user_id' => (string) $id,
+            ]);
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to delete app user', ['user_id' => $id, 'exception' => $e->getMessage()]);
 
-            return back()->with('error', 'تعذر حذف الحساب لارتباطه بسجلات نظامية أخرى.');
+            return $this->liveErrorResponse(request(), 'تعذر حذف الحساب لارتباطه بسجلات نظامية أخرى.');
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function liveSuccessResponse(Request $request, string $message, array $payload = []): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(array_merge([
+                'ok' => true,
+                'message' => $message,
+            ], $payload));
+        }
+
+        return back()->with('success', $message);
+    }
+
+    /**
+     * @param  array<string, string|list<string>>|null  $errors
+     */
+    private function liveErrorResponse(Request $request, string $message, ?array $errors = null, int $status = 422): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(array_filter([
+                'ok' => false,
+                'message' => $message,
+                'errors' => $errors,
+            ], static fn ($v) => $v !== null), $status);
+        }
+
+        $redirect = back()->withInput($request->except(['password']));
+
+        return $errors !== null
+            ? $redirect->withErrors($errors)
+            : $redirect->with('error', $message);
     }
 
     /**

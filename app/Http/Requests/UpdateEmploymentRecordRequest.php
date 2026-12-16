@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
+use App\Models\Employee;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateEmploymentRecordRequest extends FormRequest
@@ -20,9 +21,22 @@ class UpdateEmploymentRecordRequest extends FormRequest
             'employment_status_id' => 'required|exists:employment_statuses,employment_status_id',
             'job_position_id' => 'nullable|exists:job_positions,job_position_id',
             'job_title_id' => 'nullable|exists:job_titles,job_title_id',
-            'start_date' => 'required|date',
-            'end_date' => 'nullable|date|after_or_equal:start_date',
+            'start_date' => 'required|date_format:Y-m-d|after_or_equal:1950-01-01',
+            'end_date' => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
             'notes' => 'nullable|string|max:2000',
+        ];
+    }
+
+    public function after(): array
+    {
+        return [
+            function ($validator): void {
+                $empId = (string) $this->route('id');
+                $emp = $empId !== '' ? Employee::find($empId) : null;
+                if ($emp && $emp->isHourly()) {
+                    $validator->errors()->add('employment_status_id', 'المتعاقد بالساعات لا يملك سجلاً وظيفياً.');
+                }
+            },
         ];
     }
 }

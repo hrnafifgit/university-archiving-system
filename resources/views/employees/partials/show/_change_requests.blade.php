@@ -59,6 +59,3 @@
             </section>
         @endif
 
-    </div>
-</div>
-

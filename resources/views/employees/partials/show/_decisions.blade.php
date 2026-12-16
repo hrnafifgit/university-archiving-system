@@ -32,7 +32,7 @@
                                         <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('decisions.update', $dec->decision_id) }}" :data-dec="$dec->toJson()" onclick="openEmployeeDecisionModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                     @endif
                                     @if($canDeleteDecisions)
-                                        <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                        <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                             @csrf @method('DELETE')
                                             <input type="hidden" name="redirect_to" value="employee">
                                             <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
@@ -71,7 +71,7 @@
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('decisions.update', $dec->decision_id) }}" :data-dec="$dec->toJson()" onclick="openEmployeeDecisionModal(this)" class="mr-1"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @endif
                                         @if($canDeleteDecisions)
-                                            <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                            <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <input type="hidden" name="redirect_to" value="employee">
                                                 <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>

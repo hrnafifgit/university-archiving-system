@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\SystemMaintenanceUpdated;
 use App\Services\AuditLogService;
 use App\Services\BackupIntegrityService;
 use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Request;
@@ -20,7 +22,7 @@ use Illuminate\Support\Str;
  */
 class SystemHealthController extends Controller
 {
-    public function index(BackupIntegrityService $backupService)
+    public function index(Request $request, BackupIntegrityService $backupService)
     {
         $this->authorizeSystemOwner();
         $dbHealth = [
@@ -95,13 +97,22 @@ class SystemHealthController extends Controller
             // ignore
         }
 
-        return view('maintenance.system', compact(
+        $viewData = compact(
             'dbHealth',
             'queueStats',
             'cacheStats',
             'runtime',
             'scheduledTasks'
-        ));
+        );
+
+        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
+            return response()->json([
+                'ok' => true,
+                'html' => view('maintenance.partials._system_workspace', $viewData)->render(),
+            ]);
+        }
+
+        return view('maintenance.system', $viewData);
     }
 
     public function runTask(Request $request, OperationalAlertService $alertService, BackupIntegrityService $backupService)
@@ -136,14 +147,29 @@ class SystemHealthController extends Controller
         }
 
         AuditLogService::log('SYSTEM_MAINTENANCE_RUN', 'system', null, null, ['task' => $task]);
+        $user = $this->currentUser();
+        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
+            'system',
+            'task_run',
+            $task,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'task' => $task, 'message' => $message]);
+        }
 
         return redirect()->route('maintenance.system.index')->with('success', $message);
     }
 
     public function retryFailed(string $id)
     {
-        $this->authorizeSystemOwner();
+        $user = $this->authorizeSystemOwner();
         if (! Schema::hasTable('failed_jobs')) {
+            if (request()->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'جدول المهام الفاشلة غير متاح.'], 422);
+            }
+
             return back()->with('error', 'جدول المهام الفاشلة غير متاح.');
         }
 
@@ -152,24 +178,56 @@ class SystemHealthController extends Controller
         } elseif (Str::isUuid($id)) {
             $job = DB::table('failed_jobs')->where('uuid', $id)->first();
         } else {
+            if (request()->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'معرف المهمة الفاشلة غير صالح.'], 422);
+            }
+
             return back()->with('error', 'معرف المهمة الفاشلة غير صالح.');
         }
         if (! $job) {
+            if (request()->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'المهمة الفاشلة غير موجودة.'], 404);
+            }
+
             return back()->with('error', 'المهمة الفاشلة غير موجودة.');
         }
 
         Artisan::call('queue:retry', ['id' => [$job->uuid ?: (string) $job->id]]);
         AuditLogService::log('FAILED_JOB_RETRY', 'failed_jobs', (string) $job->id);
 
-        return back()->with('success', 'تمت إعادة جدولة المهمة في الطابور بنجاح.');
+        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
+            'system',
+            'failed_job_retried',
+            (string) $job->id,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
+        $message = 'تمت إعادة جدولة المهمة في الطابور بنجاح.';
+        if (request()->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message]);
+        }
+
+        return back()->with('success', $message);
     }
 
     public function flushFailed()
     {
-        $this->authorizeSystemOwner();
+        $user = $this->authorizeSystemOwner();
         Artisan::call('queue:flush');
         AuditLogService::log('FAILED_JOBS_FLUSH', 'failed_jobs', null);
 
-        return back()->with('success', 'تم تفريغ سجل المهام الفاشلة بالكامل.');
+        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
+            'system',
+            'failed_jobs_flushed',
+            null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
+        $message = 'تم تفريغ سجل المهام الفاشلة بالكامل.';
+        if (request()->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message]);
+        }
+
+        return back()->with('success', $message);
     }
 }

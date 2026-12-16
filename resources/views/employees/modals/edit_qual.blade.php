@@ -1,5 +1,5 @@
 <x-modal id="modal-edit-qual" title="تعديل المؤهل الأكاديمي" icon="fa-solid fa-graduation-cap" iconClass="text-slate-300" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-lg">
-        <form id="form-edit-qual" method="POST" action="" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form id="form-edit-qual" method="POST" action="" data-live-form="employees" data-live-modal="modal-edit-qual" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             

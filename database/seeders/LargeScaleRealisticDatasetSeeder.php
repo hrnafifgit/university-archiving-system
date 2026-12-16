@@ -408,34 +408,36 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                     }
                 }
 
-                // السجل الوظيفي الأساسي
-                $posCode = $isContractor ? 'CONTRACT' : (($empStatusCode === 'UNPAID_LEAVE') ? 'UNPAID' : 'PERMANENT');
-                $empRecordRows[] = [
-                    'employment_record_id' => Str::uuid()->toString(),
-                    'employee_id' => $empId,
-                    'employment_status_id' => $lookups['statuses'][$empStatusCode]->employment_status_id,
-                    'job_position_id' => $lookups['positions'][$posCode]->job_position_id,
-                    'job_title_id' => $jobTitleId,
-                    'start_date' => $isRetired ? sprintf('%04d-07-01', min(2025, $birthYear + 60)) : $firstApptDate,
-                    'end_date' => null,
-                    'is_primary' => true,
-                    'notes' => null,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ];
+                if (! $isContractor) {
+                    // السجل الوظيفي الأساسي (للكادر الثابت فقط؛ المتعاقد بالساعات لا يملك سجلاً وظيفياً)
+                    $posCode = ($empStatusCode === 'UNPAID_LEAVE') ? 'UNPAID' : 'PERMANENT';
+                    $empRecordRows[] = [
+                        'employment_record_id' => Str::uuid()->toString(),
+                        'employee_id' => $empId,
+                        'employment_status_id' => $lookups['statuses'][$empStatusCode]->employment_status_id,
+                        'job_position_id' => $lookups['positions'][$posCode]->job_position_id,
+                        'job_title_id' => $jobTitleId,
+                        'start_date' => $isRetired ? sprintf('%04d-07-01', min(2025, $birthYear + 60)) : $firstApptDate,
+                        'end_date' => null,
+                        'is_primary' => true,
+                        'notes' => null,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
 
-                // كشف الراتب للشهر الحالي
-                $payrollRows[] = [
-                    'payroll_id' => Str::uuid()->toString(),
-                    'employee_id' => $empId,
-                    'payroll_month' => $currMonth,
-                    'payroll_status_id' => $lookups['payrollStatuses'][$payrollStatusCode]->payroll_status_id,
-                    'job_title_id' => $jobTitleId,
-                    'job_grade_id' => $jobGradeId,
-                    'notes' => null,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ];
+                    // كشف الراتب للشهر الحالي
+                    $payrollRows[] = [
+                        'payroll_id' => Str::uuid()->toString(),
+                        'employee_id' => $empId,
+                        'payroll_month' => $currMonth,
+                        'payroll_status_id' => $lookups['payrollStatuses'][$payrollStatusCode]->payroll_status_id,
+                        'job_title_id' => $jobTitleId,
+                        'job_grade_id' => $jobGradeId,
+                        'notes' => null,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
 
                 // قرار التعيين / التعاقد
                 $decYear = (int) substr($firstApptDate, 0, 4);

@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\ChangeRequestChanged;
+use App\Events\Realtime\EmployeeDirectoryChanged;
 use App\Models\AcademicRankHistory;
 use App\Models\Employee;
 use App\Services\AuditLogService;
 use App\Services\WorkflowService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 abstract class EmployeeOperationController extends Controller
@@ -67,7 +72,7 @@ abstract class EmployeeOperationController extends Controller
             abort(403);
         }
 
-        WorkflowService::submitChangeRequest(
+        $createdRequest = WorkflowService::submitChangeRequest(
             $user,
             $employee,
             $category,
@@ -80,6 +85,77 @@ abstract class EmployeeOperationController extends Controller
             $competentAuthority,
             $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
         );
+
+        $unitId = $employee->current_unit?->organizational_unit_id
+            ?? ($requestedValues['organizational_unit_id'] ?? null);
+
+        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
+            (string) $createdRequest->request_id,
+            'submitted',
+            (string) $createdRequest->status,
+            (string) $user->user_id,
+            (string) $employee->employee_id,
+            $unitId ? (string) $unitId : null,
+            (string) $user->user_id
+        ));
+    }
+
+    protected function broadcastEmployeeMutation(Employee $employee, string $action = 'updated', ?string $unitId = null): void
+    {
+        $actorId = $this->currentUser()?->user_id;
+        $resolvedUnitId = $unitId ?? $employee->current_unit?->organizational_unit_id;
+        $empUserId = $employee->userAccount?->user_id;
+
+        RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
+            $action,
+            (string) $employee->employee_id,
+            $resolvedUnitId ? (string) $resolvedUnitId : null,
+            null,
+            $empUserId ? (string) $empUserId : null,
+            $actorId ? (string) $actorId : null
+        ));
+    }
+
+    protected function respondEmployeeMutation(
+        Request $request,
+        Employee $employee,
+        string $message,
+        bool $broadcastEmployee = true,
+        string $action = 'updated',
+        ?string $unitId = null
+    ): JsonResponse|RedirectResponse {
+        if ($broadcastEmployee) {
+            $this->broadcastEmployeeMutation($employee, $action, $unitId);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $message,
+                'employee_id' => $employee->employee_id,
+            ]);
+        }
+
+        return redirect()->route('employees.show', $employee->employee_id)
+            ->with('success', $message);
+    }
+
+    /**
+     * @param  array<string, string>  $errors
+     */
+    protected function respondEmployeeValidationError(Request $request, array $errors): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            $first = (string) (reset($errors) ?: 'تعذر تنفيذ الطلب بسبب أخطاء في البيانات.');
+
+            return response()->json([
+                'ok' => false,
+                'message' => $first,
+                'errors' => collect($errors)->map(fn ($msg) => [$msg])->all(),
+            ], 422);
+        }
+
+        return back()->withErrors($errors)->withInput();
     }
 
     protected function deleteChildRecordWithFallback(
@@ -93,7 +169,7 @@ abstract class EmployeeOperationController extends Controller
         ?callable $fallbackQuery = null,
         array $fallbackUpdate = [],
         ?callable $afterTransaction = null
-    ): RedirectResponse {
+    ): JsonResponse|RedirectResponse {
         $old = $record->toArray();
         $wasActiveFlag = $flagColumn ? (bool) $record->{$flagColumn} : false;
 
@@ -115,8 +191,7 @@ abstract class EmployeeOperationController extends Controller
         AuditLogService::log($auditAction, $table, $recordId, $old, null);
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', $successMessage);
+        return $this->respondEmployeeMutation(request(), $employee, $successMessage, true, 'updated');
     }
 
     /**

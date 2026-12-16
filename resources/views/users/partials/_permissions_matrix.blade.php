@@ -65,6 +65,7 @@
         @endphp
 
         <form id="matrix-permissions-form"
+      data-live-form="users"
               method="POST"
               action="{{ $matrixMode === 'roles' ? route('users.role_permissions.update') : route('users.direct_permissions.update', $activeMatrixUser->user_id) }}"
               class="flex-1 flex flex-col min-h-0">
@@ -414,7 +415,7 @@
 </div>
 
 <x-modal id="modal-create-role" title="إضافة دور وظيفي جديد" icon="fa-solid fa-plus-circle" maxWidth="max-w-lg">
-        <form method="POST" action="{{ route('users.roles.store') }}" class="p-4 space-y-3 text-xs">
+        <form method="POST" action="{{ route('users.roles.store') }}" data-live-form="users" data-live-modal="modal-create-role" class="p-4 space-y-3 text-xs">
             @csrf
             <div>
                 <label class="block text-compact font-bold text-slate-600 mb-1">اسم الدور <span class="text-rose-600">*</span></label>
@@ -476,7 +477,7 @@
 </x-modal>
 
 <x-modal id="modal-edit-role" title="تعديل بيانات الدور" icon="fa-solid fa-pen-to-square" headerClass="bg-slate-900 text-white" maxWidth="max-w-lg">
-        <form id="form-edit-role" method="POST" action="{{ $activeRole ? route('users.roles.update', $activeRole->role_id) : '#' }}" class="p-4 space-y-3 text-xs">
+        <form id="form-edit-role" method="POST" action="{{ $activeRole ? route('users.roles.update', $activeRole->role_id) : '#' }}" data-live-form="users" data-live-modal="modal-edit-role" class="p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div>

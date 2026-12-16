@@ -821,7 +821,7 @@
                 const form = document.getElementById('user-header-toggle-form');
                 if (form) {
                     form.action = selectedUserRow.dataset.toggleUrl || '';
-                    form.submit();
+                    form.requestSubmit();
                 }
                 return;
             }
@@ -831,7 +831,7 @@
                 if (form) {
                     const isLocked = selectedUserRow.dataset.isLocked === '1';
                     form.action = (isLocked ? selectedUserRow.dataset.unlockUrl : selectedUserRow.dataset.lockUrl) || '';
-                    form.submit();
+                    form.requestSubmit();
                 }
                 return;
             }
@@ -851,6 +851,56 @@
         });
 
         document.addEventListener('uas:page-load', initUsersMatrixUi);
+
+        async function refreshUsersWorkspace(overrideUrl = null) {
+            const ws = document.getElementById('users-workspace');
+            if (!ws || !window.UasRealtime) return false;
+            const prevUsername = selectedUserRow?.dataset?.username || null;
+            const targetUrl = overrideUrl || window.location.href;
+            const data = await window.UasRealtime.refreshContainer('#users-workspace', targetUrl);
+            if (!data) return false;
+
+            if (overrideUrl && overrideUrl !== window.location.href && window.history?.replaceState) {
+                window.history.replaceState({}, '', overrideUrl);
+            }
+            ws.setAttribute('data-live-url', window.location.href);
+
+            if (typeof data.total === 'number') {
+                document.querySelectorAll('[data-users-result-count]').forEach((badge) => {
+                    badge.textContent = `${data.total.toLocaleString('en-US')} نتيجة`;
+                });
+            }
+
+            initUsersMatrixUi();
+            if (prevUsername) {
+                const rows = Array.from(document.querySelectorAll('[data-user-row]'));
+                const restored = rows.find((el) => el.dataset.username === prevUsername);
+                if (restored) {
+                    restored.classList.add('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+                    syncUserHeaderActions(restored);
+                }
+            }
+            return true;
+        }
+
+        document.addEventListener('uas:live-form:users', (e) => {
+            const redirectUrl = e?.detail?.data?.redirect_url;
+            if (redirectUrl && window.UasPjax && typeof window.UasPjax.navigate === 'function') {
+                window.UasPjax.navigate(redirectUrl);
+                return;
+            }
+            refreshUsersWorkspace(redirectUrl || null);
+        });
+
+        document.addEventListener('uas:rt:users', () => {
+            const ws = document.getElementById('users-workspace');
+            if (!ws || !window.UasRealtime || window.UasRealtime.hasOpenModal() || window.UasRealtime.isUserActivelyTyping()) {
+                return;
+            }
+            window.UasRealtime.debounce('users-live', 500, () => {
+                refreshUsersWorkspace();
+            });
+        });
     }
 
     if (document.readyState === 'loading') {

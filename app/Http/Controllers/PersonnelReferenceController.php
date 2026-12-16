@@ -32,7 +32,7 @@ class PersonnelReferenceController extends MasterDataMutationController
         ]);
 
         if ($error = $this->lookups->validateRankNameNotQualification($validated['rank_name_ar'])) {
-            return redirect()->back()->withErrors(['rank_name_ar' => $error])->withInput();
+            return $this->masterLiveError($error, ['rank_name_ar' => $error]);
         }
 
         $rank = $this->lookups->createRank($validated, isQuickAdd: false);
@@ -41,7 +41,7 @@ class PersonnelReferenceController extends MasterDataMutationController
             'is_entry_rank' => $request->boolean('is_entry_rank'),
         ]);
 
-        return redirect()->route('master_data.index', ['tab' => 'ranks'])->with('success', 'تم إضافة الرتبة الأكاديمية بنجاح.');
+        return $this->masterLiveSuccess('ranks', 'تم إضافة الرتبة الأكاديمية بنجاح.');
     }
 
     public function updateRank(Request $request, $id)
@@ -58,7 +58,7 @@ class PersonnelReferenceController extends MasterDataMutationController
         ]);
 
         if ($error = $this->lookups->validateRankNameNotQualification($validated['rank_name_ar'])) {
-            return redirect()->back()->withErrors(['rank_name_ar' => $error])->withInput();
+            return $this->masterLiveError($error, ['rank_name_ar' => $error]);
         }
 
         $old = ['rank_name_ar' => $rank->rank_name_ar];
@@ -107,7 +107,7 @@ class PersonnelReferenceController extends MasterDataMutationController
 
         $this->lookups->createGrade($validated, isQuickAdd: false);
 
-        return redirect()->route('master_data.index', ['tab' => 'grades'])->with('success', 'تمت إضافة الدرجة الوظيفية بنجاح.');
+        return $this->masterLiveSuccess('grades', 'تمت إضافة الدرجة الوظيفية بنجاح.');
     }
 
     public function updateGrade(Request $request, $id)
@@ -166,7 +166,7 @@ class PersonnelReferenceController extends MasterDataMutationController
 
         $this->lookups->createStatus($validated, isQuickAdd: false, isActiveStatus: (bool) $validated['is_active_status']);
 
-        return redirect()->route('master_data.index', ['tab' => 'statuses'])->with('success', 'تم إضافة الحالة الوظيفية بنجاح.');
+        return $this->masterLiveSuccess('statuses', 'تم إضافة الحالة الوظيفية بنجاح.');
     }
 
     public function updateStatus(Request $request, $id)
@@ -225,7 +225,7 @@ class PersonnelReferenceController extends MasterDataMutationController
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
         $this->lookups->createJobPosition($validated, isQuickAdd: false, isActive: $isActive);
 
-        return redirect()->route('master_data.index', ['tab' => 'job_positions'])->with('success', 'تم إضافة الموقف الوظيفي بنجاح.');
+        return $this->masterLiveSuccess('job_positions', 'تم إضافة الموقف الوظيفي بنجاح.');
     }
 
     public function updateJobPosition(Request $request, $id)
@@ -286,7 +286,7 @@ class PersonnelReferenceController extends MasterDataMutationController
         $ps = $this->lookups->createPayrollStatus($validated, isQuickAdd: false, isActive: $isActive);
         $ps->update(['is_active_disbursement' => $request->boolean('is_active_disbursement')]);
 
-        return redirect()->route('master_data.index', ['tab' => 'payroll_statuses'])->with('success', 'تم إضافة حالة كشف الراتب بنجاح.');
+        return $this->masterLiveSuccess('payroll_statuses', 'تم إضافة حالة كشف الراتب بنجاح.');
     }
 
     public function updatePayrollStatus(Request $request, $id)
@@ -358,7 +358,7 @@ class PersonnelReferenceController extends MasterDataMutationController
             'allowed_unit_type_ids' => $allowedIds,
         ]);
 
-        return redirect()->route('master_data.index', ['tab' => 'job_titles'])->with('success', 'تم إضافة المسمى الوظيفي بنجاح.');
+        return $this->masterLiveSuccess('job_titles', 'تم إضافة المسمى الوظيفي بنجاح.');
     }
 
     public function updateJobTitle(Request $request, $id)
@@ -425,8 +425,7 @@ class PersonnelReferenceController extends MasterDataMutationController
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
         $this->lookups->createAppointingAuthority($validated, isQuickAdd: false, isActive: $isActive);
 
-        return redirect()->route('master_data.index', ['tab' => 'appointing_authorities'])
-            ->with('success', 'تم إضافة جهة التعيين بنجاح.');
+        return $this->masterLiveSuccess('appointing_authorities', 'تم إضافة جهة التعيين بنجاح.');
     }
 
     public function updateAppointingAuthority(Request $request, $id)

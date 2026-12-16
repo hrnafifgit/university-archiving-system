@@ -95,7 +95,7 @@ class MasterDataController extends Controller
         $needsQualificationLevels = in_array($tab, ['ranks', 'qualification_levels', 'countries'], true);
         $qualificationLevels = $needsQualificationLevels ? ReferenceCacheService::qualificationLevels() : $emptyCollection;
 
-        return view('master_data.index', compact(
+        $viewData = compact(
             'tab',
             'currentUser',
             'rootUniv',
@@ -123,7 +123,21 @@ class MasterDataController extends Controller
             'generalSpecializations',
             'qualificationLevels',
             'countryUniversityRankTree'
-        ));
+        );
+
+        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
+            return response()->json([
+                'ok' => true,
+                'tab' => $tab,
+                'lookup_counts' => $lookupCounts,
+                'org_tree_html' => $tab === 'org_units'
+                    ? view('master_data.partials._org_tree_list_content', $viewData)->render()
+                    : null,
+                'modals_html' => view('master_data.partials._modals', $viewData)->render(),
+            ]);
+        }
+
+        return view('master_data.index', $viewData);
     }
 
     public function treeNodes(Request $request, MasterDataTreeService $treeService): JsonResponse

@@ -1,5 +1,5 @@
 <x-modal id="modal-new-assignment" title="إضافة حركة / سجل وظيفي جديد" icon="fa-solid fa-arrow-right-arrow-left" iconClass="text-gold" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-xl">
-        <form method="POST" action="{{ route('employees.assignments.store', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form method="POST" action="{{ route('employees.assignments.store', $employee->employee_id) }}" data-live-form="employees" data-live-modal="modal-new-assignment" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <x-form.select name="employment_status_id" id="assignment_status_select" label="الحالة الوظيفية" required class="font-bold">

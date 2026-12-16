@@ -13,6 +13,9 @@
         if (wrapper.firstElementChild) {
             container.appendChild(wrapper.firstElementChild);
         }
+        if (typeof window.validateFormBusinessRules === 'function') {
+            window.validateFormBusinessRules({ checkRequired: false });
+        }
     };
 
     window.removeRepeaterRow = function (btn) {
@@ -29,9 +32,15 @@
                     el.value = '';
                 }
             });
+            if (typeof window.validateFormBusinessRules === 'function') {
+                window.validateFormBusinessRules({ checkRequired: false });
+            }
             return;
         }
         row.remove();
+        if (typeof window.validateFormBusinessRules === 'function') {
+            window.validateFormBusinessRules({ checkRequired: false });
+        }
     };
 
     window.toggleBachelorGpaField = function (selectEl) {
@@ -93,13 +102,37 @@
             card.classList.toggle('hover:text-slate-900', !active);
         });
 
-        const showEmpNum = (type !== 'hourly');
+        const isHourly = (type === 'hourly');
+        const showEmpNum = !isHourly;
         const empNumWrap = document.getElementById('employee-number-field-wrapper');
         const empNumInput = document.getElementById('employee_number_input');
         if (empNumWrap) empNumWrap.classList.toggle('hidden', !showEmpNum);
         if (empNumInput) {
             empNumInput.disabled = !showEmpNum;
-            if (!showEmpNum) empNumInput.value = '';
+            empNumInput.required = showEmpNum;
+            if (!showEmpNum) {
+                empNumInput.value = '';
+                empNumInput.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+                delete empNumInput.dataset.clientInvalid;
+            }
+        }
+
+        const empRecWrap = document.getElementById('employment-record-fields-wrap');
+        const hourlyNotice = document.getElementById('hourly-no-employment-record-notice');
+        if (empRecWrap) {
+            empRecWrap.classList.toggle('hidden', isHourly);
+            empRecWrap.querySelectorAll('input, select, textarea').forEach(function (ctrl) {
+                ctrl.disabled = isHourly;
+                if (isHourly) {
+                    ctrl.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+                    delete ctrl.dataset.clientInvalid;
+                    const errEl = ctrl.parentElement?.querySelector('[data-live-client-error]');
+                    if (errEl) errEl.remove();
+                }
+            });
+        }
+        if (hourlyNotice) {
+            hourlyNotice.classList.toggle('hidden', !isHourly);
         }
 
         const activePanels = {
@@ -115,125 +148,303 @@
             panel.classList.toggle('hidden', !isActive);
             panel.querySelectorAll('input, select, textarea').forEach(function (ctrl) {
                 ctrl.disabled = !isActive;
+                if (!isActive) {
+                    ctrl.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+                    delete ctrl.dataset.clientInvalid;
+                }
             });
         });
 
+        const contractEndEl = document.getElementById('contract_end_date');
+        if (contractEndEl) {
+            contractEndEl.required = isHourly;
+        }
+
         if (typeof window.validateFormBusinessRules === 'function') {
-            window.validateFormBusinessRules();
+            window.validateFormBusinessRules({ checkRequired: false });
         }
     };
 
-    window.validateFormBusinessRules = function () {
-        const errors = [];
-        const dobInput = document.getElementById('date_of_birth');
-        const dobVal = dobInput ? dobInput.value : '';
-
-        // 1. فحص التواريخ مقابل تاريخ الميلاد
-        if (dobVal) {
-            const dob = new Date(dobVal);
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-
-            if (dob >= today) {
-                errors.push('تاريخ الميلاد لا يمكن أن يكون في المستقبل أو مساوياً لليوم.');
-                dobInput.classList.add('border-rose-500');
-            } else {
-                dobInput.classList.remove('border-rose-500');
-            }
-
-            const dateFields = [
-                { id: 'first_appointment_date', label: 'تاريخ التعيين الأول' },
-                { id: 'start_date', label: 'تاريخ المباشرة / التعيين' },
-                { id: 'academic_appointment_date', label: 'تاريخ التعيين الأكاديمي' },
-                { id: 'admin_appointment_date', label: 'تاريخ التعيين الإداري' },
-                { id: 'contract_start_date', label: 'تاريخ بدء العقد' },
-            ];
-
-            dateFields.forEach(function (f) {
-                const el = document.getElementById(f.id);
-                if (el && el.value && !el.disabled) {
-                    const dt = new Date(el.value);
-                    if (dt <= dob) {
-                        errors.push(f.label + ' (' + el.value + ') لا يمكن أن يسبق أو يساوي تاريخ الميلاد (' + dobVal + ').');
-                        el.classList.add('border-rose-500');
-                    } else {
-                        const ageYears = (dt - dob) / (1000 * 60 * 60 * 24 * 365.25);
-                        if (ageYears < 18) {
-                            errors.push('العمر عند ' + f.label + ' غير منطقي (أقل من 18 عاماً)؛ يرجى مراجعة التواريخ.');
-                            el.classList.add('border-rose-500');
-                        } else {
-                            el.classList.remove('border-rose-500');
-                        }
-                    }
-                }
-            });
-
-            // تواريخ التخرج للمؤهلات مقابل تاريخ الميلاد
-            document.querySelectorAll('.qual-grad-date').forEach(function (el) {
-                if (el.value) {
-                    const dt = new Date(el.value);
-                    if (dt <= dob) {
-                        errors.push('تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
-                        el.classList.add('border-rose-500');
-                    } else {
-                        const ageAtGrad = (dt - dob) / (1000 * 60 * 60 * 24 * 365.25);
-                        if (ageAtGrad < 16) {
-                            errors.push('العمر عند التخرج غير منطقي (أقل من 16 عاماً).');
-                            el.classList.add('border-rose-500');
-                        } else {
-                            el.classList.remove('border-rose-500');
-                        }
-                    }
-                }
-            });
-        }
-
-        // 2. فحص تواريخ البداية والنهاية (يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء)
-        document.querySelectorAll('#rank-histories-list .repeater-row').forEach(function (row) {
-            const startEl = row.querySelector('.rank-start-date');
-            const endEl = row.querySelector('.rank-end-date');
-            if (startEl && endEl && startEl.value && endEl.value && !startEl.disabled) {
-                if (new Date(endEl.value) < new Date(startEl.value)) {
-                    errors.push('تاريخ انتهاء الرتبة العلمية لا يمكن أن يكون قبل تاريخ الحصول عليها.');
-                    endEl.classList.add('border-rose-500');
-                } else {
-                    endEl.classList.remove('border-rose-500');
-                }
-            }
-        });
-
-        document.querySelectorAll('#grade-histories-list .repeater-row').forEach(function (row) {
-            const startEl = row.querySelector('.grade-start-date');
-            const endEl = row.querySelector('.grade-end-date');
-            if (startEl && endEl && startEl.value && endEl.value && !startEl.disabled) {
-                if (new Date(endEl.value) < new Date(startEl.value)) {
-                    errors.push('تاريخ انتهاء الدرجة الوظيفية لا يمكن أن يكون قبل تاريخ استحقاقها.');
-                    endEl.classList.add('border-rose-500');
-                } else {
-                    endEl.classList.remove('border-rose-500');
-                }
-            }
-        });
-
-        const cStartEl = document.getElementById('contract_start_date');
-        const cEndEl = document.getElementById('contract_end_date');
-        if (cStartEl && cEndEl && cStartEl.value && cEndEl.value && !cStartEl.disabled) {
-            if (new Date(cEndEl.value) < new Date(cStartEl.value)) {
-                errors.push('تاريخ انتهاء العقد لا يمكن أن يكون قبل تاريخ بدء العقد.');
-                cEndEl.classList.add('border-rose-500');
-            } else {
-                cEndEl.classList.remove('border-rose-500');
-            }
-        }
-
-        // 3. فحص التوافق بين الرتبة العلمية والمؤهل العلمي (منع إدخال دكتور كمعيد أو بكالوريوس كأستاذ)
+    function getCurrentStaffType() {
         const staffTypeRadio = document.querySelector('input[name="staff_type"]:checked');
-        const staffType = staffTypeRadio ? staffTypeRadio.value : 'academic';
+        return staffTypeRadio ? staffTypeRadio.value : 'academic';
+    }
 
+    function getMinLegalAge() {
+        const staffType = getCurrentStaffType();
         if (staffType === 'academic' || staffType === 'dual') {
+            return 20;
+        }
+        if (staffType === 'hourly') {
+            const jobClassEl = document.getElementById('job_classification');
+            const jobClassVal = (jobClassEl?.value || '').trim();
+            return (jobClassVal === 'academic' || jobClassVal === 'أكاديمي') ? 20 : 18;
+        }
+        return 18;
+    }
+
+    function parseStrictDateInput(el, minYear) {
+        if (!el || el.disabled) return { state: 'empty' };
+        if (el.validity && el.validity.badInput) {
+            return { state: 'malformed' };
+        }
+        const raw = (el.value || '').trim();
+        if (!raw) return { state: 'empty' };
+
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+        if (!match) {
+            return { state: 'malformed', value: raw };
+        }
+        const y = parseInt(match[1], 10);
+        const m = parseInt(match[2], 10);
+        const d = parseInt(match[3], 10);
+        if (y < minYear || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) {
+            return { state: 'malformed', value: raw };
+        }
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== (m - 1) || dt.getUTCDate() !== d) {
+            return { state: 'malformed', value: raw };
+        }
+        return { state: 'valid', value: raw, date: dt, year: y, month: m, day: d };
+    }
+
+    function exactAgeYears(dobDate, targetDate) {
+        let years = targetDate.getUTCFullYear() - dobDate.getUTCFullYear();
+        const mDiff = targetDate.getUTCMonth() - dobDate.getUTCMonth();
+        if (mDiff < 0 || (mDiff === 0 && targetDate.getUTCDate() < dobDate.getUTCDate())) {
+            years -= 1;
+        }
+        return years;
+    }
+
+    function clearClientValidationMarkers() {
+        document.querySelectorAll('#main-staff-form [data-live-client-error]').forEach(function (el) {
+            el.remove();
+        });
+        document.querySelectorAll('#main-staff-form [data-client-invalid="1"]').forEach(function (el) {
+            el.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+            delete el.dataset.clientInvalid;
+        });
+    }
+
+    function markFieldError(fieldErrors, tabKey, el, message) {
+        fieldErrors.push({ tab: tabKey, el: el || null, msg: message });
+        if (!el) return;
+        el.dataset.clientInvalid = '1';
+        el.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
+
+        const parent = el.parentElement;
+        if (parent && !parent.querySelector('[data-live-client-error]')) {
+            const p = document.createElement('p');
+            p.dataset.liveClientError = '1';
+            p.className = 'mt-1 text-2xs font-bold text-rose-600 leading-tight';
+            p.textContent = message;
+            parent.appendChild(p);
+        }
+    }
+
+    function collectCreateValidationIssues(options) {
+        const checkRequired = Boolean(options && options.checkRequired);
+        const tabFilter = (options && Array.isArray(options.tabs)) ? options.tabs : null;
+
+        clearClientValidationMarkers();
+
+        const fieldErrors = [];
+        const staffType = getCurrentStaffType();
+        const minLegalAge = getMinLegalAge();
+
+        const now = new Date();
+        const todayUtc = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+
+        const includesTab = function (tabKey) {
+            return !tabFilter || tabFilter.includes(tabKey);
+        };
+
+        // 0. التحقق من الحقول الإلزامية داخل التبويبات المطلوبة
+        if (checkRequired) {
+            const panes = document.querySelectorAll('#main-staff-form [data-step-pane]');
+            panes.forEach(function (pane) {
+                const paneKey = pane.getAttribute('data-step-pane');
+                if (!includesTab(paneKey)) return;
+
+                pane.querySelectorAll('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)').forEach(function (ctrl) {
+                    if (ctrl.type === 'hidden') return;
+                    if (ctrl.id === 'employee_number_input' && staffType !== 'hourly' && ctrl.value.trim() === '') {
+                        markFieldError(fieldErrors, paneKey, ctrl, 'الرقم الوظيفي إلزامي للكوادر الدائمة.');
+                        return;
+                    }
+                    if (!ctrl.checkValidity() && !(ctrl.validity && ctrl.validity.badInput)) {
+                        markFieldError(fieldErrors, paneKey, ctrl, ctrl.validationMessage || 'يرجى استكمال هذا الحقل المطلوب.');
+                    }
+                });
+            });
+        }
+
+        // 1. فحص تاريخ الميلاد والتواريخ التعاقدية/التعيينية
+        const dobInput = document.getElementById('date_of_birth');
+        const dobParsed = parseStrictDateInput(dobInput, 1925);
+
+        if (includesTab('personal')) {
+            if (dobParsed.state === 'malformed') {
+                markFieldError(fieldErrors, 'personal', dobInput, 'تاريخ الميلاد مكتوب بشكل غير صحيح أو ناقص (يجب أن يكون سنة من 1925 فصاعداً وبصيغة كاملة).');
+            } else if (dobParsed.state === 'valid') {
+                if (dobParsed.date >= todayUtc) {
+                    markFieldError(fieldErrors, 'personal', dobInput, 'تاريخ الميلاد لا يمكن أن يكون في المستقبل أو مساوياً لليوم.');
+                } else if (exactAgeYears(dobParsed.date, todayUtc) < minLegalAge) {
+                    markFieldError(fieldErrors, 'personal', dobInput, 'العمر الحالي للكادر أقل من الحد الأدنى المسموح (' + minLegalAge + ' سنة لهذا النوع).');
+                }
+            }
+        }
+
+        const dobValidDate = (dobParsed.state === 'valid' && dobParsed.date < todayUtc) ? dobParsed.date : null;
+
+        const appointmentDates = [
+            { id: 'first_appointment_date', label: 'تاريخ التعيين الأول', tab: 'personal', checkAge: true },
+            { id: 'unit_start_date', label: 'تاريخ التسكين بالوحدة', tab: 'employment', checkAge: false },
+            { id: 'start_date', label: 'تاريخ المباشرة / التعيين', tab: 'employment', checkAge: true },
+            { id: 'academic_appointment_date', label: 'تاريخ التعيين الأكاديمي', tab: 'specialty', checkAge: true },
+            { id: 'admin_appointment_date', label: 'تاريخ التعيين الإداري', tab: 'specialty', checkAge: true },
+            { id: 'first_contract_date', label: 'تاريخ التعاقد الأول', tab: 'specialty', checkAge: true },
+            { id: 'contract_start_date', label: 'تاريخ بدء العقد', tab: 'specialty', checkAge: true },
+            { id: 'contract_end_date', label: 'تاريخ انتهاء العقد', tab: 'specialty', checkAge: false },
+        ];
+
+        appointmentDates.forEach(function (f) {
+            if (!includesTab(f.tab)) return;
+            const el = document.getElementById(f.id);
+            const parsed = parseStrictDateInput(el, 1950);
+            if (parsed.state === 'malformed') {
+                markFieldError(fieldErrors, f.tab, el, f.label + ' غير صحيح أو ناقص (يجب أن يبدأ من سنة 1950 فصاعداً).');
+                return;
+            }
+            if (parsed.state !== 'valid' || !dobValidDate) return;
+
+            if (parsed.date <= dobValidDate) {
+                markFieldError(fieldErrors, f.tab, el, f.label + ' (' + parsed.value + ') لا يمكن أن يسبق أو يساوي تاريخ الميلاد (' + dobParsed.value + ').');
+            } else if (f.checkAge && exactAgeYears(dobValidDate, parsed.date) < minLegalAge) {
+                markFieldError(fieldErrors, f.tab, el, 'العمر عند ' + f.label + ' أقل من الحد القانوني المسموح (' + minLegalAge + ' سنة).');
+            }
+        });
+
+        // 2. فحص تواريخ المسار التخصصي (الرتب، الدرجات، العقود)
+        if (includesTab('specialty')) {
+            let openRankCount = 0;
+            const rankPanel = document.getElementById('panel-academic');
+            if (rankPanel && !rankPanel.classList.contains('hidden')) {
+                document.querySelectorAll('#rank-histories-list .repeater-row').forEach(function (row) {
+                    const rankSel = row.querySelector('.rank-select');
+                    const startEl = row.querySelector('.rank-start-date');
+                    const endEl = row.querySelector('.rank-end-date');
+
+                    const startParsed = parseStrictDateInput(startEl, 1950);
+                    const endParsed = parseStrictDateInput(endEl, 1950);
+
+                    if (startParsed.state === 'malformed') {
+                        markFieldError(fieldErrors, 'specialty', startEl, 'تاريخ الحصول على الرتبة العلمية مكتوب بشكل غير صحيح أو ناقص.');
+                    } else if (startParsed.state === 'valid' && dobValidDate) {
+                        if (startParsed.date <= dobValidDate) {
+                            markFieldError(fieldErrors, 'specialty', startEl, 'تاريخ الحصول على الرتبة العلمية لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
+                        } else if (exactAgeYears(dobValidDate, startParsed.date) < minLegalAge) {
+                            markFieldError(fieldErrors, 'specialty', startEl, 'العمر عند الحصول على الرتبة العلمية أقل من الحد الأدنى (' + minLegalAge + ' سنة).');
+                        }
+                    }
+
+                    if (endParsed.state === 'malformed') {
+                        markFieldError(fieldErrors, 'specialty', endEl, 'تاريخ انتهاء الرتبة العلمية مكتوب بشكل غير صحيح أو ناقص.');
+                    } else if (startParsed.state === 'valid' && endParsed.state === 'valid' && endParsed.date < startParsed.date) {
+                        markFieldError(fieldErrors, 'specialty', endEl, 'تاريخ انتهاء الرتبة العلمية لا يمكن أن يكون قبل تاريخ الحصول عليها.');
+                    }
+
+                    const hasRankData = Boolean((rankSel && rankSel.value) || startParsed.state === 'valid');
+                    if (hasRankData && endParsed.state === 'empty') {
+                        openRankCount += 1;
+                        if (openRankCount > 1) {
+                            markFieldError(fieldErrors, 'specialty', endEl || rankSel, 'لا يمكن ترك أكثر من رتبة علمية واحدة بدون تاريخ انتهاء (رتبة حالية واحدة فقط).');
+                        }
+                    }
+                });
+            }
+
+            let openGradeCount = 0;
+            const adminPanel = document.getElementById('panel-administrative');
+            if (adminPanel && !adminPanel.classList.contains('hidden')) {
+                document.querySelectorAll('#grade-histories-list .repeater-row').forEach(function (row) {
+                    const gradeSel = row.querySelector('select[name*="[job_grade_id]"]');
+                    const startEl = row.querySelector('.grade-start-date');
+                    const endEl = row.querySelector('.grade-end-date');
+
+                    const startParsed = parseStrictDateInput(startEl, 1950);
+                    const endParsed = parseStrictDateInput(endEl, 1950);
+
+                    if (startParsed.state === 'malformed') {
+                        markFieldError(fieldErrors, 'specialty', startEl, 'تاريخ استحقاق الدرجة الوظيفية مكتوب بشكل غير صحيح أو ناقص.');
+                    } else if (startParsed.state === 'valid' && dobValidDate) {
+                        if (startParsed.date <= dobValidDate) {
+                            markFieldError(fieldErrors, 'specialty', startEl, 'تاريخ استحقاق الدرجة الوظيفية لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
+                        } else if (exactAgeYears(dobValidDate, startParsed.date) < minLegalAge) {
+                            markFieldError(fieldErrors, 'specialty', startEl, 'العمر عند استحقاق الدرجة الوظيفية أقل من الحد الأدنى (' + minLegalAge + ' سنة).');
+                        }
+                    }
+
+                    if (endParsed.state === 'malformed') {
+                        markFieldError(fieldErrors, 'specialty', endEl, 'تاريخ انتهاء الدرجة الوظيفية مكتوب بشكل غير صحيح أو ناقص.');
+                    } else if (startParsed.state === 'valid' && endParsed.state === 'valid' && endParsed.date < startParsed.date) {
+                        markFieldError(fieldErrors, 'specialty', endEl, 'تاريخ انتهاء الدرجة الوظيفية لا يمكن أن يكون قبل تاريخ استحقاقها.');
+                    }
+
+                    const hasGradeData = Boolean((gradeSel && gradeSel.value) || startParsed.state === 'valid');
+                    if (hasGradeData && endParsed.state === 'empty') {
+                        openGradeCount += 1;
+                        if (openGradeCount > 1) {
+                            markFieldError(fieldErrors, 'specialty', endEl || gradeSel, 'لا يمكن ترك أكثر من درجة وظيفية واحدة بدون تاريخ انتهاء (درجة حالية واحدة فقط).');
+                        }
+                    }
+                });
+            }
+
+            const hourlyPanel = document.getElementById('panel-hourly');
+            if (hourlyPanel && !hourlyPanel.classList.contains('hidden')) {
+                const cStartParsed = parseStrictDateInput(document.getElementById('contract_start_date'), 1950);
+                const cEndEl = document.getElementById('contract_end_date');
+                const cEndParsed = parseStrictDateInput(cEndEl, 1950);
+                if (cStartParsed.state === 'valid' && cEndParsed.state === 'valid' && cEndParsed.date < cStartParsed.date) {
+                    markFieldError(fieldErrors, 'specialty', cEndEl, 'تاريخ انتهاء العقد لا يمكن أن يكون قبل تاريخ بدء العقد.');
+                }
+            }
+        }
+
+        // 3. تواريخ التخرج للمؤهلات
+        if (includesTab('qualifications')) {
+            document.querySelectorAll('#qualifications-list .repeater-row').forEach(function (row) {
+                const gradEl = row.querySelector('.qual-grad-date');
+                const levelSel = row.querySelector('.qual-level-select');
+                const parsed = parseStrictDateInput(gradEl, 1950);
+                if (parsed.state === 'malformed') {
+                    markFieldError(fieldErrors, 'qualifications', gradEl, 'تاريخ التخرج مكتوب بشكل غير صحيح أو ناقص (يجب أن يبدأ من سنة 1950 فصاعداً).');
+                    return;
+                }
+                if (parsed.state !== 'valid' || !dobValidDate) return;
+
+                if (parsed.date <= dobValidDate) {
+                    markFieldError(fieldErrors, 'qualifications', gradEl, 'تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
+                } else {
+                    const opt = (levelSel && levelSel.selectedIndex > 0) ? levelSel.options[levelSel.selectedIndex] : null;
+                    const minGradAge = opt ? parseInt(opt.getAttribute('data-min-grad-age') || '16', 10) : 16;
+                    const ageAtGrad = exactAgeYears(dobValidDate, parsed.date);
+                    if (ageAtGrad < minGradAge) {
+                        markFieldError(fieldErrors, 'qualifications', gradEl, 'العمر عند التخرج (' + ageAtGrad + ' سنة) أقل من الحد الأدنى المنطقي لهذا المؤهل (' + minGradAge + ' سنة).');
+                    }
+                }
+            });
+        }
+
+        // 4. فحص التوافق بين الرتبة العلمية والمؤهل العلمي للأكاديمي
+        if ((staffType === 'academic' || staffType === 'dual') && (includesTab('specialty') || includesTab('qualifications'))) {
             let qualCode = '';
             let qualOrder = 0;
             let qualName = '';
+            let qualSourceTab = 'personal';
+            let qualHighlightEl = document.getElementById('appointment_qual_level_id');
 
             const appQualSel = document.getElementById('appointment_qual_level_id');
             if (appQualSel && appQualSel.selectedIndex > 0) {
@@ -243,26 +454,32 @@
                 qualName = opt.text.trim();
             }
 
-            document.querySelectorAll('#qualifications-list .repeater-row').forEach(function (row) {
-                const qSel = row.querySelector('.qual-level-select');
-                if (qSel && qSel.selectedIndex > 0) {
-                    const opt = qSel.options[qSel.selectedIndex];
-                    const oOrder = parseInt(opt.getAttribute('data-level-order') || '0', 10);
-                    if (oOrder > qualOrder) {
-                        qualCode = (opt.getAttribute('data-level-code') || '').toUpperCase();
-                        qualOrder = oOrder;
-                        qualName = opt.text.trim();
+            if (includesTab('qualifications')) {
+                document.querySelectorAll('#qualifications-list .repeater-row').forEach(function (row) {
+                    const qSel = row.querySelector('.qual-level-select');
+                    if (qSel && qSel.selectedIndex > 0) {
+                        const opt = qSel.options[qSel.selectedIndex];
+                        const oOrder = parseInt(opt.getAttribute('data-level-order') || '0', 10);
+                        if (oOrder > qualOrder) {
+                            qualCode = (opt.getAttribute('data-level-code') || '').toUpperCase();
+                            qualOrder = oOrder;
+                            qualName = opt.text.trim();
+                            qualSourceTab = 'qualifications';
+                            qualHighlightEl = qSel;
+                        }
                     }
-                }
-            });
+                });
+            }
 
             let rankCode = '';
             let rankName = '';
+            let firstRankEl = null;
             document.querySelectorAll('#rank-histories-list .rank-select').forEach(function (rSel) {
                 if (!rankCode && rSel.selectedIndex > 0) {
                     const opt = rSel.options[rSel.selectedIndex];
                     rankCode = (opt.getAttribute('data-rank-code') || '').toUpperCase();
                     rankName = opt.text.trim();
+                    firstRankEl = rSel;
                 }
             });
 
@@ -294,39 +511,55 @@
             }
 
             if (compatError) {
-                errors.push(compatError);
-                if (appQualSel) appQualSel.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
-                document.querySelectorAll('#rank-histories-list .rank-select').forEach(function (el) {
-                    el.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
-                });
-            } else {
-                if (appQualSel) appQualSel.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
-                document.querySelectorAll('#rank-histories-list .rank-select').forEach(function (el) {
-                    el.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
-                });
+                const errTab = firstRankEl ? (includesTab('specialty') ? 'specialty' : qualSourceTab) : qualSourceTab;
+                const targetEl = firstRankEl || qualHighlightEl;
+                markFieldError(fieldErrors, errTab, targetEl, compatError);
             }
         }
 
+        renderGlobalValidationAlert(fieldErrors);
+        syncCreateTabErrorIndicators();
+
+        return fieldErrors;
+    }
+
+    function renderGlobalValidationAlert(fieldErrors) {
         const alertBox = document.getElementById('global-validation-alert');
         const listEl = document.getElementById('global-validation-errors-list');
 
-        if (alertBox && listEl) {
-            listEl.textContent = '';
-            if (errors.length > 0) {
-                errors.forEach(function (errMsg) {
-                    const li = document.createElement('li');
-                    li.textContent = errMsg;
-                    listEl.appendChild(li);
-                });
-                alertBox.classList.remove('hidden');
-            } else {
-                alertBox.classList.add('hidden');
-            }
+        if (!alertBox || !listEl) return;
+
+        listEl.textContent = '';
+        if (fieldErrors.length > 0) {
+            const seen = new Set();
+            fieldErrors.forEach(function (err) {
+                if (seen.has(err.msg)) return;
+                seen.add(err.msg);
+                const li = document.createElement('li');
+                li.textContent = err.msg;
+                listEl.appendChild(li);
+            });
+            alertBox.classList.remove('hidden');
+        } else {
+            alertBox.classList.add('hidden');
         }
+    }
 
-        syncCreateTabErrorIndicators();
+    window.validateCreateTab = function (tabKey, options) {
+        const checkRequired = (options && options.checkRequired !== undefined) ? Boolean(options.checkRequired) : true;
+        return collectCreateValidationIssues({
+            checkRequired: checkRequired,
+            tabs: [tabKey],
+        });
+    };
 
-        return errors;
+    window.validateFormBusinessRules = function (options) {
+        const checkRequired = Boolean(options && options.checkRequired);
+        const issues = collectCreateValidationIssues({
+            checkRequired: checkRequired,
+            tabs: getVisibleCreateTabKeys(),
+        });
+        return issues.map(function (item) { return item.msg; });
     };
 
     function syncCreateTabErrorIndicators() {
@@ -366,11 +599,32 @@
         syncCreateTabErrorIndicators();
     };
 
-    window.switchCreateTab = function (tabKey) {
+    window.switchCreateTab = function (tabKey, options) {
         const keys = getVisibleCreateTabKeys();
         if (!keys.includes(tabKey)) {
             tabKey = keys[0] || 'personal';
         }
+
+        const currentIdx = keys.indexOf(window.__activeCreateTabKey);
+        const targetIdx = keys.indexOf(tabKey);
+        const skipValidation = Boolean(options && options.skipValidation);
+
+        if (!skipValidation && currentIdx >= 0 && targetIdx > currentIdx) {
+            const tabsToCheck = keys.slice(currentIdx, targetIdx);
+            const issues = collectCreateValidationIssues({
+                checkRequired: true,
+                tabs: tabsToCheck,
+            });
+            if (issues.length > 0) {
+                const firstIssue = issues[0];
+                if (firstIssue.tab && firstIssue.tab !== window.__activeCreateTabKey) {
+                    window.switchCreateTab(firstIssue.tab, { skipValidation: true });
+                }
+                scrollToFirstInvalidField(firstIssue.el);
+                return false;
+            }
+        }
+
         window.__activeCreateTabKey = tabKey;
 
         document.querySelectorAll('#create-step-tabs [data-step-tab]').forEach(function (btn) {
@@ -393,18 +647,10 @@
         if (mainContainer) mainContainer.scrollTop = 0;
 
         window.updateCreateStepControls();
+        return true;
     };
 
     window.nextCreateTab = function () {
-        const currentPane = document.querySelector('[data-step-pane="' + window.__activeCreateTabKey + '"]');
-        if (currentPane) {
-            const invalidCtrl = Array.from(currentPane.querySelectorAll('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'))
-                .find(function (ctrl) { return !ctrl.checkValidity(); });
-            if (invalidCtrl) {
-                invalidCtrl.reportValidity();
-                return;
-            }
-        }
         const keys = getVisibleCreateTabKeys();
         const idx = keys.indexOf(window.__activeCreateTabKey);
         if (idx >= 0 && idx < keys.length - 1) {
@@ -416,16 +662,16 @@
         const keys = getVisibleCreateTabKeys();
         const idx = keys.indexOf(window.__activeCreateTabKey);
         if (idx > 0) {
-            window.switchCreateTab(keys[idx - 1]);
+            window.switchCreateTab(keys[idx - 1], { skipValidation: true });
         }
     };
 
-    function scrollToFirstInvalidField() {
-        const firstInvalid = document.querySelector('.border-rose-500:not(#main-staff-form):not(#global-validation-alert)');
+    function scrollToFirstInvalidField(explicitTarget) {
+        const firstInvalid = explicitTarget || document.querySelector('.border-rose-500:not(#main-staff-form):not(#global-validation-alert)');
         if (firstInvalid) {
             const pane = firstInvalid.closest('[data-step-pane]');
             if (pane) {
-                window.switchCreateTab(pane.getAttribute('data-step-pane'));
+                window.switchCreateTab(pane.getAttribute('data-step-pane'), { skipValidation: true });
             }
             firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
             try { firstInvalid.focus(); } catch (_) {}
@@ -442,8 +688,9 @@
         const mainForm = document.getElementById('main-staff-form');
         if (!mainForm || mainForm.dataset.uasInit === '1') return;
         mainForm.dataset.uasInit = '1';
+        mainForm.noValidate = true;
 
-        window.switchCreateTab('personal');
+        window.switchCreateTab('personal', { skipValidation: true });
         const checked = document.querySelector('input[name="staff_type"]:checked');
         window.handleStaffTypeChange(checked ? checked.value : 'academic');
 
@@ -458,43 +705,29 @@
             }
         }
 
-        const watchIds = [
-            'date_of_birth',
-            'first_appointment_date',
-            'start_date',
-            'academic_appointment_date',
-            'admin_appointment_date',
-            'contract_start_date',
-            'contract_end_date',
-            'appointment_qual_level_id'
-        ];
-        watchIds.forEach(function (id) {
-            const el = document.getElementById(id);
-            if (el) {
-                el.addEventListener('change', window.validateFormBusinessRules);
-                el.addEventListener('input', window.validateFormBusinessRules);
+        const liveValidate = function () {
+            collectCreateValidationIssues({
+                checkRequired: false,
+                tabs: getVisibleCreateTabKeys(),
+            });
+        };
+
+        mainForm.addEventListener('change', liveValidate);
+        mainForm.addEventListener('input', liveValidate);
+
+        mainForm.addEventListener('submit', function (e) {
+            const issues = collectCreateValidationIssues({
+                checkRequired: true,
+                tabs: getVisibleCreateTabKeys(),
+            });
+            if (issues.length > 0) {
+                e.preventDefault();
+                scrollToFirstInvalidField(issues[0].el);
+                return false;
             }
         });
 
-        if (mainForm) {
-            mainForm.addEventListener('invalid', function (e) {
-                const pane = e.target.closest('[data-step-pane]');
-                if (pane && pane.classList.contains('hidden')) {
-                    window.switchCreateTab(pane.getAttribute('data-step-pane'));
-                }
-            }, true);
-
-            mainForm.addEventListener('submit', function (e) {
-                const errors = window.validateFormBusinessRules();
-                if (errors.length > 0) {
-                    e.preventDefault();
-                    scrollToFirstInvalidField();
-                    return false;
-                }
-            });
-        }
-
-        if (document.getElementById('main-staff-form')?.dataset?.hasValidationErrors === '1') {
+        if (mainForm.dataset?.hasValidationErrors === '1') {
             setTimeout(() => scrollToFirstInvalidField(), 150);
         }
 

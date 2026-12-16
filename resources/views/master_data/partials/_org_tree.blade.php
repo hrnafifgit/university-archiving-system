@@ -4,24 +4,7 @@
     <div class="flex-1 min-w-0 min-h-0 bg-white rounded-lg border border-slate-200 shadow-xs flex flex-col overflow-hidden">
         {{-- الشجرة --}}
         <div class="flex-1 overflow-y-auto no-scrollbar px-2.5 py-2 text-xs" id="org-tree-list">
-            @if($faculties->count() > 0)
-                <ul class="org-tree-root-list space-y-1 lg:space-y-0.5">
-                    @foreach($faculties as $fac)
-                        @include('master_data.partials._org_tree_node', [
-                            'node'             => $fac,
-                            'depth'            => 2,
-                            'parentName'       => $rootUniv ? $rootUniv->unit_name_ar : '—',
-                            'orgUnitsByParent' => $orgUnitsByParent ?? collect(),
-                            'docCountsByUnit'  => $docCountsByUnit,
-                            'staffStatsByUnit' => $staffStatsByUnit ?? collect(),
-                            'rootUniv'         => $rootUniv,
-                            'currentUser'      => $currentUser ?? null,
-                        ])
-                    @endforeach
-                </ul>
-            @else
-                <x-empty-state title="لا توجد كليات أو وحدات تنظيمية مسجلة" />
-            @endif
+            @include('master_data.partials._org_tree_list_content')
         </div>
     </div>
 
@@ -122,7 +105,7 @@
                 @endperm
 
                 @perm('master_data.delete')
-                    <form id="od-form-delete" method="POST" action="#" class="inline" data-confirm="تأكيد حذف هذه الوحدة؟">
+                    <form id="od-form-delete" method="POST" action="#" data-live-form="master-data" class="inline" data-confirm="تأكيد حذف هذه الوحدة؟">
                         @csrf @method('DELETE')
                         <x-button type="submit"
                                   variant="danger-outline" size="icon-md"

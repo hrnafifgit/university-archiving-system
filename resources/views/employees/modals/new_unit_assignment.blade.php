@@ -1,5 +1,5 @@
 <x-modal id="modal-unit-assignment" title="تسجيل انتقال / وحدة تنظيمية (يعمل_في)" titleId="unit_modal_title" icon="fa-solid fa-sitemap" iconClass="text-gold" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-md">
-        <form id="form-unit-assignment" method="POST" action="{{ route('employees.units.store', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form id="form-unit-assignment" method="POST" action="{{ route('employees.units.store', $employee->employee_id) }}" data-live-form="employees" data-live-modal="modal-unit-assignment" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             <input type="hidden" name="_method" id="unit_form_method" value="POST">
 

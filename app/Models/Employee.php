@@ -96,6 +96,15 @@ class Employee extends Model
             return (bool) $this->attributes['is_active_record'];
         }
 
+        if ($this->isHourly()) {
+            return $this->hourlyContractor()
+                ->whereHas('contracts', function (Builder $c): void {
+                    $c->where(fn ($s) => $s->whereNull('contract_start_date')->orWhereDate('contract_start_date', '<=', now()->toDateString()))
+                        ->where(fn ($e) => $e->whereNull('contract_end_date')->orWhereDate('contract_end_date', '>=', now()->toDateString()));
+                })
+                ->exists();
+        }
+
         $curr = $this->relationLoaded('currentEmployment')
             ? $this->currentEmployment
             : $this->currentEmployment()->with('employmentStatus')->first();
@@ -393,7 +402,17 @@ class Employee extends Model
      */
     public function scopeActive(Builder $query): Builder
     {
-        return $query->whereHas('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
+        return $query->where(function (Builder $activeQ): void {
+            $activeQ->where(function (Builder $nonHourly): void {
+                $nonHourly->whereDoesntHave('hourlyContractor')
+                    ->whereHas('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
+            })->orWhere(function (Builder $hourly): void {
+                $hourly->whereHas('hourlyContractor.contracts', function (Builder $c): void {
+                    $c->where(fn ($s) => $s->whereNull('contract_start_date')->orWhereDate('contract_start_date', '<=', now()->toDateString()))
+                        ->where(fn ($e) => $e->whereNull('contract_end_date')->orWhereDate('contract_end_date', '>=', now()->toDateString()));
+                });
+            });
+        });
     }
 
     /**

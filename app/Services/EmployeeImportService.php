@@ -435,217 +435,263 @@ class EmployeeImportService
             $canCreateMasterData = $user->isSuperAdmin() || $user->hasPermission('master_data.create');
             RealtimeDispatcher::withoutBurst(function () use ($rows, $user, $canCreateMasterData, &$created, &$updated, &$skipped): void {
                 DB::transaction(function () use ($rows, $user, $canCreateMasterData, &$created, &$updated, &$skipped) {
-                $rootUnit = OrganizationalUnit::rootUnit()
-                    ?? OrganizationalUnit::create([
-                        'unit_name_ar' => 'جامعة إب',
-                        'unit_type_id' => UnitType::ensureByCode('university')->unit_type_id,
-                        'is_active' => true,
-                    ]);
+                    $rootUnit = OrganizationalUnit::rootUnit()
+                        ?? OrganizationalUnit::create([
+                            'unit_name_ar' => 'جامعة إب',
+                            'unit_type_id' => UnitType::ensureByCode('university')->unit_type_id,
+                            'is_active' => true,
+                        ]);
 
-                /** @var array<string, Specialization> $specMemo */
-                $specMemo = [];
-                /** @var array<string, ?EmploymentStatus> $statusMemo */
-                $statusMemo = [];
-                /** @var array<string, string> $unitMemo */
-                $unitMemo = [];
-                /** @var array<string, ?AcademicRank> $rankMemo */
-                $rankMemo = [];
-                /** @var array<string, ?JobPosition> $positionMemo */
-                $positionMemo = [];
-                /** @var array<string, ?JobTitle> $titleMemo */
-                $titleMemo = [];
-                /** @var array<string, ?JobGrade> $gradeMemo */
-                $gradeMemo = [];
-                /** @var array<string, PayrollStatus> $payrollStatusMemo */
-                $payrollStatusMemo = [];
-                $defaultPosition = JobPosition::where('position_code', 'PERMANENT')->first();
+                    /** @var array<string, Specialization> $specMemo */
+                    $specMemo = [];
+                    /** @var array<string, ?EmploymentStatus> $statusMemo */
+                    $statusMemo = [];
+                    /** @var array<string, string> $unitMemo */
+                    $unitMemo = [];
+                    /** @var array<string, ?AcademicRank> $rankMemo */
+                    $rankMemo = [];
+                    /** @var array<string, ?JobPosition> $positionMemo */
+                    $positionMemo = [];
+                    /** @var array<string, ?JobTitle> $titleMemo */
+                    $titleMemo = [];
+                    /** @var array<string, ?JobGrade> $gradeMemo */
+                    $gradeMemo = [];
+                    /** @var array<string, PayrollStatus> $payrollStatusMemo */
+                    $payrollStatusMemo = [];
+                    $defaultPosition = JobPosition::where('position_code', 'PERMANENT')->first();
 
-                $resolveSpecId = static function (string $name) use (&$specMemo, $canCreateMasterData): ?string {
-                    if ($name === '') {
-                        return null;
-                    }
-                    if (! array_key_exists($name, $specMemo)) {
-                        $existingSpec = Specialization::where('specialization_name_ar', $name)->first();
-                        $specMemo[$name] = $existingSpec
-                            ?? ($canCreateMasterData
-                                ? Specialization::create(['specialization_name_ar' => $name, 'specialization_type' => 'sub', 'is_active' => true])
-                                : null);
-                    }
-
-                    return $specMemo[$name]?->specialization_id;
-                };
-
-                $resolveStatusMemo = function (string $statusName) use (&$statusMemo): ?EmploymentStatus {
-                    if (! array_key_exists($statusName, $statusMemo)) {
-                        $statusMemo[$statusName] = $this->resolveStatus($statusName);
-                    }
-
-                    return $statusMemo[$statusName];
-                };
-
-                foreach ($rows as $row) {
-                    $action = $row['action'] ?? 'error';
-                    if ($action === 'error' || $action === 'skip') {
-                        $skipped++;
-
-                        continue;
-                    }
-
-                    $p = $row['payload'] ?? [];
-                    $subtypes = is_array($p['subtypes'] ?? null) ? $p['subtypes'] : [];
-                    $classForCheck = ! empty($p['job_classification']) ? (string) $p['job_classification'] : null;
-
-                    if ($action === 'update' && ! empty($row['matched_employee_id'])) {
-                        if (! $user->hasPermission('employees.update')) {
-                            $skipped++;
-
-                            continue;
+                    $resolveSpecId = static function (string $name) use (&$specMemo, $canCreateMasterData): ?string {
+                        if ($name === '') {
+                            return null;
                         }
-                        $employee = Employee::find($row['matched_employee_id']);
-                        if (! $employee || ! $user->canAccessEmployee($employee)) {
-                            $skipped++;
-
-                            continue;
-                        }
-                        foreach ($subtypes as $st) {
-                            if (! $user->canAccessStaffType((string) $st, $classForCheck)) {
-                                $skipped++;
-
-                                continue 2;
-                            }
+                        if (! array_key_exists($name, $specMemo)) {
+                            $existingSpec = Specialization::where('specialization_name_ar', $name)->first();
+                            $specMemo[$name] = $existingSpec
+                                ?? ($canCreateMasterData
+                                    ? Specialization::create(['specialization_name_ar' => $name, 'specialization_type' => 'sub', 'is_active' => true])
+                                    : null);
                         }
 
-                        $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
+                        return $specMemo[$name]?->specialization_id;
+                    };
 
-                        $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
-                        $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
-
-                        $candidateValues = [
-                            'full_name_ar' => $p['full_name_ar'],
-                            'national_id' => $p['national_id'] ?? $employee->national_id,
-                            'gender' => $p['gender'],
-                            'phone_number' => $p['phone_number'] ?? $employee->phone_number,
-                            'first_appointment_date' => $p['first_appointment_date'] ?? $employee->first_appointment_date,
-                            'exact_specialization_id' => $specId ?? $employee->exact_specialization_id,
-                        ];
-
-                        if (! $user->isSuperAdmin()) {
-                            $diffNew = [];
-                            $diffOld = [];
-                            foreach ($candidateValues as $field => $val) {
-                                $oldVal = $employee->{$field} instanceof CarbonInterface
-                                    ? $employee->{$field}->toDateString()
-                                    : $employee->{$field};
-                                if ((string) ($oldVal ?? '') !== (string) ($val ?? '')) {
-                                    $diffNew[$field] = $val;
-                                    $diffOld[$field] = $oldVal;
-                                }
-                            }
-
-                            $queuedAny = false;
-                            if (! empty($diffNew)) {
-                                WorkflowService::submitChangeRequest(
-                                    $user,
-                                    $employee,
-                                    'personal_data',
-                                    $diffNew,
-                                    'employees',
-                                    $employee->employee_id,
-                                    $diffOld,
-                                    'طلب تعديل بيانات كادر عبر استيراد Excel',
-                                    'modification',
-                                    null,
-                                    $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
-                                );
-                                $queuedAny = true;
-                            }
-
-                            if ($queuedAny) {
-                                $updated++;
-                            } else {
-                                $skipped++;
-                            }
-
-                            continue;
+                    $resolveStatusMemo = function (string $statusName) use (&$statusMemo): ?EmploymentStatus {
+                        if (! array_key_exists($statusName, $statusMemo)) {
+                            $statusMemo[$statusName] = $this->resolveStatus($statusName);
                         }
 
-                        $updatedNotes = ! empty($p['is_dual_role'])
-                            ? Employee::appendDualNoteText($employee->notes)
-                            : $employee->notes;
+                        return $statusMemo[$statusName];
+                    };
 
-                        $employee->update(array_merge($candidateValues, [
-                            'notes' => $updatedNotes,
-                        ]));
-
-                        $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
-                        $updated++;
-                    } elseif ($action === 'create') {
-                        if (! $user->hasPermission('employees.create') || empty($subtypes)) {
+                    foreach ($rows as $row) {
+                        $action = $row['action'] ?? 'error';
+                        if ($action === 'error' || $action === 'skip') {
                             $skipped++;
 
                             continue;
                         }
 
-                        foreach ($subtypes as $st) {
-                            if (! $user->canAccessStaffType((string) $st, $classForCheck)) {
-                                $skipped++;
+                        $p = $row['payload'] ?? [];
+                        $subtypes = is_array($p['subtypes'] ?? null) ? $p['subtypes'] : [];
+                        $classForCheck = ! empty($p['job_classification']) ? (string) $p['job_classification'] : null;
 
-                                continue 2;
-                            }
-                        }
-
-                        $unitKey = trim((string) ($p['faculty'] ?? '')).'|'.trim((string) ($p['department'] ?? ''));
-                        if (! isset($unitMemo[$unitKey])) {
-                            $unitMemo[$unitKey] = $this->resolveOrCreateUnit($rootUnit, (string) ($p['faculty'] ?? ''), (string) ($p['department'] ?? ''), $user);
-                        }
-                        $unitId = $unitMemo[$unitKey];
-                        if (! $user->canAccessUnit($unitId)) {
-                            $skipped++;
-
-                            continue;
-                        }
-
-                        $rawEmpNum = trim((string) ($p['employee_number'] ?? ''));
-                        if ($rawEmpNum !== '' && ! preg_match('/^[A-Za-z0-9_-]{1,50}$/', $rawEmpNum)) {
-                            $skipped++;
-
-                            continue;
-                        }
-                        if ($rawEmpNum !== '' && Employee::whereRaw('LOWER(TRIM(employee_number)) = ?', [mb_strtolower($rawEmpNum)])->exists()) {
-                            $skipped++;
-
-                            continue;
-                        }
-
-                        $rawNatId = trim((string) ($p['national_id'] ?? ''));
-                        if ($rawNatId !== '') {
-                            $natHash = EncryptionAtRestService::blindIndex($rawNatId, 'pii');
-                            if ($natHash && Employee::where('national_id_hash', $natHash)->exists()) {
+                        if ($action === 'update' && ! empty($row['matched_employee_id'])) {
+                            if (! $user->hasPermission('employees.update')) {
                                 $skipped++;
 
                                 continue;
                             }
-                        }
+                            $employee = Employee::find($row['matched_employee_id']);
+                            if (! $employee || ! $user->canAccessEmployee($employee)) {
+                                $skipped++;
 
-                        $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
+                                continue;
+                            }
+                            foreach ($subtypes as $st) {
+                                if (! $user->canAccessStaffType((string) $st, $classForCheck)) {
+                                    $skipped++;
 
-                        $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
+                                    continue 2;
+                                }
+                            }
 
-                        $empNumber = $rawEmpNum !== '' ? $rawEmpNum : ('EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)));
-                        $requiresAccreditation = ! $user->isSuperAdmin();
+                            $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
 
-                        $authorityName = trim((string) ($p['faculty'] !== '' ? $p['faculty'] : $rootUnit->unit_name_ar));
-                        $authorityId = $authorityName !== ''
-                            ? AppointingAuthority::firstOrCreate(['name_ar' => $authorityName], ['is_active' => true])->appointing_authority_id
-                            : null;
+                            $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
+                            $isActive = $statusObj ? (bool) $statusObj->is_active_status : true;
 
-                        $startDate = $p['first_appointment_date'] ?? now()->toDateString();
+                            $candidateValues = [
+                                'full_name_ar' => $p['full_name_ar'],
+                                'national_id' => $p['national_id'] ?? $employee->national_id,
+                                'gender' => $p['gender'],
+                                'phone_number' => $p['phone_number'] ?? $employee->phone_number,
+                                'first_appointment_date' => $p['first_appointment_date'] ?? $employee->first_appointment_date,
+                                'exact_specialization_id' => $specId ?? $employee->exact_specialization_id,
+                            ];
 
-                        if ($requiresAccreditation) {
-                            $primarySubtype = ! empty($p['is_dual_role'])
-                                ? 'dual'
-                                : (string) ($p['subtypes'][0] ?? 'administrative');
-                            $deferredPayload = array_filter([
+                            if (! $user->isSuperAdmin()) {
+                                $diffNew = [];
+                                $diffOld = [];
+                                foreach ($candidateValues as $field => $val) {
+                                    $oldVal = $employee->{$field} instanceof CarbonInterface
+                                        ? $employee->{$field}->toDateString()
+                                        : $employee->{$field};
+                                    if ((string) ($oldVal ?? '') !== (string) ($val ?? '')) {
+                                        $diffNew[$field] = $val;
+                                        $diffOld[$field] = $oldVal;
+                                    }
+                                }
+
+                                $queuedAny = false;
+                                if (! empty($diffNew)) {
+                                    WorkflowService::submitChangeRequest(
+                                        $user,
+                                        $employee,
+                                        'personal_data',
+                                        $diffNew,
+                                        'employees',
+                                        $employee->employee_id,
+                                        $diffOld,
+                                        'طلب تعديل بيانات كادر عبر استيراد Excel',
+                                        'modification',
+                                        null,
+                                        $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+                                    );
+                                    $queuedAny = true;
+                                }
+
+                                if ($queuedAny) {
+                                    $updated++;
+                                } else {
+                                    $skipped++;
+                                }
+
+                                continue;
+                            }
+
+                            $updatedNotes = ! empty($p['is_dual_role'])
+                                ? Employee::appendDualNoteText($employee->notes)
+                                : $employee->notes;
+
+                            $employee->update(array_merge($candidateValues, [
+                                'notes' => $updatedNotes,
+                            ]));
+
+                            $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
+                            $updated++;
+                        } elseif ($action === 'create') {
+                            if (! $user->hasPermission('employees.create') || empty($subtypes)) {
+                                $skipped++;
+
+                                continue;
+                            }
+
+                            foreach ($subtypes as $st) {
+                                if (! $user->canAccessStaffType((string) $st, $classForCheck)) {
+                                    $skipped++;
+
+                                    continue 2;
+                                }
+                            }
+
+                            $unitKey = trim((string) ($p['faculty'] ?? '')).'|'.trim((string) ($p['department'] ?? ''));
+                            if (! isset($unitMemo[$unitKey])) {
+                                $unitMemo[$unitKey] = $this->resolveOrCreateUnit($rootUnit, (string) ($p['faculty'] ?? ''), (string) ($p['department'] ?? ''), $user);
+                            }
+                            $unitId = $unitMemo[$unitKey];
+                            if (! $user->canAccessUnit($unitId)) {
+                                $skipped++;
+
+                                continue;
+                            }
+
+                            $isHourlyImport = count($p['subtypes']) === 1 && $p['subtypes'][0] === 'hourly';
+                            $rawEmpNum = trim((string) ($p['employee_number'] ?? ''));
+                            if ($isHourlyImport) {
+                                $rawEmpNum = '';
+                            } else {
+                                if ($rawEmpNum === '' || ! preg_match('/^[A-Za-z0-9_-]{1,50}$/', $rawEmpNum)) {
+                                    $skipped++;
+
+                                    continue;
+                                }
+                                if (Employee::whereRaw('LOWER(TRIM(employee_number)) = ?', [mb_strtolower($rawEmpNum)])->exists()) {
+                                    $skipped++;
+
+                                    continue;
+                                }
+                            }
+
+                            $rawNatId = trim((string) ($p['national_id'] ?? ''));
+                            if ($rawNatId !== '') {
+                                $natHash = EncryptionAtRestService::blindIndex($rawNatId, 'pii');
+                                if ($natHash && Employee::where('national_id_hash', $natHash)->exists()) {
+                                    $skipped++;
+
+                                    continue;
+                                }
+                            }
+
+                            $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
+
+                            $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
+
+                            $empNumber = $isHourlyImport ? null : $rawEmpNum;
+                            $requiresAccreditation = ! $user->isSuperAdmin();
+
+                            $authorityName = trim((string) ($p['faculty'] !== '' ? $p['faculty'] : $rootUnit->unit_name_ar));
+                            $authorityId = $authorityName !== ''
+                                ? AppointingAuthority::firstOrCreate(['name_ar' => $authorityName], ['is_active' => true])->appointing_authority_id
+                                : null;
+
+                            $startDate = $p['first_appointment_date'] ?? now()->toDateString();
+
+                            if ($requiresAccreditation) {
+                                $primarySubtype = ! empty($p['is_dual_role'])
+                                    ? 'dual'
+                                    : (string) ($p['subtypes'][0] ?? 'administrative');
+                                $deferredPayload = array_filter([
+                                    'employee_number' => $empNumber,
+                                    'national_id' => $p['national_id'],
+                                    'full_name_ar' => $p['full_name_ar'],
+                                    'gender' => $p['gender'],
+                                    'phone_number' => $p['phone_number'],
+                                    'first_appointment_date' => $startDate,
+                                    'appointing_authority_id' => $authorityId,
+                                    'exact_specialization_id' => $specId,
+                                    'notes' => ! empty($p['is_dual_role']) ? Employee::appendDualNoteText(null) : null,
+                                    'staff_type' => $primarySubtype,
+                                    'organizational_unit_id' => $unitId,
+                                    'employment_status_id' => $statusObj?->employment_status_id,
+                                    'start_date' => $startDate,
+                                    'job_classification' => $p['job_classification'] ?? null,
+                                    'first_contract_date' => $p['first_contract_date'] ?? null,
+                                    'contract_number' => $p['contract_number'] ?? null,
+                                    'weekly_hours' => $p['weekly_hours'] ?? null,
+                                    'contract_start_date' => $p['contract_start_date'] ?? null,
+                                    'contract_end_date' => $p['contract_end_date'] ?? ($p['contract_start_date'] ?? null),
+                                ], fn ($v) => $v !== null && $v !== '');
+
+                                $authority = WorkflowService::deriveCompetentAuthority(null, 'personal_data', 'employees', 'accreditation', $deferredPayload);
+                                WorkflowService::submitChangeRequest(
+                                    $user,
+                                    null,
+                                    'personal_data',
+                                    $deferredPayload,
+                                    'employees',
+                                    null,
+                                    null,
+                                    'طلب اعتماد كادر وارد من الاستيراد الجماعي عبر Excel: '.$p['full_name_ar'],
+                                    'accreditation',
+                                    $authority,
+                                    'web_portal'
+                                );
+                                $created++;
+
+                                continue;
+                            }
+
+                            $employee = Employee::create([
                                 'employee_number' => $empNumber,
                                 'national_id' => $p['national_id'],
                                 'full_name_ar' => $p['full_name_ar'],
@@ -655,164 +701,125 @@ class EmployeeImportService
                                 'appointing_authority_id' => $authorityId,
                                 'exact_specialization_id' => $specId,
                                 'notes' => ! empty($p['is_dual_role']) ? Employee::appendDualNoteText(null) : null,
-                                'staff_type' => $primarySubtype,
-                                'organizational_unit_id' => $unitId,
-                                'employment_status_id' => $statusObj?->employment_status_id,
-                                'start_date' => $startDate,
-                                'job_classification' => $p['job_classification'] ?? null,
-                                'first_contract_date' => $p['first_contract_date'] ?? null,
-                                'contract_number' => $p['contract_number'] ?? null,
-                                'weekly_hours' => $p['weekly_hours'] ?? null,
-                                'contract_start_date' => $p['contract_start_date'] ?? null,
-                                'contract_end_date' => $p['contract_end_date'] ?? ($p['contract_start_date'] ?? null),
-                            ], fn ($v) => $v !== null && $v !== '');
-
-                            $authority = WorkflowService::deriveCompetentAuthority(null, 'personal_data', 'employees', 'accreditation', $deferredPayload);
-                            WorkflowService::submitChangeRequest(
-                                $user,
-                                null,
-                                'personal_data',
-                                $deferredPayload,
-                                'employees',
-                                null,
-                                null,
-                                'طلب اعتماد كادر وارد من الاستيراد الجماعي عبر Excel: '.$p['full_name_ar'],
-                                'accreditation',
-                                $authority,
-                                'web_portal'
-                            );
-                            $created++;
-
-                            continue;
-                        }
-
-                        $employee = Employee::create([
-                            'employee_number' => $empNumber,
-                            'national_id' => $p['national_id'],
-                            'full_name_ar' => $p['full_name_ar'],
-                            'gender' => $p['gender'],
-                            'phone_number' => $p['phone_number'],
-                            'first_appointment_date' => $startDate,
-                            'appointing_authority_id' => $authorityId,
-                            'exact_specialization_id' => $specId,
-                            'notes' => ! empty($p['is_dual_role']) ? Employee::appendDualNoteText(null) : null,
-                        ]);
-
-                        $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
-
-                        EmployeeUnitAssignment::create([
-                            'employee_id' => $employee->employee_id,
-                            'organizational_unit_id' => $unitId,
-                            'start_date' => $startDate,
-                            'end_date' => null,
-                            'is_primary_unit' => true,
-                        ]);
-
-                        if (in_array('academic', $p['subtypes'], true) && $p['academic_rank'] !== '') {
-                            $rankKey = (string) $p['academic_rank'];
-                            if (! array_key_exists($rankKey, $rankMemo)) {
-                                $rankMemo[$rankKey] = $this->resolveAcademicRank($rankKey);
-                            }
-                            $rank = $rankMemo[$rankKey];
-                            if ($rank) {
-                                AcademicRankHistory::create([
-                                    'employee_id' => $employee->employee_id,
-                                    'academic_rank_id' => $rank->academic_rank_id,
-                                    'start_date' => $startDate,
-                                    'end_date' => null,
-                                ]);
-                            }
-                        }
-
-                        if ($p['job_position'] !== '') {
-                            $posKey = (string) $p['job_position'];
-                            if (! array_key_exists($posKey, $positionMemo)) {
-                                $existingPos = JobPosition::where('position_name_ar', $posKey)->first();
-                                $positionMemo[$posKey] = $existingPos
-                                    ?? ($canCreateMasterData
-                                        ? JobPosition::create(['position_name_ar' => $posKey, 'position_code' => 'POS_'.Str::upper(Str::substr(md5($posKey), 0, 8)), 'is_active' => true])
-                                        : null);
-                            }
-                            $positionObj = $positionMemo[$posKey] ?? $defaultPosition;
-                        } else {
-                            $positionObj = $defaultPosition;
-                        }
-
-                        if ($p['job_title'] !== '') {
-                            $titleKey = (string) $p['job_title'];
-                            if (! array_key_exists($titleKey, $titleMemo)) {
-                                $existingTitle = JobTitle::where('title_name_ar', $titleKey)->first();
-                                $titleMemo[$titleKey] = $existingTitle
-                                    ?? ($canCreateMasterData
-                                        ? JobTitle::create(['title_name_ar' => $titleKey, 'is_active' => true])
-                                        : null);
-                            }
-                            $titleObj = $titleMemo[$titleKey];
-                        } else {
-                            $titleObj = null;
-                        }
-
-                        if ($p['job_grade'] !== '') {
-                            $gradeKey = (string) $p['job_grade'];
-                            if (! array_key_exists($gradeKey, $gradeMemo)) {
-                                $existingGrade = JobGrade::where('grade_name_ar', $gradeKey)->first();
-                                $gradeMemo[$gradeKey] = $existingGrade
-                                    ?? ($canCreateMasterData
-                                        ? JobGrade::create(['grade_name_ar' => $gradeKey, 'grade_code' => 'GRD_'.Str::upper(Str::substr(md5($gradeKey), 0, 8))])
-                                        : null);
-                            }
-                            $gradeObj = $gradeMemo[$gradeKey];
-                        } else {
-                            $gradeObj = null;
-                        }
-
-                        EmploymentRecord::create([
-                            'employee_id' => $employee->employee_id,
-                            'employment_status_id' => $statusObj?->employment_status_id,
-                            'job_position_id' => $positionObj?->job_position_id,
-                            'job_title_id' => $titleObj?->job_title_id,
-                            'start_date' => $startDate,
-                            'is_primary' => true,
-                            'notes' => 'تم الاستيراد عبر بوابة Excel التفاعلية',
-                        ]);
-
-                        if ($gradeObj && in_array('administrative', $p['subtypes'], true)) {
-                            AdministrativeGradeHistory::create([
-                                'employee_id' => $employee->employee_id,
-                                'job_grade_id' => $gradeObj->job_grade_id,
-                                'start_date' => $startDate,
                             ]);
-                        }
 
-                        if ($p['payroll_status'] !== '') {
-                            $psKey = (string) $p['payroll_status'];
-                            if (! array_key_exists($psKey, $payrollStatusMemo)) {
-                                $existingPs = PayrollStatus::where('status_name_ar', $psKey)->first();
-                                $payrollStatusMemo[$psKey] = $existingPs
-                                    ?? ($canCreateMasterData
-                                        ? PayrollStatus::create(['status_name_ar' => $psKey, 'status_code' => 'PS_'.Str::upper(Str::substr(md5($psKey), 0, 8)), 'scope' => 'all', 'is_active' => true])
-                                        : null);
+                            $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
+
+                            EmployeeUnitAssignment::create([
+                                'employee_id' => $employee->employee_id,
+                                'organizational_unit_id' => $unitId,
+                                'start_date' => $startDate,
+                                'end_date' => null,
+                                'is_primary_unit' => true,
+                            ]);
+
+                            if (in_array('academic', $p['subtypes'], true) && $p['academic_rank'] !== '') {
+                                $rankKey = (string) $p['academic_rank'];
+                                if (! array_key_exists($rankKey, $rankMemo)) {
+                                    $rankMemo[$rankKey] = $this->resolveAcademicRank($rankKey);
+                                }
+                                $rank = $rankMemo[$rankKey];
+                                if ($rank) {
+                                    AcademicRankHistory::create([
+                                        'employee_id' => $employee->employee_id,
+                                        'academic_rank_id' => $rank->academic_rank_id,
+                                        'start_date' => $startDate,
+                                        'end_date' => null,
+                                    ]);
+                                }
                             }
-                            $psObj = $payrollStatusMemo[$psKey];
 
-                            if ($psObj !== null) {
-                                PayrollRecord::create([
+                            if ($p['job_position'] !== '') {
+                                $posKey = (string) $p['job_position'];
+                                if (! array_key_exists($posKey, $positionMemo)) {
+                                    $existingPos = JobPosition::where('position_name_ar', $posKey)->first();
+                                    $positionMemo[$posKey] = $existingPos
+                                        ?? ($canCreateMasterData
+                                            ? JobPosition::create(['position_name_ar' => $posKey, 'position_code' => 'POS_'.Str::upper(Str::substr(md5($posKey), 0, 8)), 'is_active' => true])
+                                            : null);
+                                }
+                                $positionObj = $positionMemo[$posKey] ?? $defaultPosition;
+                            } else {
+                                $positionObj = $defaultPosition;
+                            }
+
+                            if ($p['job_title'] !== '') {
+                                $titleKey = (string) $p['job_title'];
+                                if (! array_key_exists($titleKey, $titleMemo)) {
+                                    $existingTitle = JobTitle::where('title_name_ar', $titleKey)->first();
+                                    $titleMemo[$titleKey] = $existingTitle
+                                        ?? ($canCreateMasterData
+                                            ? JobTitle::create(['title_name_ar' => $titleKey, 'is_active' => true])
+                                            : null);
+                                }
+                                $titleObj = $titleMemo[$titleKey];
+                            } else {
+                                $titleObj = null;
+                            }
+
+                            if ($p['job_grade'] !== '') {
+                                $gradeKey = (string) $p['job_grade'];
+                                if (! array_key_exists($gradeKey, $gradeMemo)) {
+                                    $existingGrade = JobGrade::where('grade_name_ar', $gradeKey)->first();
+                                    $gradeMemo[$gradeKey] = $existingGrade
+                                        ?? ($canCreateMasterData
+                                            ? JobGrade::create(['grade_name_ar' => $gradeKey, 'grade_code' => 'GRD_'.Str::upper(Str::substr(md5($gradeKey), 0, 8))])
+                                            : null);
+                                }
+                                $gradeObj = $gradeMemo[$gradeKey];
+                            } else {
+                                $gradeObj = null;
+                            }
+
+                            if (! $isHourlyImport) {
+                                EmploymentRecord::create([
                                     'employee_id' => $employee->employee_id,
-                                    'payroll_month' => now()->format('Y-m'),
-                                    'payroll_status_id' => $psObj->payroll_status_id,
+                                    'employment_status_id' => $statusObj?->employment_status_id,
+                                    'job_position_id' => $positionObj?->job_position_id,
                                     'job_title_id' => $titleObj?->job_title_id,
-                                    'job_grade_id' => $gradeObj?->job_grade_id,
-                                    'notes' => 'كشف راتب ابتدائي من استيراد Excel',
+                                    'start_date' => $startDate,
+                                    'is_primary' => true,
+                                    'notes' => 'تم الاستيراد عبر بوابة Excel التفاعلية',
                                 ]);
                             }
-                        }
 
-                        $created++;
-                    } else {
-                        $skipped++;
+                            if ($gradeObj && in_array('administrative', $p['subtypes'], true)) {
+                                AdministrativeGradeHistory::create([
+                                    'employee_id' => $employee->employee_id,
+                                    'job_grade_id' => $gradeObj->job_grade_id,
+                                    'start_date' => $startDate,
+                                ]);
+                            }
+
+                            if ($p['payroll_status'] !== '') {
+                                $psKey = (string) $p['payroll_status'];
+                                if (! array_key_exists($psKey, $payrollStatusMemo)) {
+                                    $existingPs = PayrollStatus::where('status_name_ar', $psKey)->first();
+                                    $payrollStatusMemo[$psKey] = $existingPs
+                                        ?? ($canCreateMasterData
+                                            ? PayrollStatus::create(['status_name_ar' => $psKey, 'status_code' => 'PS_'.Str::upper(Str::substr(md5($psKey), 0, 8)), 'scope' => 'all', 'is_active' => true])
+                                            : null);
+                                }
+                                $psObj = $payrollStatusMemo[$psKey];
+
+                                if ($psObj !== null) {
+                                    PayrollRecord::create([
+                                        'employee_id' => $employee->employee_id,
+                                        'payroll_month' => now()->format('Y-m'),
+                                        'payroll_status_id' => $psObj->payroll_status_id,
+                                        'job_title_id' => $titleObj?->job_title_id,
+                                        'job_grade_id' => $gradeObj?->job_grade_id,
+                                        'notes' => 'كشف راتب ابتدائي من استيراد Excel',
+                                    ]);
+                                }
+                            }
+
+                            $created++;
+                        } else {
+                            $skipped++;
+                        }
                     }
-                }
-            });
+                });
             });
         } catch (\Throwable $e) {
             @rename($processingPath, $path);

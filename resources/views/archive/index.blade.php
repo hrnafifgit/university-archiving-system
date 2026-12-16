@@ -66,28 +66,8 @@
             $showSubunitsBox = $faculties->count() > 0 && ($centerActiveRootId === '' || ($archiveUnitsByParent[$centerActiveRootId] ?? collect())->isNotEmpty());
         @endphp
 
-        <div id="archive-tree-container" class="flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar px-2.5 py-2 text-xs">
-            @if($faculties->count() > 0)
-                <ul id="archive-center-tree-list" class="space-y-1 lg:space-y-0.5">
-                    @foreach($faculties as $fac)
-                        @php
-                            $isRootVisible = $centerActiveRootId === '' || $centerActiveRootId === (string) $fac->organizational_unit_id;
-                        @endphp
-                        <div class="archive-center-root-group {{ $isRootVisible ? '' : 'lg:hidden' }}" data-root-group-id="{{ $fac->organizational_unit_id }}">
-                            @include('archive.partials._folder_tree_node', [
-                                'node'                 => $fac,
-                                'depth'                => 2,
-                                'rootId'               => $fac->organizational_unit_id,
-                                'archiveUnitsByParent' => $archiveUnitsByParent ?? collect(),
-                                'staffCountsByUnit'    => $staffCountsByUnit,
-                                'docCountsByUnit'      => $docCountsByUnit,
-                            ])
-                        </div>
-                    @endforeach
-                </ul>
-            @else
-                <x-empty-state title="لا توجد كليات أو وحدات تنظيمية مسجلة" />
-            @endif
+        <div id="archive-tree-container" data-live-url="{{ route('archive.index', array_merge(request()->query(), ['section' => 'tree'])) }}" class="flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar px-2.5 py-2 text-xs">
+            @include('archive.partials._tree_content')
         </div>
     </div>
 
@@ -95,7 +75,7 @@
 
 @if($canManageArchive)
 <x-modal id="directUploadModal" title="أرشفة وثيقة جديدة في المستودع" icon="fa-solid fa-cloud-arrow-up" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-lg">
-        <form method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" onsubmit="return validateArchiveUploadEmp()" class="p-3.5 sm:p-4 text-xs space-y-2.5">
+        <form method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" onsubmit="return validateArchiveUploadEmp()" data-live-form="archive" data-live-modal="directUploadModal" class="p-3.5 sm:p-4 text-xs space-y-2.5">
             @csrf
             <div id="archive-upload-emp-picker">
                 <label class="block font-bold mb-1 text-slate-700">الكادر المعني بالوثيقة: <span class="text-rose-600">*</span></label>
@@ -155,7 +135,7 @@
 </x-modal>
 
 <x-modal id="upgradeVersionModal" title="ترقية إصدار الوثيقة الأرشيفية" icon="fa-solid fa-code-branch" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-md">
-        <form id="form-upgrade-version" method="POST" action="" enctype="multipart/form-data" class="p-3.5 sm:p-4 text-xs space-y-3">
+        <form id="form-upgrade-version" method="POST" action="" enctype="multipart/form-data" data-live-form="archive" data-live-modal="upgradeVersionModal" class="p-3.5 sm:p-4 text-xs space-y-3">
             @csrf
             <div class="bg-slate-50 border border-slate-200 rounded-md p-2.5 text-slate-800">
                 <div class="font-bold text-xs mb-0.5 text-primary" id="upgrade_doc_title"></div>
@@ -196,7 +176,7 @@
 
 @if($canUpdateArchive)
 <x-modal id="archiveEditMetaModal" title="تعديل البيانات الوصفية للوثيقة" icon="fa-solid fa-pen-to-square" iconClass="text-gold" headerClass="bg-slate-900 text-white" maxWidth="max-w-md">
-        <form id="form-archive-edit-meta" method="POST" action="" class="p-4 text-xs space-y-3">
+        <form id="form-archive-edit-meta" method="POST" action="" data-live-form="archive" data-live-modal="archiveEditMetaModal" class="p-4 text-xs space-y-3">
             @csrf
             @method('PUT')
             <div>

@@ -1,5 +1,5 @@
 <x-modal id="modal-edit-assignment" title="تعديل بيانات السجل الوظيفي" icon="fa-solid fa-pen-to-square" iconClass="text-gold" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-xl">
-        <form id="form-edit-assignment" method="POST" action="" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form id="form-edit-assignment" method="POST" action="" data-live-form="employees" data-live-modal="modal-edit-assignment" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

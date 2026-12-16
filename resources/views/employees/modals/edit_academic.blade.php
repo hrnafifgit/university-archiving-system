@@ -1,5 +1,5 @@
 <x-modal id="modal-edit-academic" :title="$employee->isAcademic() ? 'تعديل بيانات الكادر الأكاديمي' : 'تفعيل التصنيف الأكاديمي'" icon="fa-solid fa-graduation-cap" iconClass="text-gold" headerClass="bg-primary text-white border-b border-primary-dark" maxWidth="max-w-lg">
-        <form method="POST" action="{{ route('employees.update.academic', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form method="POST" action="{{ route('employees.update.academic', $employee->employee_id) }}" data-live-form="employees" data-live-modal="modal-edit-academic" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

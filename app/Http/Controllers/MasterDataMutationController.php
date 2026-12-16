@@ -6,6 +6,7 @@ use App\Services\AuditLogService;
 use App\Services\ReferenceCacheService;
 use App\Services\ReferenceLookupService;
 use App\Support\StaffConstants;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 
 abstract class MasterDataMutationController extends Controller
@@ -27,7 +28,7 @@ abstract class MasterDataMutationController extends Controller
     }
 
     /**
-     * إنهاء أي عملية تعديل أو حذف مرجعية عبر تسجيل التدقيق وتحديث الذاكرة وإعادة التوجيه.
+     * إنهاء أي عملية تعديل أو حذف مرجعية عبر تسجيل التدقيق وتحديث الذاكرة وإعادة التوجيه أو الرد الفوري.
      */
     protected function finishLookupMutation(
         string $tab,
@@ -38,14 +39,60 @@ abstract class MasterDataMutationController extends Controller
         ?array $new,
         string $message,
         bool $clearRefCache = false
-    ): RedirectResponse {
+    ): JsonResponse|RedirectResponse {
         AuditLogService::log($auditAction, $table, $entityId, $old, $new);
-        if ($clearRefCache) {
-            ReferenceCacheService::clearCache();
-        }
+        ReferenceCacheService::clearCache(true, $tab);
         StaffConstants::clearStatsCache();
 
+        return $this->masterLiveSuccess($tab, $message, broadcast: false);
+    }
+
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    protected function masterLiveSuccess(
+        string $tab,
+        string $message,
+        bool $broadcast = true,
+        array $extra = []
+    ): JsonResponse|RedirectResponse {
+        if ($broadcast) {
+            ReferenceCacheService::clearCache(true, $tab);
+            StaffConstants::clearStatsCache();
+        }
+
+        if (request()->expectsJson()) {
+            return response()->json(array_merge([
+                'ok' => true,
+                'tab' => $tab,
+                'message' => $message,
+            ], $extra));
+        }
+
         return redirect()->route('master_data.index', ['tab' => $tab])->with('success', $message);
+    }
+
+    /**
+     * @param  array<string, string|list<string>>|null  $errors
+     */
+    protected function masterLiveError(
+        string $message,
+        ?array $errors = null,
+        int $status = 422
+    ): JsonResponse|RedirectResponse {
+        if (request()->expectsJson()) {
+            return response()->json(array_filter([
+                'ok' => false,
+                'message' => $message,
+                'errors' => $errors,
+            ], static fn ($v) => $v !== null), $status);
+        }
+
+        $redirect = back()->withInput();
+
+        return $errors !== null
+            ? $redirect->withErrors($errors)
+            : $redirect->with('error', $message);
     }
 
     /**
@@ -63,11 +110,11 @@ abstract class MasterDataMutationController extends Controller
         bool $logUuidColumn = true,
         bool $clearRefCache = false,
         ?string $successMessage = null
-    ): RedirectResponse {
+    ): JsonResponse|RedirectResponse {
         $this->authorizeSystemOwner();
         $record = $modelClass::findOrFail($id);
         if ($inUseCheck($record, $id)) {
-            return back()->with('error', $inUseMessage);
+            return $this->masterLiveError($inUseMessage);
         }
 
         $name = (string) $record->{$nameColumn};

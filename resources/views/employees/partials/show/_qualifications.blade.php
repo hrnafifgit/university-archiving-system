@@ -47,7 +47,7 @@
                                         <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.qualifications.update', [$employee->employee_id, $qual->qualification_id]) }}" :data-qual="$qual->toJson()" onclick="editQual(this)" title="تعديل"><i class="fa-solid fa-pen"></i></x-button>
                                     @endif
                                     @if($canDeleteEmp ?? $canManage)
-                                        <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                        <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                             @csrf @method('DELETE')
                                             <x-button type="submit" variant="icon-danger" size="inline" title="حذف"><i class="fa-solid fa-trash-can"></i></x-button>
                                         </form>
@@ -90,7 +90,7 @@
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.qualifications.update', [$employee->employee_id, $qual->qualification_id]) }}" :data-qual="$qual->toJson()" onclick="editQual(this)" title="تعديل"><i class="fa-solid fa-pen"></i></x-button>
                                         @endif
                                         @if($canDeleteEmp ?? $canManage)
-                                            <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" data-confirm="تأكيد الحذف؟" class="inline">
+                                            <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline" class="mr-1" title="حذف"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>

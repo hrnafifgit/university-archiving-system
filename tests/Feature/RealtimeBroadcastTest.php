@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Events\Realtime\ChangeRequestChanged;
 use App\Events\Realtime\DashboardMetricsInvalidated;
 use App\Events\Realtime\EmployeeDirectoryChanged;
+use App\Events\Realtime\ReferenceDataUpdated;
+use App\Events\Realtime\SystemMaintenanceUpdated;
 use App\Models\OrganizationalUnit;
 use App\Support\Realtime\BroadcastChannelMap;
 use App\Support\Realtime\RealtimeDispatcher;
@@ -39,6 +41,16 @@ class RealtimeBroadcastTest extends TestCase
             'channel_name' => 'private-domain.audit-logs',
         ])->assertOk()->assertJsonStructure(['auth']);
 
+        $this->postJson('/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-domain.users',
+        ])->assertOk()->assertJsonStructure(['auth']);
+
+        $this->postJson('/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-domain.maintenance',
+        ])->assertOk()->assertJsonStructure(['auth']);
+
         $org = $this->createOrgHierarchy();
         $selfEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
         $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $selfEmp);
@@ -62,6 +74,16 @@ class RealtimeBroadcastTest extends TestCase
         $this->postJson('/broadcasting/auth', [
             'socket_id' => '1234.5678',
             'channel_name' => 'private-domain.employees',
+        ])->assertForbidden();
+
+        $this->postJson('/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-domain.users',
+        ])->assertForbidden();
+
+        $this->postJson('/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-domain.maintenance',
         ])->assertForbidden();
     }
 
@@ -173,5 +195,91 @@ class RealtimeBroadcastTest extends TestCase
         $this->assertNotContains('top-secret-value', $cfg);
         $this->assertContains("user.{$admin->user_id}", $cfg['channels']);
         $this->assertContains('domain.dashboard', $cfg['channels']);
+    }
+
+    public function test_changing_employee_unit_dispatches_realtime_event_and_returns_json(): void
+    {
+        Config::set('broadcasting.default', 'reverb');
+        Event::fake([EmployeeDirectoryChanged::class]);
+
+        $this->actingAsSystemOwner();
+        $org = $this->createOrgHierarchy();
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
+
+        $this->postJson(route('employees.units.store', $emp->employee_id), [
+            'organizational_unit_id' => $org['deptB1']->organizational_unit_id,
+            'start_date' => now()->toDateString(),
+            'is_primary_unit' => '1',
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('employee_id', $emp->employee_id);
+
+        Event::assertDispatched(EmployeeDirectoryChanged::class, function (EmployeeDirectoryChanged $e) use ($emp, $org): bool {
+            return $e->employeeId === (string) $emp->employee_id
+                && $e->unitId === (string) $org['deptB1']->organizational_unit_id
+                && $e->action === 'unit_updated';
+        });
+    }
+
+    public function test_remaining_domain_live_workspaces_and_mutations_return_json_and_broadcast(): void
+    {
+        Config::set('broadcasting.default', 'reverb');
+        Event::fake([ReferenceDataUpdated::class, SystemMaintenanceUpdated::class]);
+
+        $this->actingAsSystemOwner();
+
+        $this->getJson(route('audit_logs.index', ['ajax' => 1]))
+            ->assertOk()
+            ->assertJsonStructure(['html', 'mobile_html', 'audit_stats' => ['total', 'today', 'mutations', 'critical']]);
+
+        $this->getJson(route('users.index', ['ajax' => 1]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonStructure(['ok', 'html', 'total']);
+
+        $this->getJson(route('master_data.index', ['tab' => 'org_units', 'ajax' => 1]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonStructure(['ok', 'tab', 'lookup_counts', 'org_tree_html', 'modals_html']);
+
+        $this->getJson(route('archive.index', ['section' => 'tree', 'ajax' => 1]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonStructure(['ok', 'html']);
+
+        $this->getJson(route('maintenance.backups.index', ['ajax' => 1]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonStructure(['ok', 'html']);
+
+        $this->getJson(route('maintenance.system.index', ['ajax' => 1]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonStructure(['ok', 'html']);
+
+        $this->getJson(route('account.show', ['ajax' => 1]))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonStructure(['ok', 'html']);
+
+        $this->postJson(route('master_data.grades.store'), [
+            'grade_code' => 'LIVE_G99',
+            'grade_name_ar' => 'درجة اختبار لحظي',
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tab', 'grades');
+
+        Event::assertDispatched(ReferenceDataUpdated::class);
+
+        $this->postJson(route('maintenance.system.run'), [
+            'task' => 'alerts_scan',
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('task', 'alerts_scan');
+
+        Event::assertDispatched(SystemMaintenanceUpdated::class);
     }
 }

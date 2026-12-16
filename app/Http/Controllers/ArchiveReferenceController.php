@@ -25,7 +25,7 @@ class ArchiveReferenceController extends MasterDataMutationController
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
         $this->lookups->createDocType($validated, isQuickAdd: false, isRequiredByDefault: $request->boolean('is_required_by_default'), isActive: $isActive);
 
-        return redirect()->route('master_data.index', ['tab' => 'doc_types'])->with('success', 'تم إضافة نوع الوثيقة بنجاح.');
+        return $this->masterLiveSuccess('doc_types', 'تم إضافة نوع الوثيقة بنجاح.');
     }
 
     public function updateDocType(Request $request, $id)
@@ -89,7 +89,7 @@ class ArchiveReferenceController extends MasterDataMutationController
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
         $this->lookups->createDecisionType($validated, isQuickAdd: false, requiresEndDate: $request->boolean('requires_end_date'), isActive: $isActive);
 
-        return redirect()->route('master_data.index', ['tab' => 'decision_types'])->with('success', 'تم إضافة نوع القرار الإداري بنجاح.');
+        return $this->masterLiveSuccess('decision_types', 'تم إضافة نوع القرار الإداري بنجاح.');
     }
 
     public function updateDecisionType(Request $request, $id)

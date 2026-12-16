@@ -2,13 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\UserDirectoryChanged;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\OrganizationalUnit;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\UserAccessPolicyService;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -87,7 +91,7 @@ class RoleManagementController extends Controller
             if ($role->role_code === 'SUPER_ADMIN') {
                 $request->merge(['default_scope_level' => 'university']);
             } else {
-                return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+                return $this->liveErrorResponse($request, 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
             }
         }
 
@@ -113,10 +117,10 @@ class RoleManagementController extends Controller
             $isSuperAdminRole = $role->role_code === 'SUPER_ADMIN';
             $scopeLevel = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
             if ($scopeLevel === 'system') {
-                return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+                return $this->liveErrorResponse($request, 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
             }
             if ($isSuperAdminRole && $scopeLevel !== 'university') {
-                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.');
+                return $this->liveErrorResponse($request, 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.');
             }
 
             $defaultUnitId = $scopeLevel === 'self'
@@ -130,21 +134,21 @@ class RoleManagementController extends Controller
             if ($defaultUnitId && $scopeLevel !== 'self') {
                 $unitObj = OrganizationalUnit::find($defaultUnitId);
                 if (! $unitObj) {
-                    return back()->withInput()->with('error', 'الوحدة التنظيمية المحددة غير موجودة.');
+                    return $this->liveErrorResponse($request, 'الوحدة التنظيمية المحددة غير موجودة.');
                 }
                 if ($unitError = $this->policy->validateUnitScopeAndSingleManager($unitObj->effectiveScopeLevel(), $defaultUnitId, false, true, null, $role->default_scope_unit_id)) {
-                    return back()->withInput()->with('error', $unitError);
+                    return $this->liveErrorResponse($request, $unitError);
                 }
                 $scopeLevel = $unitObj->effectiveScopeLevel();
             }
 
             if ($isSuperAdminRole && $scopeLevel !== 'university') {
-                return back()->withInput()->with('error', 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.');
+                return $this->liveErrorResponse($request, 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.');
             }
 
             $applyToAll = $request->boolean('apply_scope_to_users');
             if ($applyToAll && $scopeLevel !== 'self' && empty($defaultUnitId)) {
-                return back()->withInput()->with('error', 'عند تفعيل تعميم النطاق على المستوى الحالي يجب تحديد الوحدة التنظيمية (الكلية أو الوحدة) المراد التعميم عليها.');
+                return $this->liveErrorResponse($request, 'عند تفعيل تعميم النطاق على المستوى الحالي يجب تحديد الوحدة التنظيمية (الكلية أو الوحدة) المراد التعميم عليها.');
             }
 
             $permissionIds = $this->policy->filterMasterDataPermissionsForScope($permissionIds, $scopeLevel, $isSuperAdminRole);
@@ -225,9 +229,19 @@ class RoleManagementController extends Controller
             'allowed_staff_types' => $role->allowed_staff_types,
         ]);
 
-        return redirect()
-            ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-            ->with('success', "تم تحديث مصفوفة الصلاحيات والنطاق للدور [{$role->role_name}] بنجاح.");
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+            'role_permissions_updated',
+            null,
+            (string) $role->role_id,
+            $actingUser?->user_id ? (string) $actingUser->user_id : null
+        ));
+
+        return $this->liveSuccessResponse(
+            $request,
+            "تم تحديث مصفوفة الصلاحيات والنطاق للدور [{$role->role_name}] بنجاح.",
+            route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id]),
+            ['role_id' => (string) $role->role_id]
+        );
     }
 
     public function storeRole(Request $request)
@@ -255,10 +269,12 @@ class RoleManagementController extends Controller
 
         $roleCode = strtoupper(trim($validated['role_code']));
         if (AppRole::where('role_code', $roleCode)->exists()) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
-                ->withInput()
-                ->withErrors(['role_code' => 'رمز الدور مستخدم مسبقاً.']);
+            return $this->liveErrorResponse(
+                $request,
+                'رمز الدور مستخدم مسبقاً.',
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles']),
+                ['role_code' => 'رمز الدور مستخدم مسبقاً.']
+            );
         }
 
         $defaultScope = $validated['default_scope_level'] ?? null;
@@ -315,16 +331,28 @@ class RoleManagementController extends Controller
 
             DB::commit();
 
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('success', "تم إنشاء الدور [{$role->role_name}] بنجاح. يمكنك الآن تحديد صلاحياته في المصفوفة.");
+            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+                'role_created',
+                null,
+                (string) $role->role_id,
+                $actingUser?->user_id ? (string) $actingUser->user_id : null
+            ));
+
+            return $this->liveSuccessResponse(
+                $request,
+                "تم إنشاء الدور [{$role->role_name}] بنجاح. يمكنك الآن تحديد صلاحياته في المصفوفة.",
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id]),
+                ['role_id' => (string) $role->role_id]
+            );
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to store app role', ['exception' => $e->getMessage()]);
 
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
-                ->with('error', 'تعذر إنشاء الدور حالياً، يرجى التحقق من عدم تكرار الاسم أو الرمز.');
+            return $this->liveErrorResponse(
+                $request,
+                'تعذر إنشاء الدور حالياً، يرجى التحقق من عدم تكرار الاسم أو الرمز.',
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
+            );
         }
     }
 
@@ -340,7 +368,7 @@ class RoleManagementController extends Controller
             if ($role->role_code === 'SUPER_ADMIN') {
                 $request->merge(['default_scope_level' => 'university']);
             } else {
-                return back()->withInput()->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+                return $this->liveErrorResponse($request, 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
             }
         }
         $allowedScopeKeys = $this->policy->allowedScopeKeys($role->default_scope_level === 'system' ? null : $role->default_scope_level);
@@ -360,9 +388,11 @@ class RoleManagementController extends Controller
 
         $newCode = strtoupper(trim($validated['role_code']));
         if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES) && $newCode !== $role->role_code) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', "لا يمكن تغيير رمز الدور الأساسي للنظام ({$role->role_code}).");
+            return $this->liveErrorResponse(
+                $request,
+                "لا يمكن تغيير رمز الدور الأساسي للنظام ({$role->role_code}).",
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+            );
         }
 
         $updatePayload = [
@@ -375,14 +405,18 @@ class RoleManagementController extends Controller
         if ($request->has('default_scope_level') || $request->has('default_scope_unit_id') || $request->has('allowed_staff_types')) {
             $targetScope = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
             if ($targetScope === 'system') {
-                return redirect()
-                    ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                    ->with('error', 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
+                return $this->liveErrorResponse(
+                    $request,
+                    'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.',
+                    route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+                );
             }
             if ($role->role_code === 'SUPER_ADMIN' && $targetScope !== 'university') {
-                return redirect()
-                    ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                    ->with('error', 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.');
+                return $this->liveErrorResponse(
+                    $request,
+                    'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.',
+                    route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+                );
             }
             $targetUnitId = $targetScope === 'self'
                 ? null
@@ -415,9 +449,19 @@ class RoleManagementController extends Controller
             'role_name' => $role->role_name,
         ]);
 
-        return redirect()
-            ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-            ->with('success', "تم تحديث بيانات الدور [{$role->role_name}] بنجاح.");
+        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+            'role_updated',
+            null,
+            (string) $role->role_id,
+            $actingUser?->user_id ? (string) $actingUser->user_id : null
+        ));
+
+        return $this->liveSuccessResponse(
+            $request,
+            "تم تحديث بيانات الدور [{$role->role_name}] بنجاح.",
+            route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id]),
+            ['role_id' => (string) $role->role_id]
+        );
     }
 
     public function destroyRole(string $roleId)
@@ -430,15 +474,19 @@ class RoleManagementController extends Controller
         $role = AppRole::with('permissions')->withCount('users')->findOrFail($roleId);
 
         if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES)) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', "لا يمكن حذف الدور القياسي الأساسي ({$role->role_name}).");
+            return $this->liveErrorResponse(
+                request(),
+                "لا يمكن حذف الدور القياسي الأساسي ({$role->role_name}).",
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+            );
         }
 
         if ($role->users_count > 0) {
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-                ->with('error', "لا يمكن حذف الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.");
+            return $this->liveErrorResponse(
+                request(),
+                "لا يمكن حذف الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.",
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
+            );
         }
 
         DB::beginTransaction();
@@ -453,16 +501,64 @@ class RoleManagementController extends Controller
 
             DB::commit();
 
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles'])
-                ->with('success', "تم حذف الدور [{$roleName}] بنجاح.");
+            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
+                'role_deleted',
+                null,
+                (string) $roleId,
+                $actingUser?->user_id ? (string) $actingUser->user_id : null
+            ));
+
+            return $this->liveSuccessResponse(
+                request(),
+                "تم حذف الدور [{$roleName}] بنجاح.",
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles']),
+                ['role_id' => (string) $roleId]
+            );
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to delete app role', ['role_id' => $roleId, 'exception' => $e->getMessage()]);
 
-            return redirect()
-                ->route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $roleId])
-                ->with('error', 'تعذر حذف الدور لارتباطه بسجلات قائمة.');
+            return $this->liveErrorResponse(
+                request(),
+                'تعذر حذف الدور لارتباطه بسجلات قائمة.',
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $roleId])
+            );
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function liveSuccessResponse(Request $request, string $message, string $redirectUrl, array $payload = []): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(array_merge([
+                'ok' => true,
+                'message' => $message,
+                'redirect_url' => $redirectUrl,
+            ], $payload));
+        }
+
+        return redirect()->to($redirectUrl)->with('success', $message);
+    }
+
+    /**
+     * @param  array<string, string|list<string>>|null  $errors
+     */
+    private function liveErrorResponse(Request $request, string $message, ?string $redirectUrl = null, ?array $errors = null, int $status = 422): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(array_filter([
+                'ok' => false,
+                'message' => $message,
+                'errors' => $errors,
+            ], static fn ($v) => $v !== null), $status);
+        }
+
+        $redirect = ($redirectUrl ? redirect()->to($redirectUrl) : back())->withInput();
+
+        return $errors !== null
+            ? $redirect->withErrors($errors)
+            : $redirect->with('error', $message);
     }
 }

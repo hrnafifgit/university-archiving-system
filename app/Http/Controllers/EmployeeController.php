@@ -6,6 +6,7 @@ use App\Events\Realtime\ChangeRequestChanged;
 use App\Events\Realtime\EmployeeDirectoryChanged;
 use App\Http\Requests\StoreEmployeeRequest;
 use App\Models\AcademicRank;
+use App\Models\ContractorContract;
 use App\Models\Employee;
 use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
@@ -243,13 +244,18 @@ class EmployeeController extends Controller
         }
 
         $careerService = app(CareerProgressionService::class);
+        $minLegalAge = $careerService->minLegalAgeForStaff(
+            $validated['staff_type'] ?? null,
+            $validated['job_classification'] ?? null
+        );
 
         $ageError = $careerService->validateAppointmentAge(
             $validated['date_of_birth'] ?? null,
-            $validated['first_appointment_date'] ?? ($validated['start_date'] ?? null)
+            $validated['first_appointment_date'] ?? ($validated['start_date'] ?? null),
+            $minLegalAge
         );
         if ($ageError !== null) {
-            return back()->withInput()->withErrors(['first_appointment_date' => $ageError]);
+            return back()->withInput()->withErrors(['date_of_birth' => $ageError]);
         }
 
         $leadershipError = $careerService->validateLeadershipTitleAssignment(
@@ -533,6 +539,19 @@ class EmployeeController extends Controller
         $old = ['is_active_record' => (bool) $employee->is_active_record];
 
         DB::transaction(function () use ($employee) {
+            if ($employee->isHourly()) {
+                $yesterday = now()->subDay()->toDateString();
+                ContractorContract::where('employee_id', $employee->employee_id)
+                    ->whereDate('contract_end_date', '>=', now()->toDateString())
+                    ->update(['contract_end_date' => $yesterday]);
+
+                if ($employee->hourlyContractor && $employee->hourlyContractor->contract_end_date && $employee->hourlyContractor->contract_end_date->toDateString() >= now()->toDateString()) {
+                    $employee->hourlyContractor->update(['contract_end_date' => $yesterday]);
+                }
+
+                return;
+            }
+
             EmploymentRecord::where('employee_id', $employee->employee_id)
                 ->whereNull('end_date')
                 ->update([
@@ -553,6 +572,14 @@ class EmployeeController extends Controller
             null,
             $user?->user_id ? (string) $user->user_id : null
         ));
+
+        if (request()->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'employee_id' => (string) $employee->employee_id,
+                'message' => 'تم أرشفة ملف الكادر وتعطيله دون المساس بسجلاته التاريخية.',
+            ]);
+        }
 
         return redirect()->route('employees.index')
             ->with('success', 'تم أرشفة ملف الكادر وتعطيله دون المساس بسجلاته التاريخية.');
@@ -586,6 +613,14 @@ class EmployeeController extends Controller
             $user?->user_id ? (string) $user->user_id : null
         ));
 
+        if (request()->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'employee_id' => (string) $employee->employee_id,
+                'message' => 'تم إعادة تنشيط ملف الكادر بنجاح.',
+            ]);
+        }
+
         return redirect()->route('employees.show', $employee->employee_id)
             ->with('success', 'تم إعادة تنشيط ملف الكادر بنجاح.');
     }
@@ -605,6 +640,10 @@ class EmployeeController extends Controller
 
         $employees = Employee::whereIn('employee_id', $validated['employee_ids'])->get();
         if ($employees->isEmpty()) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'لم يتم العثور على أي كوادر مطابقة للتحديد.'], 422);
+            }
+
             return back()->with('error', 'لم يتم العثور على أي كوادر مطابقة للتحديد.');
         }
 
@@ -615,11 +654,22 @@ class EmployeeController extends Controller
 
         $activeFlag = $validated['action'] === 'restore';
 
-        DB::transaction(function () use ($employees, $empIds, $activeFlag) {
+        DB::transaction(function () use ($employees, $activeFlag) {
             if (! $activeFlag) {
-                EmploymentRecord::whereIn('employee_id', $empIds)
-                    ->whereNull('end_date')
-                    ->update(['end_date' => now()->toDateString()]);
+                $hourlyIds = $employees->filter(fn (Employee $emp) => $emp->isHourly())->pluck('employee_id')->all();
+                $permanentIds = $employees->reject(fn (Employee $emp) => $emp->isHourly())->pluck('employee_id')->all();
+
+                if ($permanentIds !== []) {
+                    EmploymentRecord::whereIn('employee_id', $permanentIds)
+                        ->whereNull('end_date')
+                        ->update(['end_date' => now()->toDateString()]);
+                }
+                if ($hourlyIds !== []) {
+                    $yesterday = now()->subDay()->toDateString();
+                    ContractorContract::whereIn('employee_id', $hourlyIds)
+                        ->whereDate('contract_end_date', '>=', now()->toDateString())
+                        ->update(['contract_end_date' => $yesterday]);
+                }
             } else {
                 foreach ($employees as $emp) {
                     $this->reactivateEmployeeRecords($emp);
@@ -645,8 +695,17 @@ class EmployeeController extends Controller
         ));
 
         $label = $activeFlag ? 'إعادة تنشيط' : 'أرشفة وتعطيل';
+        $message = "تم {$label} ({$employees->count()}) ملف كادر بنجاح.";
 
-        return back()->with('success', "تم {$label} ({$employees->count()}) ملف كادر بنجاح.");
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'count' => $employees->count(),
+                'message' => $message,
+            ]);
+        }
+
+        return back()->with('success', $message);
     }
 
     /**
@@ -721,7 +780,7 @@ class EmployeeController extends Controller
 
         if ($request->has('archived')) {
             if ($request->boolean('archived')) {
-                $query->whereDoesntHave('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
+                $query->whereNot(fn (Builder $q) => $q->active());
             } else {
                 $query->active();
             }
@@ -729,7 +788,7 @@ class EmployeeController extends Controller
             if ($request->input('active') === '1') {
                 $query->active();
             } elseif ($request->input('active') === '0') {
-                $query->whereDoesntHave('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
+                $query->whereNot(fn (Builder $q) => $q->active());
             }
         }
     }
@@ -737,6 +796,36 @@ class EmployeeController extends Controller
     private function reactivateEmployeeRecords(Employee $employee): void
     {
         if ($employee->is_active_record) {
+            return;
+        }
+
+        if ($employee->isHourly()) {
+            $today = now()->toDateString();
+            $nextYear = now()->addYear()->toDateString();
+            $latestContract = ContractorContract::where('employee_id', $employee->employee_id)
+                ->orderByDesc('contract_end_date')
+                ->orderByDesc('contract_start_date')
+                ->first();
+
+            if ($latestContract) {
+                $latestContract->update([
+                    'contract_start_date' => min($latestContract->contract_start_date?->toDateString() ?? $today, $today),
+                    'contract_end_date' => $nextYear,
+                ]);
+            } elseif ($employee->hourlyContractor) {
+                $employee->hourlyContractor->syncPrimaryContract([
+                    'contract_number' => ContractorContract::nextContractNumberForDate($today),
+                    'contract_start_date' => $today,
+                    'contract_end_date' => $nextYear,
+                    'weekly_hours' => $employee->hourlyContractor->weekly_hours ?? 12,
+                    'notes' => 'إعادة تنشيط ملف المتعاقد',
+                ]);
+            }
+
+            if ($employee->hourlyContractor) {
+                $employee->hourlyContractor->update(['contract_end_date' => $nextYear]);
+            }
+
             return;
         }
 

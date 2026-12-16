@@ -64,7 +64,7 @@ class ArchiveController extends Controller
             $documentsHasMore = $pagedDocs['hasMore'];
 
             $isPjaxPartial = $request->header('X-Pjax-Partial') === '1';
-            if (! $isPjaxPartial && ($request->ajax() || $request->boolean('ajax'))) {
+            if (! $isPjaxPartial && ($request->ajax() || $request->boolean('ajax')) && $request->query('section') !== 'tree') {
                 $isEmptyAppendPage = $documents->isEmpty() && $documents->currentPage() > 1;
                 $canCreateArchive = AppUser::canCurrent('archive.create');
                 $canUpdateArchive = AppUser::canCurrent('archive.update');
@@ -172,7 +172,7 @@ class ArchiveController extends Controller
             ->limit(5)
             ->get();
 
-        return view('archive.index', compact(
+        $viewData = compact(
             'isListMode',
             'documents',
             'documentsActualTotal',
@@ -194,7 +194,16 @@ class ArchiveController extends Controller
             'topTypesBreakdown',
             'topUnitsBreakdown',
             'isGlobalPrivileged'
-        ));
+        );
+
+        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax')) && $request->query('section') === 'tree') {
+            return response()->json([
+                'ok' => true,
+                'html' => view('archive.partials._tree_content', $viewData)->render(),
+            ]);
+        }
+
+        return view('archive.index', $viewData);
     }
 
     public function summary(Request $request)
@@ -433,7 +442,12 @@ class ArchiveController extends Controller
 
         if ($user && $user->isSelfOnly()) {
             if (! $user->employee_id) {
-                return back()->with('error', 'حسابك غير مرتبط بسجل كادر لرفع الوثيقة.');
+                $err = 'حسابك غير مرتبط بسجل كادر لرفع الوثيقة.';
+                if ($request->expectsJson()) {
+                    return response()->json(['ok' => false, 'message' => $err], 422);
+                }
+
+                return back()->with('error', $err);
             }
             $request->merge(['employee_id' => $user->employee_id]);
         }
@@ -441,6 +455,9 @@ class ArchiveController extends Controller
         $uploadedFile = $request->file('document_file');
         if ($uploadedFile instanceof UploadedFile && ! $uploadedFile->isValid()) {
             $errMsg = $this->translateUploadError($uploadedFile->getError());
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $errMsg, 'errors' => ['document_file' => [$errMsg]]], 422);
+            }
 
             return back()->withInput()->withErrors(['document_file' => $errMsg]);
         }
@@ -496,8 +513,13 @@ class ArchiveController extends Controller
         ])->filter(fn ($v) => ! empty($v))->count();
 
         if ($linkedEntities > 1) {
+            $err = 'لا يمكن ربط الوثيقة بأكثر من كيان واحد (مؤهل أو قرار أو عقد فقط).';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['qualification_id' => [$err]]], 422);
+            }
+
             return back()->withErrors([
-                'qualification_id' => 'لا يمكن ربط الوثيقة بأكثر من كيان واحد (مؤهل أو قرار أو عقد فقط).',
+                'qualification_id' => $err,
             ])->withInput();
         }
 
@@ -525,8 +547,13 @@ class ArchiveController extends Controller
             $user?->user_id ? (string) $user->user_id : null
         ));
 
+        $msg = 'تمت أرشفة الوثيقة في المستودع الرقمي المحمي بنجاح وحفظ الملف إلكترونياً.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'document_id' => $storedDoc->document_id, 'employee_id' => $employee->employee_id]);
+        }
+
         return redirect()->route('archive.index')
-            ->with('success', 'تمت أرشفة الوثيقة في المستودع الرقمي المحمي بنجاح وحفظ الملف إلكترونياً.');
+            ->with('success', $msg);
     }
 
     /**
@@ -557,8 +584,13 @@ class ArchiveController extends Controller
         ])->filter(fn ($v) => ! empty($v))->count();
 
         if ($linkedEntities > 1) {
+            $err = 'لا يمكن ربط الوثيقة بأكثر من كيان واحد (مؤهل أو قرار أو عقد فقط).';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['qualification_id' => [$err]]], 422);
+            }
+
             return back()->withErrors([
-                'qualification_id' => 'لا يمكن ربط الوثيقة بأكثر من كيان واحد (مؤهل أو قرار أو عقد فقط).',
+                'qualification_id' => $err,
             ])->withInput();
         }
 
@@ -634,12 +666,17 @@ class ArchiveController extends Controller
             $user?->user_id ? (string) $user->user_id : null
         ));
 
+        $msg = 'تم تحديث البيانات الوصفية للوثيقة بنجاح.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'document_id' => $document->document_id, 'employee_id' => $document->employee_id]);
+        }
+
         if ($request->input('redirect_to') === 'employee' && $document->employee_id) {
             return redirect()->route('employees.show', ['id' => $document->employee_id, 'tab' => 'docs'])
                 ->with('success', 'تم تحديث البيانات الوصفية للوثيقة وربطها بنجاح.');
         }
 
-        return back()->with('success', 'تم تحديث البيانات الوصفية للوثيقة بنجاح.');
+        return back()->with('success', $msg);
     }
 
     public function uploadNewVersion(Request $request, $docId)
@@ -677,7 +714,12 @@ class ArchiveController extends Controller
             $user?->user_id ? (string) $user->user_id : null
         ));
 
-        return back()->with('success', "تم رفع النسخة الجديدة (الإصدار v{$version->version_number}) للوثيقة بنجاح وتحديث البصمة الرقمية.");
+        $msg = "تم رفع النسخة الجديدة (الإصدار v{$version->version_number}) للوثيقة بنجاح وتحديث البصمة الرقمية.";
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'document_id' => $document->document_id]);
+        }
+
+        return back()->with('success', $msg);
     }
 
     /**
@@ -834,7 +876,12 @@ class ArchiveController extends Controller
             $user?->user_id ? (string) $user->user_id : null
         ));
 
-        return back()->with('success', "تم اعتماد الإصدار (v{$version->version_number}) كنسخة حالية للوثيقة بنجاح.");
+        $msg = "تم اعتماد الإصدار (v{$version->version_number}) كنسخة حالية للوثيقة بنجاح.";
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'document_id' => $document->document_id]);
+        }
+
+        return back()->with('success', $msg);
     }
 
     /**
@@ -875,8 +922,13 @@ class ArchiveController extends Controller
         });
 
         if ($onlyOneLeft) {
+            $err = 'لا يمكن حذف الإصدار الوحيد للوثيقة؛ يمكنك حذف الوثيقة بالكامل بدلاً من ذلك.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err], 422);
+            }
+
             return back()->withErrors([
-                'version' => 'لا يمكن حذف الإصدار الوحيد للوثيقة؛ يمكنك حذف الوثيقة بالكامل بدلاً من ذلك.',
+                'version' => $err,
             ]);
         }
 
@@ -891,7 +943,12 @@ class ArchiveController extends Controller
             $user?->user_id ? (string) $user->user_id : null
         ));
 
-        return back()->with('success', "تم حذف الإصدار (v{$old['version_number']}) بنجاح.");
+        $msg = "تم حذف الإصدار (v{$old['version_number']}) بنجاح.";
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'document_id' => $document->document_id]);
+        }
+
+        return back()->with('success', $msg);
     }
 
     /**
@@ -918,6 +975,11 @@ class ArchiveController extends Controller
             $user?->user_id ? (string) $user->user_id : null
         ));
 
+        $msg = 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $msg, 'employee_id' => $empId]);
+        }
+
         $returnTo = (string) $request->input('return_to', '');
         $returnToParts = parse_url($returnTo);
         $archivePath = parse_url(route('archive.index'), PHP_URL_PATH);
@@ -928,7 +990,7 @@ class ArchiveController extends Controller
             && ! isset($returnToParts['user'], $returnToParts['pass']);
 
         return redirect()->to($isSafeArchiveReturn ? $returnTo : route('archive.index'))
-            ->with('success', 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.');
+            ->with('success', $msg);
     }
 
     private function authorizeDocumentMutation(?AppUser $user, Document $document, string $scopeMessage): void

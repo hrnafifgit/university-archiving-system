@@ -57,6 +57,11 @@ final class BroadcastChannelMap
 
         if ($user->isSystemOwner() && $user->hasPermission('audit_logs.view')) {
             $channels[] = 'domain.audit-logs';
+            $channels[] = 'domain.maintenance';
+        }
+
+        if ($user->isSystemOwner() && ($user->hasPermission('users.view') || $user->hasPermission('roles.view'))) {
+            $channels[] = 'domain.users';
         }
 
         if (! $isSelf && ! $isAdmin && $user->scope_unit_id) {

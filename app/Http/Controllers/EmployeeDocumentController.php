@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\Realtime\ArchiveChanged;
 use App\Http\Requests\StoreEmployeeDocumentRequest;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Services\AuditLogService;
 use App\Services\DocumentStorageService;
+use App\Support\Realtime\RealtimeDispatcher;
+use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 
 class EmployeeDocumentController extends EmployeeOperationController
@@ -24,7 +27,7 @@ class EmployeeDocumentController extends EmployeeOperationController
             abort(403, 'تصنيف الوثيقة كسرية محصور بمدير النظام فقط.');
         }
 
-        DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), [
+        $storedDoc = DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), [
             'document_type_id' => $validated['document_type_id'] ?? null,
             'document_title' => $validated['document_title'],
             'auto_link_number' => $validated['auto_link_number'] ?? ($validated['document_number'] ?? null),
@@ -35,8 +38,16 @@ class EmployeeDocumentController extends EmployeeOperationController
             'contract_id' => $validated['contract_id'] ?? null,
         ]);
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم أرشفة الوثيقة وربطها بالملف الرقمي بنجاح.');
+        StaffConstants::clearStatsCache();
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $storedDoc->document_id,
+            'created',
+            (string) $employee->employee_id,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
+        return $this->respondEmployeeMutation($request, $employee, 'تم أرشفة الوثيقة وربطها بالملف الرقمي بنجاح.');
     }
 
     /**
@@ -58,9 +69,16 @@ class EmployeeDocumentController extends EmployeeOperationController
         }
 
         DocumentStorageService::deleteDocument($document);
+        StaffConstants::clearStatsCache();
+        RealtimeDispatcher::dispatch(new ArchiveChanged(
+            (string) $docId,
+            'deleted',
+            (string) $employee->employee_id,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $user?->user_id ? (string) $user->user_id : null
+        ));
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.');
+        return $this->respondEmployeeMutation(request(), $employee, 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.');
     }
 
     /**

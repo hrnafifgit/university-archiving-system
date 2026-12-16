@@ -143,6 +143,11 @@ if (!window.__uasDecisionsPageBound) {
         window.UasRealtime?.debounce('decisions-live', 450, refreshDecisionsLive);
     });
 
+    document.addEventListener('uas:live-form:decisions', () => {
+        if (!document.getElementById('decisions-tbody')) return;
+        window.UasRealtime?.debounce('decisions-live', 150, refreshDecisionsLive);
+    });
+
     document.addEventListener('uas:page-load', resetDecisionsSelection);
     resetDecisionsSelection();
 }

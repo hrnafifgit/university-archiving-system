@@ -15,7 +15,6 @@ use App\Services\AuditLogService;
 use App\Services\CareerProgressionService;
 use App\Services\DocumentStorageService;
 use App\Services\ReferenceLookupService;
-use App\Services\WorkflowService;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\DB;
 
@@ -35,9 +34,9 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         $employee = $this->findVisibleEmployeeOrFail($id);
 
         if (! $employee->isAcademic()) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'academic_rank_id' => 'سجل التدرج العلمي يقتصر على الكادر الأكاديمي فقط. يرجى تفعيل التصنيف الأكاديمي أولاً.',
-            ])->withInput();
+            ]);
         }
 
         $validated = $request->validated();
@@ -45,12 +44,12 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         $isCurrent = $endDate === null;
 
         if (! empty($validated['decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['decision_id'], (string) $employee->employee_id)) {
-            return back()->withErrors(['decision_id' => 'القرار الإداري المحدد لا يخص هذا الكادر.'])->withInput();
+            return $this->respondEmployeeValidationError($request, ['decision_id' => 'القرار الإداري المحدد لا يخص هذا الكادر.']);
         }
 
         $error = $this->careerProgression->validateAcademicRankAssignment($employee, $validated['academic_rank_id'], $validated['start_date'], $isCurrent);
         if ($error) {
-            return back()->withErrors(['academic_rank_id' => $error])->withInput();
+            return $this->respondEmployeeValidationError($request, ['academic_rank_id' => $error]);
         }
 
         $rankPayload = [
@@ -72,8 +71,12 @@ class EmployeeCareerRecordController extends EmployeeOperationController
                 'academic_affairs'
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تسجيل الرتبة العلمية للاعتماد، ولن يُدرج في السجل إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تسجيل الرتبة العلمية للاعتماد، ولن يُدرج في السجل إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $history = DB::transaction(function () use ($employee, $validated, $rankPayload, $isCurrent) {
@@ -91,8 +94,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         AuditLogService::log('RANK_HISTORY_CREATE', 'academic_rank_histories', $history->rank_history_id, null, $history->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تسجيل الترقية / الرتبة العلمية في السجل الأكاديمي بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم تسجيل الترقية / الرتبة العلمية في السجل الأكاديمي بنجاح.');
     }
 
     /**
@@ -113,7 +115,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         $isCurrent = $endDate === null;
 
         if (! empty($validated['decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['decision_id'], (string) $employee->employee_id)) {
-            return back()->withErrors(['decision_id' => 'القرار الإداري المحدد لا يخص هذا الكادر.'])->withInput();
+            return $this->respondEmployeeValidationError($request, ['decision_id' => 'القرار الإداري المحدد لا يخص هذا الكادر.']);
         }
 
         $error = $this->careerProgression->validateAcademicRankAssignment(
@@ -124,7 +126,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             (string) $history->rank_history_id
         );
         if ($error !== null) {
-            return back()->withErrors(['academic_rank_id' => $error])->withInput();
+            return $this->respondEmployeeValidationError($request, ['academic_rank_id' => $error]);
         }
 
         $rankPayload = [
@@ -146,8 +148,12 @@ class EmployeeCareerRecordController extends EmployeeOperationController
                 'academic_affairs'
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تعديل الرتبة العلمية للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تعديل الرتبة العلمية للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         DB::transaction(function () use ($employee, $history, $validated, $rankPayload, $isCurrent) {
@@ -168,8 +174,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         AuditLogService::log('RANK_HISTORY_UPDATE', 'academic_rank_histories', $history->rank_history_id, $old, $history->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تحديث سجل الرتبة العلمية بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم تحديث سجل الرتبة العلمية بنجاح.');
     }
 
     /**
@@ -331,11 +336,11 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         $validated = $request->validated();
 
         if (! empty($validated['dispatch_decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['dispatch_decision_id'], (string) $employee->employee_id)) {
-            return back()->withErrors(['dispatch_decision_id' => 'قرار الابتعاث المحدد لا يخص هذا الكادر.'])->withInput();
+            return $this->respondEmployeeValidationError($request, ['dispatch_decision_id' => 'قرار الابتعاث المحدد لا يخص هذا الكادر.']);
         }
 
         if ($univError = $this->authorizeUniversityCreationIfMissing($validated)) {
-            return back()->withErrors(['university_name' => $univError])->withInput();
+            return $this->respondEmployeeValidationError($request, ['university_name' => $univError]);
         }
 
         $univId = $this->resolveUniversityId($validated);
@@ -349,30 +354,29 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             $validated['graduation_date'] ?? null,
         );
         if ($qualError !== null) {
-            return back()->withErrors(['qualification_level_id' => $qualError])->withInput();
+            return $this->respondEmployeeValidationError($request, ['qualification_level_id' => $qualError]);
         }
 
         $qualPayload = $this->buildQualificationPayload($validated, $univId);
         $qualTitle = QualificationLevel::find($validated['qualification_level_id'])?->level_name_ar ?? 'مؤهل علمي';
 
         if ($this->shouldQueueWorkflow()) {
-            $user = $this->currentUser();
-            WorkflowService::submitChangeRequest(
-                $user,
+            $this->queueWorkflowMutation(
                 $employee,
                 'qualification',
-                $qualPayload,
                 'employee_qualifications',
                 null,
+                $qualPayload,
                 null,
-                'طلب إضافة مؤهل علمي جديد: '.$qualTitle,
-                'modification',
-                null,
-                $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+                'طلب إضافة مؤهل علمي جديد: '.$qualTitle
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب إضافة المؤهل العلمي للاعتماد التسلسلي، ولن يُدرج في السجل إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب إضافة المؤهل العلمي للاعتماد التسلسلي، ولن يُدرج في السجل إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $qualification = DB::transaction(function () use ($employee, $qualPayload) {
@@ -386,8 +390,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         AuditLogService::log('QUALIFICATION_CREATE', 'employee_qualifications', $qualification->qualification_id, null, $qualification->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم إضافة المؤهل العلمي بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم إضافة المؤهل العلمي بنجاح.');
     }
 
     /**
@@ -403,11 +406,11 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             ->firstOrFail();
 
         if (! empty($validated['dispatch_decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['dispatch_decision_id'], (string) $employee->employee_id)) {
-            return back()->withErrors(['dispatch_decision_id' => 'قرار الابتعاث المحدد لا يخص هذا الكادر.'])->withInput();
+            return $this->respondEmployeeValidationError($request, ['dispatch_decision_id' => 'قرار الابتعاث المحدد لا يخص هذا الكادر.']);
         }
 
         if ($univError = $this->authorizeUniversityCreationIfMissing($validated)) {
-            return back()->withErrors(['university_name' => $univError])->withInput();
+            return $this->respondEmployeeValidationError($request, ['university_name' => $univError]);
         }
 
         $univId = $this->resolveUniversityId($validated);
@@ -422,31 +425,30 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             $validated['graduation_date'] ?? null,
         );
         if ($qualError !== null) {
-            return back()->withErrors(['qualification_level_id' => $qualError])->withInput();
+            return $this->respondEmployeeValidationError($request, ['qualification_level_id' => $qualError]);
         }
 
         $qualPayload = $this->buildQualificationPayload($validated, $univId);
         $qualTitle = QualificationLevel::find($validated['qualification_level_id'])?->level_name_ar ?? 'مؤهل علمي';
 
         if ($this->shouldQueueWorkflow()) {
-            $user = $this->currentUser();
             $oldPayload = array_intersect_key($old, $qualPayload);
-            WorkflowService::submitChangeRequest(
-                $user,
+            $this->queueWorkflowMutation(
                 $employee,
                 'qualification',
-                $qualPayload,
                 'employee_qualifications',
                 $qualification->qualification_id,
+                $qualPayload,
                 $oldPayload,
-                'طلب تعديل بيانات المؤهل العلمي: '.$qualTitle,
-                'modification',
-                null,
-                $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+                'طلب تعديل بيانات المؤهل العلمي: '.$qualTitle
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تعديل المؤهل العلمي للاعتماد التسلسلي، ولن يُطبق إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تعديل المؤهل العلمي للاعتماد التسلسلي، ولن يُطبق إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         DB::transaction(function () use ($employee, $qualification, $qualPayload) {
@@ -458,8 +460,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         AuditLogService::log('QUALIFICATION_UPDATE', 'employee_qualifications', $qualification->qualification_id, $old, $qualification->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تحديث بيانات المؤهل العلمي بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم تحديث بيانات المؤهل العلمي بنجاح.');
     }
 
     /**
@@ -485,8 +486,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         AuditLogService::log('QUALIFICATION_DELETE', 'employee_qualifications', $qualId, $old, null);
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم حذف المؤهل العلمي بنجاح.');
+        return $this->respondEmployeeMutation(request(), $employee, 'تم حذف المؤهل العلمي بنجاح.');
     }
 
     private function authorizeUniversityCreationIfMissing(array $validated): ?string

@@ -1,5 +1,5 @@
 <x-modal id="modal-edit-administrative" :title="$employee->isAdministrative() ? 'تعديل بيانات الكادر الإداري' : 'تفعيل التصنيف الإداري'" icon="fa-solid fa-briefcase" iconClass="text-gold" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-md">
-        <form method="POST" action="{{ route('employees.update.administrative', $employee->employee_id) }}" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form method="POST" action="{{ route('employees.update.administrative', $employee->employee_id) }}" data-live-form="employees" data-live-modal="modal-edit-administrative" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 gap-3">

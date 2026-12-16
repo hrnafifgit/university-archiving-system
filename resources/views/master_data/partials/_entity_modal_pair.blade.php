@@ -18,7 +18,7 @@
             : route($storeRoute);
     @endphp
     <x-modal :id="$modalId" :title="$title" :icon="$icon" :data-validation-open="$restoreSubmittedForm ? 'true' : null">
-        <form id="{{ $formId }}" method="POST" action="{{ $action }}" class="p-4 space-y-3 text-xs" data-validation-form novalidate>
+        <form id="{{ $formId }}" method="POST" action="{{ $action }}" data-live-form="master-data" data-live-modal="{{ $modalId }}" class="p-4 space-y-3 text-xs" data-validation-form novalidate>
             @csrf
             <input type="hidden" name="_modal_validation_context" value="{{ $validationContext }}">
             @if($isEdit)

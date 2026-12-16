@@ -1,5 +1,5 @@
 <x-modal id="modal-employee-decision" title="إصدار قرار إداري للكادر" titleId="emp_dec_modal_title" icon="fa-solid fa-gavel" iconClass="text-gold" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-lg">
-        <form id="form-employee-decision" method="POST" action="{{ route('decisions.store') }}" enctype="multipart/form-data" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form id="form-employee-decision" method="POST" action="{{ route('decisions.store') }}" enctype="multipart/form-data" data-live-form="employees" data-live-modal="modal-employee-decision" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             <input type="hidden" name="_method" id="emp_dec_method" value="POST">
             <input type="hidden" name="employee_id" value="{{ $employee->employee_id }}">

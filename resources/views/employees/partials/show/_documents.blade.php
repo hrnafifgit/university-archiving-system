@@ -53,7 +53,7 @@
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="openEditDocMetaModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @endif
                                         @if($canDeleteDocs)
-                                            <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline" data-confirm="تأكيد الحذف؟">
+                                            <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline" data-confirm="تأكيد الحذف؟" data-live-form="employees">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>
@@ -101,7 +101,7 @@
                                             <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="openEditDocMetaModal(this)" class="mr-1"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @endif
                                         @if($canDeleteDocs)
-                                            <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline" data-confirm="تأكيد الحذف؟">
+                                            <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline" data-confirm="تأكيد الحذف؟" data-live-form="employees">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>

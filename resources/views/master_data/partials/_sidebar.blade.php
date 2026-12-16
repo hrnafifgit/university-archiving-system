@@ -23,7 +23,7 @@
         <select id="md-mobile-tab-select" onchange="switchMasterTab(this.value)"
                 class="flex-1 bg-slate-50 border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
             @foreach($navTabs as $item)
-                <option value="{{ $item['key'] }}" {{ $tab === $item['key'] ? 'selected' : '' }}>
+                <option value="{{ $item['key'] }}" data-lookup-option="{{ $item['key'] }}" data-lookup-label="{{ $item['label'] }}" {{ $tab === $item['key'] ? 'selected' : '' }}>
                     {{ $item['label'] }} ({{ $item['count'] }})
                 </option>
             @endforeach
@@ -44,7 +44,7 @@
                     <i class="fa-solid {{ $item['icon'] }} text-compact w-4 text-center shrink-0 opacity-80"></i>
                     <span class="flex-1 min-w-0 truncate text-right">{{ $item['label'] }}</span>
                 </span>
-                <span class="md-sidebar-count w-8 px-1.5 py-0.5 rounded text-2xs font-mono text-center shrink-0 {{ $active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500' }}">
+                <span data-lookup-count="{{ $item['key'] }}" class="md-sidebar-count w-8 px-1.5 py-0.5 rounded text-2xs font-mono text-center shrink-0 {{ $active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500' }}">
                     {{ $item['count'] }}
                 </span>
             </x-button>

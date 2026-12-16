@@ -33,7 +33,7 @@
 
             @if($canDeleteArchiveTab)
                 <x-slot:delete>
-                    <form id="archive-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟" class="inline-flex shrink-0 m-0">
+                    <form id="archive-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟" data-live-form="archive" class="inline-flex shrink-0 m-0">
                         @csrf
                         @method('DELETE')
                         <input type="hidden" name="return_to" value="{{ route('archive.index', request()->query()) }}">

@@ -1,5 +1,5 @@
 <x-modal id="modal-new-doc" title="أرشفة وثيقة رقمية" icon="fa-solid fa-file-pdf" iconClass="text-slate-300" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-md">
-        <form method="POST" action="{{ route('employees.documents.store', $employee->employee_id) }}" enctype="multipart/form-data" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form method="POST" action="{{ route('employees.documents.store', $employee->employee_id) }}" enctype="multipart/form-data" data-live-form="employees" data-live-modal="modal-new-doc" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             <x-form.select name="document_type_id" id="doc_type_modal_select" label="نوع الوثيقة" required class="font-bold">
                 @if(\App\Models\AppUser::canCurrent('master_data.create'))

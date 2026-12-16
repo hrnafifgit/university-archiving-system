@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
+use App\Models\ContractorContract;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
 use App\Models\EmploymentRecord;
@@ -124,20 +125,19 @@ class AiAssistantTest extends TestCase
 
         $lookups = $this->ensureLookupFixtures();
         $empHourly = Employee::create([
-            'employee_number' => 'DS-H-'.Str::upper(Str::random(5)),
+            'employee_number' => null,
             'full_name_ar' => 'متعاقد محاكاة القرار',
             'gender' => 'M',
             'date_of_birth' => '1988-05-01',
             'first_appointment_date' => '2020-01-01',
         ]);
-        HourlyContractor::create(['employee_id' => $empHourly->employee_id]);
-        EmploymentRecord::create([
+        HourlyContractor::create(['employee_id' => $empHourly->employee_id, 'first_contract_date' => '2020-01-01', 'job_classification' => 'academic']);
+        ContractorContract::create([
             'employee_id' => $empHourly->employee_id,
-            'employment_status_id' => $lookups['status']->employment_status_id,
-            'job_position_id' => $lookups['jobPosition']->job_position_id,
-            'job_title_id' => $lookups['jobTitle']->job_title_id,
-            'start_date' => '2020-01-01',
-            'is_primary' => true,
+            'contract_number' => 'CNT-SIM-'.Str::upper(Str::random(4)),
+            'contract_start_date' => '2020-01-01',
+            'contract_end_date' => now()->addMonths(6)->toDateString(),
+            'weekly_hours' => 10,
         ]);
 
         $headers = [

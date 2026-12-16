@@ -812,7 +812,7 @@ if (!window.__uasEmployeeShowRealtimeBound) {
         window.UasRealtime?.debounce('employee-show', 400, refreshEmployeeShowSections);
     }
 
-    ['uas:rt:employees', 'uas:rt:change-requests', 'uas:rt:decisions', 'uas:rt:archive'].forEach((evName) => {
+    ['uas:rt:employees', 'uas:rt:change-requests', 'uas:rt:decisions', 'uas:rt:archive', 'uas:live-form:employees', 'uas:live-form:change-requests'].forEach((evName) => {
         document.addEventListener(evName, handleEmployeeShowEvent);
     });
 

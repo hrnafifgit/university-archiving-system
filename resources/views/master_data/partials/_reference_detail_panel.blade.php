@@ -79,7 +79,7 @@
                           title="تعديل السجل" aria-label="تعديل السجل" />
             @endif
             @if($canDelete)
-                <form id="rd-form-delete" method="POST" action="#" class="hidden">
+                <form id="rd-form-delete" method="POST" action="#" data-live-form="master-data" class="hidden">
                     @csrf
                     @method('DELETE')
                     <x-button type="button" onclick="deleteReferenceSelection()"

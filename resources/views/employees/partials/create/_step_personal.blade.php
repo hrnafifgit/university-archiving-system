@@ -25,8 +25,8 @@
                     </div>
 
                     <div id="employee-number-field-wrapper">
-                        <label class="{{ $labelCls }}">الرقم الوظيفي</label>
-                        <input type="text" id="employee_number_input" name="employee_number" maxlength="50" dir="ltr" value="{{ old('employee_number') }}" placeholder="يُولّد تلقائياً إن تُرك فارغاً"
+                        <label class="{{ $labelCls }}">الرقم الوظيفي <span class="text-rose-600">*</span></label>
+                        <input type="text" id="employee_number_input" name="employee_number" maxlength="50" dir="ltr" value="{{ old('employee_number') }}" placeholder="أدخل الرقم الوظيفي الرسمي"
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('employee_number')])>
                     </div>
 
@@ -38,7 +38,7 @@
 
                     <div>
                         <label class="{{ $labelCls }}">تاريخ الميلاد</label>
-                        <input type="date" id="date_of_birth" name="date_of_birth" max="{{ date('Y-m-d') }}" value="{{ old('date_of_birth') }}"
+                        <input type="date" id="date_of_birth" name="date_of_birth" min="1925-01-01" max="{{ date('Y-m-d') }}" value="{{ old('date_of_birth') }}"
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('date_of_birth')])>
                     </div>
 
@@ -68,7 +68,7 @@
 
                     <div>
                         <label class="{{ $labelCls }}">تاريخ التعيين الأول</label>
-                        <input type="date" id="first_appointment_date" name="first_appointment_date" value="{{ old('first_appointment_date') }}"
+                        <input type="date" id="first_appointment_date" name="first_appointment_date" min="1950-01-01" value="{{ old('first_appointment_date', date('Y-m-d')) }}"
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('first_appointment_date')])>
                     </div>
 

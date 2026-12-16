@@ -20,9 +20,9 @@ class EmployeeContractController extends EmployeeOperationController
         $employee = $this->findVisibleEmployeeOrFail($id);
         $this->authorizeStaffTypeAccess('hourly', $employee->hourlyContractor?->job_classification);
         if (! $employee->isHourly()) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'contract_start_date' => 'لا يمكن إضافة عقد متعاقد إلا لكادر من نوع متعاقد.',
-            ])->withInput();
+            ]);
         }
         $validated = $request->validated();
 
@@ -31,9 +31,9 @@ class EmployeeContractController extends EmployeeOperationController
             : null;
 
         if ($explicitContractNumber !== null && ContractorContract::where('employee_id', $employee->employee_id)->where('contract_number', $explicitContractNumber)->exists()) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'contract_number' => 'رقم العقد مسجل مسبقاً لهذا المتعاقد ولا يمكن تكراره.',
-            ])->withInput();
+            ]);
         }
 
         if ($this->shouldQueueWorkflow()) {
@@ -57,8 +57,12 @@ class EmployeeContractController extends EmployeeOperationController
                 'طلب إضافة عقد متعاقد جديد رقم: '.$contractNumber
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب إضافة العقد للاعتماد التسلسلي، ولن يُدرج في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب إضافة العقد للاعتماد التسلسلي، ولن يُدرج في قاعدة البيانات إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $duplicateContract = false;
@@ -108,16 +112,15 @@ class EmployeeContractController extends EmployeeOperationController
         });
 
         if ($duplicateContract || ! $contract) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'contract_number' => 'رقم العقد مسجل مسبقاً لهذا المتعاقد ولا يمكن تكراره.',
-            ])->withInput();
+            ]);
         }
 
         AuditLogService::log('CONTRACT_CREATE', 'contractor_contracts', $contract->contract_id, null, $contract->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم إضافة عقد المتعاقد بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم إضافة عقد المتعاقد بنجاح.');
     }
 
     /**
@@ -152,8 +155,12 @@ class EmployeeContractController extends EmployeeOperationController
                 'طلب تعديل بيانات عقد المتعاقد'
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تعديل بيانات العقد للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تعديل بيانات العقد للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $contract->update($contractPayload);
@@ -161,8 +168,7 @@ class EmployeeContractController extends EmployeeOperationController
         AuditLogService::log('CONTRACT_UPDATE', 'contractor_contracts', $contract->contract_id, $old, $contract->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تحديث بيانات العقد بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم تحديث بيانات العقد بنجاح.');
     }
 
     /**

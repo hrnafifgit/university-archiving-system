@@ -18,6 +18,8 @@
     <form id="cr-form" method="POST" action="{{ route('change_requests.store') }}" enctype="multipart/form-data"
           data-employee-id="{{ $employee->employee_id }}"
           data-preview-url="{{ route('change_requests.preview_route') }}"
+          data-live-form="change-requests"
+          data-live-modal="modal-new-change-request"
           onsubmit="return prepareChangeRequest(event)"
           class="p-3.5 sm:p-4 space-y-3 text-xs">
         @csrf

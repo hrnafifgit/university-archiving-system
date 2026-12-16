@@ -6,6 +6,7 @@ use App\Events\Realtime\AuditLogRecorded;
 use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Support\Realtime\RealtimeDispatcher;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Request;
@@ -107,6 +108,8 @@ class AuditLogService
                 'old_values' => self::redactSensitiveData($oldValues),
                 'new_values' => self::redactSensitiveData($newValues),
             ]);
+
+            Cache::forget('audit_logs_summary_stats');
 
             RealtimeDispatcher::dispatchThrottled(
                 'audit_log',

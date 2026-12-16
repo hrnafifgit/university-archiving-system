@@ -51,7 +51,7 @@
             <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
                 <div class="min-w-0">
                     <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">إجمالي الحركات</div>
-                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['total'] ?? 0) }}</div>
+                    <div data-audit-stat="total" class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['total'] ?? 0) }}</div>
                 </div>
                 <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-clipboard-list text-xs"></i>
@@ -60,7 +60,7 @@
             <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
                 <div class="min-w-0">
                     <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">حركات اليوم</div>
-                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['today'] ?? 0) }}</div>
+                    <div data-audit-stat="today" class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['today'] ?? 0) }}</div>
                 </div>
                 <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
                     <i class="fa-regular fa-calendar-check text-xs"></i>
@@ -69,7 +69,7 @@
             <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
                 <div class="min-w-0">
                     <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">إضافة وتعديل</div>
-                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['mutations'] ?? 0) }}</div>
+                    <div data-audit-stat="mutations" class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['mutations'] ?? 0) }}</div>
                 </div>
                 <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-100 text-primary flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-pen-to-square text-xs"></i>
@@ -78,7 +78,7 @@
             <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-xs flex items-center justify-between gap-2">
                 <div class="min-w-0">
                     <div class="text-2xs sm:text-2xs-plus font-bold text-slate-500 truncate">حذف ورفض</div>
-                    <div class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['critical'] ?? 0) }}</div>
+                    <div data-audit-stat="critical" class="text-sm sm:text-base font-extrabold font-mono text-slate-900">{{ number_format($auditStats['critical'] ?? 0) }}</div>
                 </div>
                 <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-triangle-exclamation text-xs"></i>

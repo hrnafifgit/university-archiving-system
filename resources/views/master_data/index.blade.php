@@ -87,5 +87,7 @@
     </div>
 </div>
 
-@include('master_data.partials._modals')
+<div id="md-modals-container">
+    @include('master_data.partials._modals')
+</div>
 @endsection

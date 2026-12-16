@@ -21,7 +21,6 @@ use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * خدمة إنشاء وتهيئة ملف الكادر الجديد بكافة تفرعاته (الأكاديمي، الإداري، المتعاقد، المؤهلات، والوثائق الأولية).
@@ -250,9 +249,9 @@ class EmployeeOnboardingService
         $rawEmpNumber = trim((string) ($validated['employee_number'] ?? ''));
 
         $empNumber = match (true) {
-            $rawEmpNumber !== '' => $rawEmpNumber,
             $staffType === 'hourly' => null,
-            default => 'EMP-'.now()->format('y').'-'.strtoupper(Str::random(5)),
+            $rawEmpNumber !== '' => $rawEmpNumber,
+            default => throw new \InvalidArgumentException('الرقم الوظيفي إلزامي للكوادر الأكاديمية والإدارية.'),
         };
 
         $generalNotes = trim((string) ($validated['notes'] ?? ''));
@@ -400,9 +399,12 @@ class EmployeeOnboardingService
         }
 
         if (
-            ! empty($validated['employment_status_id'])
-            || ! empty($validated['job_position_id'])
-            || ! empty($validated['job_title_id'])
+            ($validated['staff_type'] ?? null) !== 'hourly'
+            && (
+                ! empty($validated['employment_status_id'])
+                || ! empty($validated['job_position_id'])
+                || ! empty($validated['job_title_id'])
+            )
         ) {
             EmploymentRecord::create([
                 'employee_id' => $employee->employee_id,

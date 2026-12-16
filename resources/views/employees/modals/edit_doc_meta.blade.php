@@ -1,5 +1,5 @@
 <x-modal id="modal-edit-doc-meta" title="تعديل بيانات وربط الوثيقة" icon="fa-solid fa-pen-to-square" iconClass="text-gold" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-md">
-        <form id="form-edit-doc-meta" method="POST" action="" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form id="form-edit-doc-meta" method="POST" action="" data-live-form="employees" data-live-modal="modal-edit-doc-meta" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <input type="hidden" name="redirect_to" value="employee">

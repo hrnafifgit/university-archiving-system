@@ -25,7 +25,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ التعيين الأكاديمي</label>
-                                <input type="date" id="academic_appointment_date" name="academic_appointment_date" value="{{ old('academic_appointment_date') }}"
+                                <input type="date" id="academic_appointment_date" name="academic_appointment_date" min="1950-01-01" value="{{ old('academic_appointment_date', date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('academic_appointment_date')])>
                             </div>
                             <div class="pb-1">
@@ -79,7 +79,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ التعيين الإداري</label>
-                                <input type="date" id="admin_appointment_date" name="admin_appointment_date" value="{{ old('admin_appointment_date') }}"
+                                <input type="date" id="admin_appointment_date" name="admin_appointment_date" min="1950-01-01" value="{{ old('admin_appointment_date', date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('admin_appointment_date')])>
                             </div>
                         </div>
@@ -121,7 +121,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ التعاقد الأول</label>
-                                <input type="date" id="first_contract_date" name="first_contract_date" value="{{ old('first_contract_date') }}"
+                                <input type="date" id="first_contract_date" name="first_contract_date" min="1950-01-01" value="{{ old('first_contract_date', date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('first_contract_date')])>
                             </div>
                             <div>
@@ -153,12 +153,12 @@
                             </div>
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ بدء العقد</label>
-                                <input type="date" id="contract_start_date" name="contract_start_date" value="{{ old('contract_start_date') }}"
+                                <input type="date" id="contract_start_date" name="contract_start_date" min="1950-01-01" value="{{ old('contract_start_date', date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_start_date')])>
                             </div>
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ انتهاء العقد <span class="text-rose-600">*</span></label>
-                                <input type="date" id="contract_end_date" name="contract_end_date" value="{{ old('contract_end_date') }}"
+                                <input type="date" id="contract_end_date" name="contract_end_date" min="1950-01-01" value="{{ old('contract_end_date') }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_end_date')])>
                             </div>
                             <div class="sm:col-span-2 lg:col-span-2">

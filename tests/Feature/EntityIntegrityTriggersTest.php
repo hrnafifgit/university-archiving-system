@@ -318,6 +318,35 @@ class EntityIntegrityTriggersTest extends TestCase
         }
 
         // 3. رفض طلب الاعتماد في WorkflowService إذا خالف تفرد المنصب القيادي
+        $activeStatus = EmploymentStatus::where('status_code', 'ACTIVE')->firstOrFail();
+        $hasMedDean = DB::table('employment_records as er')
+            ->join('employment_statuses as es', 'es.employment_status_id', '=', 'er.employment_status_id')
+            ->join('employee_organizational_units as eou', 'eou.employee_id', '=', 'er.employee_id')
+            ->where('er.job_title_id', $deanTitle->job_title_id)
+            ->whereNull('er.end_date')
+            ->where('es.is_active_status', true)
+            ->whereNull('eou.end_date')
+            ->where('eou.is_primary_unit', true)
+            ->where('eou.organizational_unit_id', $medFaculty->organizational_unit_id)
+            ->exists();
+        if (! $hasMedDean) {
+            $firstMedDean = $this->createTestEmployee('MED-DEAN-INIT');
+            EmployeeUnitAssignment::create([
+                'employee_id' => $firstMedDean->employee_id,
+                'organizational_unit_id' => $medFaculty->organizational_unit_id,
+                'start_date' => '2024-01-01',
+                'is_primary_unit' => true,
+            ]);
+            EmploymentRecord::create([
+                'employee_id' => $firstMedDean->employee_id,
+                'employment_status_id' => $activeStatus->employment_status_id,
+                'job_position_id' => $permPos->job_position_id,
+                'job_title_id' => $deanTitle->job_title_id,
+                'start_date' => '2024-01-01',
+                'is_primary' => true,
+            ]);
+        }
+
         EmployeeUnitAssignment::create([
             'employee_id' => $emp->employee_id,
             'organizational_unit_id' => $medFaculty->organizational_unit_id,
@@ -329,7 +358,7 @@ class EntityIntegrityTriggersTest extends TestCase
             'employment_records',
             null,
             [
-                'employment_status_id' => EmploymentStatus::where('status_code', 'ACTIVE')->value('employment_status_id'),
+                'employment_status_id' => $activeStatus->employment_status_id,
                 'job_title_id' => $deanTitle->job_title_id,
                 'start_date' => '2025-01-01',
                 'is_primary' => true,

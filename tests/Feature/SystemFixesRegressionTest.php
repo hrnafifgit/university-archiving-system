@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ChangeRequest;
+use App\Models\ContractorContract;
 use App\Models\DecisionType;
 use App\Models\Document;
 use App\Models\DocumentType;
@@ -203,7 +204,7 @@ class SystemFixesRegressionTest extends TestCase
         $inactiveStatusId = EmploymentStatus::where('status_code', 'DISCONTINUED')->value('employment_status_id');
         EmploymentRecord::where('employee_id', $inactiveAcademic->employee_id)->update(['employment_status_id' => $retiredStatusId]);
         EmploymentRecord::where('employee_id', $inactiveAdmin->employee_id)->update(['employment_status_id' => $inactiveStatusId]);
-        EmploymentRecord::where('employee_id', $inactiveContractor->employee_id)->update(['employment_status_id' => $inactiveStatusId]);
+        ContractorContract::where('employee_id', $inactiveContractor->employee_id)->update(['contract_end_date' => now()->subDay()->toDateString()]);
 
         $counts = app(StatisticsService::class)->getDashboardStaffCounts([$unitId], ['all'], 'all');
 

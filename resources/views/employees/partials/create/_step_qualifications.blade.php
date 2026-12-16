@@ -28,6 +28,7 @@
                                             <option value="{{ $ql->qualification_level_id }}"
                                                     data-level-code="{{ strtoupper((string) $ql->level_code) }}"
                                                     data-level-order="{{ $ql->level_order }}"
+                                                    data-min-grad-age="{{ (int) ($ql->min_graduation_age ?? 16) }}"
                                                     @selected(($qRow['qualification_level_id'] ?? '') == $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
                                         @endforeach
                                     </select>
@@ -56,7 +57,7 @@
                                 </div>
                                 <div>
                                     <label class="{{ $labelCls }}">تاريخ التخرج</label>
-                                    <input type="date" name="qualifications[{{ $qIdx }}][graduation_date]" value="{{ $qRow['graduation_date'] ?? '' }}" class="{{ $inputCls }} font-mono qual-grad-date" onchange="validateFormBusinessRules()">
+                                    <input type="date" name="qualifications[{{ $qIdx }}][graduation_date]" min="1950-01-01" value="{{ $qRow['graduation_date'] ?? '' }}" class="{{ $inputCls }} font-mono qual-grad-date" onchange="validateFormBusinessRules()">
                                 </div>
                                 <div class="qual-gpa-wrap hidden">
                                     <label class="{{ $labelCls }}">التقدير / المعدل (للبكالوريوس فقط)</label>

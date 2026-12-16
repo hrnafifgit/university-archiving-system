@@ -729,6 +729,16 @@ if (!window.__reportsWorkspaceBound) {
         }
     });
     document.addEventListener('uas:page-load', initReportsWorkspace);
+    document.addEventListener('uas:rt:employees', () => {
+        const sidebarList = document.getElementById('emp-sidebar-list');
+        if (!sidebarList || !window.UasRealtime || window.UasRealtime.isUserActivelyTyping()) return;
+        const searchVal = document.getElementById('emp-sidebar-search-input')?.value || '';
+        window.UasRealtime.debounce('reports-sidebar-live', 800, () => {
+            if (typeof refreshSidebarList === 'function') {
+                refreshSidebarList(searchVal, false);
+            }
+        });
+    });
 }
 
 if (document.readyState === 'loading') {

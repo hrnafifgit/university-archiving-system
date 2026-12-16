@@ -24,6 +24,10 @@ class StoreEmployeeRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $staffType = $this->input('staff_type');
+        if ($this->filled('employee_number')) {
+            $this->merge(['employee_number' => trim((string) $this->input('employee_number'))]);
+        }
+
         $academicFields = ['academic_rank_id', 'academic_appointment_date', 'rank_histories'];
         $adminFields = ['admin_appointment_date', 'job_grade_id', 'grade_histories'];
         $hourlyFields = [
@@ -36,7 +40,7 @@ class StoreEmployeeRequest extends FormRequest
             'academic' => array_merge($adminFields, $hourlyFields),
             'administrative' => array_merge($academicFields, $hourlyFields),
             'dual' => array_merge($adminFields, $hourlyFields),
-            'hourly' => array_merge(['employee_number'], $academicFields, $adminFields, $payrollFields),
+            'hourly' => array_merge($academicFields, $adminFields, $payrollFields),
             default => [],
         };
 
@@ -56,7 +60,19 @@ class StoreEmployeeRequest extends FormRequest
         return [
             // بيانات الكادر الأساسية (جدول employees المشترك)
             'full_name_ar' => 'required|string|max:250',
-            'employee_number' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', 'unique:employees,employee_number'],
+            'employee_number' => [
+                'required_unless:staff_type,hourly',
+                'nullable',
+                'string',
+                'max:50',
+                'regex:/^[A-Za-z0-9_-]+$/',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    $normalized = mb_strtolower(trim((string) $value));
+                    if ($normalized !== '' && Employee::whereRaw('LOWER(TRIM(employee_number)) = ?', [$normalized])->exists()) {
+                        $fail('الرقم الوظيفي مسجل مسبقاً لكادر آخر.');
+                    }
+                },
+            ],
             'national_id' => [
                 'nullable',
                 'string',
@@ -72,9 +88,9 @@ class StoreEmployeeRequest extends FormRequest
             'phone_number' => 'nullable|string|max:40',
             'address' => 'nullable|string|max:255',
             'email' => 'nullable|email|max:180',
-            'date_of_birth' => 'nullable|date|before:today',
+            'date_of_birth' => 'nullable|date_format:Y-m-d|after_or_equal:1925-01-01|before:today',
             'place_of_birth' => 'nullable|string|max:180',
-            'first_appointment_date' => 'nullable|date',
+            'first_appointment_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
             'exact_specialization_id' => 'nullable|exists:specializations,specialization_id',
             'appointment_qual_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
@@ -85,38 +101,38 @@ class StoreEmployeeRequest extends FormRequest
 
             // بيانات تفصيلية اختيارية تُستكمل عادة من ملف الكادر 360° (مُبقاة للتوافق والاستيراد)
             'organizational_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'unit_start_date' => 'nullable|date',
+            'unit_start_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
 
             // السجل الوظيفي (employment_records)
             'employment_status_id' => 'nullable|exists:employment_statuses,employment_status_id',
             'job_position_id' => 'nullable|exists:job_positions,job_position_id',
             'job_title_id' => 'nullable|exists:job_titles,job_title_id',
             'job_grade_id' => 'nullable|exists:job_grades,job_grade_id',
-            'start_date' => 'nullable|date',
+            'start_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'decision_number' => 'nullable|string|max:100',
 
             // بيانات المسار الأكاديمي (academic_staff + يتدرج_برتبة)
             'academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
-            'academic_appointment_date' => 'nullable|date',
+            'academic_appointment_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'rank_histories' => 'nullable|array',
             'rank_histories.*.academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
-            'rank_histories.*.start_date' => 'nullable|date',
-            'rank_histories.*.end_date' => 'nullable|date|after_or_equal:rank_histories.*.start_date',
+            'rank_histories.*.start_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
+            'rank_histories.*.end_date' => 'nullable|date_format:Y-m-d|after_or_equal:rank_histories.*.start_date',
 
             // بيانات المسار الإداري (administrative_staff)
-            'admin_appointment_date' => 'nullable|date',
+            'admin_appointment_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'grade_histories' => 'nullable|array',
             'grade_histories.*.job_grade_id' => 'nullable|exists:job_grades,job_grade_id',
-            'grade_histories.*.start_date' => 'nullable|date',
-            'grade_histories.*.end_date' => 'nullable|date|after_or_equal:grade_histories.*.start_date',
+            'grade_histories.*.start_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
+            'grade_histories.*.end_date' => 'nullable|date_format:Y-m-d|after_or_equal:grade_histories.*.start_date',
 
             // بيانات المتعاقد (hourly_contractors + عقد متعاقد contractor_contracts)
-            'first_contract_date' => 'nullable|date',
+            'first_contract_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'job_classification' => 'nullable|in:academic,administrative',
             'contract_number' => 'nullable|string|max:60',
             'weekly_hours' => 'nullable|integer|min:1|max:168',
-            'contract_start_date' => 'nullable|date',
-            'contract_end_date' => 'required_with:contract_start_date,contract_number|nullable|date|after_or_equal:contract_start_date',
+            'contract_start_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
+            'contract_end_date' => 'required_with:contract_start_date,contract_number|nullable|date_format:Y-m-d|after_or_equal:contract_start_date',
 
             // المؤهلات العلمية (employee_qualifications 1:N)
             'qualifications' => 'nullable|array',
@@ -124,10 +140,10 @@ class StoreEmployeeRequest extends FormRequest
             'qualifications.*.specialization_id' => 'nullable|exists:specializations,specialization_id',
             'qualifications.*.university_id' => 'nullable|exists:universities,university_id',
             'qualifications.*.grade_or_gpa' => 'nullable|string|max:100',
-            'qualifications.*.graduation_date' => 'nullable|date',
+            'qualifications.*.graduation_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
             'qual_specialization_id' => 'nullable|exists:specializations,specialization_id',
-            'graduation_date' => 'nullable|date',
+            'graduation_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'graduation_year' => 'nullable|integer|min:1940|max:2100',
             'university_id' => 'nullable|exists:universities,university_id',
             'university_name' => 'nullable|string|max:200',
@@ -152,42 +168,96 @@ class StoreEmployeeRequest extends FormRequest
         $validator->after(function ($validator) {
             $data = $this->all();
             $careerService = app(CareerProgressionService::class);
+            $staffType = $data['staff_type'] ?? 'academic';
 
-            // 1. التحقق من التوافق الزمني لتاريخ الميلاد مع تواريخ التعيين والبدء والانتهاء
+            // 0. منع حقول الرقم الوظيفي والسجل الوظيفي الثابت للمتعاقد بالساعات
+            if ($staffType === 'hourly') {
+                $forbiddenHourlyFields = [
+                    'employee_number' => 'المتعاقد بالساعات لا يمتلك رقماً وظيفياً.',
+                    'employment_status_id' => 'المتعاقد بالساعات لا يملك سجلاً وظيفياً (حالة وظيفية ثابتة)؛ تُدار عقوده من قسم العقود.',
+                    'job_position_id' => 'المتعاقد بالساعات لا يملك سجلاً وظيفياً (موقف وظيفي ثابت).',
+                    'job_title_id' => 'المتعاقد بالساعات لا يملك سجلاً وظيفياً (مسمى وظيفي ثابت).',
+                    'job_grade_id' => 'المتعاقد بالساعات لا يملك درجة وظيفية ثابتة.',
+                    'start_date' => 'المتعاقد بالساعات لا يملك تاريخ مباشرة سجل وظيفي ثابت؛ استخدم تاريخ بدء العقد.',
+                ];
+
+                foreach ($forbiddenHourlyFields as $field => $msg) {
+                    if ($this->filled($field)) {
+                        $validator->errors()->add($field, $msg);
+                    }
+                }
+            }
+
+            $minLegalAge = $careerService->minLegalAgeForStaff($staffType, $data['job_classification'] ?? null);
+
+            // 1. التحقق من التوافق الزمني لتاريخ الميلاد والعمر القانوني والمنطقي
             if (! empty($data['date_of_birth'])) {
                 try {
-                    $dob = Carbon::parse($data['date_of_birth']);
-                    $minAge = 18;
+                    $dob = Carbon::createFromFormat('Y-m-d', trim((string) $data['date_of_birth']));
+                    if ($dob === false) {
+                        throw new \InvalidArgumentException('Invalid DOB');
+                    }
+                    $dob->startOfDay();
+                    $today = now()->startOfDay();
+
+                    if ($dob->diffInYears($today, false) < $minLegalAge) {
+                        $validator->errors()->add('date_of_birth', "العمر الحالي للكادر لا يمكن أن يقل عن {$minLegalAge} سنة لهذا التصنيف الوظيفي.");
+                    }
 
                     $appointmentDates = [
                         'first_appointment_date' => 'تاريخ التعيين الأول',
                         'start_date' => 'تاريخ المباشرة / التعيين',
                         'academic_appointment_date' => 'تاريخ التعيين الأكاديمي',
                         'admin_appointment_date' => 'تاريخ التعيين الإداري',
+                        'first_contract_date' => 'تاريخ التعاقد الأول',
                         'contract_start_date' => 'تاريخ بدء العقد',
                         'unit_start_date' => 'تاريخ التسكين بالوحدة',
                     ];
 
                     foreach ($appointmentDates as $field => $label) {
                         if (! empty($data[$field])) {
-                            $appDate = Carbon::parse($data[$field]);
+                            $appDate = Carbon::createFromFormat('Y-m-d', trim((string) $data[$field]));
+                            if ($appDate === false) {
+                                continue;
+                            }
+                            $appDate->startOfDay();
                             if ($appDate->lte($dob)) {
                                 $validator->errors()->add($field, "{$label} ({$data[$field]}) لا يمكن أن يكون مساوياً أو سابقاً لتاريخ الميلاد ({$data['date_of_birth']}).");
-                            } elseif ($dob->diffInYears($appDate) < $minAge) {
-                                $validator->errors()->add($field, "العمر عند {$label} غير منطقي (أقل من {$minAge} عاماً)؛ يرجى مراجعة تاريخ الميلاد وتاريخ التعيين.");
+                            } elseif ($dob->diffInYears($appDate, false) < $minLegalAge) {
+                                $validator->errors()->add($field, "العمر عند {$label} غير منطقي (أقل من {$minLegalAge} عاماً)؛ يرجى مراجعة تاريخ الميلاد وتاريخ التعيين.");
                             }
                         }
                     }
 
-                    // التحقق من تواريخ التخرج للمؤهلات مقابل تاريخ الميلاد
+                    foreach (['rank_histories' => 'الرتبة العلمية', 'grade_histories' => 'الدرجة الوظيفية'] as $histKey => $histLabel) {
+                        if (! empty($data[$histKey]) && is_array($data[$histKey])) {
+                            foreach ($data[$histKey] as $hIdx => $hRow) {
+                                if (! empty($hRow['start_date'])) {
+                                    $hDate = Carbon::createFromFormat('Y-m-d', trim((string) $hRow['start_date']));
+                                    if ($hDate && $dob->diffInYears($hDate->startOfDay(), false) < $minLegalAge) {
+                                        $validator->errors()->add("{$histKey}.{$hIdx}.start_date", "العمر عند تاريخ بدء {$histLabel} لا يمكن أن يقل عن {$minLegalAge} عاماً.");
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // التحقق من تواريخ التخرج للمؤهلات مقابل تاريخ الميلاد والحد الأدنى لعمر المؤهل
                     if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
+                        $levelMinAges = QualificationLevel::pluck('min_graduation_age', 'qualification_level_id');
                         foreach ($data['qualifications'] as $qIdx => $qual) {
                             if (! empty($qual['graduation_date'])) {
-                                $gradDate = Carbon::parse($qual['graduation_date']);
+                                $gradDate = Carbon::createFromFormat('Y-m-d', trim((string) $qual['graduation_date']));
+                                if ($gradDate === false) {
+                                    continue;
+                                }
+                                $gradDate->startOfDay();
+                                $lvlMinAge = (int) ($levelMinAges[$qual['qualification_level_id'] ?? 0] ?? 16);
+                                $lvlMinAge = max(15, $lvlMinAge);
                                 if ($gradDate->lte($dob)) {
                                     $validator->errors()->add("qualifications.{$qIdx}.graduation_date", 'تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
-                                } elseif ($dob->diffInYears($gradDate) < 16) {
-                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", 'العمر عند التخرج غير منطقي (أقل من 16 عاماً).');
+                                } elseif ($dob->diffInYears($gradDate, false) < $lvlMinAge) {
+                                    $validator->errors()->add("qualifications.{$qIdx}.graduation_date", "العمر عند التخرج غير منطقي (أقل من {$lvlMinAge} عاماً لهذا المؤهل).");
                                 }
                             }
                         }
@@ -197,8 +267,16 @@ class StoreEmployeeRequest extends FormRequest
                 }
             }
 
+            // 1.5 منع تكرار أكثر من سجل مفتوح (end_date فارغ) للرتب أو الدرجات
+            foreach (['rank_histories' => 'الرتب العلمية', 'grade_histories' => 'الدرجات الوظيفية'] as $histKey => $histLabel) {
+                $rows = collect($data[$histKey] ?? [])
+                    ->filter(fn ($r) => is_array($r) && (! empty($r['academic_rank_id']) || ! empty($r['job_grade_id'])));
+                if ($rows->filter(fn ($r) => empty($r['end_date']))->count() > 1) {
+                    $validator->errors()->add($histKey, "لا يمكن تسجيل أكثر من سجل حالي مفتوح (بدون تاريخ انتهاء) في {$histLabel}.");
+                }
+            }
+
             // 2. التحقق من التوافق بين الرتبة العلمية والمؤهل العلمي (منع تعيين دكتور كمعيد أو العكس)
-            $staffType = $data['staff_type'] ?? 'academic';
             if (in_array($staffType, ['academic', 'dual'], true)) {
                 // استخراج معرف المؤهل إما من المؤهل عند التعيين أو من قائمة المؤهلات
                 $qualLevelId = $data['appointment_qual_level_id'] ?? null;
@@ -269,8 +347,13 @@ class StoreEmployeeRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'employee_number.required_unless' => 'الرقم الوظيفي إلزامي للكوادر الأكاديمية والإدارية.',
             'employee_number.regex' => 'الرقم الوظيفي يجب أن يحتوي على أحرف إنجليزية وأرقام والرموز (- أو _) فقط دون مسافات أو مسارات.',
             'date_of_birth.before' => 'تاريخ الميلاد يجب أن يكون تاريخاً سابقاً لتاريخ اليوم.',
+            'date_of_birth.date_format' => 'صيغة تاريخ الميلاد غير مكتملة أو غير صحيحة.',
+            'date_of_birth.after_or_equal' => 'تاريخ الميلاد يجب أن يكون من عام 1925 فما بعد.',
+            '*.date_format' => 'صيغة التاريخ غير مكتملة أو غير صحيحة (المطلوب: YYYY-MM-DD).',
+            '*.after_or_equal' => 'التاريخ المدخل غير منطقي (أقدم من الحد المسموح).',
             'rank_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الرتبة العلمية يجب أن يكون بعد أو مساوياً لتاريخ الحصول عليها.',
             'grade_histories.*.end_date.after_or_equal' => 'تاريخ انتهاء الدرجة الوظيفية يجب أن يكون بعد أو مساوياً لتاريخ استحقاقها.',
             'contract_end_date.required_with' => 'تاريخ انتهاء العقد إلزامي للمتعاقد بالساعات.',

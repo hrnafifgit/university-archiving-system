@@ -39,44 +39,51 @@
 
                     <div>
                         <label class="{{ $labelCls }}">تاريخ التسكين بالوحدة</label>
-                        <input type="date" id="unit_start_date" name="unit_start_date" value="{{ old('unit_start_date') }}"
+                        <input type="date" id="unit_start_date" name="unit_start_date" min="1950-01-01" value="{{ old('unit_start_date', date('Y-m-d')) }}"
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('unit_start_date')])>
                     </div>
 
-                    <div>
-                        <label class="{{ $labelCls }}">الحالة الوظيفية</label>
-                        <select id="employment_status_id" name="employment_status_id" @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('employment_status_id')])>
-                            <option value="">-- اختر الحالة الوظيفية --</option>
-                            @foreach($employmentStatuses as $st)
-                                <option value="{{ $st->employment_status_id }}" @selected(old('employment_status_id') == $st->employment_status_id)>{{ $st->status_name_ar }}</option>
-                            @endforeach
-                        </select>
+                    <div id="employment-record-fields-wrap" class="contents">
+                        <div>
+                            <label class="{{ $labelCls }}">الحالة الوظيفية</label>
+                            <select id="employment_status_id" name="employment_status_id" @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('employment_status_id')])>
+                                <option value="">-- اختر الحالة الوظيفية --</option>
+                                @foreach($employmentStatuses as $st)
+                                    <option value="{{ $st->employment_status_id }}" @selected(old('employment_status_id') == $st->employment_status_id)>{{ $st->status_name_ar }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="{{ $labelCls }}">المسمى الوظيفي</label>
+                            <select id="job_title_id" name="job_title_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_title_id')])>
+                                <option value="">-- اختر المسمى الوظيفي --</option>
+                                @foreach($jobTitles as $jt)
+                                    <option value="{{ $jt->job_title_id }}" @selected(old('job_title_id') == $jt->job_title_id)>{{ $jt->title_name_ar }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="{{ $labelCls }}">المنصب الإداري / القيادي</label>
+                            <select id="job_position_id" name="job_position_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_position_id')])>
+                                <option value="">-- بدون منصب إداري --</option>
+                                @foreach($jobPositions as $jp)
+                                    <option value="{{ $jp->job_position_id }}" @selected(old('job_position_id') == $jp->job_position_id)>{{ $jp->position_name_ar }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="{{ $labelCls }}">تاريخ المباشرة / التعيين</label>
+                            <input type="date" id="start_date" name="start_date" min="1950-01-01" value="{{ old('start_date', date('Y-m-d')) }}"
+                                   @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('start_date')])>
+                        </div>
                     </div>
 
-                    <div>
-                        <label class="{{ $labelCls }}">المسمى الوظيفي</label>
-                        <select id="job_title_id" name="job_title_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_title_id')])>
-                            <option value="">-- اختر المسمى الوظيفي --</option>
-                            @foreach($jobTitles as $jt)
-                                <option value="{{ $jt->job_title_id }}" @selected(old('job_title_id') == $jt->job_title_id)>{{ $jt->title_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="{{ $labelCls }}">المنصب الإداري / القيادي</label>
-                        <select id="job_position_id" name="job_position_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_position_id')])>
-                            <option value="">-- بدون منصب إداري --</option>
-                            @foreach($jobPositions as $jp)
-                                <option value="{{ $jp->job_position_id }}" @selected(old('job_position_id') == $jp->job_position_id)>{{ $jp->position_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="{{ $labelCls }}">تاريخ المباشرة / التعيين</label>
-                        <input type="date" id="start_date" name="start_date" value="{{ old('start_date') }}"
-                               @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('start_date')])>
+                    <div id="hourly-no-employment-record-notice" class="hidden sm:col-span-2 lg:col-span-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center gap-2.5">
+                        <i class="fa-solid fa-circle-info text-emerald-600 shrink-0"></i>
+                        <span>المتعاقد بالساعات لا يملك سجلاً وظيفياً دائماً؛ يتم ربطه هنا بالوحدة التنظيمية وتُستكمل بيانات العقد في تبويب المسار الوظيفي.</span>
                     </div>
 
                     <div>

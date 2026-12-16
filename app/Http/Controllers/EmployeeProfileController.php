@@ -16,7 +16,6 @@ use App\Models\HourlyContractor;
 use App\Services\AuditLogService;
 use App\Services\CareerProgressionService;
 use App\Services\DocumentStorageService;
-use App\Services\WorkflowService;
 use App\Support\StaffConstants;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -36,12 +35,22 @@ class EmployeeProfileController extends EmployeeOperationController
         $validated = $request->validated();
         $oldValues = $employee->toArray();
 
+        $staffType = $employee->isAcademic()
+            ? 'academic'
+            : ($employee->isHourly() ? 'hourly' : 'administrative');
+        $minAge = $this->careerProgression->minLegalAgeForStaff($staffType, $employee->hourlyContractor?->job_classification);
+
         $ageError = $this->careerProgression->validateAppointmentAge(
             $validated['date_of_birth'] ?? null,
-            $validated['first_appointment_date'] ?? null
+            $validated['first_appointment_date'] ?? null,
+            $minAge
         );
         if ($ageError !== null) {
-            return back()->withErrors(['first_appointment_date' => $ageError])->withInput();
+            $errField = ! empty($validated['first_appointment_date']) && str_contains($ageError, 'التعيين')
+                ? 'first_appointment_date'
+                : 'date_of_birth';
+
+            return $this->respondEmployeeValidationError($request, [$errField => $ageError]);
         }
 
         $newValues = [
@@ -75,30 +84,31 @@ class EmployeeProfileController extends EmployeeOperationController
             }
 
             if (empty($diffNew)) {
-                return redirect()->route('employees.show', $employee->employee_id)
-                    ->with('info', 'لم يتم رصد أي تغييرات جديدة لإرسالها للاعتماد.');
+                return $this->respondEmployeeMutation($request, $employee, 'لم يتم رصد أي تغييرات جديدة لإرسالها للاعتماد.', false);
             }
 
-            WorkflowService::submitChangeRequest(
-                $user,
+            $this->queueWorkflowMutation(
                 $employee,
                 'personal_data',
-                $diffNew,
-                'employees',
+                $employee->employee_id ? 'employees' : 'employees',
                 $employee->employee_id,
+                $diffNew,
                 $diffOld,
-                'طلب تعديل البيانات الأساسية للكادر',
-                'modification',
-                null,
-                $user->isFacultyAdmin() ? 'college_office' : 'web_portal'
+                'طلب تعديل البيانات الأساسية للكادر'
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تعديل البيانات الأساسية إلى مسار الاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تعديل البيانات الأساسية إلى مسار الاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $employee->update(array_merge($newValues, [
-            'employee_number' => $validated['employee_number'] ?? $employee->employee_number,
+            'employee_number' => $employee->isHourly()
+                ? null
+                : trim((string) ($validated['employee_number'] ?? $employee->employee_number)),
         ]));
 
         if ($request->hasFile('photo_file')) {
@@ -108,8 +118,7 @@ class EmployeeProfileController extends EmployeeOperationController
         AuditLogService::log('EMPLOYEE_UPDATE', 'employees', $employee->employee_id, $oldValues, $employee->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تحديث البيانات الأساسية للكادر بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم تحديث البيانات الأساسية للكادر بنجاح.');
     }
 
     /**
@@ -122,9 +131,9 @@ class EmployeeProfileController extends EmployeeOperationController
         $validated = $request->validated();
 
         if ($request->boolean('remove_subtype')) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'staff_type' => 'وفق قاعدة التصنيف الحصري (Disjoint + Total ISA) لا يمكن حذف التصنيف الوحيد للكادر؛ يمكنك تحويل التصنيف الأساسي مباشرة أو عبر مسار الاعتماد.',
-            ])->withInput();
+            ]);
         }
 
         if (! empty($validated['academic_rank_id'])) {
@@ -141,7 +150,7 @@ class EmployeeProfileController extends EmployeeOperationController
                     true
                 );
                 if ($rankError !== null) {
-                    return back()->withErrors(['academic_rank_id' => $rankError])->withInput();
+                    return $this->respondEmployeeValidationError($request, ['academic_rank_id' => $rankError]);
                 }
             }
         }
@@ -187,8 +196,12 @@ class EmployeeProfileController extends EmployeeOperationController
                 }
             }
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تحديث البيانات الأكاديمية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تحديث البيانات الأكاديمية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         DB::transaction(function () use ($employee, $validated) {
@@ -226,8 +239,7 @@ class EmployeeProfileController extends EmployeeOperationController
 
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم حفظ بيانات الكادر الأكاديمي وتحديث الرتبة العلمية بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم حفظ بيانات الكادر الأكاديمي وتحديث الرتبة العلمية بنجاح.');
     }
 
     /**
@@ -240,9 +252,9 @@ class EmployeeProfileController extends EmployeeOperationController
         $validated = $request->validated();
 
         if ($request->boolean('remove_subtype')) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'staff_type' => 'وفق قاعدة التصنيف الحصري (Disjoint + Total ISA) لا يمكن حذف التصنيف الوحيد للكادر؛ يمكنك تحويل التصنيف الأساسي مباشرة أو عبر مسار الاعتماد.',
-            ])->withInput();
+            ]);
         }
 
         if (! empty($validated['job_grade_id'])) {
@@ -259,7 +271,7 @@ class EmployeeProfileController extends EmployeeOperationController
                     true
                 );
                 if ($gradeError !== null) {
-                    return back()->withErrors(['job_grade_id' => $gradeError])->withInput();
+                    return $this->respondEmployeeValidationError($request, ['job_grade_id' => $gradeError]);
                 }
             }
         }
@@ -305,8 +317,12 @@ class EmployeeProfileController extends EmployeeOperationController
                 }
             }
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تحديث البيانات الإدارية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تحديث البيانات الإدارية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $admin = DB::transaction(function () use ($employee, $validated) {
@@ -349,8 +365,7 @@ class EmployeeProfileController extends EmployeeOperationController
         AuditLogService::log('ADMIN_UPDATE', 'administrative_staff', $employee->employee_id, null, $admin->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم حفظ بيانات الكادر الإداري بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم حفظ بيانات الكادر الإداري بنجاح.');
     }
 
     /**
@@ -366,9 +381,9 @@ class EmployeeProfileController extends EmployeeOperationController
         $this->authorizeStaffTypeAccess('hourly', $effectiveClass);
 
         if ($request->boolean('remove_subtype')) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'staff_type' => 'وفق قاعدة التصنيف الحصري (Disjoint + Total ISA) لا يمكن حذف التصنيف الوحيد للكادر؛ يمكنك تحويل التصنيف الأساسي مباشرة أو عبر مسار الاعتماد.',
-            ])->withInput();
+            ]);
         }
 
         $startDate = $validated['contract_start_date']
@@ -427,13 +442,21 @@ class EmployeeProfileController extends EmployeeOperationController
                 );
             }
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تحديث بيانات المتعاقد للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تحديث بيانات المتعاقد للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $hourly = DB::transaction(function () use ($employee, $validated, $startDate, $normalizedClass) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
 
+            if ($employee->employee_number !== null) {
+                $employee->forceFill(['employee_number' => null])->save();
+            }
+            EmploymentRecord::where('employee_id', $employee->employee_id)->delete();
             AcademicStaff::where('employee_id', $employee->employee_id)->delete();
             AdministrativeStaff::where('employee_id', $employee->employee_id)->delete();
 
@@ -472,7 +495,6 @@ class EmployeeProfileController extends EmployeeOperationController
         AuditLogService::log('HOURLY_UPDATE', 'hourly_contractors', $employee->employee_id, null, $hourly->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم حفظ بيانات المتعاقد والعقد بنجاح.');
+        return $this->respondEmployeeMutation($request, $employee, 'تم حفظ بيانات المتعاقد والعقد بنجاح.');
     }
 }

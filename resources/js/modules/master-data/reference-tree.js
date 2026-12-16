@@ -268,7 +268,8 @@ window.deleteReferenceSelection = function () {
     const form = document.getElementById('rd-form-delete');
     if (!form || !form.action || form.action.endsWith('#')) return;
     const name = form.dataset.recordName || 'هذا السجل';
-    if (window.confirm(`تأكيد حذف [${name}]؟`)) form.submit();
+    form.setAttribute('data-confirm', `تأكيد حذف [${name}]؟`);
+    form.requestSubmit();
 };
 
 let lazyReferenceSearchTimer = null;

@@ -14,6 +14,7 @@ use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
 use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
+use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -473,21 +474,68 @@ class CareerProgressionService
     }
 
     /**
-     * التحقق من السن القانوني للتعيين (>= 18 سنة).
+     * الحد الأدنى للعمر القانوني بحسب التصنيف الوظيفي (20 سنة للأكاديمي، 18 للإداري).
      */
-    public function validateAppointmentAge(?string $dateOfBirth, ?string $firstAppointmentDate): ?string
+    public function minLegalAgeForStaff(?string $staffType, ?string $jobClassification = null): int
+    {
+        if (in_array($staffType, ['academic', 'dual'], true)) {
+            return 20;
+        }
+
+        if ($staffType === 'hourly' && StaffConstants::normalizeHourlyClassification($jobClassification) === 'academic') {
+            return 20;
+        }
+
+        return 18;
+    }
+
+    /**
+     * التحقق من السن القانوني الحالي وعند التعيين (>= 18 للإداري، >= 20 للأكاديمي) وسلامة تاريخ الميلاد.
+     */
+    public function validateAppointmentAge(?string $dateOfBirth, ?string $firstAppointmentDate, int $minAge = 18): ?string
     {
         if (! $dateOfBirth) {
             return null;
         }
-        $dob = Carbon::parse($dateOfBirth);
-        if ($dob->isFuture()) {
-            return 'تاريخ الميلاد لا يمكن أن يكون في المستقبل.';
+
+        try {
+            $dob = Carbon::createFromFormat('Y-m-d', trim($dateOfBirth));
+        } catch (\Throwable) {
+            return 'صيغة تاريخ الميلاد غير صالحة أو ناقصة؛ يرجى إدخال تاريخ كامل بصيغة سنة-شهر-يوم.';
         }
+
+        if ($dob === false) {
+            return 'صيغة تاريخ الميلاد غير صالحة أو ناقصة.';
+        }
+
+        $dob->startOfDay();
+        if ($dob->lt(Carbon::create(1925, 1, 1))) {
+            return 'تاريخ الميلاد غير منطقي (يجب أن يكون من عام 1925 فما بعد).';
+        }
+        if ($dob->isToday() || $dob->isFuture()) {
+            return 'تاريخ الميلاد لا يمكن أن يكون اليوم أو في المستقبل.';
+        }
+
+        $currentAge = $dob->diffInYears(now()->startOfDay(), false);
+        if ($currentAge < $minAge) {
+            return "العمر الحالي للكادر ({$currentAge} سنة) أقل من الحد الأدنى المسموح ({$minAge} سنة).";
+        }
+
         if ($firstAppointmentDate) {
-            $appt = Carbon::parse($firstAppointmentDate);
-            if ($dob->diffInYears($appt, false) < 18) {
-                return 'لا يمكن أن يقل عمر الموظف عند تاريخ أول تعيين عن 18 سنة.';
+            try {
+                $appt = Carbon::createFromFormat('Y-m-d', trim($firstAppointmentDate));
+            } catch (\Throwable) {
+                return 'صيغة تاريخ التعيين غير صالحة أو ناقصة.';
+            }
+            if ($appt === false || $appt->lt(Carbon::create(1950, 1, 1))) {
+                return 'تاريخ التعيين غير منطقي (يجب أن يكون بصيغة صحيحة ومن عام 1950 فما بعد).';
+            }
+            $appt->startOfDay();
+            if ($appt->lte($dob)) {
+                return 'تاريخ التعيين لا يمكن أن يسبق أو يساوي تاريخ الميلاد.';
+            }
+            if ($dob->diffInYears($appt, false) < $minAge) {
+                return "لا يمكن أن يقل عمر الموظف عند تاريخ التعيين عن {$minAge} سنة.";
             }
         }
 

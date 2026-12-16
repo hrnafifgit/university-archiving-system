@@ -1,5 +1,5 @@
 <x-modal id="modal-edit-basic" title="تعديل البيانات الأساسية للكادر" icon="fa-solid fa-pen-to-square" iconClass="text-slate-300" headerClass="bg-slate-900 text-white border-b border-slate-800" maxWidth="max-w-xl">
-        <form method="POST" action="{{ route('employees.update.basic', $employee->employee_id) }}" enctype="multipart/form-data" class="p-3.5 sm:p-4 space-y-3 text-xs">
+        <form method="POST" action="{{ route('employees.update.basic', $employee->employee_id) }}" enctype="multipart/form-data" data-live-form="employees" data-live-modal="modal-edit-basic" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -8,14 +8,21 @@
                     <option value="male" @selected(\App\Support\StaffConstants::isMale(old('gender', $employee->gender)))>ذكر</option>
                     <option value="female" @selected(\App\Support\StaffConstants::isFemale(old('gender', $employee->gender)))>أنثى</option>
                 </x-form.select>
-                <x-form.input name="employee_number" label="الرقم الوظيفي" :value="$employee->employee_number" maxlength="50" dir="ltr" class="font-mono font-bold" />
+                @if($employee->isHourly())
+                    <div class="space-y-1">
+                        <label class="block text-xs font-bold text-slate-700">الرقم الوظيفي</label>
+                        <input type="text" disabled value="لا ينطبق على المتعاقد بالساعات" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-100 text-slate-400 text-xs font-bold cursor-not-allowed">
+                    </div>
+                @else
+                    <x-form.input name="employee_number" label="الرقم الوظيفي" :value="$employee->employee_number" required maxlength="50" dir="ltr" class="font-mono font-bold" />
+                @endif
                 <x-form.input name="national_id" label="الرقم الوطني" :value="$employee->national_id" maxlength="30" inputmode="numeric" dir="ltr" class="font-mono font-bold" />
                 <x-form.input type="tel" name="phone_number" label="رقم الهاتف" :value="$employee->phone_number" maxlength="25" inputmode="tel" dir="ltr" class="font-mono" />
                 <x-form.input type="email" name="email" label="البريد الإلكتروني" :value="$employee->email" maxlength="120" dir="ltr" class="font-mono" />
                 <x-form.input name="address" label="العنوان" :value="$employee->address" maxlength="200" />
-                <x-form.input type="date" name="date_of_birth" label="تاريخ الميلاد" :value="$employee->date_of_birth ? $employee->date_of_birth->format('Y-m-d') : ''" max="{{ date('Y-m-d') }}" class="font-mono" />
+                <x-form.input type="date" name="date_of_birth" label="تاريخ الميلاد" :value="$employee->date_of_birth ? $employee->date_of_birth->format('Y-m-d') : ''" min="1925-01-01" max="{{ date('Y-m-d') }}" class="font-mono" />
                 <x-form.input name="place_of_birth" label="محل الميلاد" :value="$employee->place_of_birth" maxlength="100" />
-                <x-form.input type="date" name="first_appointment_date" label="التعيين الأول" :value="$employee->first_appointment_date ? $employee->first_appointment_date->format('Y-m-d') : ''" class="font-mono" />
+                <x-form.input type="date" name="first_appointment_date" label="التعيين الأول" :value="$employee->first_appointment_date ? $employee->first_appointment_date->format('Y-m-d') : ''" min="1950-01-01" class="font-mono" />
                 <x-form.select name="appointing_authority_id" id="edit_basic_appointing_authority_id" label="جهة التعيين الأولى" placeholder="-- اختر جهة التعيين --">
                     @if(\App\Models\AppUser::canCurrent('master_data.create'))
                         <x-slot:labelActions>

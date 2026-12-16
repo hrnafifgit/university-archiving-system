@@ -88,6 +88,25 @@ class AuditLogController extends Controller
             return $log->redactPayloads();
         });
 
+        $auditStats = Cache::remember('audit_logs_summary_stats', 60, static function (): array {
+            $todayStart = now()->startOfDay();
+            $summary = DB::table('audit_logs')
+                ->selectRaw("
+                    COUNT(*) as total_logs,
+                    SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
+                    SUM(CASE WHEN UPPER(action_code) LIKE '%CREATE%' OR UPPER(action_code) LIKE '%INSERT%' OR UPPER(action_code) LIKE '%STORE%' OR UPPER(action_code) LIKE '%UPDATE%' OR UPPER(action_code) LIKE '%UPLOAD%' OR UPPER(action_code) LIKE '%APPROVE%' THEN 1 ELSE 0 END) as mutation_logs,
+                    SUM(CASE WHEN UPPER(action_code) LIKE '%DELETE%' OR UPPER(action_code) LIKE '%DESTROY%' OR UPPER(action_code) LIKE '%REVOKE%' OR UPPER(action_code) LIKE '%REJECT%' OR UPPER(action_code) LIKE '%FAILED%' OR action_result <> 'success' THEN 1 ELSE 0 END) as critical_logs
+                ", [$todayStart])
+                ->first();
+
+            return [
+                'total' => (int) ($summary->total_logs ?? 0),
+                'today' => (int) ($summary->today_logs ?? 0),
+                'mutations' => (int) ($summary->mutation_logs ?? 0),
+                'critical' => (int) ($summary->critical_logs ?? 0),
+            ];
+        });
+
         if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
             $isEmptyAppendPage = $logs->isEmpty() && $logs->currentPage() > 1;
             $html = $isEmptyAppendPage ? '' : view('audit_logs._rows', compact('logs'))->render();
@@ -96,6 +115,7 @@ class AuditLogController extends Controller
             return response()->json(array_merge([
                 'html' => $html,
                 'mobile_html' => $mobileHtml,
+                'audit_stats' => $auditStats,
             ], BrowseLimitService::jsonPaginationMeta($paged)));
         }
 
@@ -118,25 +138,6 @@ class AuditLogController extends Controller
                 ->values()
                 ->all();
         }));
-
-        $auditStats = Cache::remember('audit_logs_summary_stats', 60, static function (): array {
-            $todayStart = now()->startOfDay();
-            $summary = DB::table('audit_logs')
-                ->selectRaw("
-                    COUNT(*) as total_logs,
-                    SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
-                    SUM(CASE WHEN UPPER(action_code) LIKE '%CREATE%' OR UPPER(action_code) LIKE '%INSERT%' OR UPPER(action_code) LIKE '%STORE%' OR UPPER(action_code) LIKE '%UPDATE%' OR UPPER(action_code) LIKE '%UPLOAD%' OR UPPER(action_code) LIKE '%APPROVE%' THEN 1 ELSE 0 END) as mutation_logs,
-                    SUM(CASE WHEN UPPER(action_code) LIKE '%DELETE%' OR UPPER(action_code) LIKE '%DESTROY%' OR UPPER(action_code) LIKE '%REVOKE%' OR UPPER(action_code) LIKE '%REJECT%' OR UPPER(action_code) LIKE '%FAILED%' OR action_result <> 'success' THEN 1 ELSE 0 END) as critical_logs
-                ", [$todayStart])
-                ->first();
-
-            return [
-                'total' => (int) ($summary->total_logs ?? 0),
-                'today' => (int) ($summary->today_logs ?? 0),
-                'mutations' => (int) ($summary->mutation_logs ?? 0),
-                'critical' => (int) ($summary->critical_logs ?? 0),
-            ];
-        });
 
         $mostActiveEmployeesData = Cache::remember('audit_logs_most_active_employees_v2', 60, static function (): array {
             return DB::table('v_most_active_employees')

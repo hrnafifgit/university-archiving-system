@@ -138,20 +138,53 @@ trait BuildsScopedEmployeeQueries
 
     private function whereEmployeeActiveSql($query, string $empAlias = 'e'): void
     {
-        $query->whereExists(function ($q) use ($empAlias) {
-            $q->select(DB::raw(1))
-                ->from('employment_records as er_act')
-                ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
-                ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
-                ->whereNull('er_act.end_date')
-                ->where('es_act.is_active_status', true);
+        $query->where(function ($activeQ) use ($empAlias) {
+            $activeQ->where(function ($nonHourly) use ($empAlias) {
+                $nonHourly->whereNotExists(function ($hx) use ($empAlias) {
+                    $hx->select(DB::raw(1))
+                        ->from('hourly_contractors as hc_chk')
+                        ->whereColumn('hc_chk.employee_id', "{$empAlias}.employee_id");
+                })->whereExists(function ($q) use ($empAlias) {
+                    $q->select(DB::raw(1))
+                        ->from('employment_records as er_act')
+                        ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                        ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
+                        ->whereNull('er_act.end_date')
+                        ->where('es_act.is_active_status', true);
+                });
+            })->orWhereExists(function ($hcActive) use ($empAlias) {
+                $hcActive->select(DB::raw(1))
+                    ->from('hourly_contractors as hc_act')
+                    ->join('contractor_contracts as cc_act', 'cc_act.employee_id', '=', 'hc_act.employee_id')
+                    ->whereColumn('hc_act.employee_id', "{$empAlias}.employee_id")
+                    ->where(function ($s) {
+                        $s->whereNull('cc_act.contract_start_date')
+                            ->orWhereRaw('cc_act.contract_start_date <= CURRENT_DATE');
+                    })
+                    ->where(function ($e) {
+                        $e->whereNull('cc_act.contract_end_date')
+                            ->orWhereRaw('cc_act.contract_end_date >= CURRENT_DATE');
+                    });
+            });
         });
     }
 
     private function inactiveOrRetiredCondition(string $employeeAlias = 'e', string $employmentStatusAlias = 'es'): string
     {
         return "(1 = 0
-            OR COALESCE({$employmentStatusAlias}.is_active_status, false) = false
+            OR (
+                NOT EXISTS (SELECT 1 FROM hourly_contractors hc_chk WHERE hc_chk.employee_id = {$employeeAlias}.employee_id)
+                AND COALESCE({$employmentStatusAlias}.is_active_status, false) = false
+            )
+            OR (
+                EXISTS (SELECT 1 FROM hourly_contractors hc_chk2 WHERE hc_chk2.employee_id = {$employeeAlias}.employee_id)
+                AND NOT EXISTS (
+                    SELECT 1 FROM contractor_contracts cc_act
+                    WHERE cc_act.employee_id = {$employeeAlias}.employee_id
+                      AND (cc_act.contract_start_date IS NULL OR cc_act.contract_start_date <= CURRENT_DATE)
+                      AND (cc_act.contract_end_date IS NULL OR cc_act.contract_end_date >= CURRENT_DATE)
+                )
+            )
             OR EXISTS (
                 SELECT 1
                 FROM employment_records er_retired

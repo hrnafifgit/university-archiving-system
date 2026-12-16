@@ -33,9 +33,9 @@ class EmployeeAssignmentController extends EmployeeOperationController
         $validated = $request->validated();
 
         if ($user && ! $user->canAccessUnit($validated['organizational_unit_id'])) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'organizational_unit_id' => 'لا تملك صلاحية نقل أو تكليف كوادر إلى هذه الوحدة التنظيمية.',
-            ])->withInput();
+            ]);
         }
 
         $isPrimary = $request->has('is_primary_unit') ? $request->boolean('is_primary_unit') : true;
@@ -46,9 +46,9 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 ->whereNull('end_date')
                 ->first();
             if ($currentPrimary && $currentPrimary->start_date && (string) $validated['start_date'] < $currentPrimary->start_date->toDateString()) {
-                return back()->withErrors([
+                return $this->respondEmployeeValidationError($request, [
                     'start_date' => 'تاريخ مباشرة الوحدة الجديدة لا يمكن أن يسبق تاريخ بداية التكليف الأساسي الحالي ('.$currentPrimary->start_date->toDateString().').',
-                ])->withInput();
+                ]);
             }
 
             $activeTitleId = EmploymentRecord::where('employee_id', $employee->employee_id)
@@ -63,7 +63,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 $validated['end_date'] ?? null
             );
             if ($unitTitleError !== null) {
-                return back()->withErrors(['organizational_unit_id' => $unitTitleError])->withInput();
+                return $this->respondEmployeeValidationError($request, ['organizational_unit_id' => $unitTitleError]);
             }
         }
 
@@ -85,8 +85,12 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 'طلب تسجيل حركة تنظيمية أو تكليف لوحدة جديدة'
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب الحركة التنظيمية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب الحركة التنظيمية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $assignment = DB::transaction(function () use ($employee, $validated, $unitPayload, $isPrimary) {
@@ -110,8 +114,14 @@ class EmployeeAssignmentController extends EmployeeOperationController
         AuditLogService::log('UNIT_ASSIGNMENT_CREATE', 'employee_organizational_units', $assignment->unit_assignment_id, null, $assignment->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تسجيل الحركة التنظيمية وتحديث الوحدة بنجاح.');
+        return $this->respondEmployeeMutation(
+            $request,
+            $employee,
+            'تم تسجيل الحركة التنظيمية وتحديث الوحدة بنجاح.',
+            true,
+            'unit_updated',
+            (string) $validated['organizational_unit_id']
+        );
     }
 
     /**
@@ -146,7 +156,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
             $validated['end_date'] ?? null
         );
         if ($unitTitleError !== null) {
-            return back()->withErrors(['organizational_unit_id' => $unitTitleError])->withInput();
+            return $this->respondEmployeeValidationError($request, ['organizational_unit_id' => $unitTitleError]);
         }
         $unitPayload = [
             'organizational_unit_id' => $validated['organizational_unit_id'],
@@ -166,8 +176,12 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 'طلب تعديل سجل الوحدة التنظيمية'
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تعديل سجل الوحدة التنظيمية للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تعديل سجل الوحدة التنظيمية للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         DB::transaction(function () use ($employee, $assignment, $validated, $unitPayload, $isPrimary) {
@@ -195,8 +209,14 @@ class EmployeeAssignmentController extends EmployeeOperationController
         AuditLogService::log('UNIT_ASSIGNMENT_UPDATE', 'employee_organizational_units', $assignment->unit_assignment_id, $old, $assignment->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تحديث سجل الوحدة التنظيمية بنجاح.');
+        return $this->respondEmployeeMutation(
+            $request,
+            $employee,
+            'تم تحديث سجل الوحدة التنظيمية بنجاح.',
+            true,
+            'unit_updated',
+            (string) $validated['organizational_unit_id']
+        );
     }
 
     /**
@@ -205,13 +225,18 @@ class EmployeeAssignmentController extends EmployeeOperationController
     public function storeAssignment(StoreEmploymentRecordRequest $request, string $id)
     {
         $employee = $this->findVisibleEmployeeOrFail($id);
+        if ($employee->isHourly()) {
+            return $this->respondEmployeeValidationError($request, [
+                'employment_status_id' => 'المتعاقد بالساعات لا يملك سجلاً وظيفياً؛ تُدار عقوده من قسم العقود.',
+            ]);
+        }
         $user = $this->currentUser();
         $validated = $request->validated();
 
         if (! empty($validated['organizational_unit_id']) && $user && ! $user->canAccessUnit($validated['organizational_unit_id'])) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'organizational_unit_id' => 'لا تملك صلاحية تعيين الكادر لوحدة خارج نطاق صلاحياتك.',
-            ])->withInput();
+            ]);
         }
 
         $currentPrimaryRecord = EmploymentRecord::where('employee_id', $employee->employee_id)
@@ -219,9 +244,9 @@ class EmployeeAssignmentController extends EmployeeOperationController
             ->whereNull('end_date')
             ->first();
         if ($currentPrimaryRecord && $currentPrimaryRecord->start_date && (string) $validated['start_date'] < $currentPrimaryRecord->start_date->toDateString()) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError($request, [
                 'start_date' => 'تاريخ بداية السجل الوظيفي الجديد لا يمكن أن يسبق تاريخ بداية السجل الحالي ('.$currentPrimaryRecord->start_date->toDateString().').',
-            ])->withInput();
+            ]);
         }
 
         $leadershipError = $this->careerProgression->validateLeadershipTitleAssignment(
@@ -232,7 +257,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
             null
         );
         if ($leadershipError !== null) {
-            return back()->withErrors(['job_title_id' => $leadershipError])->withInput();
+            return $this->respondEmployeeValidationError($request, ['job_title_id' => $leadershipError]);
         }
 
         $assignmentPayload = [
@@ -271,8 +296,12 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 );
             }
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب الحركة الوظيفية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب الحركة الوظيفية للاعتماد، ولن يُطبق في قاعدة البيانات إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         $record = DB::transaction(function () use ($request, $employee, $validated, $assignmentPayload) {
@@ -344,8 +373,14 @@ class EmployeeAssignmentController extends EmployeeOperationController
         AuditLogService::log('EMPLOYMENT_ASSIGNMENT_CREATE', 'employment_records', $record->employment_record_id, null, $record->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم إضافة السجل الوظيفي الجديد وتحديث حالة الكادر بنجاح.');
+        return $this->respondEmployeeMutation(
+            $request,
+            $employee,
+            'تم إضافة السجل الوظيفي الجديد وتحديث حالة الكادر بنجاح.',
+            true,
+            'assignment_updated',
+            ! empty($validated['organizational_unit_id']) ? (string) $validated['organizational_unit_id'] : null
+        );
     }
 
     /**
@@ -354,6 +389,11 @@ class EmployeeAssignmentController extends EmployeeOperationController
     public function updateAssignment(UpdateEmploymentRecordRequest $request, string $id, string $assignmentId)
     {
         $employee = $this->findVisibleEmployeeOrFail($id);
+        if ($employee->isHourly()) {
+            return $this->respondEmployeeValidationError($request, [
+                'employment_status_id' => 'المتعاقد بالساعات لا يملك سجلاً وظيفياً؛ تُدار عقوده من قسم العقود.',
+            ]);
+        }
         $validated = $request->validated();
 
         $record = EmploymentRecord::where('employee_id', $employee->employee_id)
@@ -372,7 +412,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
             $validated['end_date'] ?? null
         );
         if ($leadershipError !== null) {
-            return back()->withErrors(['job_title_id' => $leadershipError])->withInput();
+            return $this->respondEmployeeValidationError($request, ['job_title_id' => $leadershipError]);
         }
         $assignmentPayload = [
             'employment_status_id' => $validated['employment_status_id'],
@@ -395,8 +435,12 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 'طلب تعديل السجل الوظيفي'
             );
 
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تعديل السجل الوظيفي للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.');
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب تعديل السجل الوظيفي للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.',
+                false
+            );
         }
 
         DB::transaction(function () use ($employee, $record, $assignmentPayload, $closingPrimary) {
@@ -421,8 +465,13 @@ class EmployeeAssignmentController extends EmployeeOperationController
         AuditLogService::log('EMPLOYMENT_ASSIGNMENT_UPDATE', 'employment_records', $record->employment_record_id, $old, $record->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تحديث السجل الوظيفي بنجاح.');
+        return $this->respondEmployeeMutation(
+            $request,
+            $employee,
+            'تم تحديث السجل الوظيفي بنجاح.',
+            true,
+            'assignment_updated'
+        );
     }
 
     /**
@@ -438,9 +487,9 @@ class EmployeeAssignmentController extends EmployeeOperationController
             ->firstOrFail();
 
         if ($employee->unitAssignments()->count() <= 1) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError(request(), [
                 'unit_assignment' => 'لا يمكن حذف آخر حركة وحدة تنظيمية؛ يجب أن يبقى الكادر مرتبطاً بوحدة تنظيمية واحدة على الأقل.',
-            ])->withInput();
+            ]);
         }
 
         return $this->deleteChildRecordWithFallback(
@@ -469,9 +518,9 @@ class EmployeeAssignmentController extends EmployeeOperationController
             ->firstOrFail();
 
         if ($employee->employmentRecords()->count() <= 1) {
-            return back()->withErrors([
+            return $this->respondEmployeeValidationError(request(), [
                 'employment_record' => 'لا يمكن حذف آخر سجل وظيفي للكادر؛ يمكنك تعديل بياناته بدلاً من الحذف.',
-            ])->withInput();
+            ]);
         }
 
         return $this->deleteChildRecordWithFallback(

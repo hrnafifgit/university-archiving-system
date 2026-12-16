@@ -11,6 +11,7 @@ use App\Models\AppointingAuthority;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
+use App\Models\ContractorContract;
 use App\Models\DecisionType;
 use App\Models\DocumentType;
 use App\Models\Employee;
@@ -328,7 +329,7 @@ abstract class TestCase extends BaseTestCase
         );
 
         $employee = Employee::create(array_merge([
-            'employee_number' => 'EMP'.random_int(10000, 99999).Str::upper(Str::random(2)),
+            'employee_number' => $subtype === 'hourly' ? null : 'EMP'.random_int(10000, 99999).Str::upper(Str::random(2)),
             'national_id' => 'NAT'.random_int(100000, 999999).Str::upper(Str::random(2)),
             'full_name_ar' => 'د. موظف اختباري '.Str::random(5),
             'gender' => 'male',
@@ -358,8 +359,14 @@ abstract class TestCase extends BaseTestCase
         } elseif ($subtype === 'hourly') {
             HourlyContractor::create([
                 'employee_id' => $employee->employee_id,
+                'first_contract_date' => '2024-01-01',
                 'job_classification' => StaffConstants::normalizeHourlyClassification($hourlyClass),
+            ]);
+            ContractorContract::create([
+                'employee_id' => $employee->employee_id,
+                'contract_number' => 'CNT-'.random_int(10000, 99999),
                 'contract_start_date' => '2024-01-01',
+                'contract_end_date' => now()->addYear()->toDateString(),
                 'weekly_hours' => 8,
             ]);
         }
@@ -371,14 +378,16 @@ abstract class TestCase extends BaseTestCase
             'is_primary_unit' => true,
         ]);
 
-        EmploymentRecord::create([
-            'employee_id' => $employee->employee_id,
-            'employment_status_id' => $lookups['status']->employment_status_id,
-            'job_position_id' => $lookups['jobPosition']->job_position_id,
-            'job_title_id' => $lookups['jobTitle']->job_title_id,
-            'start_date' => '2024-01-01',
-            'is_primary' => true,
-        ]);
+        if ($subtype !== 'hourly') {
+            EmploymentRecord::create([
+                'employee_id' => $employee->employee_id,
+                'employment_status_id' => $lookups['status']->employment_status_id,
+                'job_position_id' => $lookups['jobPosition']->job_position_id,
+                'job_title_id' => $lookups['jobTitle']->job_title_id,
+                'start_date' => '2024-01-01',
+                'is_primary' => true,
+            ]);
+        }
 
         if ($subtype === 'administrative') {
             AdministrativeGradeHistory::create([
@@ -389,13 +398,15 @@ abstract class TestCase extends BaseTestCase
             ]);
         }
 
-        PayrollRecord::create([
-            'employee_id' => $employee->employee_id,
-            'payroll_month' => '2026-01',
-            'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
-            'job_title_id' => $lookups['jobTitle']->job_title_id,
-            'job_grade_id' => $lookups['jobGrade']->job_grade_id,
-        ]);
+        if ($subtype !== 'hourly') {
+            PayrollRecord::create([
+                'employee_id' => $employee->employee_id,
+                'payroll_month' => '2026-01',
+                'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
+                'job_title_id' => $lookups['jobTitle']->job_title_id,
+                'job_grade_id' => $lookups['jobGrade']->job_grade_id,
+            ]);
+        }
 
         return $employee;
     }

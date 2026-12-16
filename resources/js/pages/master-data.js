@@ -254,6 +254,82 @@ function initMasterDataPage() {
 
 }
 
+async function refreshMasterDataWorkspace() {
+    const sidebar = document.getElementById('md-sidebar');
+    if (!sidebar || !window.UasRealtime) return false;
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('ajax', '1');
+    const currentTab = url.searchParams.get('tab') || 'org_units';
+
+    const data = await window.UasRealtime.fetchJson(url.toString());
+    if (!data || !data.ok) return false;
+
+    if (data.lookup_counts && typeof data.lookup_counts === 'object') {
+        document.querySelectorAll('[data-lookup-count]').forEach((badge) => {
+            const key = badge.getAttribute('data-lookup-count');
+            const val = key === 'countries'
+                ? Number(data.lookup_counts.universities || 0) + Number(data.lookup_counts.countries || 0)
+                : Number(data.lookup_counts[key] ?? 0);
+            badge.textContent = String(val);
+        });
+        document.querySelectorAll('[data-lookup-option]').forEach((opt) => {
+            const key = opt.getAttribute('data-lookup-option');
+            const label = opt.getAttribute('data-lookup-label') || key;
+            const val = key === 'countries'
+                ? Number(data.lookup_counts.universities || 0) + Number(data.lookup_counts.countries || 0)
+                : Number(data.lookup_counts[key] ?? 0);
+            opt.textContent = `${label} (${val})`;
+        });
+    }
+
+    const orgList = document.getElementById('org-tree-list');
+    if (orgList && typeof data.org_tree_html === 'string') {
+        orgList.innerHTML = data.org_tree_html;
+        const searchVal = document.getElementById('org-tree-search')?.value || '';
+        if (searchVal && typeof window.filterOrgTree === 'function') {
+            window.filterOrgTree(searchVal);
+        }
+    }
+
+    if (lazyReferenceContainer()) {
+        const searchVal = document.getElementById('org-tree-search')?.value || '';
+        await loadLazyReferenceRoot(searchVal);
+    }
+
+    if (typeof data.modals_html === 'string' && !window.UasRealtime.hasOpenModal()) {
+        const modalsContainer = document.getElementById('md-modals-container');
+        if (modalsContainer) {
+            modalsContainer.innerHTML = data.modals_html;
+            initModalValidation();
+        }
+    }
+
+    if (typeof window.updateLookupStatsPanel === 'function') {
+        window.updateLookupStatsPanel(currentTab);
+    }
+
+    return true;
+}
+
+if (!window.__uasMasterDataLiveBound) {
+    window.__uasMasterDataLiveBound = true;
+
+    document.addEventListener('uas:live-form:master-data', () => {
+        refreshMasterDataWorkspace();
+    });
+
+    document.addEventListener('uas:rt:reference-data', () => {
+        const sidebar = document.getElementById('md-sidebar');
+        if (!sidebar || !window.UasRealtime || window.UasRealtime.hasOpenModal() || window.UasRealtime.isUserActivelyTyping()) {
+            return;
+        }
+        window.UasRealtime.debounce('master-data-live', 500, () => {
+            refreshMasterDataWorkspace();
+        });
+    });
+}
+
 document.addEventListener('uas:page-load', initMasterDataPage);
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initMasterDataPage, { once: true });

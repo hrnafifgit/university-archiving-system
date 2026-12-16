@@ -1140,24 +1140,35 @@ if (!window.__archiveEventsBound) {
             resultsEl.classList.add('hidden');
         }
     });
-    document.addEventListener('uas:rt:archive', () => {
+    function refreshArchiveLive() {
         const workspace = document.getElementById('archive-workspace');
         if (!workspace || !window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
-        window.UasRealtime.debounce('archive-live', 700, () => {
-            if (typeof window.refreshArchiveStatsSummary === 'function') {
-                window.refreshArchiveStatsSummary();
-            }
-            const tbody = document.getElementById('archive-tbody');
-            const mobileList = document.getElementById('archive-mobile-list');
-            if (tbody || mobileList) {
-                window.UasRealtime.refreshTable({
-                    key: 'archive',
-                    url: window.location.href,
-                    tbodyId: 'archive-tbody',
-                    mobileListId: 'archive-mobile-list',
-                });
-            }
-        });
+        if (typeof window.refreshArchiveStatsSummary === 'function') {
+            window.refreshArchiveStatsSummary();
+        }
+        const treeContainer = document.getElementById('archive-tree-container');
+        if (treeContainer) {
+            window.UasRealtime.refreshContainer('#archive-tree-container');
+        }
+        const tbody = document.getElementById('archive-tbody');
+        const mobileList = document.getElementById('archive-mobile-list');
+        if (tbody || mobileList) {
+            window.UasRealtime.refreshTable({
+                key: 'archive',
+                url: window.location.href,
+                tbodyId: 'archive-tbody',
+                mobileListId: 'archive-mobile-list',
+            });
+        }
+    }
+
+    document.addEventListener('uas:rt:archive', () => {
+        if (!document.getElementById('archive-workspace')) return;
+        window.UasRealtime?.debounce('archive-live', 650, refreshArchiveLive);
+    });
+    document.addEventListener('uas:live-form:archive', () => {
+        if (!document.getElementById('archive-workspace')) return;
+        window.UasRealtime?.debounce('archive-live', 150, refreshArchiveLive);
     });
     document.addEventListener('uas:page-load', initArchivePage);
 }

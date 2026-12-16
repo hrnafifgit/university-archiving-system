@@ -40,7 +40,7 @@
 
         @if($canDeleteDecisions)
             <x-slot:delete>
-                <form id="dec-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف هذا القرار؟" class="inline-flex shrink-0 m-0">
+                <form id="dec-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف هذا القرار؟" data-live-form="decisions" class="inline-flex shrink-0 m-0">
                     @csrf
                     @method('DELETE')
                     <x-subnav-action type="submit" id="dec-hdr-delete" variant="danger" :disabled="true"
@@ -115,7 +115,7 @@
 
 @if($canUpdateDecisions)
 <x-modal id="editDecisionModal" title="تعديل بيانات القرار الإداري" icon="fa-solid fa-pen-to-square" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-2xl">
-        <form id="form-edit-decision" method="POST" action="" enctype="multipart/form-data" class="p-3.5 sm:p-5 text-xs space-y-4">
+        <form id="form-edit-decision" method="POST" action="" enctype="multipart/form-data" data-live-form="decisions" data-live-modal="editDecisionModal" class="p-3.5 sm:p-5 text-xs space-y-4">
             @csrf
             @method('PUT')
             <section class="space-y-3">

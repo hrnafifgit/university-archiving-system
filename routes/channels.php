@@ -51,3 +51,15 @@ Broadcast::channel('domain.audit-logs', function (AppUser $user): bool {
 Broadcast::channel('domain.master-data', function (AppUser $user): bool {
     return (bool) $user->is_active;
 });
+
+Broadcast::channel('domain.users', function (AppUser $user): bool {
+    return (bool) $user->is_active
+        && $user->isSystemOwner()
+        && ($user->hasPermission('users.view') || $user->hasPermission('roles.view'));
+});
+
+Broadcast::channel('domain.maintenance', function (AppUser $user): bool {
+    return (bool) $user->is_active
+        && $user->isSystemOwner()
+        && $user->hasPermission('audit_logs.view');
+});

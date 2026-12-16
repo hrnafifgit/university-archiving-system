@@ -98,4 +98,27 @@ if (!window.__uasToolsPagesBound) {
     document.addEventListener('uas:page-load', () => {
         activeApiTag = 'all';
     });
+
+    async function refreshMaintenanceOrAccount(selector) {
+        const el = document.querySelector(selector);
+        if (!el || !window.UasRealtime) return false;
+        return window.UasRealtime.refreshContainer(selector, el.getAttribute('data-live-url') || window.location.href);
+    }
+
+    document.addEventListener('uas:live-form:maintenance', () => {
+        refreshMaintenanceOrAccount('#maintenance-backups-workspace');
+        refreshMaintenanceOrAccount('#maintenance-system-workspace');
+    });
+
+    document.addEventListener('uas:rt:maintenance', () => {
+        if (!window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
+        window.UasRealtime.debounce('maintenance-live', 500, () => {
+            refreshMaintenanceOrAccount('#maintenance-backups-workspace');
+            refreshMaintenanceOrAccount('#maintenance-system-workspace');
+        });
+    });
+
+    document.addEventListener('uas:live-form:account', () => {
+        refreshMaintenanceOrAccount('#account-security-workspace');
+    });
 }

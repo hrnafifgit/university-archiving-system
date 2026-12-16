@@ -23,12 +23,12 @@ class AcademicReferenceController extends MasterDataMutationController
             ->where('country_id', $validated['country_id'] ?? null)
             ->exists();
         if ($exists) {
-            return back()->withErrors(['university_name_ar' => 'هذه الجامعة مسجلة بالفعل لهذه الدولة.'])->withInput();
+            return $this->masterLiveError('هذه الجامعة مسجلة بالفعل لهذه الدولة.', ['university_name_ar' => 'هذه الجامعة مسجلة بالفعل لهذه الدولة.']);
         }
 
         $this->lookups->createUniversity($validated, isQuickAdd: false);
 
-        return redirect()->route('master_data.index', ['tab' => 'universities'])->with('success', 'تمت إضافة الجامعة بنجاح.');
+        return $this->masterLiveSuccess('universities', 'تمت إضافة الجامعة بنجاح.');
     }
 
     public function updateUniversity(Request $request, $id)
@@ -44,7 +44,7 @@ class AcademicReferenceController extends MasterDataMutationController
             ->where('university_id', '!=', $u->university_id)
             ->exists();
         if ($exists) {
-            return back()->withErrors(['university_name_ar' => 'يوجد مسمى مطابق لهذه الجامعة في نفس الدولة.'])->withInput();
+            return $this->masterLiveError('يوجد مسمى مطابق لهذه الجامعة في نفس الدولة.', ['university_name_ar' => 'يوجد مسمى مطابق لهذه الجامعة في نفس الدولة.']);
         }
 
         $old = ['university_name_ar' => $u->university_name_ar];
@@ -91,13 +91,13 @@ class AcademicReferenceController extends MasterDataMutationController
             ->where('specialization_type', $validated['specialization_type'])
             ->exists();
         if ($exists) {
-            return back()->withErrors(['specialization_name_ar' => 'هذا التخصص مسجل بالفعل بنفس النوع.'])->withInput();
+            return $this->masterLiveError('هذا التخصص مسجل بالفعل بنفس النوع.', ['specialization_name_ar' => 'هذا التخصص مسجل بالفعل بنفس النوع.']);
         }
 
         $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
         $this->lookups->createSpecialization($validated, isQuickAdd: false, isActive: $isActive);
 
-        return redirect()->route('master_data.index', ['tab' => 'specializations'])->with('success', 'تمت إضافة التخصص العلمي بنجاح.');
+        return $this->masterLiveSuccess('specializations', 'تمت إضافة التخصص العلمي بنجاح.');
     }
 
     public function updateSpecialization(Request $request, $id)
@@ -113,7 +113,7 @@ class AcademicReferenceController extends MasterDataMutationController
 
         $parentId = $validated['parent_specialization_id'] ?? null;
         if ($parentId === $spec->specialization_id || ($parentId && $this->lookups->wouldCreateCycle(Specialization::class, 'specialization_id', 'parent_specialization_id', $spec->specialization_id, $parentId))) {
-            return back()->withErrors(['parent_specialization_id' => 'لا يمكن ربط التخصص بنفسه أو إنشاء حلقة تبعية مغلقة.'])->withInput();
+            return $this->masterLiveError('لا يمكن ربط التخصص بنفسه أو إنشاء حلقة تبعية مغلقة.', ['parent_specialization_id' => 'لا يمكن ربط التخصص بنفسه أو إنشاء حلقة تبعية مغلقة.']);
         }
 
         $exists = Specialization::where('specialization_name_ar', $validated['specialization_name_ar'])
@@ -121,7 +121,7 @@ class AcademicReferenceController extends MasterDataMutationController
             ->where('specialization_id', '!=', $spec->specialization_id)
             ->exists();
         if ($exists) {
-            return back()->withErrors(['specialization_name_ar' => 'يوجد تخصص مسجل بنفس الاسم والنوع بالفعل.'])->withInput();
+            return $this->masterLiveError('يوجد تخصص مسجل بنفس الاسم والنوع بالفعل.', ['specialization_name_ar' => 'يوجد تخصص مسجل بنفس الاسم والنوع بالفعل.']);
         }
 
         $old = ['specialization_name_ar' => $spec->specialization_name_ar];
@@ -177,7 +177,7 @@ class AcademicReferenceController extends MasterDataMutationController
             'min_graduation_age' => $validated['min_graduation_age'] ?? 15,
         ]);
 
-        return redirect()->route('master_data.index', ['tab' => 'qualification_levels'])->with('success', 'تم إضافة المستوى العلمي بنجاح.');
+        return $this->masterLiveSuccess('qualification_levels', 'تم إضافة المستوى العلمي بنجاح.');
     }
 
     public function updateQualificationLevel(Request $request, $id)
@@ -240,7 +240,7 @@ class AcademicReferenceController extends MasterDataMutationController
 
         $this->lookups->createCountry($validated);
 
-        return redirect()->route('master_data.index', ['tab' => 'countries'])->with('success', 'تم إضافة الدولة بنجاح.');
+        return $this->masterLiveSuccess('countries', 'تم إضافة الدولة بنجاح.');
     }
 
     public function updateCountry(Request $request, $id)
