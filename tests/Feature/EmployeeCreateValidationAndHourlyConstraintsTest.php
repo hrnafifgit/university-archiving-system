@@ -91,8 +91,9 @@ class EmployeeCreateValidationAndHourlyConstraintsTest extends TestCase
             'weekly_hours' => 10,
         ];
 
-        $this->postJson(route('employees.store'), $validHourlyPayload)
-            ->assertStatus(201);
+        $this->post(route('employees.store'), $validHourlyPayload)
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
 
         $hourlyEmployee = Employee::where('full_name_ar', $validHourlyPayload['full_name_ar'])->firstOrFail();
         $this->assertNull($hourlyEmployee->employee_number);
@@ -157,17 +158,18 @@ class EmployeeCreateValidationAndHourlyConstraintsTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors(['employee_number']);
 
         $manualCode = 'MAN-'.Str::upper(Str::random(6));
-        $first = $this->postJson(route('employees.store'), [
-            'full_name_ar' => 'د. برقم يدوي أول '.Str::upper(Str::random(4)),
+        $firstName = 'د. برقم يدوي أول '.Str::upper(Str::random(4));
+        $this->post(route('employees.store'), [
+            'full_name_ar' => $firstName,
             'gender' => 'male',
             'staff_type' => 'academic',
             'employee_number' => $manualCode,
             'date_of_birth' => now()->subYears(25)->toDateString(),
             'first_appointment_date' => now()->toDateString(),
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
-        ])->assertStatus(201);
+        ])->assertRedirect()->assertSessionHasNoErrors();
 
-        $firstEmployee = Employee::findOrFail($first->json('employee_id'));
+        $firstEmployee = Employee::where('full_name_ar', $firstName)->firstOrFail();
         $this->assertSame($manualCode, $firstEmployee->employee_number);
 
         $this->postJson(route('employees.store'), [
@@ -204,15 +206,17 @@ class EmployeeCreateValidationAndHourlyConstraintsTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors(['date_of_birth']);
 
         // 2. إداري عمره 19 عاماً عند التعيين -> مقبول (الحد الأدنى 18)
-        $this->postJson(route('employees.store'), [
-            'full_name_ar' => 'م. إداري 19 سنة '.Str::upper(Str::random(4)),
+        $admin19Name = 'م. إداري 19 سنة '.Str::upper(Str::random(4));
+        $this->post(route('employees.store'), [
+            'full_name_ar' => $admin19Name,
             'gender' => 'male',
             'staff_type' => 'administrative',
             'employee_number' => 'ADM-19-'.Str::upper(Str::random(5)),
             'date_of_birth' => now()->subYears(19)->toDateString(),
             'first_appointment_date' => now()->subMonths(2)->toDateString(),
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
-        ])->assertStatus(201);
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNotNull(Employee::where('full_name_ar', $admin19Name)->first());
 
         // 3. إداري عمره 17 عاماً -> يُرفض (أقل من 18)
         $this->postJson(route('employees.store'), [
@@ -237,8 +241,9 @@ class EmployeeCreateValidationAndHourlyConstraintsTest extends TestCase
 
         // 5. تاريخ التعيين الأول أو التخرج بعد اليوم (غير محظور مستقبلاً بناءً على طلب المستخدم)
         $futureDate = now()->addMonth()->toDateString();
-        $this->postJson(route('employees.store'), [
-            'full_name_ar' => 'د. تاريخ مستقبلي مسموح '.Str::upper(Str::random(4)),
+        $futureName = 'د. تاريخ مستقبلي مسموح '.Str::upper(Str::random(4));
+        $this->post(route('employees.store'), [
+            'full_name_ar' => $futureName,
             'gender' => 'male',
             'staff_type' => 'academic',
             'employee_number' => 'FUT-OK-'.Str::upper(Str::random(5)),
@@ -251,6 +256,7 @@ class EmployeeCreateValidationAndHourlyConstraintsTest extends TestCase
                     'graduation_date' => $futureDate,
                 ],
             ],
-        ])->assertStatus(201);
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNotNull(Employee::where('full_name_ar', $futureName)->first());
     }
 }
