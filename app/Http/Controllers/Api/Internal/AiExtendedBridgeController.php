@@ -51,6 +51,7 @@ class AiExtendedBridgeController extends Controller
             }
             $ids = AiAnalyticsService::collectUnitAndDescendantIds((string) $unit->organizational_unit_id);
             $emps = Employee::query()
+                ->visibleTo($user)
                 ->active()
                 ->where(function ($q) use ($ids) {
                     $q->whereHas('currentUnitAssignment', fn ($u) => $u->whereIn('organizational_unit_id', $ids))
@@ -113,6 +114,7 @@ class AiExtendedBridgeController extends Controller
         $qualFilter = trim((string) $request->query('qualification', ''));
 
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with(['qualifications.university.country', 'qualifications.level'])
             ->get();
@@ -166,9 +168,10 @@ class AiExtendedBridgeController extends Controller
         $user = $this->aiUser($request);
         $code = strtolower(trim((string) $request->query('matrix_code', 'summary_star1')));
 
-        $scopeIds = null;
-        $staffTypes = ['all'];
-        $domain = 'all';
+        $scopeIds = $user->accessibleUnitIds();
+        $staffTypes = $user->effectiveStaffTypes();
+        $domain = (string) ($user->data_domain ?? 'all');
+        $selfEmployeeId = $user->isSelfOnly() ? ($user->employee_id ?: '00000000-0000-0000-0000-000000000000') : null;
 
         $data = match ($code) {
             'eh1' => $this->matrixService->getMatrixEh1($scopeIds, $staffTypes, $domain),
@@ -182,7 +185,7 @@ class AiExtendedBridgeController extends Controller
             'eh9' => $this->matrixService->getMatrixEh9($scopeIds, $staffTypes, $domain),
             'legal_star1' => $this->matrixService->getLegalAffairsStar1(null, $scopeIds, $staffTypes, $domain),
             'archive_star1' => $this->matrixService->getArchiveOfficerStar1(null, $scopeIds, $staffTypes, $domain),
-            default => $this->matrixService->getSummaryStar1(null, $scopeIds, $staffTypes, $domain, null),
+            default => $this->matrixService->getSummaryStar1(null, $scopeIds, $staffTypes, $domain, $selfEmployeeId),
         };
 
         $payload = [
@@ -228,6 +231,7 @@ class AiExtendedBridgeController extends Controller
         $unitName = trim((string) $request->query('unit_name', ''));
 
         $query = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit']);
 
@@ -282,6 +286,7 @@ class AiExtendedBridgeController extends Controller
         $cutoffAge = 60 - $years;
 
         $emps = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
             ->get();
@@ -334,11 +339,11 @@ class AiExtendedBridgeController extends Controller
         $term = trim((string) $request->query('query', ''));
         $year = $request->query('year') !== null ? (int) $request->query('year') : null;
 
-        $accessibleEmpIds = Employee::query()->approvedOnly()->select('employee_id');
+        $accessibleEmpIds = Employee::query()->visibleTo($user)->approvedOnly()->select('employee_id');
 
         $query = EmployeeDecision::query()
             ->whereHas('employees', fn ($em) => $em->whereIn('employees.employee_id', $accessibleEmpIds))
-            ->with(['type', 'employees' => fn ($em) => $em->approvedOnly()]);
+            ->with(['type', 'employees' => fn ($em) => $em->visibleTo($user)->approvedOnly()]);
 
         if ($year) {
             $query->where('decision_year', $year);
@@ -378,7 +383,7 @@ class AiExtendedBridgeController extends Controller
         $days = min(365, max(7, (int) $request->query('days', 60)));
         $threshold = now()->addDays($days)->toDateString();
 
-        $accessibleEmpIds = Employee::query()->approvedOnly()->select('employee_id');
+        $accessibleEmpIds = Employee::query()->visibleTo($user)->approvedOnly()->select('employee_id');
 
         $contracts = ContractorContract::query()
             ->whereIn('employee_id', $accessibleEmpIds)
@@ -400,7 +405,7 @@ class AiExtendedBridgeController extends Controller
             ->whereHas('employees', fn ($em) => $em->whereIn('employees.employee_id', $accessibleEmpIds))
             ->whereNotNull('effective_end_date')
             ->whereDate('effective_end_date', '<=', $threshold)
-            ->with(['employees' => fn ($em) => $em->approvedOnly(), 'type'])
+            ->with(['employees' => fn ($em) => $em->visibleTo($user)->approvedOnly(), 'type'])
             ->orderBy('effective_end_date')
             ->limit(15)
             ->get();
@@ -457,7 +462,7 @@ class AiExtendedBridgeController extends Controller
         $user = $this->aiUser($request);
 
         $requests = ChangeRequest::query()
-
+            ->visibleTo($user)
             ->whereIn('status', ['pending', 'in_review'])
             ->with('employee')
             ->orderByDesc('submitted_at')

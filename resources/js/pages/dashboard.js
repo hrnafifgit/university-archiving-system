@@ -180,11 +180,17 @@ if (!window.__dashboardChartsBound) {
     });
     document.addEventListener('uas:rt:dashboard', () => {
         if (!document.getElementById('dashboard-live-root')) return;
-        window.UasRealtime?.debounce('dashboard-live', 750, refreshDashboardLive);
+        window.UasRealtime?.scheduleRefresh('dashboard-live', 750, refreshDashboardLive, {
+            deferWhileHidden: true,
+            deferWhileModal: true,
+        });
     });
     document.addEventListener('uas:rt:change-requests', () => {
         if (!document.getElementById('dashboard-live-root')) return;
-        window.UasRealtime?.debounce('dashboard-live', 900, refreshDashboardLive);
+        window.UasRealtime?.scheduleRefresh('dashboard-live', 900, refreshDashboardLive, {
+            deferWhileHidden: true,
+            deferWhileModal: true,
+        });
     });
 }
 

@@ -63,6 +63,8 @@ if (!window.__uasLiveFormsBound) {
                 window.showUasToast?.(data.message, 'success', 3200);
             }
 
+            window.invalidatePjaxCache?.();
+
             const refreshTarget = form.getAttribute('data-live-refresh-target');
             if (refreshTarget && window.UasRealtime?.refreshContainer) {
                 await window.UasRealtime.refreshContainer(refreshTarget);
@@ -70,9 +72,9 @@ if (!window.__uasLiveFormsBound) {
 
             document.dispatchEvent(new CustomEvent(`uas:live-form:${domain}`, { detail: data || {} }));
             if (domain === 'alerts') {
-                document.dispatchEvent(new CustomEvent('uas:rt:alerts', { detail: { reason: 'local_action' } }));
+                document.dispatchEvent(new CustomEvent('uas:rt:alerts', { detail: { reason: 'local_action', local: true } }));
             } else if (domain === 'change-requests') {
-                document.dispatchEvent(new CustomEvent('uas:rt:change-requests', { detail: { reason: 'local_action' } }));
+                document.dispatchEvent(new CustomEvent('uas:rt:change-requests', { detail: { reason: 'local_action', local: true } }));
             }
         } catch (err) {
             console.error('Live form error:', err);

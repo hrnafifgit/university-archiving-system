@@ -5,13 +5,14 @@ RUN apk add --no-cache \
     nginx \
     postgresql-client \
     postgresql-dev \
+    libsodium-dev \
     libpng-dev \
     libzip-dev \
     zip \
     unzip \
     curl \
     supervisor \
-    && docker-php-ext-install pdo pdo_pgsql bcmath gd zip opcache pcntl sockets
+    && docker-php-ext-install pdo pdo_pgsql sodium bcmath gd zip opcache pcntl sockets
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

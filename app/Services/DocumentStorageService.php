@@ -20,6 +20,11 @@ class DocumentStorageService
 
     private const MAX_ARCHIVE_ZIP_BYTES = 262144000; // 250 MB
 
+    public static function diskName(): string
+    {
+        return 'local';
+    }
+
     /**
      * التحقق من ارتباط القرار الإداري بكادر محدد سواءً مباشرة أو عبر جدول أعضاء القرارات (M:N).
      */

@@ -55,9 +55,14 @@ final class RealtimeDispatcher
         }
 
         $send = static function () use ($event): void {
+            if (Cache::has('uas_reverb_circuit_open')) {
+                return;
+            }
+
             try {
                 event($event);
             } catch (Throwable $e) {
+                Cache::put('uas_reverb_circuit_open', 1, 15);
                 Log::warning('تعذر بث الحدث اللحظي ['.class_basename($event).']: '.$e->getMessage());
             }
         };
@@ -85,6 +90,10 @@ final class RealtimeDispatcher
         }
 
         $send = static function () use ($throttleKey, $seconds, $eventFactory): void {
+            if (Cache::has('uas_reverb_circuit_open')) {
+                return;
+            }
+
             try {
                 $cacheKey = 'uas_rt_throttle:'.$throttleKey;
                 if (! Cache::add($cacheKey, 1, max(1, $seconds))) {
@@ -95,6 +104,7 @@ final class RealtimeDispatcher
                     event($event);
                 }
             } catch (Throwable $e) {
+                Cache::put('uas_reverb_circuit_open', 1, 15);
                 Log::warning('تعذر البث المؤقت ['.$throttleKey.']: '.$e->getMessage());
             }
         };

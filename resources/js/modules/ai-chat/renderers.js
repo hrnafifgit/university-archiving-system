@@ -372,6 +372,27 @@ export function appendMessageExtras(bodyWrap, msg, rawText) {
         if (attachmentsWrap.childElementCount) bodyWrap.appendChild(attachmentsWrap);
     }
 
+    if (Array.isArray(msg.citations) && msg.citations.length) {
+        const citDetails = document.createElement('details');
+        citDetails.className = 'mt-3 rounded-xl border border-[#323232] bg-[#212121] px-3 py-2 text-xs';
+        const citSummary = document.createElement('summary');
+        citSummary.className = 'cursor-pointer select-none font-bold text-teal-300 flex items-center gap-1.5';
+        citSummary.innerHTML = `<i class="fa-solid fa-shield-check"></i><span>المصادر والأسانيد الموثقة (${msg.citations.length})</span>`;
+        citDetails.appendChild(citSummary);
+        const citList = document.createElement('div');
+        citList.className = 'mt-2 space-y-1.5 border-t border-[#2d2d2d] pt-2';
+        msg.citations.forEach((c) => {
+            if (!c || !c.title) return;
+            const item = document.createElement('div');
+            item.className = 'rounded-lg bg-[#1a1a1a] px-2.5 py-1.5 text-[#d4d4d4]';
+            item.innerHTML = `<div class="font-semibold text-white">${escapeHtml(c.title)}${c.reference ? ` <span class="text-teal-300">(${escapeHtml(c.reference)})</span>` : ''}</div>`
+                + (c.detail ? `<div class="mt-0.5 text-2xs text-[#9b9b9b]">${escapeHtml(String(c.detail).slice(0, 180))}</div>` : '');
+            citList.appendChild(item);
+        });
+        citDetails.appendChild(citList);
+        bodyWrap.appendChild(citDetails);
+    }
+
     if (Array.isArray(msg.suggestions) && msg.suggestions.length) {
         const chipsWrap = document.createElement('div');
         chipsWrap.className = 'mt-3 flex flex-wrap gap-2';
@@ -407,6 +428,63 @@ export function appendMessageExtras(bodyWrap, msg, rawText) {
     printBtn.className = 'gpt-print-msg-btn hover:text-[#ececec] transition cursor-pointer inline-flex items-center gap-1';
     printBtn.innerHTML = '<i class="fa-solid fa-print"></i><span>طباعة</span>';
     footer.appendChild(printBtn);
+
+    // Verification & Confidence Badge (Stage 8)
+    const vStatus = msg.verification_status;
+    if (vStatus) {
+        const confPct = typeof msg.confidence === 'number' ? Math.round(msg.confidence * 100) : null;
+        const badgeMap = {
+            verified: { text: confPct ? `موثّق ${confPct}%` : 'موثّق', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' },
+            partially_verified: { text: confPct ? `تحقق جزئي ${confPct}%` : 'تحقق جزئي', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' },
+            unverified_general: { text: 'إجابة عامة', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' },
+            clarification_needed: { text: 'استيضاح', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/35' },
+            fallback: { text: 'رد بديل آمن', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
+        };
+        const badge = badgeMap[vStatus];
+        if (badge) {
+            footer.insertAdjacentHTML('beforeend', `<span class="rounded-full border px-2 py-0.5 text-2xs-plus font-bold ${badge.cls}">${escapeHtml(badge.text)}</span>`);
+        }
+    }
+
+    // Continuous Learning Feedback Buttons (Stage 10)
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const sendFb = async (rating, activeBtn, otherBtn) => {
+        activeBtn.disabled = true;
+        otherBtn.disabled = true;
+        activeBtn.classList.add(rating === 'up' ? 'text-emerald-400' : 'text-rose-400');
+        try {
+            await fetch('/ai-assistant/feedback', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrf,
+                },
+                body: JSON.stringify({
+                    rating,
+                    correlation_id: String(msg.correlation_id || ''),
+                    domain: String(msg.domain || ''),
+                    question: String(msg.question || ''),
+                    reply_excerpt: String(rawText || '').slice(0, 800),
+                    tools_used: (msg.tools_used || []).map((t) => t.name).filter(Boolean),
+                }),
+            });
+        } catch {}
+    };
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.title = 'إجابة دقيقة ومفيدة';
+    upBtn.className = 'hover:text-emerald-300 transition cursor-pointer inline-flex items-center gap-1';
+    upBtn.innerHTML = '<i class="fa-regular fa-thumbs-up"></i>';
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.title = 'يحتاج مراجعة';
+    downBtn.className = 'hover:text-rose-300 transition cursor-pointer inline-flex items-center gap-1';
+    downBtn.innerHTML = '<i class="fa-regular fa-thumbs-down"></i>';
+    upBtn.addEventListener('click', () => sendFb('up', upBtn, downBtn));
+    downBtn.addEventListener('click', () => sendFb('down', downBtn, upBtn));
+    footer.appendChild(upBtn);
+    footer.appendChild(downBtn);
 
     const tools = (msg.tools_used || []).map((t) => t.name).filter(Boolean).join('، ');
     if (tools) {

@@ -53,6 +53,40 @@ class AiBridgeService
     }
 
     /**
+     * @param  array<string, mixed>  $feedback
+     * @return array<string, mixed>
+     */
+    public function submitFeedback(AppUser $user, array $feedback): array
+    {
+        $baseUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8100'), '/');
+
+        try {
+            $resp = Http::timeout(5)
+                ->withHeaders($this->internalHeaders($user, 'POST', '/api/ai/feedback'))
+                ->post("{$baseUrl}/api/ai/feedback", [
+                    'user_id' => (string) $user->user_id,
+                    'rating' => (string) ($feedback['rating'] ?? 'up'),
+                    'correlation_id' => (string) ($feedback['correlation_id'] ?? ''),
+                    'domain' => (string) ($feedback['domain'] ?? ''),
+                    'question' => mb_substr((string) ($feedback['question'] ?? ''), 0, 2000),
+                    'reply_excerpt' => mb_substr((string) ($feedback['reply_excerpt'] ?? ''), 0, 1000),
+                    'tools_used' => array_values((array) ($feedback['tools_used'] ?? [])),
+                    'note' => mb_substr((string) ($feedback['note'] ?? ''), 0, 1000),
+                ]);
+
+            if ($resp->successful()) {
+                return $resp->json() ?? ['ok' => true];
+            }
+
+            return ['ok' => false, 'status' => $resp->status()];
+        } catch (\Throwable $e) {
+            Log::warning('AI feedback submit failed', ['message' => $e->getMessage()]);
+
+            return ['ok' => false, 'error' => 'تعذر إرسال التقييم حالياً.'];
+        }
+    }
+
+    /**
      * @param  array<int, array{role: string, content: string}>  $history
      * @return array<string, mixed>
      */

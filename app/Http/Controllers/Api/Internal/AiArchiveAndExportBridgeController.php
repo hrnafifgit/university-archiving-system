@@ -29,20 +29,7 @@ class AiArchiveAndExportBridgeController extends Controller
 
     private function applyEmployeeScope($employeeQuery, ?AppUser $user): void
     {
-        if (! $user || $user->isUniversityScoped()) {
-            return;
-        }
-        if ($user->resolveAnchoredScopeLevel() === 'self') {
-            $employeeQuery->where('employee_id', $user->employee_id ?: '00000000-0000-0000-0000-000000000000');
-
-            return;
-        }
-        $unitIds = $user->accessibleUnitIds();
-        if (is_array($unitIds)) {
-            $employeeQuery->whereHas('unitAssignments', function ($u) use ($unitIds): void {
-                $u->whereNull('end_date')->whereIn('organizational_unit_id', $unitIds);
-            });
-        }
+        $employeeQuery->visibleTo($user);
     }
 
     public function searchDocuments(Request $request): JsonResponse
@@ -139,7 +126,8 @@ class AiArchiveAndExportBridgeController extends Controller
 
         $user = $this->aiUser($request);
         $doc = Document::with('currentVersion')
-            ->whereHas('employee', fn ($emp) => $this->applyEmployeeScope($emp, $user))
+            ->visibleTo($user)
+            ->respectingConfidentiality($user)
             ->find($validated['document_id']);
         $version = $doc?->currentVersion;
         $isPdf = $version && (int) $version->file_size_bytes > 0 && strtolower((string) $version->mime_type) === 'application/pdf';
@@ -173,7 +161,8 @@ class AiArchiveAndExportBridgeController extends Controller
 
         $user = $this->aiUser($request);
         $doc = Document::with('currentVersion')
-            ->whereHas('employee', fn ($emp) => $this->applyEmployeeScope($emp, $user))
+            ->visibleTo($user)
+            ->respectingConfidentiality($user)
             ->findOrFail($validated['document_id']);
         $version = $doc->currentVersion;
         if (! $version) {
@@ -270,6 +259,15 @@ class AiArchiveAndExportBridgeController extends Controller
 
     public function exportReportLink(Request $request): JsonResponse
     {
+        $user = $this->aiUser($request);
+        if (! $user || ! $user->hasPermission('reports.export')) {
+            return response()->json([
+                'ok' => false,
+                'attachments' => [],
+                'summary' => 'ليس لديك صلاحية تصدير التقارير.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'report_type' => ['required', 'string', 'max:64'],
             'format' => ['required', 'string', 'in:xlsx,csv,pdf'],

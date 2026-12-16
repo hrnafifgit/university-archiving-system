@@ -847,9 +847,15 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
 
                 const aiMsg = {
                     role: 'assistant',
+                    question: question,
                     content: finalReply,
                     thinking: finalThinking,
                     thinking_sec: thinkingSec,
+                    domain: data.domain || '',
+                    confidence: data.confidence,
+                    verification_status: data.verification_status || '',
+                    citations: data.citations || [],
+                    correlation_id: data.correlation_id || '',
                     kpis: data.kpis || [],
                     timelines: data.timelines || [],
                     tables: data.tables || [],

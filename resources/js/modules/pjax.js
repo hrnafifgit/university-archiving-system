@@ -18,6 +18,12 @@ if (!window.__uasPjaxInitialized) {
     // Keep single persistent WebSocket & shell state across SPA-like PJAX transitions.
     const USE_FULL_PAGE_NAVIGATION_TRIAL = false;
 
+    function invalidatePjaxCache() {
+        pjaxPrefetchCache.clear();
+    }
+
+    window.invalidatePjaxCache = invalidatePjaxCache;
+
     function isPjaxEligibleLink(link) {
         if (
             !link ||

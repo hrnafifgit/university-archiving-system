@@ -42,7 +42,7 @@ class AiAnalyticsService
         $limit = min(30, max(1, (int) ($filters['limit'] ?? 15)));
 
         $query = Employee::query()
-            ->when($user->isSelfOnly(), fn ($q) => $q->visibleTo($user))
+            ->visibleTo($user)
             ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
@@ -196,6 +196,7 @@ class AiAnalyticsService
                 $summary = "لا يوجد حالياً موظف مسجّل بمسمى «{$jobTitle}»{$unitScopeLabel} في قاعدة البيانات.";
                 if ($resolvedUnit && ! empty($resolvedUnitIds)) {
                     $leaders = Employee::query()
+                        ->visibleTo($user)
                         ->active()
                         ->where(function ($q) use ($resolvedUnitIds) {
                             $q->whereHas('currentUnitAssignment', fn ($u) => $u->whereIn('organizational_unit_id', $resolvedUnitIds))
@@ -268,6 +269,7 @@ class AiAnalyticsService
     private function computeExecutiveDiagnostic(AppUser $user): array
     {
         $scopedEmpIds = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->select('employee_id');
 
@@ -534,8 +536,11 @@ class AiAnalyticsService
         $uQuery = OrganizationalUnit::query()
             ->where('is_active', true)
             ->with('unitType');
-        $accessible = null;
+        $accessible = $user->accessibleUnitIds();
         if ($accessible !== null) {
+            if (empty($accessible)) {
+                return null;
+            }
             $uQuery->whereIn('organizational_unit_id', $accessible);
         }
         ArabicSearchService::whereNormalizedMatch($uQuery, 'unit_name_ar', $clean);

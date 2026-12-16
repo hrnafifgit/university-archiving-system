@@ -30,6 +30,7 @@ class AiDynamicQueryService
         $chartType = trim((string) ($params['chart_type'] ?? 'column'));
 
         $query = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',

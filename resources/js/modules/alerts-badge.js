@@ -17,7 +17,7 @@ if (!window.__uasHeaderAlertsAsyncBound) {
         const unread = Number(data.unread_count || 0);
         const badgeText = unread > 99 ? '99+' : String(unread);
 
-        ['header-alerts-badge'].forEach((id) => {
+        ['header-alerts-badge', 'mobile-alerts-badge', 'sidebar-nav-alerts-badge'].forEach((id) => {
             const el = document.getElementById(id);
             if (!el) return;
             el.textContent = badgeText;
@@ -37,12 +37,19 @@ if (!window.__uasHeaderAlertsAsyncBound) {
 
         const now = Date.now();
         if (!force && lastFetchedAt && now - lastFetchedAt < 15000) {
-            if (lastSummary) dispatchAlertsSummary(lastSummary);
+            if (lastSummary) {
+                renderHeaderAlertsBadges(lastSummary);
+                dispatchAlertsSummary(lastSummary);
+            }
             return;
         }
         if (inflightPromise) return;
 
+        const ctrl = new AbortController();
+        const timeoutId = setTimeout(() => ctrl.abort(), 10000);
+
         inflightPromise = fetch(summaryUrl, {
+            signal: ctrl.signal,
             headers: {
                 Accept: 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
@@ -61,15 +68,19 @@ if (!window.__uasHeaderAlertsAsyncBound) {
                 dispatchAlertsSummary(data);
             })
             .catch((error) => {
-                console.error('Unable to load operational alerts.', error);
-                document.dispatchEvent(new CustomEvent('uas:header-alerts-summary-error', { detail: error }));
+                if (error?.name !== 'AbortError') {
+                    console.error('Unable to load operational alerts.', error);
+                    document.dispatchEvent(new CustomEvent('uas:header-alerts-summary-error', { detail: error }));
+                }
             })
             .finally(() => {
+                clearTimeout(timeoutId);
                 inflightPromise = null;
             });
     }
 
     function scheduleHeaderAlertsFetch(force) {
+        if (document.hidden && !force) return;
         if (typeof window.requestIdleCallback === 'function') {
             window.requestIdleCallback(() => fetchHeaderAlertsSummary(force), { timeout: 1200 });
         } else {
@@ -77,8 +88,9 @@ if (!window.__uasHeaderAlertsAsyncBound) {
         }
     }
 
-    document.addEventListener('uas:page-load', (e) => {
-        scheduleHeaderAlertsFetch(Boolean(e?.detail?.pjax));
+    document.addEventListener('uas:page-load', () => {
+        if (lastSummary) renderHeaderAlertsBadges(lastSummary);
+        scheduleHeaderAlertsFetch(false);
     });
 
     document.addEventListener('uas:header-alerts-open', () => {
@@ -86,7 +98,8 @@ if (!window.__uasHeaderAlertsAsyncBound) {
     });
 
     document.addEventListener('uas:rt:alerts', (e) => {
-        window.UasRealtime?.debounce('alerts-summary', 350, () => {
+        const detail = e?.detail || {};
+        const run = () => {
             fetchHeaderAlertsSummary(true);
             if (document.getElementById('alerts-live-workspace')) {
                 window.UasRealtime?.refreshContainer('#alerts-live-workspace').then((data) => {
@@ -96,17 +109,30 @@ if (!window.__uasHeaderAlertsAsyncBound) {
                     }
                 });
             }
-            const detail = e?.detail || {};
             if (detail.reason === 'background_scan' && detail.severity === 'danger') {
                 window.showUasToast?.('تم رصد تنبيه تشغيلي عاجل جديد.', 'warning', 4500);
             }
-        });
+        };
+        if (window.UasRealtime?.scheduleRefresh) {
+            window.UasRealtime.scheduleRefresh('alerts-summary', 350, run, {
+                deferWhileHidden: true,
+                deferWhileModal: false,
+            });
+        } else {
+            run();
+        }
     });
 
     document.addEventListener('uas:rt:change-requests', () => {
-        window.UasRealtime?.debounce('alerts-summary', 500, () => {
-            fetchHeaderAlertsSummary(true);
-        });
+        const run = () => fetchHeaderAlertsSummary(true);
+        if (window.UasRealtime?.scheduleRefresh) {
+            window.UasRealtime.scheduleRefresh('alerts-summary', 500, run, {
+                deferWhileHidden: true,
+                deferWhileModal: false,
+            });
+        } else {
+            run();
+        }
     });
 
     if (document.readyState !== 'loading') {

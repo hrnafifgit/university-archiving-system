@@ -50,7 +50,7 @@ class AiDataQualityService
      */
     private function executeSqlScan(AppUser $user, ?string $severityFilter = null): array
     {
-        $baseScope = fn () => Employee::query()->approvedOnly();
+        $baseScope = fn () => Employee::query()->visibleTo($user)->approvedOnly();
         $scannedCount = $baseScope()->count();
         $isPgsql = DB::getDriverName() === 'pgsql';
         $unitRelations = [

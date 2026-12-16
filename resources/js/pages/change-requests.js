@@ -400,17 +400,12 @@ function initChangeRequestsPage() {
     syncCrBulkUi();
 }
 
-let pendingCrRefresh = false;
+let lastLocalCrMutationAt = 0;
 
 async function refreshChangeRequestsLive() {
     const workspace = document.getElementById('cr-live-workspace');
     if (!workspace || !window.UasRealtime) return;
 
-    if (window.UasRealtime.hasOpenModal()) {
-        pendingCrRefresh = true;
-        return;
-    }
-    pendingCrRefresh = false;
     changeRequestDetailsCache.clear();
 
     await window.UasRealtime.refreshTable({
@@ -443,14 +438,24 @@ if (!window.__uasChangeRequestsBound) {
             syncCrBulkUi();
         }
     });
-    document.addEventListener('uas:rt:change-requests', () => {
+    document.addEventListener('uas:rt:change-requests', (e) => {
         if (!document.getElementById('cr-live-workspace')) return;
-        window.UasRealtime?.debounce('cr-live', 350, refreshChangeRequestsLive);
-    });
-    document.addEventListener('uas:modal-close', () => {
-        if (pendingCrRefresh && document.getElementById('cr-live-workspace')) {
-            refreshChangeRequestsLive();
+        const detail = e?.detail || {};
+        if (detail.local) {
+            lastLocalCrMutationAt = Date.now();
+            window.UasRealtime?.scheduleRefresh('cr-live', 120, refreshChangeRequestsLive, {
+                deferWhileHidden: false,
+                deferWhileModal: false,
+            });
+            return;
         }
+        if (window.UasRealtime?.isSelfEvent?.(detail) && Date.now() - lastLocalCrMutationAt < 2500) {
+            return;
+        }
+        window.UasRealtime?.scheduleRefresh('cr-live', 350, refreshChangeRequestsLive, {
+            deferWhileHidden: true,
+            deferWhileModal: true,
+        });
     });
     document.addEventListener('uas:page-load', initChangeRequestsPage);
     if (document.readyState === 'loading') {

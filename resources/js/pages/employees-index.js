@@ -51,7 +51,6 @@ if (!window.__uasEmployeesBound) {
     function refreshEmployeesDirectoryLive() {
         const tbody = document.getElementById('employees-tbody');
         if (!tbody || !window.UasRealtime) return;
-        if (window.UasRealtime.hasOpenModal()) return;
 
         window.UasRealtime.refreshTable({
             key: 'employees-index',
@@ -66,7 +65,11 @@ if (!window.__uasEmployeesBound) {
 
     document.addEventListener('uas:rt:employees', () => {
         if (!document.getElementById('employees-tbody')) return;
-        window.UasRealtime?.debounce('employees-index', 450, refreshEmployeesDirectoryLive);
+        window.UasRealtime?.scheduleRefresh('employees-index', 450, refreshEmployeesDirectoryLive, {
+            deferWhileHidden: true,
+            deferWhileModal: true,
+            deferWhileTyping: true,
+        });
     });
 
     document.addEventListener('uas:page-load', resetEmployeesSelection);

@@ -1140,16 +1140,26 @@ if (!window.__archiveEventsBound) {
             resultsEl.classList.add('hidden');
         }
     });
+    let lastLocalArchiveMutationAt = 0;
+
     function refreshArchiveLive() {
         const workspace = document.getElementById('archive-workspace');
-        if (!workspace || !window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
-        if (typeof window.refreshArchiveStatsSummary === 'function') {
+        if (!workspace || !window.UasRealtime) return;
+
+        const statsPanel = document.getElementById('archive-stats-panel');
+        if (
+            statsPanel &&
+            !statsPanel.classList.contains('hidden') &&
+            typeof window.refreshArchiveStatsSummary === 'function'
+        ) {
             window.refreshArchiveStatsSummary();
         }
+
         const treeContainer = document.getElementById('archive-tree-container');
-        if (treeContainer) {
+        if (treeContainer && !treeContainer.classList.contains('hidden')) {
             window.UasRealtime.refreshContainer('#archive-tree-container');
         }
+
         const tbody = document.getElementById('archive-tbody');
         const mobileList = document.getElementById('archive-mobile-list');
         if (tbody || mobileList) {
@@ -1158,17 +1168,32 @@ if (!window.__archiveEventsBound) {
                 url: window.location.href,
                 tbodyId: 'archive-tbody',
                 mobileListId: 'archive-mobile-list',
+                onDone: () => {
+                    window.__selectedArchiveRow = null;
+                    updateArchiveHeaderDocActions(null);
+                },
             });
         }
     }
 
-    document.addEventListener('uas:rt:archive', () => {
+    document.addEventListener('uas:rt:archive', (e) => {
         if (!document.getElementById('archive-workspace')) return;
-        window.UasRealtime?.debounce('archive-live', 650, refreshArchiveLive);
+        if (window.UasRealtime?.isSelfEvent?.(e?.detail) && Date.now() - lastLocalArchiveMutationAt < 2500) {
+            return;
+        }
+        window.UasRealtime?.scheduleRefresh('archive-live', 650, refreshArchiveLive, {
+            deferWhileHidden: true,
+            deferWhileModal: true,
+            deferWhileTyping: true,
+        });
     });
     document.addEventListener('uas:live-form:archive', () => {
         if (!document.getElementById('archive-workspace')) return;
-        window.UasRealtime?.debounce('archive-live', 150, refreshArchiveLive);
+        lastLocalArchiveMutationAt = Date.now();
+        window.UasRealtime?.scheduleRefresh('archive-live', 120, refreshArchiveLive, {
+            deferWhileHidden: false,
+            deferWhileModal: false,
+        });
     });
     document.addEventListener('uas:page-load', initArchivePage);
 }

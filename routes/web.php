@@ -286,6 +286,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/ai-assistant/tasks', [AiAssistantController::class, 'startTask'])->middleware('throttle:ai-assistant')->name('ai_assistant.tasks.start');
         Route::get('/ai-assistant/tasks/{taskId}', [AiAssistantController::class, 'taskStatus'])->whereAlphaNumeric('taskId')->name('ai_assistant.tasks.status');
         Route::post('/ai-assistant/cancel', [AiAssistantController::class, 'cancel'])->name('ai_assistant.cancel');
+        Route::post('/ai-assistant/feedback', [AiAssistantController::class, 'feedback'])->name('ai_assistant.feedback');
     });
 
     // الإضافة السريعة للتصنيفات

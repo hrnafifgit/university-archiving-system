@@ -223,6 +223,7 @@ class AiDecisionSupportService
     private function computeUnitScorecard(AppUser $user, string $unitName): array
     {
         $empQuery = Employee::query()
+            ->visibleTo($user)
             ->active();
 
         if ($unitName !== '') {
@@ -619,6 +620,7 @@ class AiDecisionSupportService
         }
 
         $query = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
@@ -727,6 +729,7 @@ class AiDecisionSupportService
     private function loadEmployees(AppUser $user, string $unitName): array
     {
         $query = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',

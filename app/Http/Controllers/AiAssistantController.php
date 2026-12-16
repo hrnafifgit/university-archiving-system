@@ -39,6 +39,10 @@ class AiAssistantController extends Controller
             abort(401, 'انتهت الجلسة.');
         }
 
+        if (! $user->hasPermission('reports.export')) {
+            abort(403, 'ليس لديك صلاحية تصدير التقارير.');
+        }
+
         return app(ReportController::class)->export($request);
     }
 
@@ -80,9 +84,18 @@ class AiAssistantController extends Controller
             abort(401, 'انتهت الجلسة.');
         }
 
-        $version = DocumentVersion::with('document')->findOrFail($versionId);
-        if (! $version->document?->employee_id) {
+        $version = DocumentVersion::with('document.employee')->findOrFail($versionId);
+        $document = $version->document;
+        if (! $document || ! $document->employee_id) {
             abort(404);
+        }
+
+        if ($document->employee && ! $user->canAccessEmployee($document->employee)) {
+            abort(403, 'غير مصرح لك بالوصول إلى وثيقة خارج نطاق صلاحيتك.');
+        }
+
+        if ($document->is_confidential && ! $user->canViewConfidentialDocuments() && (string) $user->employee_id !== (string) $document->employee_id) {
+            abort(403, 'غير مصرح لك بالاطلاع على الوثائق السرية.');
         }
 
         $path = DocumentStorageService::resolvePhysicalPath($version);
@@ -139,6 +152,33 @@ class AiAssistantController extends Controller
         return response()->json(['ok' => true, 'cancelled' => $cancelled]);
     }
 
+    public function feedback(Request $request): JsonResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['ok' => false, 'error' => 'انتهت الجلسة.'], 401);
+        }
+
+        $validated = $request->validate([
+            'rating' => ['required', 'in:up,down'],
+            'correlation_id' => ['nullable', 'string', 'max:64'],
+            'domain' => ['nullable', 'string', 'max:64'],
+            'question' => ['nullable', 'string', 'max:2000'],
+            'reply_excerpt' => ['nullable', 'string', 'max:1000'],
+            'tools_used' => ['nullable', 'array', 'max:20'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $res = $this->aiBridge->submitFeedback($user, $validated);
+        AuditLogService::log('AI_FEEDBACK', 'ai_assistant', null, null, [
+            'rating' => $validated['rating'],
+            'domain' => $validated['domain'] ?? '',
+            'correlation_id' => $validated['correlation_id'] ?? '',
+        ]);
+
+        return response()->json(['ok' => true, 'forwarded' => (bool) ($res['ok'] ?? false)]);
+    }
+
     public function chat(Request $request): JsonResponse
     {
         if (! app()->runningUnitTests()) {
@@ -191,6 +231,11 @@ class AiAssistantController extends Controller
 
         $this->saveMessage($chatSession, 'assistant', $replyText, [
             'model_used' => $data['model_used'] ?? $model,
+            'domain' => $data['domain'] ?? 'general',
+            'confidence' => $data['confidence'] ?? null,
+            'verification_status' => $data['verification_status'] ?? null,
+            'citations' => $data['citations'] ?? [],
+            'correlation_id' => $data['correlation_id'] ?? '',
             'tools_used' => $data['tools_used'] ?? [],
             'attachments' => $data['attachments'] ?? [],
             'kpis' => $data['kpis'] ?? [],
@@ -219,6 +264,11 @@ class AiAssistantController extends Controller
             'session_id' => $chatSession->session_id,
             'reply' => $replyText,
             'model_used' => $data['model_used'] ?? '',
+            'domain' => $data['domain'] ?? 'general',
+            'confidence' => $data['confidence'] ?? null,
+            'verification_status' => $data['verification_status'] ?? null,
+            'citations' => $data['citations'] ?? [],
+            'correlation_id' => $data['correlation_id'] ?? '',
             'tools_used' => $data['tools_used'] ?? [],
             'attachments' => $data['attachments'] ?? [],
             'kpis' => $data['kpis'] ?? [],
@@ -353,6 +403,11 @@ class AiAssistantController extends Controller
                 if ($chatSession) {
                     $this->saveMessage($chatSession, 'assistant', (string) ($data['reply'] ?? ''), [
                         'model_used' => $data['model_used'] ?? 'qwen3:1.7b',
+                        'domain' => $data['domain'] ?? 'general',
+                        'confidence' => $data['confidence'] ?? null,
+                        'verification_status' => $data['verification_status'] ?? null,
+                        'citations' => $data['citations'] ?? [],
+                        'correlation_id' => $data['correlation_id'] ?? '',
                         'thinking' => $data['thinking'] ?? '',
                         'tools_used' => $data['tools_used'] ?? [],
                         'attachments' => $data['attachments'] ?? [],

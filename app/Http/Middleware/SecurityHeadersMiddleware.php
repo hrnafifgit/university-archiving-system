@@ -45,7 +45,13 @@ class SecurityHeadersMiddleware
             if ($httpHost !== '') {
                 $wsSources[] = ($request->isSecure() ? 'wss://' : 'ws://').$httpHost;
                 if (! $request->isSecure()) {
-                    $wsSources[] = 'ws://'.$request->getHost().':'.config('reverb.servers.reverb.port', 8080);
+                    $reverbPort = (int) config('reverb.servers.reverb.port', 8080);
+                    $wsSources[] = 'ws://'.$request->getHost().':'.$reverbPort;
+                    if ($request->getHost() === 'localhost') {
+                        $wsSources[] = 'ws://127.0.0.1:'.$reverbPort;
+                    } elseif ($request->getHost() === '127.0.0.1') {
+                        $wsSources[] = 'ws://localhost:'.$reverbPort;
+                    }
                 }
             }
             $connectSrc = 'connect-src '.implode(' ', array_unique($wsSources));

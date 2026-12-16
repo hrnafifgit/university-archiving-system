@@ -12,17 +12,33 @@ if (!window.__uasRealtimeInitialized) {
 
     const debounceTimers = new Map();
     const inflightControllers = new Map();
+    const deferredRefreshes = new Map();
+    const seenEvents = new Map();
+    const PERSISTENT_KEYS = new Set(['alerts-summary']);
+    const EVENT_DEDUP_WINDOW_MS = 350;
+    const FETCH_TIMEOUT_MS = 12000;
     let echoInstance = null;
     let connectionState = 'idle';
+    let currentUserId = null;
 
     function readConfig() {
         const el = document.getElementById('uas-realtime-config');
         if (!el) return null;
         try {
-            return JSON.parse(el.textContent || '{}');
+            const parsed = JSON.parse(el.textContent || '{}');
+            if (parsed && parsed.userId) {
+                currentUserId = Number(parsed.userId);
+            }
+            return parsed;
         } catch (_) {
             return null;
         }
+    }
+
+    function isSelfEvent(detail) {
+        if (!detail || detail.actor_id === undefined || detail.actor_id === null) return false;
+        const uid = currentUserId || Number(readConfig()?.userId || 0);
+        return uid > 0 && Number(detail.actor_id) === uid;
     }
 
     function updateStatusIndicator(state) {
@@ -49,8 +65,38 @@ if (!window.__uasRealtimeInitialized) {
         }
     }
 
+    function isDuplicateEvent(eventName, detail) {
+        const now = Date.now();
+        const entityId =
+            detail?.employee_id ??
+            detail?.document_id ??
+            detail?.decision_id ??
+            detail?.request_id ??
+            detail?.user_id ??
+            detail?.task_id ??
+            detail?.id ??
+            '';
+        const signature = `${eventName}|${detail?.action || detail?.reason || ''}|${entityId}|${detail?.ts || ''}`;
+        const prev = seenEvents.get(signature);
+        if (prev && now - prev < EVENT_DEDUP_WINDOW_MS) {
+            return true;
+        }
+        seenEvents.set(signature, now);
+        if (seenEvents.size > 120) {
+            for (const [k, ts] of seenEvents.entries()) {
+                if (now - ts > EVENT_DEDUP_WINDOW_MS * 4) {
+                    seenEvents.delete(k);
+                }
+            }
+        }
+        return false;
+    }
+
     function dispatchRtEvent(eventName, detail) {
-        document.dispatchEvent(new CustomEvent(eventName, { detail: detail || {} }));
+        const payload = detail || {};
+        if (isDuplicateEvent(eventName, payload)) return;
+        window.invalidatePjaxCache?.();
+        document.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
     }
 
     function bindChannelListeners(channel, channelName) {
@@ -181,12 +227,65 @@ if (!window.__uasRealtimeInitialized) {
         return false;
     }
 
-    async function fetchJsonAbortable(key, url) {
+    function shouldDefer(options = {}) {
+        const deferWhileHidden = options.deferWhileHidden !== false;
+        const deferWhileModal = options.deferWhileModal !== false;
+        const deferWhileTyping = Boolean(options.deferWhileTyping);
+        if (deferWhileHidden && document.hidden) return true;
+        if (deferWhileModal && hasOpenModal()) return true;
+        if (deferWhileTyping && isUserActivelyTyping()) return true;
+        return false;
+    }
+
+    function scheduleRefresh(key, delayMs, fn, options = {}) {
+        debounceRun(key, delayMs, () => {
+            if (shouldDefer(options)) {
+                deferredRefreshes.set(key, { fn, options });
+                return;
+            }
+            deferredRefreshes.delete(key);
+            fn();
+        });
+    }
+
+    function flushDeferredRefreshes() {
+        if (deferredRefreshes.size === 0) return;
+        for (const [key, entry] of Array.from(deferredRefreshes.entries())) {
+            if (!shouldDefer(entry.options)) {
+                deferredRefreshes.delete(key);
+                try {
+                    entry.fn();
+                } catch (err) {
+                    console.warn(`Deferred refresh failed [${key}]:`, err);
+                }
+            }
+        }
+    }
+
+    function cleanupPageRequests() {
+        for (const [key, timer] of Array.from(debounceTimers.entries())) {
+            if (PERSISTENT_KEYS.has(key)) continue;
+            clearTimeout(timer);
+            debounceTimers.delete(key);
+        }
+        for (const key of Array.from(deferredRefreshes.keys())) {
+            if (PERSISTENT_KEYS.has(key)) continue;
+            deferredRefreshes.delete(key);
+        }
+        for (const [key, ctrl] of Array.from(inflightControllers.entries())) {
+            if (PERSISTENT_KEYS.has(key)) continue;
+            ctrl.abort();
+            inflightControllers.delete(key);
+        }
+    }
+
+    async function fetchJsonAbortable(key, url, timeoutMs = FETCH_TIMEOUT_MS) {
         if (inflightControllers.has(key)) {
             inflightControllers.get(key).abort();
         }
         const ctrl = new AbortController();
         inflightControllers.set(key, ctrl);
+        const timeoutId = setTimeout(() => ctrl.abort(), timeoutMs);
 
         try {
             const res = await fetch(url, {
@@ -205,6 +304,7 @@ if (!window.__uasRealtimeInitialized) {
             }
             return null;
         } finally {
+            clearTimeout(timeoutId);
             if (inflightControllers.get(key) === ctrl) {
                 inflightControllers.delete(key);
             }
@@ -229,6 +329,22 @@ if (!window.__uasRealtimeInitialized) {
         return data;
     }
 
+    function resolveScrollContainer(tbody, tbodyId, mobileList) {
+        if (tbody) {
+            const closest = tbody.closest('[data-infinite-scroll]');
+            if (closest) return closest;
+        }
+        if (tbodyId) {
+            const byAttr = document.querySelector(`[data-infinite-scroll][data-tbody-id="${CSS.escape(tbodyId)}"]`);
+            if (byAttr) return byAttr;
+        }
+        if (mobileList) {
+            const closest = mobileList.closest('[data-infinite-scroll]');
+            if (closest) return closest;
+        }
+        return null;
+    }
+
     async function refreshTable({ key, url, tbodyId, mobileListId, countSelector = '[data-result-count]', onDone = null }) {
         const tbody = tbodyId ? document.getElementById(tbodyId) : null;
         const mobileList = mobileListId ? document.getElementById(mobileListId) : null;
@@ -245,21 +361,51 @@ if (!window.__uasRealtimeInitialized) {
             mobileList.innerHTML = data.mobile_html;
         }
 
-        const total = data.total_matched ?? data.actual_total ?? data.total;
+        const total = data.total_matched ?? data.actual_total ?? data.total ?? data.totalCount;
         if (typeof total === 'number' && countSelector) {
             document.querySelectorAll(countSelector).forEach((badge) => {
                 badge.textContent = `${total.toLocaleString('en-US')} نتيجة`;
             });
         }
 
+        const scrollContainer = resolveScrollContainer(tbody, tbodyId, mobileList);
+        if (scrollContainer) {
+            const hasMore = Boolean(data.hasMore ?? data.has_more ?? false);
+            const browseCapReached = Boolean(data.browseCapReached ?? data.browse_cap_reached ?? false);
+            scrollContainer.dataset.hasMore = hasMore ? '1' : '0';
+            scrollContainer.dispatchEvent(
+                new CustomEvent('uas:infinite-reset', {
+                    detail: { hasMore, browseCapReached, preserveScroll: true },
+                })
+            );
+        }
+
         if (typeof onDone === 'function') onDone(data);
         return data;
     }
 
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+            flushDeferredRefreshes();
+        }
+    });
+
+    document.addEventListener('uas:modal-close', () => {
+        flushDeferredRefreshes();
+    });
+
+    document.addEventListener('uas:page-load', () => {
+        cleanupPageRequests();
+        updateStatusIndicator(connectionState);
+    });
+
     window.UasRealtime = {
         isConnected: () => connectionState === 'connected',
         getConfig: readConfig,
+        isSelfEvent,
         debounce: debounceRun,
+        scheduleRefresh,
+        flushDeferred: flushDeferredRefreshes,
         hasOpenModal,
         isUserActivelyTyping,
         fetchJson: fetchJsonAbortable,

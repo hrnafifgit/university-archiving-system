@@ -126,9 +126,11 @@ if (!window.__uasDecisionsPageBound) {
         updateDecisionsHeaderActions(null);
     }
 
+    let lastLocalDecisionMutationAt = 0;
+
     function refreshDecisionsLive() {
         const tbody = document.getElementById('decisions-tbody');
-        if (!tbody || !window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
+        if (!tbody || !window.UasRealtime) return;
         window.UasRealtime.refreshTable({
             key: 'decisions',
             url: window.location.href,
@@ -138,14 +140,25 @@ if (!window.__uasDecisionsPageBound) {
         });
     }
 
-    document.addEventListener('uas:rt:decisions', () => {
+    document.addEventListener('uas:rt:decisions', (e) => {
         if (!document.getElementById('decisions-tbody')) return;
-        window.UasRealtime?.debounce('decisions-live', 450, refreshDecisionsLive);
+        if (window.UasRealtime?.isSelfEvent?.(e?.detail) && Date.now() - lastLocalDecisionMutationAt < 2500) {
+            return;
+        }
+        window.UasRealtime?.scheduleRefresh('decisions-live', 450, refreshDecisionsLive, {
+            deferWhileHidden: true,
+            deferWhileModal: true,
+            deferWhileTyping: true,
+        });
     });
 
     document.addEventListener('uas:live-form:decisions', () => {
         if (!document.getElementById('decisions-tbody')) return;
-        window.UasRealtime?.debounce('decisions-live', 150, refreshDecisionsLive);
+        lastLocalDecisionMutationAt = Date.now();
+        window.UasRealtime?.scheduleRefresh('decisions-live', 120, refreshDecisionsLive, {
+            deferWhileHidden: false,
+            deferWhileModal: false,
+        });
     });
 
     document.addEventListener('uas:page-load', resetDecisionsSelection);

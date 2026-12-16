@@ -72,6 +72,7 @@ function syncInitialBrowseCapStates() {
 }
 
 function initInfiniteScrollContainers() {
+    activeInstances.forEach((inst) => inst.destroy?.());
     activeInstances.length = 0;
     syncInitialBrowseCapStates();
 
@@ -94,11 +95,15 @@ function initInfiniteScrollContainers() {
         const mainContainer = document.getElementById('system-main-container');
         if (mainContainer && mainContainer.dataset.uasInfiniteMainBound !== '1') {
             mainContainer.dataset.uasInfiniteMainBound = '1';
+            let mainScrollRaf = 0;
             mainContainer.addEventListener('scroll', () => {
-                if (window.innerWidth >= 768) return;
-                if (mainContainer.scrollTop + mainContainer.clientHeight >= mainContainer.scrollHeight - 140) {
-                    activeInstances.forEach((inst) => inst.onMobileScroll());
-                }
+                if (window.innerWidth >= 768 || mainScrollRaf) return;
+                mainScrollRaf = requestAnimationFrame(() => {
+                    mainScrollRaf = 0;
+                    if (mainContainer.scrollTop + mainContainer.clientHeight >= mainContainer.scrollHeight - 140) {
+                        activeInstances.forEach((inst) => inst.onMobileScroll());
+                    }
+                });
             }, { passive: true });
         }
 
@@ -116,6 +121,17 @@ function initInfiniteScrollContainers() {
         let nextPage = 2;
         let hasMorePages = container.dataset.hasMore === '1';
         let isLoading = false;
+        let resetToken = 0;
+        let inflightAbort = null;
+        let consecutiveErrors = 0;
+        let scrollRaf = 0;
+
+        function abortInflight() {
+            if (inflightAbort) {
+                inflightAbort.abort();
+                inflightAbort = null;
+            }
+        }
 
         function updateScrollIndicator() {
             if (!indicator) return;
@@ -129,7 +145,8 @@ function initInfiniteScrollContainers() {
         }
 
         function checkViewportFill() {
-            if (!hasMorePages || isLoading) return;
+            if (!hasMorePages || isLoading || consecutiveErrors >= 2 || document.hidden) return;
+            if (!document.body.contains(container)) return;
             if (window.innerWidth >= 768) {
                 if (container.scrollHeight <= container.clientHeight + 30) loadMore();
             } else if (mainContainer && mainContainer.scrollHeight <= mainContainer.clientHeight + 30) {
@@ -138,8 +155,16 @@ function initInfiniteScrollContainers() {
         }
 
         async function loadMore() {
-            if (!hasMorePages || isLoading) return;
+            if (!hasMorePages || isLoading || consecutiveErrors >= 2) return;
+            if (!document.body.contains(container)) return;
+
             isLoading = true;
+            const myToken = resetToken;
+            abortInflight();
+            const ctrl = new AbortController();
+            inflightAbort = ctrl;
+            const timeoutId = setTimeout(() => ctrl.abort(), 12000);
+
             indicator?.classList.add('hidden');
             spinner?.classList.remove('hidden');
 
@@ -152,18 +177,25 @@ function initInfiniteScrollContainers() {
                 params.set('ajax', '1');
 
                 const res = await fetch(`${url}?${params.toString()}`, {
+                    signal: ctrl.signal,
                     headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+                    credentials: 'same-origin',
                 });
-                if (!res.ok) throw new Error('Infinite scroll fetch failed');
+                if (!res.ok) throw new Error(`Infinite scroll fetch failed (${res.status})`);
 
                 const data = await res.json();
+                if (ctrl.signal.aborted || myToken !== resetToken || !document.body.contains(container)) {
+                    return;
+                }
+
+                consecutiveErrors = 0;
                 const hasHtml = Boolean(data.html && data.html.trim().length > 0);
                 const hasMobileHtml = Boolean(data.mobile_html && data.mobile_html.trim().length > 0);
 
                 if (hasHtml || hasMobileHtml) {
                     if (tbody && data.html) tbody.insertAdjacentHTML('beforeend', data.html);
                     if (mobileList && data.mobile_html) mobileList.insertAdjacentHTML('beforeend', data.mobile_html);
-                    nextPage = data.nextPage;
+                    nextPage = data.nextPage || nextPage + 1;
                     hasMorePages = Boolean(data.hasMore);
                     if (countEl && data.loadedCount !== undefined) {
                         const totalCount = data.totalCount ?? data.total ?? data.loadedCount;
@@ -183,8 +215,10 @@ function initInfiniteScrollContainers() {
                         showBrowseCapBanner(data.browseCapMessage);
                     }
                     setTimeout(() => {
-                        checkViewportFill();
-                        updateScrollIndicator();
+                        if (myToken === resetToken) {
+                            checkViewportFill();
+                            updateScrollIndicator();
+                        }
                     }, 120);
                 } else {
                     hasMorePages = false;
@@ -194,30 +228,53 @@ function initInfiniteScrollContainers() {
                     updateScrollIndicator();
                 }
             } catch (err) {
-                console.error('Infinite scroll error:', err);
+                if (err?.name !== 'AbortError') {
+                    consecutiveErrors += 1;
+                    console.error('Infinite scroll error:', err);
+                }
             } finally {
-                isLoading = false;
-                spinner?.classList.add('hidden');
-                updateScrollIndicator();
+                clearTimeout(timeoutId);
+                if (inflightAbort === ctrl) {
+                    inflightAbort = null;
+                }
+                if (myToken === resetToken) {
+                    isLoading = false;
+                    spinner?.classList.add('hidden');
+                    updateScrollIndicator();
+                }
             }
         }
 
-        container.addEventListener('scroll', () => {
-            if (container.scrollTop + container.clientHeight >= container.scrollHeight - 80) {
-                loadMore();
-            }
-            updateScrollIndicator();
-        });
+        container.addEventListener(
+            'scroll',
+            () => {
+                if (scrollRaf) return;
+                scrollRaf = requestAnimationFrame(() => {
+                    scrollRaf = 0;
+                    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 100) {
+                        loadMore();
+                    }
+                    updateScrollIndicator();
+                });
+            },
+            { passive: true }
+        );
 
         if (indicator) {
             indicator.addEventListener('click', () => container.scrollBy({ top: 220, behavior: 'smooth' }));
         }
 
         container.addEventListener('uas:infinite-reset', (event) => {
+            resetToken += 1;
+            abortInflight();
             nextPage = 2;
             hasMorePages = Boolean(event.detail?.hasMore);
             isLoading = false;
-            container.scrollTop = 0;
+            consecutiveErrors = 0;
+            spinner?.classList.add('hidden');
+            if (!event.detail?.preserveScroll || container.scrollTop > 120) {
+                container.scrollTop = 0;
+            }
             if (capBanner && !event.detail?.browseCapReached) {
                 capBanner.dataset.capReached = '0';
                 capBanner.classList.add('hidden');
@@ -258,6 +315,16 @@ function initInfiniteScrollContainers() {
                 loadMore();
             },
             onResize: updateScrollIndicator,
+            destroy: () => {
+                resetToken += 1;
+                abortInflight();
+                if (scrollRaf) {
+                    cancelAnimationFrame(scrollRaf);
+                    scrollRaf = 0;
+                }
+                mobileObserver?.disconnect();
+                mobileObserver = null;
+            },
         };
         activeInstances.push(instance);
 

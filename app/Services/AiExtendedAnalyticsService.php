@@ -19,6 +19,7 @@ class AiExtendedAnalyticsService
     public function hiringTimeline(AppUser $user): array
     {
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->get(['employee_id', 'first_appointment_date']);
 
@@ -77,6 +78,7 @@ class AiExtendedAnalyticsService
     public function unitCompositionStacked(AppUser $user): array
     {
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
@@ -131,7 +133,7 @@ class AiExtendedAnalyticsService
      */
     public function contractWageAnalytics(AppUser $user): array
     {
-        $accessibleEmpIds = Employee::query()->approvedOnly()->select('employee_id');
+        $accessibleEmpIds = Employee::query()->visibleTo($user)->approvedOnly()->select('employee_id');
         $contracts = ContractorContract::query()
             ->whereIn('employee_id', $accessibleEmpIds)
             ->with('employee')
@@ -224,6 +226,7 @@ class AiExtendedAnalyticsService
         $searchTerms = array_values(array_unique(array_filter($searchTerms)));
 
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
@@ -323,6 +326,7 @@ class AiExtendedAnalyticsService
     public function promotionEligibility(AppUser $user, int $minYears = 4): array
     {
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
@@ -468,7 +472,7 @@ class AiExtendedAnalyticsService
         }
 
         $query = Employee::query()
-
+            ->visibleTo($user)
             ->approvedOnly()
             ->with([
                 'unitAssignments.organizationalUnit',
@@ -591,7 +595,7 @@ class AiExtendedAnalyticsService
             'hourlyContractor',
         ];
 
-        $targetQuery = Employee::query()->active()->with($relations);
+        $targetQuery = Employee::query()->visibleTo($user)->active()->with($relations);
         if (Str::isUuid($clean)) {
             $targetQuery->where('employee_id', $clean);
         } else {
@@ -617,6 +621,7 @@ class AiExtendedAnalyticsService
         $targetPrimaryCategory = $target->primaryCategory();
 
         $pool = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->where('employee_id', '!=', $target->employee_id)
             ->with($relations)

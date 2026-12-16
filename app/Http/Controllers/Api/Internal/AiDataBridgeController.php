@@ -55,10 +55,10 @@ class AiDataBridgeController extends Controller
 
         $filters = [
             'college_id' => $collegeId,
-            'scope_unit_ids' => null,
-            'allowed_staff_types' => null,
-            'data_domain' => 'all',
-            'employee_id' => null,
+            'scope_unit_ids' => $user->accessibleUnitIds(),
+            'allowed_staff_types' => $user->effectiveStaffTypes(),
+            'data_domain' => (string) ($user->data_domain ?? 'all'),
+            'employee_id' => $user->isSelfOnly() ? ($user->employee_id ?: '00000000-0000-0000-0000-000000000000') : null,
         ];
 
         $metrics = $this->statisticsService->getDashboardMetrics($filters);
@@ -144,6 +144,7 @@ class AiDataBridgeController extends Controller
     {
         $user = $this->aiUser($request);
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
             ->get();
@@ -186,6 +187,7 @@ class AiDataBridgeController extends Controller
     {
         $user = $this->aiUser($request);
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with([
                 'appointmentQualLevel',
@@ -260,6 +262,7 @@ class AiDataBridgeController extends Controller
         $retAge = min(75, max(50, (int) $request->query('retirement_age', 60)));
 
         $employees = Employee::query()
+            ->visibleTo($user)
             ->active()
             ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
             ->get();
@@ -343,13 +346,14 @@ class AiDataBridgeController extends Controller
 
     public function employeeProfile(Request $request): JsonResponse
     {
-        $this->aiUser($request);
+        $user = $this->aiUser($request);
         $identifier = trim((string) $request->query('identifier', ''));
         if ($identifier === '') {
             return response()->json(['ok' => false, 'summary' => 'يرجى تحديد اسم الموظف أو رقمه الوظيفي.']);
         }
 
         $query = Employee::query()
+            ->visibleTo($user)
             ->with([
                 'currentUnitAssignment.organizationalUnit',
                 'latestUnitAssignment.organizationalUnit',
@@ -409,14 +413,14 @@ class AiDataBridgeController extends Controller
 
     public function employeeDocuments(Request $request): JsonResponse
     {
-        $this->aiUser($request);
+        $user = $this->aiUser($request);
 
         $validated = $request->validate([
             'identifier' => ['required', 'string', 'max:160'],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:50'],
         ]);
         $identifier = trim($validated['identifier']);
-        $employeeQuery = Employee::query();
+        $employeeQuery = Employee::query()->visibleTo($user);
 
         if (Str::isUuid($identifier)) {
             $employeeQuery->where('employee_id', $identifier);
@@ -451,6 +455,8 @@ class AiDataBridgeController extends Controller
 
         $employee = $employees->first();
         $documents = Document::query()
+            ->visibleTo($user)
+            ->respectingConfidentiality($user)
             ->where('employee_id', $employee->employee_id)
             ->with(['documentType:document_type_id,type_name_ar', 'currentVersion'])
             ->orderByDesc('created_at')
@@ -509,9 +515,18 @@ class AiDataBridgeController extends Controller
         $user = $this->aiUser($request);
         $search = trim((string) $request->query('search', ''));
         $unitType = trim((string) $request->query('unit_type', ''));
-        $accessibleIds = null;
+        $accessibleIds = $user->accessibleUnitIds();
 
-        $baseQuery = OrganizationalUnit::query()->where('is_active', true)->with('unitType');
+        $baseQuery = OrganizationalUnit::query()
+            ->where('is_active', true)
+            ->when($accessibleIds !== null, function ($q) use ($accessibleIds): void {
+                if (empty($accessibleIds)) {
+                    $q->whereRaw('1 = 0');
+                } else {
+                    $q->whereIn('organizational_unit_id', $accessibleIds);
+                }
+            })
+            ->with('unitType');
         $allUnits = (clone $baseQuery)->get();
         $byTypeCounts = [];
         foreach ($allUnits as $u) {

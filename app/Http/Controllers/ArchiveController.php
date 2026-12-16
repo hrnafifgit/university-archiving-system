@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -144,7 +145,7 @@ class ArchiveController extends Controller
         $filteredVersionsCount = (int) ($versionStats->versions_count ?? 0);
         $filteredDigitalCount = (int) ($versionStats->digital_count ?? 0);
         $filteredPaperCount = max(0, $filteredDocsCount - $filteredDigitalCount);
-        $filteredTotalBytes = 0;
+        $filteredTotalBytes = $this->estimateTotalStorageBytes(clone $filteredBaseQuery);
 
         $topTypesBreakdown = (clone $filteredBaseQuery)
             ->leftJoin('document_types as dt', 'documents.document_type_id', '=', 'dt.document_type_id')
@@ -221,7 +222,7 @@ class ArchiveController extends Controller
             ->first();
 
         $digitalCount = (int) ($versionStats->digital_count ?? 0);
-        $totalBytes = 0;
+        $totalBytes = $this->estimateTotalStorageBytes(clone $filteredQuery);
         $topTypes = (clone $filteredQuery)
             ->leftJoin('document_types as dt', 'documents.document_type_id', '=', 'dt.document_type_id')
             ->select(
@@ -1047,6 +1048,32 @@ class ArchiveController extends Controller
         if ($doc->is_confidential && ! $user->canAccessConfidentialDocument($doc)) {
             abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا لمدير النظام أو صاحب الملف.');
         }
+    }
+
+    private function estimateTotalStorageBytes($filteredDocumentsQuery): int
+    {
+        $disk = Storage::disk(DocumentStorageService::diskName());
+        $keys = DocumentVersion::whereIn(
+            'document_id',
+            $filteredDocumentsQuery->select('documents.document_id')
+        )
+            ->whereNotNull('storage_key')
+            ->where('storage_key', '!=', '')
+            ->limit(2000)
+            ->pluck('storage_key');
+
+        $total = 0;
+        foreach ($keys as $key) {
+            try {
+                if ($disk->exists((string) $key)) {
+                    $total += (int) $disk->size((string) $key);
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return $total;
     }
 
     private function detectMimeFromBytes(string $bytes): string
