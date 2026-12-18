@@ -80,7 +80,6 @@ class GlobalSearchController extends Controller
                 ])
                 ->where(function ($sub) use ($raw, $user) {
                     ArabicSearchService::whereIdentifierMatch($sub, 'decision_number', $raw, 'where');
-                    ArabicSearchService::whereNormalizedMatch($sub, 'notes', $raw, true, 'or');
                     $sub->orWhereHas('employees', fn ($eq) => $eq->visibleTo($user)->search($raw, false));
                 })
                 ->orderByDesc('issue_date')
@@ -115,10 +114,9 @@ class GlobalSearchController extends Controller
             $documents = $docQuery
                 ->where(function ($sub) use ($raw) {
                     ArabicSearchService::whereNormalizedMatch($sub, 'document_title', $raw, true, 'where');
-                    ArabicSearchService::whereIdentifierMatch($sub, 'auto_link_number', $raw, 'or');
                     $sub->orWhereHas('employee', fn ($eq) => $eq->search($raw, false));
                 })
-                ->orderByDesc('created_at')
+                ->orderByDesc('document_date')
                 ->limit(5)
                 ->get()
                 ->map(function (Document $doc): array {
@@ -126,7 +124,6 @@ class GlobalSearchController extends Controller
                     $viewerPayload = $ver ? [
                         'title' => $doc->document_title,
                         'typeName' => $doc->documentType?->type_name_ar ?? 'وثيقة',
-                        'autoLinkNumber' => $doc->auto_link_number,
                         'employeeName' => $doc->employee?->full_name_ar,
                         'versionId' => $ver->document_version_id,
                         'versionNumber' => (int) $ver->version_number,

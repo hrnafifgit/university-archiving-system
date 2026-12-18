@@ -21,15 +21,10 @@ class AcademicRank extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'rank_code',
         'rank_name_ar',
-        'rank_name_en',
         'rank_order',
         'min_qualification_level_id',
-        'is_entry_rank',
     ];
 
-    protected $casts = [
-        'is_entry_rank' => 'boolean',
-    ];
+    protected $casts = [];
 }

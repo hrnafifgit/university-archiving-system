@@ -26,6 +26,7 @@
                             $uaUnit = $ua->organizationalUnit;
                             $uaBranch = $uaUnit?->rootBranchUnit();
                             $uaDept = $uaUnit?->subUnitOrDepartment();
+                            $uaCompositeKey = $ua->organizational_unit_id . '|' . ($ua->start_date?->format('Y-m-d') ?? '');
                         @endphp
                         <div class="border border-slate-200 rounded-lg bg-slate-50/40 p-3 space-y-2">
                             <div class="flex items-start justify-between gap-2">
@@ -38,14 +39,14 @@
                                 <span class="shrink-0 px-2 py-0.5 rounded bg-primary/10 text-primary text-2xs font-bold">{{ $ua->is_primary_unit ? 'أساسية' : 'فرعية' }}</span>
                             </div>
                             <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-compact">
-                                <span class="text-slate-600">{{ $ua->start_date ? $ua->start_date->format('Y-m-d') : '—' }} ← {{ $ua->end_date ? $ua->end_date->format('Y-m-d') : 'مستمر' }}</span>
+                                <span class="text-slate-600">تاريخ البدء: {{ $ua->start_date ? $ua->start_date->format('Y-m-d') : '—' }}</span>
                                 @if($canUpdateEmp || $canDeleteEmp)
                                     <div class="flex items-center gap-2">
                                         @if($canUpdateEmp)
-                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $ua->unit_assignment_id]) }}" :data-unit="$ua->toJson()" onclick="openUnitModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $uaCompositeKey]) }}" :data-unit="$ua->toJson()" onclick="openUnitModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @endif
                                         @if($canDeleteEmp && $employee->unitAssignments->count() > 1)
-                                            <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
+                                            <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $uaCompositeKey]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>
@@ -63,7 +64,7 @@
                             <tr>
                                 <th class="p-2.5 border-l border-slate-200">الكلية / الوحدة</th>
                                 <th class="p-2.5 border-l border-slate-200">القسم</th>
-                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                <th class="p-2.5 border-l border-slate-200">تاريخ البدء</th>
                                 <th class="p-2.5 border-l border-slate-200">الصفة</th>
                                 @if($canUpdateEmp || $canDeleteEmp)<th class="p-2.5 text-center w-20">إجراء</th>@endif
                             </tr>
@@ -74,19 +75,20 @@
                                     $uaUnit = $ua->organizationalUnit;
                                     $uaBranch = $uaUnit?->rootBranchUnit();
                                     $uaDept = $uaUnit?->subUnitOrDepartment();
+                                    $uaCompositeKey = $ua->organizational_unit_id . '|' . ($ua->start_date?->format('Y-m-d') ?? '');
                                 @endphp
                                 <tr>
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">{{ $uaBranch?->unit_name_ar ?? $uaUnit?->unit_name_ar ?? '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $uaDept?->unit_name_ar ?? '—' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $ua->start_date ? $ua->start_date->format('Y-m-d') : '—' }} ← {{ $ua->end_date ? $ua->end_date->format('Y-m-d') : 'مستمر' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600 font-mono">{{ $ua->start_date ? $ua->start_date->format('Y-m-d') : '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $ua->is_primary_unit ? 'أساسية' : 'فرعية' }}</td>
                                     @if($canUpdateEmp || $canDeleteEmp)
                                         <td class="p-2.5 text-center whitespace-nowrap">
                                             @if($canUpdateEmp)
-                                                <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $ua->unit_assignment_id]) }}" :data-unit="$ua->toJson()" onclick="openUnitModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                                <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.units.update', [$employee->employee_id, $uaCompositeKey]) }}" :data-unit="$ua->toJson()" onclick="openUnitModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                             @endif
                                             @if($canDeleteEmp && $employee->unitAssignments->count() > 1)
-                                                <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $ua->unit_assignment_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
+                                                <form method="POST" action="{{ route('employees.units.destroy', [$employee->employee_id, $uaCompositeKey]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                     @csrf @method('DELETE')
                                                     <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
                                                 </form>
@@ -101,7 +103,13 @@
             @endif
 
             @if($employee->isAcademic() && ($employee->academicStaff?->rankHistories?->count() ?? 0) > 0)
-                @php $initRank = $employee->academicStaff->initialRankAssignment; @endphp
+                @php
+                    $initRank = $employee->academicStaff->initialRankAssignment;
+                    $currRankAssign = $employee->academicStaff->currentRankAssignment;
+                    $currRankCompositeKey = $currRankAssign
+                        ? ($currRankAssign->academic_rank_id . '|' . ($currRankAssign->start_date?->format('Y-m-d') ?? ''))
+                        : '';
+                @endphp
                 {{-- بطاقات الهاتف للرتب العلمية --}}
                 <div class="md:hidden space-y-2.5">
                     @if($initRank?->academicRank)
@@ -111,20 +119,24 @@
                         </div>
                     @endif
                     @foreach($employee->academicStaff->rankHistories as $rh)
+                        @php
+                            $rhCompositeKey = $rh->academic_rank_id . '|' . ($rh->start_date?->format('Y-m-d') ?? '');
+                            $rhIsCurrent = $currRankCompositeKey !== '' && $rhCompositeKey === $currRankCompositeKey;
+                        @endphp
                         <div class="border border-slate-200 rounded-lg bg-slate-50/40 p-3 space-y-2">
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
                                     <div class="font-extrabold text-primary text-xs">{{ $rh->academicRank?->rank_name_ar ?? '—' }}</div>
                                     <div class="text-compact text-slate-500 font-mono mt-0.5">القرار: {{ $rh->decision?->decision_number ?: '—' }}</div>
                                 </div>
-                                <span class="shrink-0 px-2 py-0.5 rounded bg-white border border-slate-200 text-2xs font-bold text-slate-700">{{ $rh->is_current ? 'حالية' : 'سابقة' }}</span>
+                                <span class="shrink-0 px-2 py-0.5 rounded bg-white border border-slate-200 text-2xs font-bold text-slate-700">{{ $rhIsCurrent ? 'حالية' : 'سابقة' }}</span>
                             </div>
                             <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-compact">
-                                <span class="text-slate-600">{{ $rh->start_date ? $rh->start_date->format('Y-m-d') : '—' }} ← {{ $rh->end_date ? $rh->end_date->format('Y-m-d') : 'مستمر' }}</span>
+                                <span class="text-slate-600 font-mono">{{ $rh->start_date ? $rh->start_date->format('Y-m-d') : '—' }}</span>
                                 @if($canManage)
                                     <div class="flex items-center gap-2">
-                                        <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rh->rank_history_id]) }}" :data-rank="$rh->toJson()" onclick="openRankModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
-                                        <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
+                                        <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rhCompositeKey]) }}" :data-rank="$rh->toJson()" onclick="openRankModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                        <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rhCompositeKey]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                             @csrf @method('DELETE')
                                             <x-button type="submit" variant="icon-danger" size="inline"><i class="fa-solid fa-trash-can"></i></x-button>
                                         </form>
@@ -147,22 +159,26 @@
                             <tr>
                                 <th class="p-2.5 border-l border-slate-200">الرتبة العلمية</th>
                                 <th class="p-2.5 border-l border-slate-200">القرار المرجعي</th>
-                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                <th class="p-2.5 border-l border-slate-200">تاريخ البدء</th>
                                 <th class="p-2.5 border-l border-slate-200">الحالة</th>
                                 @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-200">
                             @foreach($employee->academicStaff->rankHistories as $rh)
+                                @php
+                                    $rhCompositeKey = $rh->academic_rank_id . '|' . ($rh->start_date?->format('Y-m-d') ?? '');
+                                    $rhIsCurrent = $currRankCompositeKey !== '' && $rhCompositeKey === $currRankCompositeKey;
+                                @endphp
                                 <tr>
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $rh->academicRank?->rank_name_ar ?? '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 font-mono text-slate-600">{{ $rh->decision?->decision_number ?: '—' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $rh->start_date ? $rh->start_date->format('Y-m-d') : '—' }} ← {{ $rh->end_date ? $rh->end_date->format('Y-m-d') : 'مستمر' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-700">{{ $rh->is_current ? 'حالية' : 'سابقة' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600 font-mono">{{ $rh->start_date ? $rh->start_date->format('Y-m-d') : '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-700">{{ $rhIsCurrent ? 'حالية' : 'سابقة' }}</td>
                                     @if($canManage)
                                         <td class="p-2.5 text-center whitespace-nowrap">
-                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rh->rank_history_id]) }}" :data-rank="$rh->toJson()" onclick="openRankModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
-                                            <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rh->rank_history_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
+                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.ranks.update', [$employee->employee_id, $rhCompositeKey]) }}" :data-rank="$rh->toJson()" onclick="openRankModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            <form method="POST" action="{{ route('employees.ranks.destroy', [$employee->employee_id, $rhCompositeKey]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
                                                 @csrf @method('DELETE')
                                                 <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
                                             </form>

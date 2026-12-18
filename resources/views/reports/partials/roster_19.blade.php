@@ -1,5 +1,5 @@
         @php
-            $secondaryRosterKeys = ['faculty_id', 'department_id', 'rank_id', 'appointment_basis', 'payroll_status', 'status_id', 'contract_status', 'gender'];
+            $secondaryRosterKeys = ['faculty_id', 'department_id', 'rank_id', 'appointment_basis', 'status_id', 'contract_status', 'gender'];
             $activeSecondaryRosterCount = collect($secondaryRosterKeys)
                 ->filter(fn ($k) => request()->filled($k))
                 ->count();
@@ -113,16 +113,6 @@
                     </div>
 
                     <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الحالة بكشف الراتب</label>
-                        <select name="payroll_status" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- الكل --</option>
-                            @foreach($distinctPayrollStatuses as $ps)
-                                <option value="{{ $ps }}" {{ request('payroll_status') == $ps ? 'selected' : '' }}>{{ $ps }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الوضع الحالي</label>
                         <select name="status_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
                             <option value="">-- كافة الحالات --</option>
@@ -180,7 +170,6 @@
                             <div>القسم: <strong class="text-primary">{{ $appliedFilters['القسم'] ?? 'كافة الأقسام' }}</strong></div>
                             <div>الرتبة: <strong class="text-primary">{{ $appliedFilters['الدرجة الحالية'] ?? 'الكل' }}</strong></div>
                             <div>الموقف الوظيفي: <strong class="text-primary">{{ $appliedFilters['الموقف الوظيفي'] ?? 'الكل' }}</strong></div>
-                            <div>الحالة بكشف الراتب: <strong class="text-primary">{{ $appliedFilters['الحالة بكشف الراتب'] ?? 'الكل' }}</strong></div>
                             <div>الوضع الحالي: <strong class="text-primary">{{ $appliedFilters['الوضع الحالي'] ?? 'الكل' }}</strong></div>
                             <div>فئة الكادر: <strong class="text-primary">{{ $appliedFilters['فئة الكادر'] ?? 'الكل' }}</strong></div>
                             <div>الاعتماد: <strong class="text-primary">{{ $appliedFilters['حالة الاعتماد'] ?? 'الكل' }}</strong></div>
@@ -206,9 +195,8 @@
                                     <th class="p-1 border border-primary-dark text-center">الموقف الوظيفي</th>
                                     <th class="p-1 border border-primary-dark text-center">الرقم الوطني</th>
                                     <th class="p-1 border border-primary-dark text-center">الرقم الوظيفي</th>
-                                    <th class="p-1 border border-primary-dark text-center">الحالة بكشف الراتب</th>
-                                    <th class="p-1 border border-primary-dark">الوظيفة بكشف الراتب</th>
-                                    <th class="p-1 border border-primary-dark text-center">الدرجة بكشف الراتب</th>
+                                    <th class="p-1 border border-primary-dark">المسمى الوظيفي</th>
+                                    <th class="p-1 border border-primary-dark text-center">الدرجة الوظيفية</th>
                                     <th class="p-1 border border-primary-dark text-center">تعيين أول مرة</th>
                                     <th class="p-1 border border-primary-dark">الجهة المعين بها</th>
                                     <th class="p-1 border border-primary-dark text-center">تعيين أكاديمي</th>

@@ -73,12 +73,6 @@
                         <span class="font-semibold text-slate-900">{{ $employee->address }}</span>
                     </div>
                 @endif
-                @if($employee->notes)
-                    <div class="border-b border-slate-200 pb-2 col-span-2">
-                        <span class="block text-compact text-slate-500">ملاحظات</span>
-                        <span class="text-slate-700">{{ $employee->notes }}</span>
-                    </div>
-                @endif
             </div>
         </section>
 

@@ -11,10 +11,10 @@
                 </div>
                 <div class="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
-                        <label class="{{ $labelCls }}">الجهة / الكلية / المركز</label>
+                        <label class="{{ $labelCls }}">الجهة</label>
                         <select id="create_faculty_select" onchange="filterCreateDeptSelect();"
                                 class="{{ $inputCls }} font-bold">
-                            <option value="">-- جميع الجهات العليا --</option>
+                            <option value="">-- جميع الجهات (الكلية / المركز) --</option>
                             @foreach($colleges as $col)
                                 <option value="{{ $col->organizational_unit_id }}">{{ $col->unit_name_ar }}</option>
                             @endforeach
@@ -22,15 +22,15 @@
                     </div>
 
                     <div>
-                        <label class="{{ $labelCls }}">القسم / الوحدة التنظيمية</label>
+                        <label class="{{ $labelCls }}">الإدارة / القسم</label>
                         <select id="create_dept_select" name="organizational_unit_id"
                                 @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('organizational_unit_id')])>
-                            <option value="">-- اختر الوحدة التنظيمية --</option>
+                            <option value="">-- اختر الإدارة / القسم --</option>
                             @foreach($unitHierarchyOptions ?? [] as $opt)
                                 <option value="{{ $opt['id'] }}"
                                         data-parent="{{ $opt['root_branch_id'] }}"
                                         title="{{ $opt['full_path'] }}"
-                                        @selected(old('organizational_unit_id') == $opt['id'])>
+                                        @selected((string) $val('organizational_unit_id') === (string) $opt['id'])>
                                     {{ $opt['depth'] <= 2 ? $opt['name'].' (عام)' : $opt['indented_label'] }}
                                 </option>
                             @endforeach
@@ -38,18 +38,18 @@
                     </div>
 
                     <div>
-                        <label class="{{ $labelCls }}">تاريخ التسكين بالوحدة</label>
-                        <input type="date" id="unit_start_date" name="unit_start_date" min="1950-01-01" value="{{ old('unit_start_date', date('Y-m-d')) }}"
+                        <label class="{{ $labelCls }}">تاريخ التسكين بالإدارة / القسم</label>
+                        <input type="date" id="unit_start_date" name="unit_start_date" min="1950-01-01" value="{{ $val('unit_start_date', $isEdit ? '' : date('Y-m-d')) }}"
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('unit_start_date')])>
                     </div>
 
                     <div id="employment-record-fields-wrap" class="contents">
                         <div>
-                            <label class="{{ $labelCls }}">الحالة الوظيفية</label>
+                            <label class="{{ $labelCls }}">الوضع الحالي</label>
                             <select id="employment_status_id" name="employment_status_id" @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('employment_status_id')])>
-                                <option value="">-- اختر الحالة الوظيفية --</option>
+                                <option value="">-- اختر الوضع الحالي --</option>
                                 @foreach($employmentStatuses as $st)
-                                    <option value="{{ $st->employment_status_id }}" @selected(old('employment_status_id') == $st->employment_status_id)>{{ $st->status_name_ar }}</option>
+                                    <option value="{{ $st->employment_status_id }}" @selected((string) $val('employment_status_id') === (string) $st->employment_status_id)>{{ $st->status_name_ar }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -59,24 +59,24 @@
                             <select id="job_title_id" name="job_title_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_title_id')])>
                                 <option value="">-- اختر المسمى الوظيفي --</option>
                                 @foreach($jobTitles as $jt)
-                                    <option value="{{ $jt->job_title_id }}" @selected(old('job_title_id') == $jt->job_title_id)>{{ $jt->title_name_ar }}</option>
+                                    <option value="{{ $jt->job_title_id }}" @selected((string) $val('job_title_id') === (string) $jt->job_title_id)>{{ $jt->title_name_ar }}</option>
                                 @endforeach
                             </select>
                         </div>
 
                         <div>
-                            <label class="{{ $labelCls }}">المنصب الإداري / القيادي</label>
+                            <label class="{{ $labelCls }}">الموقف الوظيفي (المنصب)</label>
                             <select id="job_position_id" name="job_position_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_position_id')])>
                                 <option value="">-- بدون منصب إداري --</option>
                                 @foreach($jobPositions as $jp)
-                                    <option value="{{ $jp->job_position_id }}" @selected(old('job_position_id') == $jp->job_position_id)>{{ $jp->position_name_ar }}</option>
+                                    <option value="{{ $jp->job_position_id }}" @selected((string) $val('job_position_id') === (string) $jp->job_position_id)>{{ $jp->position_name_ar }}</option>
                                 @endforeach
                             </select>
                         </div>
 
                         <div>
                             <label class="{{ $labelCls }}">تاريخ المباشرة / التعيين</label>
-                            <input type="date" id="start_date" name="start_date" min="1950-01-01" value="{{ old('start_date', date('Y-m-d')) }}"
+                            <input type="date" id="start_date" name="start_date" min="1950-01-01" value="{{ $val('start_date', $isEdit ? '' : date('Y-m-d')) }}"
                                    @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('start_date')])>
                         </div>
                     </div>
@@ -88,9 +88,21 @@
 
                     <div>
                         <label class="{{ $labelCls }}">رقم قرار التعيين</label>
-                        <input type="text" id="decision_number" name="decision_number" maxlength="100" dir="ltr" value="{{ old('decision_number') }}" placeholder="مثال: 2026/145"
+                        <input type="text" id="decision_number" name="decision_number" maxlength="100" dir="ltr" value="{{ $val('decision_number') }}" placeholder="مثال: 2026/145"
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('decision_number')])>
                     </div>
+                </div>
+                <div class="bg-slate-50/80 border-t border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
+                        <button type="button" data-ocr-trigger="employment"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
+                            <i class="fa-solid fa-file-signature"></i>
+                            <span>إدراج وثيقة قرار التعيين / المباشرة (OCR)</span>
+                        </button>
+                        <span class="text-2xs text-slate-500">يقرأ القرار ويملأ بيانات التعيين والجهة ويُدرجه تلقائياً</span>
+                    </div>
+                    <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                 </div>
             </div>
             </div>

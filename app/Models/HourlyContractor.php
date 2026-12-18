@@ -21,6 +21,8 @@ class HourlyContractor extends Model
 
     protected $keyType = 'string';
 
+    public $timestamps = false;
+
     protected $fillable = [
         'employee_id',
         'first_contract_date',
@@ -62,8 +64,7 @@ class HourlyContractor extends Model
     public function latestContract(): HasOne
     {
         return $this->hasOne(ContractorContract::class, 'employee_id', 'employee_id')
-            ->orderByDesc('contract_start_date')
-            ->orderByDesc('created_at');
+            ->orderByDesc('contract_start_date');
     }
 
     /**

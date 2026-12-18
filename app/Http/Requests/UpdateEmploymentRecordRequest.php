@@ -23,7 +23,6 @@ class UpdateEmploymentRecordRequest extends FormRequest
             'job_title_id' => 'nullable|exists:job_titles,job_title_id',
             'start_date' => 'required|date_format:Y-m-d|after_or_equal:1950-01-01',
             'end_date' => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
-            'notes' => 'nullable|string|max:2000',
         ];
     }
 

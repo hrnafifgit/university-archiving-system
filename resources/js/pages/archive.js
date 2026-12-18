@@ -75,10 +75,19 @@ function updateArchiveHeaderDocActions(row) {
     setArchiveHeaderBtnState(upgradeBtn, hasRow);
     setArchiveHeaderBtnState(versionsBtn, hasRow);
 
+    const isActive = hasRow ? (row.dataset.isActive !== '0') : true;
     if (deleteForm) {
         deleteForm.action = delUrl;
+        deleteForm.setAttribute('data-confirm', isActive
+            ? 'تأكيد تعطيل هذه الوثيقة في الأرشيف (نشط = 0)؟'
+            : 'تأكيد إعادة تفعيل هذه الوثيقة (نشط = 1)؟');
     }
     setArchiveHeaderBtnState(deleteBtn, Boolean(delUrl));
+    if (deleteBtn) {
+        const ico = deleteBtn.querySelector('i');
+        if (ico) ico.className = isActive ? 'fa-solid fa-ban' : 'fa-solid fa-circle-check text-emerald-600';
+        deleteBtn.title = !delUrl ? 'تعطيل الوثيقة' : (isActive ? 'تعطيل الوثيقة (نشط = 0)' : 'تفعيل الوثيقة (نشط = 1)');
+    }
 }
 
 window.selectArchiveRow = function (row, event) {
@@ -141,7 +150,6 @@ window.openArchiveEditMetaModal = function (btn) {
     document.getElementById('form-archive-edit-meta').action = btn.getAttribute('data-update-url') || '';
     document.getElementById('arch_meta_type_id').value = doc.document_type_id || '';
     document.getElementById('arch_meta_title').value = doc.document_title || '';
-    document.getElementById('arch_meta_link_num').value = doc.auto_link_number || '';
     document.getElementById('arch_meta_date').value = doc.document_date ? String(doc.document_date).substring(0, 10) : '';
     document.getElementById('arch_meta_confidential').checked = Boolean(doc.is_confidential);
     window.openModal('archiveEditMetaModal');
@@ -1176,17 +1184,6 @@ if (!window.__archiveEventsBound) {
         }
     }
 
-    document.addEventListener('uas:rt:archive', (e) => {
-        if (!document.getElementById('archive-workspace')) return;
-        if (window.UasRealtime?.isSelfEvent?.(e?.detail) && Date.now() - lastLocalArchiveMutationAt < 2500) {
-            return;
-        }
-        window.UasRealtime?.scheduleRefresh('archive-live', 650, refreshArchiveLive, {
-            deferWhileHidden: true,
-            deferWhileModal: true,
-            deferWhileTyping: true,
-        });
-    });
     document.addEventListener('uas:live-form:archive', () => {
         if (!document.getElementById('archive-workspace')) return;
         lastLocalArchiveMutationAt = Date.now();

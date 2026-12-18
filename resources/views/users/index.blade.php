@@ -28,13 +28,10 @@
             'is_active' => (bool) $userItem->is_active,
             'force_password_change' => (bool) $userItem->force_password_change,
             'two_factor_enabled' => (bool) $userItem->two_factor_enabled,
-            'session_timeout_minutes' => $userItem->session_timeout_minutes,
             'is_locked' => $userItem->isLocked(),
             'scope_level' => $userItem->scope_level,
             'scope_unit_id' => $userItem->scope_unit_id,
-            'is_unit_manager' => (bool) $userItem->is_unit_manager,
-            'allowed_staff_types' => $userItem->allowed_staff_types,
-            'data_domain' => $userItem->data_domain,
+            'data_domain' => $userItem->data_domain ?? 'all',
             'employee_id' => $userItem->employee_id,
             'employee' => $userItem->employee ? [
                 'employee_id' => $userItem->employee->employee_id,
@@ -147,14 +144,15 @@
             @endphp
             @if($canDeleteActiveRole)
                 <x-slot:delete>
+                    @php $roleIsActive = (bool) ($activeRole->is_active ?? true); @endphp
                     <form id="role-delete-form" method="POST"
                           action="{{ route('users.roles.destroy', $activeRole->role_id) }}"
-                          data-confirm="تأكيد حذف الدور [{{ $activeRole->role_name }}] نهائياً؟"
+                          data-confirm="تأكيد {{ $roleIsActive ? 'تعطيل' : 'إعادة تفعيل' }} الدور [{{ $activeRole->role_name }}]؟"
                           data-live-form="users"
                           class="m-0 inline-flex">
                         @csrf
                         @method('DELETE')
-                        <x-subnav-action type="submit" variant="danger" icon="fa-solid fa-trash-can" label="حذف" title="حذف الدور" />
+                        <x-subnav-action type="submit" :variant="$roleIsActive ? 'danger' : 'secondary'" :icon="$roleIsActive ? 'fa-solid fa-ban' : 'fa-solid fa-circle-check text-emerald-600'" :label="$roleIsActive ? 'تعطيل' : 'تفعيل'" :title="$roleIsActive ? 'تعطيل الدور (نشط = 0)' : 'إعادة تفعيل الدور (نشط = 1)'" />
                     </form>
                 </x-slot:delete>
             @endif
@@ -173,7 +171,7 @@
             @endif
             @if(\App\Models\AppUser::canCurrent('users.delete'))
                 <x-slot:delete>
-                    <x-subnav-action id="user-header-delete-btn" :disabled="true" variant="danger" icon="fa-solid fa-trash-can" label="حذف" title="حذف المستخدم المحدد" />
+                    <x-subnav-action id="user-header-delete-btn" :disabled="true" variant="danger" icon="fa-solid fa-ban" label="تعطيل" title="تعطيل المستخدم المحدد (نشط = 0)" />
                 </x-slot:delete>
             @endif
             @if(\App\Models\AppUser::canCurrent('users.update'))

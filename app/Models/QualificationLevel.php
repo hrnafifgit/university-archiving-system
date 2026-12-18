@@ -16,11 +16,29 @@ class QualificationLevel extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'level_code',
         'level_name_ar',
-        'level_name_en',
         'level_order',
         'prerequisite_level_id',
-        'min_graduation_age',
     ];
+
+    protected $casts = [];
+
+    public function minimumGraduationAge(): int
+    {
+        $name = (string) $this->level_name_ar;
+        if (str_contains($name, 'دكتوراه')) {
+            return 24;
+        }
+        if (str_contains($name, 'ماجستير')) {
+            return 22;
+        }
+        if (str_contains($name, 'بكالوريوس') || str_contains($name, 'ليسانس')) {
+            return 20;
+        }
+        if (str_contains($name, 'دبلوم')) {
+            return 18;
+        }
+
+        return 16;
+    }
 }

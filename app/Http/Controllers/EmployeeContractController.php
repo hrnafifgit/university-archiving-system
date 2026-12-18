@@ -44,7 +44,6 @@ class EmployeeContractController extends EmployeeOperationController
                 'weekly_hours' => $validated['weekly_hours'] ?? null,
                 'contract_start_date' => $validated['contract_start_date'],
                 'contract_end_date' => $validated['contract_end_date'],
-                'notes' => $validated['notes'] ?? null,
             ];
 
             $this->queueWorkflowMutation(
@@ -83,7 +82,6 @@ class EmployeeContractController extends EmployeeOperationController
                 'weekly_hours' => $validated['weekly_hours'] ?? null,
                 'contract_start_date' => $validated['contract_start_date'],
                 'contract_end_date' => $validated['contract_end_date'],
-                'notes' => $validated['notes'] ?? null,
             ];
 
             $hourly = HourlyContractor::firstOrCreate(
@@ -141,7 +139,6 @@ class EmployeeContractController extends EmployeeOperationController
             'weekly_hours' => $validated['weekly_hours'] ?? null,
             'contract_start_date' => $validated['contract_start_date'],
             'contract_end_date' => $validated['contract_end_date'],
-            'notes' => $validated['notes'] ?? null,
         ];
 
         if ($this->shouldQueueWorkflow()) {

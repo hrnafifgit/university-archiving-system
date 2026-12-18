@@ -36,17 +36,14 @@ class OrganizationalUnit extends Model
     protected $fillable = [
         'parent_unit_id',
         'unit_name_ar',
-        'unit_name_en',
         'unit_type_id',
         'unit_type',
         'is_active',
-        'created_at',
     ];
 
     protected $casts = [
         'unit_type_id' => 'integer',
         'is_active' => 'boolean',
-        'created_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -140,12 +137,12 @@ class OrganizationalUnit extends Model
 
         $ids = ReferenceCacheService::unitTypes()
             ->filter(function (UnitType $ut) use ($codes): bool {
-                $en = strtolower(trim((string) ($ut->type_name_en ?? '')));
+                $key = $ut->semanticKey();
                 $scope = strtolower(trim((string) ($ut->scope_level ?? '')));
 
-                return in_array($en, $codes, true)
+                return in_array($key, $codes, true)
                     || in_array($scope, $codes, true)
-                    || (in_array('college', $codes, true) && ($en === 'faculty' || $scope === 'faculty'));
+                    || (in_array('college', $codes, true) && ($key === 'faculty' || $scope === 'faculty'));
             })
             ->pluck('unit_type_id')
             ->all();
@@ -229,7 +226,6 @@ class OrganizationalUnit extends Model
     public function activeManager(): HasOne
     {
         return $this->hasOne(AppUser::class, 'scope_unit_id', 'organizational_unit_id')
-            ->where('is_unit_manager', true)
             ->where('is_active', true);
     }
 
@@ -336,7 +332,18 @@ class OrganizationalUnit extends Model
                     u.parent_unit_id,
                     u.unit_name_ar,
                     u.unit_type_id,
-                    COALESCE(LOWER(NULLIF(ut.type_name_en, '')), ut.scope_level, 'other')::text AS unit_type,
+                    COALESCE(CASE ut.type_name_ar
+                        WHEN 'جامعة' THEN 'university'
+                        WHEN 'كلية' THEN 'faculty'
+                        WHEN 'كلية فرعية' THEN 'college'
+                        WHEN 'مركز' THEN 'center'
+                        WHEN 'إدارة عامة' THEN 'administration'
+                        WHEN 'معهد' THEN 'institute'
+                        WHEN 'قسم علمي / إداري' THEN 'department'
+                        WHEN 'مكتب' THEN 'office'
+                        WHEN 'وحدة' THEN 'unit'
+                        ELSE NULLIF(ut.scope_level, '')
+                    END, 'other')::text AS unit_type,
                     COALESCE(ut.type_name_ar, '')::text AS unit_type_name_ar,
                     COALESCE(ut.is_top_branch, false) AS is_top_branch,
                     u.is_active,
@@ -351,7 +358,18 @@ class OrganizationalUnit extends Model
                     u.parent_unit_id,
                     u.unit_name_ar,
                     u.unit_type_id,
-                    COALESCE(LOWER(NULLIF(ut.type_name_en, '')), ut.scope_level, 'other')::text AS unit_type,
+                    COALESCE(CASE ut.type_name_ar
+                        WHEN 'جامعة' THEN 'university'
+                        WHEN 'كلية' THEN 'faculty'
+                        WHEN 'كلية فرعية' THEN 'college'
+                        WHEN 'مركز' THEN 'center'
+                        WHEN 'إدارة عامة' THEN 'administration'
+                        WHEN 'معهد' THEN 'institute'
+                        WHEN 'قسم علمي / إداري' THEN 'department'
+                        WHEN 'مكتب' THEN 'office'
+                        WHEN 'وحدة' THEN 'unit'
+                        ELSE NULLIF(ut.scope_level, '')
+                    END, 'other')::text AS unit_type,
                     COALESCE(ut.type_name_ar, '')::text AS unit_type_name_ar,
                     COALESCE(ut.is_top_branch, false) AS is_top_branch,
                     u.is_active,

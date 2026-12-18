@@ -110,14 +110,6 @@ if (!window.__uasToolsPagesBound) {
         refreshMaintenanceOrAccount('#maintenance-system-workspace');
     });
 
-    document.addEventListener('uas:rt:maintenance', () => {
-        if (!window.UasRealtime || window.UasRealtime.hasOpenModal()) return;
-        window.UasRealtime.debounce('maintenance-live', 500, () => {
-            refreshMaintenanceOrAccount('#maintenance-backups-workspace');
-            refreshMaintenanceOrAccount('#maintenance-system-workspace');
-        });
-    });
-
     document.addEventListener('uas:live-form:account', () => {
         refreshMaintenanceOrAccount('#account-security-workspace');
     });

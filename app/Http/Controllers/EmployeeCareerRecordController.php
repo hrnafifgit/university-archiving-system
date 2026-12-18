@@ -2,13 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\SavePayrollRecordRequest;
 use App\Http\Requests\SaveQualificationRequest;
 use App\Http\Requests\SaveRankHistoryRequest;
 use App\Models\AcademicRankHistory;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
-use App\Models\PayrollRecord;
 use App\Models\QualificationLevel;
 use App\Models\University;
 use App\Services\AuditLogService;
@@ -56,7 +54,6 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             'academic_rank_id' => $validated['academic_rank_id'],
             'decision_id' => $validated['decision_id'] ?? null,
             'start_date' => $validated['start_date'],
-            'end_date' => $endDate,
         ];
 
         if ($this->shouldQueueWorkflow()) {
@@ -91,7 +88,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             ], $rankPayload));
         });
 
-        AuditLogService::log('RANK_HISTORY_CREATE', 'academic_rank_histories', $history->rank_history_id, null, $history->toArray());
+        AuditLogService::log('RANK_HISTORY_CREATE', 'academic_rank_histories', $employee->employee_id, null, $history->toArray());
         StaffConstants::clearStatsCache();
 
         return $this->respondEmployeeMutation($request, $employee, 'تم تسجيل الترقية / الرتبة العلمية في السجل الأكاديمي بنجاح.');
@@ -105,14 +102,11 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         $this->authorizeStaffTypeAccess('academic');
         $employee = $this->findVisibleEmployeeOrFail($id);
 
-        $history = AcademicRankHistory::where('employee_id', $employee->employee_id)
-            ->where('rank_history_id', $rankHistoryId)
-            ->firstOrFail();
+        $history = $this->resolveRankHistoryByCompositeKey($employee->employee_id, $rankHistoryId);
 
         $validated = $request->validated();
         $old = $history->toArray();
-        $endDate = $validated['end_date'] ?? null;
-        $isCurrent = $endDate === null;
+        $isCurrent = true;
 
         if (! empty($validated['decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['decision_id'], (string) $employee->employee_id)) {
             return $this->respondEmployeeValidationError($request, ['decision_id' => 'القرار الإداري المحدد لا يخص هذا الكادر.']);
@@ -123,7 +117,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             (string) $validated['academic_rank_id'],
             (string) $validated['start_date'],
             $isCurrent,
-            (string) $history->rank_history_id
+            $rankHistoryId
         );
         if ($error !== null) {
             return $this->respondEmployeeValidationError($request, ['academic_rank_id' => $error]);
@@ -133,7 +127,6 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             'academic_rank_id' => $validated['academic_rank_id'],
             'decision_id' => $validated['decision_id'] ?? null,
             'start_date' => $validated['start_date'],
-            'end_date' => $endDate,
         ];
 
         if ($this->shouldQueueWorkflow()) {
@@ -141,7 +134,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
                 $employee,
                 'rank_data',
                 'academic_rank_histories',
-                $history->rank_history_id,
+                $employee->employee_id,
                 $rankPayload,
                 array_intersect_key($old, $rankPayload),
                 'طلب تعديل سجل الرتبة العلمية',
@@ -156,22 +149,13 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             );
         }
 
-        DB::transaction(function () use ($employee, $history, $validated, $rankPayload, $isCurrent) {
+        DB::transaction(function () use ($employee, $history, $rankPayload) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
-
-            if ($isCurrent) {
-                AcademicRankHistory::where('employee_id', $employee->employee_id)
-                    ->where('rank_history_id', '!=', $history->rank_history_id)
-                    ->whereNull('end_date')
-                    ->update([
-                        'end_date' => $validated['start_date'],
-                    ]);
-            }
 
             $history->update($rankPayload);
         });
 
-        AuditLogService::log('RANK_HISTORY_UPDATE', 'academic_rank_histories', $history->rank_history_id, $old, $history->fresh()->toArray());
+        AuditLogService::log('RANK_HISTORY_UPDATE', 'academic_rank_histories', $employee->employee_id, $old, $history->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
         return $this->respondEmployeeMutation($request, $employee, 'تم تحديث سجل الرتبة العلمية بنجاح.');
@@ -186,145 +170,28 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         $this->authorizeStaffTypeAccess('academic');
         $employee = $this->findVisibleEmployeeOrFail($id);
 
-        $history = AcademicRankHistory::where('employee_id', $employee->employee_id)
-            ->where('rank_history_id', $rankHistoryId)
-            ->firstOrFail();
+        $history = $this->resolveRankHistoryByCompositeKey($employee->employee_id, $rankHistoryId);
 
         return $this->deleteChildRecordWithFallback(
             $employee,
             $history,
             'RANK_HISTORY_DELETE',
             'academic_rank_histories',
-            $rankHistoryId,
-            'تم حذف سجل الرتبة العلمية بنجاح.',
-            flagColumn: 'is_current',
-            fallbackQuery: fn () => AcademicRankHistory::where('employee_id', $employee->employee_id)->orderByDesc('start_date'),
-            fallbackUpdate: ['end_date' => null]
+            $employee->employee_id,
+            'تم حذف سجل الرتبة العلمية بنجاح.'
         );
     }
 
-    /**
-     * إضافة كشف راتب جديد (كيان كشف راتب الضعيف التابع للكادر)
-     */
-    public function storePayrollRecord(SavePayrollRecordRequest $request, string $id)
+    private function resolveRankHistoryByCompositeKey(string $employeeId, string $compositeKey): AcademicRankHistory
     {
-        $employee = $this->findVisibleEmployeeOrFail($id);
-        $validated = $request->validated();
-        $payrollError = $this->careerProgression->validatePayrollRules(
-            $employee,
-            $validated['payroll_status_id'] ?? null,
-            $validated['job_grade_id'] ?? null
-        );
-        if ($payrollError !== null) {
-            return back()->withErrors(['payroll_status_id' => $payrollError])->withInput();
-        }
-        $payrollPayload = [
-            'payroll_month' => trim($validated['payroll_month']),
-            'payroll_status_id' => $validated['payroll_status_id'] ?? null,
-            'job_title_id' => $validated['job_title_id'] ?? null,
-            'job_grade_id' => $validated['job_grade_id'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-        ];
-
-        if ($this->shouldQueueWorkflow()) {
-            $this->queueWorkflowMutation(
-                $employee,
-                'payroll_data',
-                'payroll_records',
-                null,
-                $payrollPayload,
-                null,
-                'طلب تسجيل كشف راتب جديد لشهر: '.$payrollPayload['payroll_month']
-            );
-
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب إضافة كشف الراتب للاعتماد، ولن يُدرج في قاعدة البيانات إلا بعد موافقة مدير النظام.');
+        $parts = explode('|', $compositeKey, 2);
+        $query = AcademicRankHistory::where('employee_id', $employeeId)
+            ->where('academic_rank_id', $parts[0]);
+        if (! empty($parts[1])) {
+            $query->whereDate('start_date', $parts[1]);
         }
 
-        $payroll = PayrollRecord::create(array_merge([
-            'employee_id' => $employee->employee_id,
-        ], $payrollPayload));
-
-        AuditLogService::log('PAYROLL_CREATE', 'payroll_records', $payroll->payroll_id, null, $payroll->toArray());
-        StaffConstants::clearStatsCache();
-
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تسجيل كشف الراتب بنجاح.');
-    }
-
-    /**
-     * تحديث كشف راتب قائم
-     */
-    public function updatePayrollRecord(SavePayrollRecordRequest $request, string $id, string $payrollId)
-    {
-        $employee = $this->findVisibleEmployeeOrFail($id);
-
-        $payroll = PayrollRecord::where('employee_id', $employee->employee_id)
-            ->where('payroll_id', $payrollId)
-            ->firstOrFail();
-
-        $validated = $request->validated();
-        $payrollError = $this->careerProgression->validatePayrollRules(
-            $employee,
-            $validated['payroll_status_id'] ?? null,
-            $validated['job_grade_id'] ?? null
-        );
-        if ($payrollError !== null) {
-            return back()->withErrors(['payroll_status_id' => $payrollError])->withInput();
-        }
-        $old = $payroll->toArray();
-        $payrollPayload = [
-            'payroll_month' => trim($validated['payroll_month']),
-            'payroll_status_id' => $validated['payroll_status_id'] ?? null,
-            'job_title_id' => $validated['job_title_id'] ?? null,
-            'job_grade_id' => $validated['job_grade_id'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-        ];
-
-        if ($this->shouldQueueWorkflow()) {
-            $this->queueWorkflowMutation(
-                $employee,
-                'payroll_data',
-                'payroll_records',
-                $payroll->payroll_id,
-                $payrollPayload,
-                array_intersect_key($old, $payrollPayload),
-                'طلب تعديل بيانات كشف الراتب لشهر: '.$payrollPayload['payroll_month']
-            );
-
-            return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', 'تم إرسال طلب تعديل كشف الراتب للاعتماد، ولن يُطبق إلا بعد موافقة مدير النظام.');
-        }
-
-        $payroll->update($payrollPayload);
-
-        AuditLogService::log('PAYROLL_UPDATE', 'payroll_records', $payroll->payroll_id, $old, $payroll->fresh()->toArray());
-        StaffConstants::clearStatsCache();
-
-        return redirect()->route('employees.show', $employee->employee_id)
-            ->with('success', 'تم تحديث كشف الراتب بنجاح.');
-    }
-
-    /**
-     * حذف كشف راتب
-     */
-    public function deletePayrollRecord(string $id, string $payrollId)
-    {
-        $this->requireSystemOwnerForDelete();
-        $employee = $this->findVisibleEmployeeOrFail($id);
-
-        $payroll = PayrollRecord::where('employee_id', $employee->employee_id)
-            ->where('payroll_id', $payrollId)
-            ->firstOrFail();
-
-        return $this->deleteChildRecordWithFallback(
-            $employee,
-            $payroll,
-            'PAYROLL_DELETE',
-            'payroll_records',
-            $payrollId,
-            'تم حذف كشف الراتب بنجاح.'
-        );
+        return $query->orderByDesc('start_date')->firstOrFail();
     }
 
     /**
@@ -334,10 +201,6 @@ class EmployeeCareerRecordController extends EmployeeOperationController
     {
         $employee = $this->findVisibleEmployeeOrFail($id);
         $validated = $request->validated();
-
-        if (! empty($validated['dispatch_decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['dispatch_decision_id'], (string) $employee->employee_id)) {
-            return $this->respondEmployeeValidationError($request, ['dispatch_decision_id' => 'قرار الابتعاث المحدد لا يخص هذا الكادر.']);
-        }
 
         if ($univError = $this->authorizeUniversityCreationIfMissing($validated)) {
             return $this->respondEmployeeValidationError($request, ['university_name' => $univError]);
@@ -404,10 +267,6 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         $qualification = EmployeeQualification::where('employee_id', $employee->employee_id)
             ->where('qualification_id', $qualId)
             ->firstOrFail();
-
-        if (! empty($validated['dispatch_decision_id']) && ! DocumentStorageService::decisionBelongsToEmployee((string) $validated['dispatch_decision_id'], (string) $employee->employee_id)) {
-            return $this->respondEmployeeValidationError($request, ['dispatch_decision_id' => 'قرار الابتعاث المحدد لا يخص هذا الكادر.']);
-        }
 
         if ($univError = $this->authorizeUniversityCreationIfMissing($validated)) {
             return $this->respondEmployeeValidationError($request, ['university_name' => $univError]);
@@ -529,12 +388,13 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         array $validated,
         ?string $univId,
     ): array {
+        $gradeId = ! empty($validated['qualification_grade_id']) ? (int) $validated['qualification_grade_id'] : null;
+
         return [
             'qualification_level_id' => (int) $validated['qualification_level_id'],
             'specialization_id' => $validated['specialization_id'] ?? null,
             'university_id' => $univId,
-            'grade_or_gpa' => $validated['grade_or_gpa'] ?? null,
-            'dispatch_decision_id' => $validated['dispatch_decision_id'] ?? null,
+            'qualification_grade_id' => $gradeId,
             'graduation_date' => $validated['graduation_date'] ?? null,
         ];
     }

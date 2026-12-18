@@ -23,17 +23,21 @@ class AppPermission extends Model
 
     protected $fillable = [
         'permission_code',
-        'screen_key',
-        'action_key',
-        'sort_order',
         'screen_name',
         'operation_name',
-        'description',
     ];
 
-    protected $casts = [
-        'sort_order' => 'integer',
-    ];
+    protected $casts = [];
+
+    public function getScreenKeyAttribute(): string
+    {
+        return explode('.', (string) $this->permission_code, 2)[0] ?: 'other';
+    }
+
+    public function getActionKeyAttribute(): string
+    {
+        return explode('.', (string) $this->permission_code, 2)[1] ?? 'view';
+    }
 
     public function roles(): BelongsToMany
     {

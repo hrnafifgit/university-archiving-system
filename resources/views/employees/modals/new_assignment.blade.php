@@ -4,7 +4,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <x-form.select name="employment_status_id" id="assignment_status_select" label="الحالة الوظيفية" required class="font-bold">
                     @foreach($statuses as $st)
-                        <option value="{{ $st->employment_status_id }}" {{ $st->is_active_status ? 'selected' : '' }}>{{ $st->status_name_ar }}</option>
+                        <option value="{{ $st->employment_status_id }}" {{ in_array($st->status_name_ar, ['موجود', 'على رأس العمل'], true) ? 'selected' : '' }}>{{ $st->status_name_ar }}</option>
                     @endforeach
                 </x-form.select>
 
@@ -31,8 +31,6 @@
                         </option>
                     @endforeach
                 </x-form.select>
-
-                <x-form.textarea name="notes" label="ملاحظات السجل الوظيفي" rows="2" placeholder="أي تفاصيل توثيقية إضافية..." wrapperClass="sm:col-span-2" />
             </div>
 
             <x-modal-footer closeId="modal-new-assignment" submitLabel="تثبيت السجل الوظيفي" submitIcon="" />

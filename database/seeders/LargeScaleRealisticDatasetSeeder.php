@@ -316,7 +316,7 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                             'qualification_level_id' => $lookups['qualLevels'][$qCode]->qualification_level_id,
                             'specialization_id' => $specId,
                             'university_id' => $qCode === 'BACHELOR' ? $lookups['yemenUniv']->university_id : $univ->university_id,
-                            'grade_or_gpa' => $lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])],
+                            'qualification_grade_id' => $lookups['qualGrades'][$lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])]] ?? null,
                             'graduation_date' => sprintf('%04d-06-15', $gradYear),
                             'created_at' => $now,
                             'updated_at' => $now,
@@ -354,7 +354,7 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                             'qualification_level_id' => $lookups['qualLevels'][$qCode]->qualification_level_id,
                             'specialization_id' => $specId,
                             'university_id' => $univ->university_id,
-                            'grade_or_gpa' => $lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])],
+                            'qualification_grade_id' => $lookups['qualGrades'][$lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])]] ?? null,
                             'graduation_date' => sprintf('%04d-07-01', $qCode === 'BACHELOR' ? max(2001, $apptYear - 4) : max(2005, $apptYear - 1)),
                             'created_at' => $now,
                             'updated_at' => $now,
@@ -400,7 +400,7 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                             'qualification_level_id' => $lookups['qualLevels'][$qCode]->qualification_level_id,
                             'specialization_id' => $specId,
                             'university_id' => $univ->university_id,
-                            'grade_or_gpa' => $lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])],
+                            'qualification_grade_id' => $lookups['qualGrades'][$lookups['gradesText'][($idx + $chainIdx) % count($lookups['gradesText'])]] ?? null,
                             'graduation_date' => sprintf('%04d-07-01', $qCode === 'BACHELOR' ? max(1972, $apptYear - 4) : max(1976, $apptYear - 1)),
                             'created_at' => $now,
                             'updated_at' => $now,
@@ -576,24 +576,24 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
 
     private function seedAdditionalUniversitiesAndSpecializations(): void
     {
-        $countries = DB::table('countries')->pluck('country_id', 'iso_code');
+        $countries = DB::table('countries')->pluck('country_id', 'country_name_ar');
 
         $extraUniversities = [
-            ['university_name_ar' => 'جامعة إب', 'university_name_en' => 'Ibb University', 'country' => 'YE'],
-            ['university_name_ar' => 'جامعة صنعاء', 'university_name_en' => 'Sanaa University', 'country' => 'YE'],
-            ['university_name_ar' => 'جامعة عدن', 'university_name_en' => 'Aden University', 'country' => 'YE'],
-            ['university_name_ar' => 'جامعة تعز', 'university_name_en' => 'Taiz University', 'country' => 'YE'],
-            ['university_name_ar' => 'جامعة ذمار', 'university_name_en' => 'Thamar University', 'country' => 'YE'],
-            ['university_name_ar' => 'جامعة القاهرة', 'university_name_en' => 'Cairo University', 'country' => 'EG'],
-            ['university_name_ar' => 'جامعة عين شمس', 'university_name_en' => 'Ain Shams University', 'country' => 'EG'],
-            ['university_name_ar' => 'جامعة الملك سعود', 'university_name_en' => 'King Saud University', 'country' => 'SA'],
-            ['university_name_ar' => 'الجامعة الأردنية', 'university_name_en' => 'University of Jordan', 'country' => 'JO'],
-            ['university_name_ar' => 'الجامعة التكنولوجية الماليزية (UTM)', 'university_name_en' => 'Universiti Teknologi Malaysia', 'country' => 'MY'],
-            ['university_name_ar' => 'جامعة بغداد', 'university_name_en' => 'University of Baghdad', 'country' => 'IQ'],
+            ['university_name_ar' => 'جامعة إب', 'country' => 'الجمهورية اليمنية'],
+            ['university_name_ar' => 'جامعة صنعاء', 'country' => 'الجمهورية اليمنية'],
+            ['university_name_ar' => 'جامعة عدن', 'country' => 'الجمهورية اليمنية'],
+            ['university_name_ar' => 'جامعة تعز', 'country' => 'الجمهورية اليمنية'],
+            ['university_name_ar' => 'جامعة ذمار', 'country' => 'الجمهورية اليمنية'],
+            ['university_name_ar' => 'جامعة القاهرة', 'country' => 'جمهورية مصر العربية'],
+            ['university_name_ar' => 'جامعة عين شمس', 'country' => 'جمهورية مصر العربية'],
+            ['university_name_ar' => 'جامعة الملك سعود', 'country' => 'المملكة العربية السعودية'],
+            ['university_name_ar' => 'الجامعة الأردنية', 'country' => 'المملكة الأردنية الهاشمية'],
+            ['university_name_ar' => 'الجامعة التكنولوجية الماليزية (UTM)', 'country' => 'ماليزيا'],
+            ['university_name_ar' => 'جامعة بغداد', 'country' => 'جمهورية العراق'],
         ];
 
         foreach ($extraUniversities as $u) {
-            $cid = $countries[$u['country']] ?? $countries['YE'];
+            $cid = $countries[$u['country']] ?? $countries['الجمهورية اليمنية'];
             $exists = DB::table('universities')
                 ->where('university_name_ar', $u['university_name_ar'])
                 ->where('country_id', $cid)
@@ -602,7 +602,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                 DB::table('universities')->insert([
                     'university_id' => Str::uuid()->toString(),
                     'university_name_ar' => $u['university_name_ar'],
-                    'university_name_en' => $u['university_name_en'],
                     'country_id' => $cid,
                     'is_active' => true,
                 ]);
@@ -651,7 +650,6 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
             DB::table('specializations')->insertOrIgnore([
                 'specialization_id' => Str::uuid()->toString(),
                 'specialization_name_ar' => $sp['ar'],
-                'specialization_name_en' => $sp['en'],
                 'specialization_type' => 'general',
                 'is_active' => true,
             ]);
@@ -686,7 +684,7 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
         $specsByName = DB::table('specializations')->pluck('specialization_id', 'specialization_name_ar')->all();
         $specNames = DB::table('specializations')->pluck('specialization_name_ar', 'specialization_id')->all();
         $universities = DB::table('universities')->get()->all();
-        $yemenCountryId = (int) DB::table('countries')->where('iso_code', 'YE')->value('country_id');
+        $yemenCountryId = (int) DB::table('countries')->where('country_name_ar', 'الجمهورية اليمنية')->value('country_id');
         $yemenUniv = collect($universities)->firstWhere('country_id', $yemenCountryId) ?? $universities[0];
 
         return [
@@ -712,6 +710,7 @@ class LargeScaleRealisticDatasetSeeder extends Seeder
                 'إب - المشنة', 'إب - الظهار', 'إب - جبلة', 'إب - يريم', 'إب - السدة', 'إب - النادرة',
                 'إب - العدين', 'إب - القفر', 'تعز', 'صنعاء', 'ذمار', 'عدن', 'الحديدة', 'حضرموت',
             ],
+            'qualGrades' => DB::table('qualification_grades')->pluck('qualification_grade_id', 'grade_name_ar')->all(),
             'gradesText' => ['ممتاز مع مرتبة الشرف', 'ممتاز', 'جيد جداً', 'جيد'],
             'academicStatusDist' => [
                 'ACTIVE', 'ACTIVE', 'ACTIVE', 'ACTIVE', 'ACTIVE', 'ACTIVE', 'ACTIVE', 'ACTIVE',

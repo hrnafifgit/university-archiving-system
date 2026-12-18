@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Events\Realtime\ReferenceDataUpdated;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AcademicRank;
 use App\Models\AppointingAuthority;
 use App\Models\Country;
@@ -13,7 +13,7 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
-use App\Models\PayrollStatus;
+use App\Models\QualificationGrade;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
 use App\Models\UnitType;
@@ -48,7 +48,7 @@ final class ReferenceCacheService
             RealtimeDispatcher::dispatchThrottled(
                 'reference_data',
                 1,
-                static fn () => new ReferenceDataUpdated($entityType, 'updated')
+                static fn () => new SidebarTabUpdated('master_data')
             );
         }
     }
@@ -149,14 +149,12 @@ final class ReferenceCacheService
 
     public static function unitTypes(): Collection
     {
-        return self::rememberHydrated('unit_types_arr', UnitType::class, fn () => UnitType::orderBy('sort_order')->orderBy('type_name_ar')->get());
+        return self::rememberHydrated('unit_types_arr', UnitType::class, fn () => UnitType::orderBy('type_name_ar')->get());
     }
 
     public static function activeUnitTypes(): Collection
     {
-        return new Collection(
-            self::unitTypes()->filter(fn (UnitType $ut) => (bool) $ut->is_active)->values()->all()
-        );
+        return self::unitTypes();
     }
 
     public static function academicRanks(): Collection
@@ -171,17 +169,12 @@ final class ReferenceCacheService
 
     public static function jobPositions(): Collection
     {
-        return self::rememberHydrated('job_positions_arr', JobPosition::class, fn () => JobPosition::where('is_active', true)->orderBy('position_name_ar')->get());
-    }
-
-    public static function payrollStatuses(): Collection
-    {
-        return self::rememberHydrated('payroll_statuses_arr', PayrollStatus::class, fn () => PayrollStatus::where('is_active', true)->orderBy('status_name_ar')->get());
+        return self::rememberHydrated('job_positions_arr', JobPosition::class, fn () => JobPosition::orderBy('position_name_ar')->get());
     }
 
     public static function documentTypes(): Collection
     {
-        return self::rememberHydrated('document_types_arr', DocumentType::class, fn () => DocumentType::where('is_active', true)->orderBy('type_name_ar')->get());
+        return self::rememberHydrated('document_types_arr', DocumentType::class, fn () => DocumentType::orderBy('type_name_ar')->get());
     }
 
     public static function decisionTypes(): Collection
@@ -191,7 +184,7 @@ final class ReferenceCacheService
 
     public static function jobTitles(): Collection
     {
-        return self::rememberHydrated('job_titles_arr', JobTitle::class, fn () => JobTitle::where('is_active', true)->orderBy('title_name_ar')->get());
+        return self::rememberHydrated('job_titles_arr', JobTitle::class, fn () => JobTitle::orderBy('title_name_ar')->get());
     }
 
     public static function jobGrades(): Collection
@@ -204,9 +197,14 @@ final class ReferenceCacheService
         return self::rememberHydrated('qual_levels_arr', QualificationLevel::class, fn () => QualificationLevel::orderBy('level_order')->get());
     }
 
+    public static function qualificationGrades(): Collection
+    {
+        return self::rememberHydrated('qual_grades_arr', QualificationGrade::class, fn () => QualificationGrade::orderBy('qualification_grade_id')->get());
+    }
+
     public static function specializations(): Collection
     {
-        return self::rememberHydrated('specializations_arr', Specialization::class, fn () => Specialization::where('is_active', true)->orderBy('specialization_name_ar')->get());
+        return self::rememberHydrated('specializations_arr', Specialization::class, fn () => Specialization::orderBy('specialization_name_ar')->get());
     }
 
     public static function universities(): Collection
@@ -235,6 +233,6 @@ final class ReferenceCacheService
 
     public static function appointingAuthorities(): Collection
     {
-        return self::rememberHydrated('appointing_authorities_arr', AppointingAuthority::class, fn () => AppointingAuthority::where('is_active', true)->orderBy('name_ar')->get());
+        return self::rememberHydrated('appointing_authorities_arr', AppointingAuthority::class, fn () => AppointingAuthority::orderBy('name_ar')->get());
     }
 }

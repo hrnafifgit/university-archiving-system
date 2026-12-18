@@ -27,12 +27,11 @@
                                 $downloadUrl = $v ? route('archive.download', $v->document_version_id ?? $v->version_id) : '#';
                             @endphp
                             <div class="doc-row border border-slate-200 rounded-lg bg-slate-50/40 p-3 space-y-2"
-                                 data-search="{{ strtolower($doc->document_title . ' ' . ($doc->documentType?->type_name_ar ?? '') . ' ' . ($doc->auto_link_number ?? '')) }}">
+                                 data-search="{{ strtolower($doc->document_title . ' ' . ($doc->documentType?->type_name_ar ?? '')) }}">
                                 <div class="flex items-start justify-between gap-2">
                                     <div class="min-w-0 flex-1">
                                         <div class="font-extrabold text-slate-900 text-xs leading-snug">
                                             {{ $doc->document_title }}
-                                            @if($doc->auto_link_number) <span class="text-2xs text-slate-500 font-mono mr-1">#{{ $doc->auto_link_number }}</span> @endif
                                         </div>
                                         <div class="flex flex-wrap items-center gap-1 mt-1">
                                             <span class="text-2xs px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-semibold">{{ $doc->documentType?->type_name_ar ?? 'عام' }}</span>
@@ -43,7 +42,7 @@
                                     </div>
                                 </div>
                                 <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-compact">
-                                    <span class="text-slate-500 font-mono" dir="ltr">{{ $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—') }}</span>
+                                    <span class="text-slate-500 font-mono" dir="ltr">{{ $doc->document_date ? $doc->document_date->format('Y-m-d') : '—' }}</span>
                                     <div class="flex items-center gap-2">
                                         @if($hasFile)
                                             <a href="{{ $previewUrl }}" target="_blank" class="px-2 py-1 rounded bg-white border border-slate-200 font-bold text-primary hover:bg-primary/5 text-2xs">معاينة</a>
@@ -82,16 +81,15 @@
                                     $previewUrl = $v ? route('archive.preview', $v->document_version_id ?? $v->version_id) : '#';
                                     $downloadUrl = $v ? route('archive.download', $v->document_version_id ?? $v->version_id) : '#';
                                 @endphp
-                                <tr class="doc-row" data-search="{{ strtolower($doc->document_title . ' ' . ($doc->documentType?->type_name_ar ?? '') . ' ' . ($doc->auto_link_number ?? '')) }}">
+                                <tr class="doc-row" data-search="{{ strtolower($doc->document_title . ' ' . ($doc->documentType?->type_name_ar ?? '')) }}">
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-slate-900">
                                         <span>{{ $doc->document_title }}</span>
-                                        @if($doc->auto_link_number) <span class="text-2xs text-slate-500 mr-1">#{{ $doc->auto_link_number }}</span> @endif
                                         @if($doc->qualification) <span class="text-2xs px-1.5 py-0.5 rounded border border-slate-300 text-primary mr-1">تثبت مؤهلاً: {{ $doc->qualification->level?->level_name_ar ?? 'مؤهل' }}</span> @endif
                                         @if($doc->decision) <span class="text-2xs px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 mr-1">تثبت قراراً: {{ $doc->decision->decision_number }}</span> @endif
                                         @if($doc->contract) <span class="text-2xs px-1.5 py-0.5 rounded border border-slate-300 text-primary mr-1">تثبت عقداً: {{ $doc->contract->contract_number ?: $doc->contract->contract_start_date?->format('Y-m-d') }}</span> @endif
                                     </td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $doc->documentType?->type_name_ar ?? 'عام' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—') }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $doc->document_date ? $doc->document_date->format('Y-m-d') : '—' }}</td>
                                     <td class="p-2.5 text-center whitespace-nowrap">
                                         @if($hasFile)
                                             <a href="{{ $previewUrl }}" target="_blank" class="font-bold text-primary hover:underline ml-1.5">معاينة</a>

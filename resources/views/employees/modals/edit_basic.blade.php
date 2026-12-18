@@ -49,7 +49,6 @@
                         </option>
                     @endforeach
                 </x-form.select>
-                <x-form.textarea name="notes" label="ملاحظات" :value="$employee->notes" rows="2" maxlength="500" wrapperClass="sm:col-span-2" />
                 <x-form.input type="file" name="photo_file" label="الصورة الشخصية (JPG/PNG)" accept="image/jpeg,image/png" wrapperClass="sm:col-span-2" class="file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded file:text-xs" />
             </div>
             <x-modal-footer closeId="modal-edit-basic" submitLabel="حفظ التعديلات" submitIcon="" />

@@ -30,7 +30,7 @@
                             <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-200/70 text-compact">
                                 <div>
                                     <span class="text-slate-400 block">التقدير</span>
-                                    <span class="font-bold text-slate-800">{{ $qual->grade_or_gpa ?? '—' }}</span>
+                                    <span class="font-bold text-slate-800">{{ $qual->grade?->grade_name_ar ?? '—' }}</span>
                                 </div>
                                 <div>
                                     <span class="text-slate-400 block">تاريخ التخرج</span>
@@ -64,7 +64,7 @@
                             <tr>
                                 <th class="p-2.5 border-l border-slate-200">المستوى والتخصص</th>
                                 <th class="p-2.5 border-l border-slate-200">الجامعة / الدولة</th>
-                                <th class="p-2.5 border-l border-slate-200">التقدير (بكالوريوس)</th>
+                                <th class="p-2.5 border-l border-slate-200">التقدير</th>
                                 <th class="p-2.5 border-l border-slate-200">تاريخ التخرج</th>
                                 <th class="p-2.5 text-center w-24">إجراءات</th>
                             </tr>
@@ -80,7 +80,7 @@
                                         @endif
                                     </td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ collect([$qual->university?->university_name_ar, $qual->country?->country_name_ar])->filter()->implode(' • ') ?: '—' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $qual->grade_or_gpa ?? '—' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $qual->grade?->grade_name_ar ?? '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $qual->graduation_date ? \Carbon\Carbon::parse($qual->graduation_date)->format('Y-m-d') : '—' }}</td>
                                     <td class="p-2.5 text-center whitespace-nowrap">
                                         @if($qualDoc?->currentVersion)

@@ -97,6 +97,26 @@ function lazyUsersAction(actionName) {
 window.switchUsersTab = window.switchUsersTab || lazyUsersAction('switchUsersTab');
 window.loadMatrixSection = window.loadMatrixSection || lazyUsersAction('loadMatrixSection');
 
+function lazyEmployeeCreateAction(actionName) {
+    const fallback = (...args) => {
+        if (actionName === 'switchCreateTab' && args[0]) {
+            window.__pendingCreateTabKey = args[0];
+        }
+        return import('./pages/employee-create')
+            .then(() => {
+                const handler = window[actionName];
+                if (typeof handler === 'function' && handler !== fallback) return handler(...args);
+            })
+            .catch((error) => console.error(`Could not load employee form action: ${actionName}`, error));
+    };
+    return fallback;
+}
+
+window.switchCreateTab = window.switchCreateTab || lazyEmployeeCreateAction('switchCreateTab');
+window.nextCreateTab = window.nextCreateTab || lazyEmployeeCreateAction('nextCreateTab');
+window.prevCreateTab = window.prevCreateTab || lazyEmployeeCreateAction('prevCreateTab');
+window.handleStaffTypeChange = window.handleStaffTypeChange || lazyEmployeeCreateAction('handleStaffTypeChange');
+
 window.togglePasswordVisibility = window.togglePasswordVisibility || function (inputId = 'password', iconId = 'toggle-icon') {
     const pwd = document.getElementById(inputId);
     const icon = document.getElementById(iconId);
@@ -198,7 +218,28 @@ if (!window.__uasCoreBound) {
     });
 
     document.addEventListener('click', function (e) {
-        const closeButton = e.target instanceof Element ? e.target.closest('[data-modal-close]') : null;
+        const target = e.target instanceof Element ? e.target : null;
+        if (!target) return;
+
+        const empTabBtn = target.closest('#create-step-tabs [data-step-tab]');
+        if (empTabBtn) {
+            e.preventDefault();
+            const key = empTabBtn.getAttribute('data-step-tab');
+            if (key) window.switchCreateTab(key);
+            return;
+        }
+        if (target.closest('#btn-step-next')) {
+            e.preventDefault();
+            window.nextCreateTab();
+            return;
+        }
+        if (target.closest('#btn-step-prev')) {
+            e.preventDefault();
+            window.prevCreateTab();
+            return;
+        }
+
+        const closeButton = target.closest('[data-modal-close]');
         const modalId = closeButton?.getAttribute('data-modal-close');
         if (modalId) {
             window.closeModal(modalId, closeButton);
@@ -527,6 +568,12 @@ const pageModuleLoads = new Map();
 
 function pageModuleEntry(path) {
    const normalizedPath = path.replace(/\/+$/, '') || '/';
+   if (/^\/employees\/[^/]+\/edit$/.test(normalizedPath)) {
+       return ['/employees/create', uasPageLoaders['/employees/create']];
+   }
+   if (/^\/decisions\/[^/]+\/edit$/.test(normalizedPath)) {
+       return ['/decisions/create', uasPageLoaders['/decisions/create']];
+   }
    return Object.entries(uasPageLoaders)
        .sort(([left], [right]) => right.length - left.length)
        .find(([prefix]) => {
@@ -538,7 +585,9 @@ function pageModuleEntry(path) {
 }
 
 async function loadPageModule(path = window.location.pathname) {
-   const entry = pageModuleEntry(path);
+   const entry = pageModuleEntry(path) || (document.getElementById('main-staff-form')
+       ? ['/employees/create', uasPageLoaders['/employees/create']]
+       : null);
    if (!entry) return;
    const [prefix, loader] = entry;
    if (loadedPageModules.has(prefix)) return;

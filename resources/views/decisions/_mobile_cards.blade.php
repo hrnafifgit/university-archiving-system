@@ -16,6 +16,7 @@
     <div class="decision-row px-3 py-2.5 text-xs cursor-pointer select-none hover:bg-slate-50 transition space-y-1"
          onclick="selectDecisionRow(this, event)"
          ondblclick="previewSelectedDecisionRow(this, event)"
+         data-edit-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.edit', $dec->decision_id) : '' }}"
          data-update-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.update', $dec->decision_id) : '' }}"
          data-delete-url="{{ ($canDeleteDecisions ?? false) ? route('decisions.destroy', $dec->decision_id) : '' }}"
          data-preview-url="{{ $decVerMobile ? route('archive.preview', $decVerMobile->document_version_id) : '' }}"

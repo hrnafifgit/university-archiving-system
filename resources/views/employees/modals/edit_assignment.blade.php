@@ -24,8 +24,6 @@
                 <x-form.input type="date" name="start_date" id="edit_assign_start_date" label="تاريخ البدء" required class="font-mono font-bold" />
 
                 <x-form.input type="date" name="end_date" id="edit_assign_end_date" label="تاريخ الانتهاء (إن انتهت الفترة)" class="font-mono" />
-
-                <x-form.textarea name="notes" id="edit_assign_notes" label="ملاحظات" rows="2" wrapperClass="sm:col-span-2" />
             </div>
 
             <x-modal-footer closeId="modal-edit-assignment" submitLabel="حفظ تعديل السجل" submitIcon="" />

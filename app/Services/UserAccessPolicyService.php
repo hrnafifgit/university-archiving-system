@@ -9,6 +9,7 @@ use App\Models\Employee;
 use App\Models\OrganizationalUnit;
 use App\Models\UnitType;
 use App\Support\StaffConstants;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Session;
 
 /**
@@ -35,10 +36,7 @@ class UserAccessPolicyService
         }
 
         $masterPermissionIds = AppPermission::query()
-            ->where(function ($q) {
-                $q->where('screen_key', 'master_data')
-                    ->orWhere('permission_code', 'like', 'master_data.%');
-            })
+            ->where('permission_code', 'like', 'master_data.%')
             ->pluck('permission_id')
             ->all();
 
@@ -52,9 +50,12 @@ class UserAccessPolicyService
         bool $stripSelfExcluded = false
     ): array {
         $systemOnlyIds = AppPermission::where(function ($q) {
-            $q->whereIn('screen_key', StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS);
-            foreach (StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS as $prefix) {
-                $q->orWhere('permission_code', 'like', $prefix.'.%');
+            foreach (StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS as $idx => $prefix) {
+                if ($idx === 0) {
+                    $q->where('permission_code', 'like', $prefix.'.%');
+                } else {
+                    $q->orWhere('permission_code', 'like', $prefix.'.%');
+                }
             }
         })->pluck('permission_id')->all();
 
@@ -64,9 +65,12 @@ class UserAccessPolicyService
             || ($targetUser && $targetUser->isSelfOnly());
         if ($stripSelfExcluded && $isSelfTarget) {
             $selfExcludedIds = AppPermission::where(function ($q) {
-                $q->whereIn('screen_key', StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS);
-                foreach (StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS as $prefix) {
-                    $q->orWhere('permission_code', 'like', $prefix.'.%');
+                foreach (StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS as $idx => $prefix) {
+                    if ($idx === 0) {
+                        $q->where('permission_code', 'like', $prefix.'.%');
+                    } else {
+                        $q->orWhere('permission_code', 'like', $prefix.'.%');
+                    }
                 }
             })->pluck('permission_id')->all();
 
@@ -98,15 +102,16 @@ class UserAccessPolicyService
         }
 
         $perms = AppPermission::whereIn('permission_id', $permissionIds)
-            ->get(['permission_id', 'screen_key', 'action_key', 'permission_code'])
+            ->get(['permission_id', 'permission_code'])
             ->keyBy('permission_id');
 
         $resolveMeta = static function (AppPermission $perm): array {
             $meta = StaffConstants::PERMISSION_METADATA[$perm->permission_code] ?? [];
+            $parts = explode('.', (string) $perm->permission_code, 2);
 
             return [
-                'screen' => $perm->screen_key ?: ($meta['screen_key'] ?? null),
-                'action' => $perm->action_key ?: ($meta['action_key'] ?? null),
+                'screen' => $meta['screen_key'] ?? ($parts[0] !== '' ? $parts[0] : null),
+                'action' => $meta['action_key'] ?? ($parts[1] ?? null),
             ];
         };
 
@@ -367,29 +372,9 @@ class UserAccessPolicyService
         }
 
         $unitType = $unit->unit_type_id ? UnitType::find((int) $unit->unit_type_id) : null;
-        $typeEnabled = (bool) ($unitType?->is_scope_enabled ?? false);
-        if (! $typeEnabled && (string) $unitId !== (string) $existingUnitId) {
-            $typeName = $unitType?->type_name_ar ?? 'غير محدد';
-
-            return "نوع هذه الوحدة التنظيمية ({$typeName}) غير مفعّل حالياً لتعيين نطاقات إدارية.";
-        }
-
         $unitTier = $unitType?->effectiveScopeLevel() ?? $unit->effectiveScopeLevel();
         if ($scopeLevel !== '' && $unitTier !== $scopeLevel) {
             return 'نوع الوحدة التنظيمية المختارة لا يطابق مستوى النطاق الجغرافي المحدد.';
-        }
-
-        if ($isUnitManager && $isActive) {
-            $existingManager = AppUser::query()
-                ->where('is_unit_manager', true)
-                ->where('is_active', true)
-                ->where('scope_unit_id', $unitId)
-                ->when($ignoreUserId, fn ($q) => $q->where('user_id', '!=', $ignoreUserId))
-                ->first(['user_id', 'username']);
-
-            if ($existingManager) {
-                return "لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية (المدير الحالي: {$existingManager->username}).";
-            }
         }
 
         return null;
@@ -522,9 +507,7 @@ class UserAccessPolicyService
             }
 
             $rotatedToken = bin2hex(random_bytes(32));
-            AppUser::where('user_id', $uid)->update([
-                'active_session_id' => hash('sha256', $rotatedToken),
-            ]);
+            Cache::put("user_active_session:{$uid}", hash('sha256', $rotatedToken), now()->addHours(12));
             if ((string) $uid === $currentLoggedId) {
                 Session::put('logged_session_token', $rotatedToken);
             }
@@ -552,7 +535,7 @@ class UserAccessPolicyService
             }
             $visited[] = (string) $cursor->organizational_unit_id;
             $unitType = $cursor->unit_type_id ? UnitType::find((int) $cursor->unit_type_id) : null;
-            if ((bool) ($unitType?->is_scope_enabled ?? false)) {
+            if ($unitType?->isScopeEligible()) {
                 return $cursor;
             }
             $cursor = $cursor->parent;

@@ -30,11 +30,6 @@
         $countryOptions[$c->country_id] = $c->country_name_ar;
     }
 
-    $parentSpecOptions = ['' => '-- لا يوجد (رئيسي) --'];
-    foreach ($generalSpecializations ?? [] as $ps) {
-        $parentSpecOptions[$ps->specialization_id] = $ps->specialization_name_ar;
-    }
-
     $unitTypeChecklist = [];
     foreach ($unitTypes ?? [] as $ut) {
         $unitTypeChecklist[] = ['value' => (string) $ut->unit_type_id, 'label' => $ut->type_name_ar];
@@ -74,9 +69,6 @@
             'storeRoute' => 'master_data.unit_types.store',
             'rows' => [
                 ['fields' => [
-                    ['type' => 'number', 'name' => 'sort_order', 'editId' => 'edit_unittype_sort_order', 'label' => 'الترتيب', 'defaultValue' => 10, 'min' => 0, 'max' => 999],
-                ]],
-                ['fields' => [
                     ['name' => 'type_name_ar', 'editId' => 'edit_unittype_name_ar', 'label' => 'الاسم بالعربية', 'required' => true, 'placeholder' => 'عمادة / شعبة...'],
                 ]],
                 ['fields' => [
@@ -96,8 +88,6 @@
                 ]],
                 ['type' => 'checkboxes', 'wrapperClass' => 'pt-1', 'items' => [
                     ['name' => 'is_top_branch', 'editId' => 'edit_unittype_is_top_branch', 'label' => 'يُعد جهة عليا في الفلاتر والتقارير', 'hiddenZero' => true],
-                    ['name' => 'is_scope_enabled', 'editId' => 'edit_unittype_is_scope_enabled', 'label' => 'مفعّل كخيار نطاق مكاني للأدوار والمستخدمين', 'hiddenZero' => true],
-                    ['name' => 'is_active', 'editId' => 'edit_unittype_is_active', 'label' => 'مفعل', 'defaultChecked' => true, 'hiddenZero' => true],
                 ]],
             ],
         ],
@@ -112,9 +102,6 @@
                 ]],
                 ['fields' => [['name' => 'rank_name_ar', 'editId' => 'edit_rank_name_ar', 'label' => 'الاسم بالعربية', 'required' => true]]],
                 ['fields' => [['type' => 'select', 'name' => 'min_qualification_level_id', 'editId' => 'edit_rank_min_qual', 'label' => 'أدنى مؤهل مطلوب', 'options' => $qualOptions]]],
-                ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'is_entry_rank', 'editId' => 'edit_rank_is_entry', 'label' => 'رتبة بدائية (يصح التعيين الأول عليها)', 'hiddenZero' => true],
-                ]],
             ],
         ],
         [
@@ -124,21 +111,20 @@
             'storeRoute' => 'master_data.grades.store',
             'rows' => [
                 ['fields' => [
+                    ['name' => 'grade_code', 'editId' => 'edit_grade_code', 'label' => 'الرمز (اختياري، مثل G1)', 'placeholder' => 'G1 (يُولد تلقائياً إن تُرك فارغاً)'],
                     ['name' => 'grade_name_ar', 'editId' => 'edit_grade_name_ar', 'label' => 'اسم الدرجة بالعربية', 'required' => true],
                 ]],
-                ['fields' => [['name' => 'description', 'editId' => 'edit_grade_description', 'label' => 'الوصف']]],
             ],
         ],
         [
             'key' => 'status',
-            'addTitle' => 'إضافة حالة وظيفية',
-            'editTitle' => 'تعديل الحالة الوظيفية',
+            'addTitle' => 'إضافة وضع حالي',
+            'editTitle' => 'تعديل الوضع الحالي',
             'storeRoute' => 'master_data.statuses.store',
             'rows' => [
                 ['fields' => [
-                    ['name' => 'status_name_ar', 'editId' => 'edit_status_name_ar', 'label' => 'اسم الحالة بالعربية', 'required' => true],
+                    ['name' => 'status_name_ar', 'editId' => 'edit_status_name_ar', 'label' => 'اسم الوضع بالعربية', 'required' => true],
                 ]],
-                ['fields' => [['type' => 'select', 'name' => 'is_active_status', 'editId' => 'edit_status_is_active', 'label' => 'التصنيف الإحصائي', 'required' => true, 'options' => ['1' => 'على رأس العمل (نشط)', '0' => 'خارج رأس العمل / متوقف']]]],
             ],
         ],
         [
@@ -152,8 +138,7 @@
                 ]],
                 ['fields' => [['type' => 'select', 'name' => 'applies_to', 'editId' => 'edit_doctype_applies_to', 'label' => 'النطاق', 'required' => true, 'options' => ['employee' => 'ملف الكادر', 'qualification' => 'المؤهل العلمي', 'decision' => 'القرارات الإدارية', 'employment' => 'التكليف الوظيفي', 'general' => 'عام']]]],
                 ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'is_required_by_default', 'editId' => 'edit_doctype_is_required', 'label' => 'وثيقة إلزامية افتراضياً'],
-                    ['name' => 'is_active', 'editId' => 'edit_doctype_is_active', 'label' => 'نوع مفعل', 'defaultChecked' => true],
+                    ['name' => 'is_required_by_default', 'editId' => 'edit_doctype_is_required', 'label' => 'وثيقة إلزامية افتراضياً', 'hiddenZero' => true],
                 ]],
             ],
         ],
@@ -165,7 +150,6 @@
             'rows' => [
                 ['fields' => [['name' => 'title_name_ar', 'editId' => 'edit_jobtitle_name_ar', 'label' => 'المسمى بالعربية', 'required' => true]]],
                 ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'is_active', 'editId' => 'edit_jobtitle_is_active', 'label' => 'مفعل', 'defaultChecked' => true],
                     ['name' => 'is_unique_per_unit', 'editId' => 'edit_jobtitle_is_unique', 'label' => 'منصب قيادي فريد لكل وحدة', 'hiddenZero' => true],
                 ]],
             ],
@@ -184,9 +168,6 @@
             'storeRoute' => 'master_data.positions.store',
             'rows' => [
                 ['fields' => [['name' => 'position_name_ar', 'editId' => 'edit_position_name_ar', 'label' => 'الاسم بالعربية', 'required' => true]]],
-                ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'is_active', 'editId' => 'edit_position_is_active', 'label' => 'مفعل', 'defaultChecked' => true],
-                ]],
             ],
         ],
         [
@@ -199,8 +180,7 @@
                     ['name' => 'type_name_ar', 'editId' => 'edit_decisiontype_name_ar', 'label' => 'الاسم بالعربية', 'required' => true],
                 ]],
                 ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'requires_end_date', 'editId' => 'edit_decisiontype_requires_end_date', 'label' => 'يتطلب تاريخ انتهاء سريان'],
-                    ['name' => 'is_active', 'editId' => 'edit_decisiontype_is_active', 'label' => 'مفعل', 'defaultChecked' => true],
+                    ['name' => 'requires_end_date', 'editId' => 'edit_decisiontype_requires_end_date', 'label' => 'يتطلب تاريخ انتهاء سريان', 'hiddenZero' => true],
                 ]],
             ],
         ],
@@ -223,10 +203,6 @@
                 ['fields' => [['name' => 'specialization_name_ar', 'editId' => 'edit_spec_name_ar', 'label' => 'اسم التخصص بالعربية', 'required' => true]]],
                 ['fields' => [
                     ['type' => 'select', 'name' => 'specialization_type', 'editId' => 'edit_spec_type', 'label' => 'النوع', 'required' => true, 'options' => ['general' => 'تخصص عام', 'sub' => 'تخصص دقيق']],
-                    ['type' => 'select', 'name' => 'parent_specialization_id', 'editId' => 'edit_spec_parent_id', 'label' => 'التخصص الرئيسي', 'options' => $parentSpecOptions],
-                ]],
-                ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'is_active', 'editId' => 'edit_spec_is_active', 'label' => 'مفعل', 'defaultChecked' => true],
                 ]],
             ],
         ],
@@ -242,7 +218,18 @@
                 ['fields' => [['name' => 'level_name_ar', 'editId' => 'edit_quallevel_name_ar', 'label' => 'المستوى بالعربية', 'required' => true]]],
                 ['fields' => [
                     ['type' => 'select', 'name' => 'prerequisite_level_id', 'editId' => 'edit_quallevel_prereq', 'label' => 'المؤهل المتطلب قبله', 'options' => $prereqOptions],
-                    ['type' => 'number', 'name' => 'min_graduation_age', 'editId' => 'edit_quallevel_min_age', 'label' => 'أدنى عمر للتخرج', 'defaultValue' => 15, 'min' => 12, 'max' => 40],
+                ]],
+            ],
+        ],
+        [
+            'key' => 'qualgrade',
+            'addTitle' => 'إضافة تقدير علمي',
+            'editTitle' => 'تعديل التقدير العلمي',
+            'storeRoute' => 'master_data.qualgrades.store',
+            'rows' => [
+                ['fields' => [
+                    ['name' => 'grade_name_ar', 'editId' => 'edit_qualgrade_name_ar', 'label' => 'التقدير بالعربية', 'required' => true],
+                    ['type' => 'number', 'name' => 'sort_order', 'editId' => 'edit_qualgrade_order', 'label' => 'الترتيب', 'defaultValue' => 1, 'min' => 0, 'max' => 100],
                 ]],
             ],
         ],
@@ -264,9 +251,6 @@
             'storeRoute' => 'master_data.appointing_authorities.store',
             'rows' => [
                 ['fields' => [['name' => 'name_ar', 'editId' => 'edit_aa_name_ar', 'label' => 'اسم الجهة بالعربية', 'required' => true]]],
-                ['type' => 'checkboxes', 'items' => [
-                    ['name' => 'is_active', 'editId' => 'edit_aa_is_active', 'label' => 'جهة مفعلة', 'defaultChecked' => true, 'hiddenZero' => true],
-                ]],
             ],
         ],
     ];
@@ -285,6 +269,7 @@
         'decision_types' => 'decisiontype',
         'specializations' => 'specialization',
         'qualification_levels' => 'quallevel',
+        'qualification_grades' => 'qualgrade',
         'countries' => 'country',
         'appointing_authorities' => 'appointingauthority',
     ][$tab] ?? null;

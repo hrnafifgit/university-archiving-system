@@ -41,10 +41,9 @@
                 @php $rProf = \App\Support\StaffConstants::ROLE_PROFILES[$r->role_code] ?? null; @endphp
                 <option value="{{ $r->role_id }}"
                         data-role-code="{{ $r->role_code }}"
-                        data-summary="{{ $rProf['summary'] ?? $r->description }}"
+                        data-summary="{{ $rProf['summary'] ?? '' }}"
                         data-scope-level="{{ $r->effectiveScopeLevel() }}"
-                        data-default-unit-id="{{ $r->effectiveScopeUnitId() ?? '' }}"
-                        data-staff-types='@json($r->effectiveStaffTypes())'
+                        data-domain="{{ $r->data_domain ?? 'all' }}"
                         data-requires-unit="{{ $r->effectiveScopeLevel() !== 'self' ? '1' : '0' }}"
                         data-requires-emp="{{ ($r->effectiveScopeLevel() === 'self' || !empty($rProf['requires_employee'])) ? '1' : '0' }}">
                     {{ $r->role_name }}
@@ -54,59 +53,44 @@
         <div id="{{ $prefix }}_role_summary" class="hidden mt-1.5 px-2.5 py-1.5 rounded bg-primary-surface border border-primary/20 text-primary text-compact font-semibold"></div>
     </div>
 
+    <input type="hidden" name="scope_level" id="{{ $prefix }}_scope_level" value="self">
+
     <x-form.select
-        name="scope_level"
-        :id="$prefix . '_scope_level'"
-        label="النطاق المكاني"
+        name="scope_mode_ui"
+        :id="$prefix . '_scope_mode'"
+        label="النطاق الجغرافي"
         labelClass="block text-compact font-bold text-slate-600 mb-1"
-        onchange="syncScopeUnitField('{{ $prefix }}')"
+        onchange="syncScopeModeField('{{ $prefix }}')"
         class="bg-white font-bold">
-        @foreach(($allScopeLevels ?? \App\Support\StaffConstants::assignableScopeLevels(false)) as $sKey => $sLabel)
-            <option value="{{ $sKey }}">{{ $sLabel }}</option>
+        @foreach(\App\Support\StaffConstants::UI_SCOPE_MODES as $modeKey => $modeLabel)
+            <option value="{{ $modeKey }}">{{ $modeLabel }}</option>
         @endforeach
     </x-form.select>
 
-    <div>
-        <label class="block text-compact font-bold text-slate-600 mb-1">الفئات النوعية المسموحة (صنفان فقط)</label>
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-            @foreach(\App\Support\StaffConstants::STAFF_CATEGORY_OPTIONS as $catKey => $catLabel)
-                <label class="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 cursor-pointer">
-                    <input type="checkbox" name="allowed_staff_types[]" value="{{ $catKey }}" @checked(!$isEdit) class="{{ $prefix }}-staff-type-chk rounded text-primary focus:ring-primary">
-                    <span class="font-bold text-slate-700">{{ $catLabel }}</span>
-                </label>
-            @endforeach
-        </div>
-    </div>
+    <x-form.select
+        name="data_domain"
+        :id="$prefix . '_data_domain'"
+        label="النطاق حسب النوع"
+        labelClass="block text-compact font-bold text-slate-600 mb-1"
+        class="bg-white font-bold">
+        @foreach(\App\Support\StaffConstants::UI_DATA_DOMAINS as $domKey => $domLabel)
+            <option value="{{ $domKey }}">{{ $domLabel }}</option>
+        @endforeach
+    </x-form.select>
 
-    <div id="{{ $prefix }}_unit_wrapper" class="sm:col-span-2 hidden space-y-2">
-        <div>
-            <label for="{{ $prefix }}_scope_unit_id" class="block text-compact font-bold text-slate-600 mb-1">الوحدة التنظيمية المرتبطة بالنطاق (من كيان الوحدات) <span class="text-rose-600">*</span></label>
-            <select name="scope_unit_id" id="{{ $prefix }}_scope_unit_id" onchange="syncUnitSelectionToScope('{{ $prefix }}')"
-                    class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:border-primary focus:outline-none">
-                <option value="">-- حدد الوحدة التنظيمية --</option>
-                @foreach($units as $u)
-                    @php $uScopeLevel = $u->effectiveScopeLevel(); @endphp
-                    <option value="{{ $u->organizational_unit_id }}"
-                            data-scope-level="{{ $uScopeLevel }}"
-                            data-is-root="{{ $u->isRootUniversity() ? '1' : '0' }}"
-                            data-manager-user-id="{{ $u->activeManager?->user_id ?? '' }}"
-                            data-manager-username="{{ $u->activeManager?->username ?? '' }}">
-                        {{ $u->unit_name_ar }} ({{ $u->unit_type_name }}){{ $u->activeManager ? ' — المدير الحالي: ' . $u->activeManager->username : '' }}
-                    </option>
-                @endforeach
-            </select>
-        </div>
-
-        <div id="{{ $prefix }}_unit_manager_row" class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
-            <label for="{{ $prefix }}_is_unit_manager" class="inline-flex items-center gap-2 cursor-pointer">
-                <input type="hidden" name="is_unit_manager" value="0">
-                <input type="checkbox" name="is_unit_manager" value="1" id="{{ $prefix }}_is_unit_manager"
-                       onchange="syncUnitManagerNotice('{{ $prefix }}')"
-                       class="rounded text-primary focus:ring-primary">
-                <span class="font-bold text-slate-700">تعيين كمدير الوحدة الوحيد (صلاحية اعتماد ومسؤول مباشر)</span>
+    <div id="{{ $prefix }}_unit_wrapper" class="sm:col-span-2 hidden space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+            <label class="block text-compact font-bold text-slate-600">
+                اختر الوحدة التنظيمية من الهيكل <span class="text-rose-600">*</span>
             </label>
-            <span id="{{ $prefix }}_unit_manager_notice" class="text-2xs font-semibold text-slate-500"></span>
+            <span id="{{ $prefix }}_unit_tier_badge" class="hidden text-2xs font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary"></span>
         </div>
+        @include('users.partials._unit_tree_picker', [
+            'prefix' => $prefix,
+            'units' => $units,
+            'selectedUnitId' => '',
+            'compact' => true,
+        ])
     </div>
 
     <div id="{{ $prefix }}_emp_wrapper" class="sm:col-span-2 relative" data-exclude-user-id="">
@@ -131,24 +115,16 @@
         <div id="{{ $prefix }}_emp_results" class="hidden absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-48 overflow-y-auto no-scrollbar divide-y divide-slate-100 text-xs"></div>
     </div>
 
-    <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-100">
-        <div>
-            <label for="{{ $prefix }}_session_timeout_minutes" class="block text-compact font-bold text-slate-600 mb-1">مهلة الجلسة (بالدقائق — اختياري)</label>
-            <input type="number" name="session_timeout_minutes" id="{{ $prefix }}_session_timeout_minutes"
-                   min="1" max="1440" placeholder="افتراضي النظام"
-                   class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono focus:border-primary focus:outline-none">
-        </div>
-        <div class="flex flex-col justify-end gap-1.5 pb-1">
-            <label for="{{ $prefix }}_force_password_change" class="inline-flex items-center gap-2 cursor-pointer">
-                <input type="hidden" name="force_password_change" value="0">
-                <input type="checkbox" name="force_password_change" value="1" id="{{ $prefix }}_force_password_change" class="rounded text-primary focus:ring-primary">
-                <span class="font-bold text-slate-700 text-xs">إلزام تغيير كلمة المرور عند الدخول</span>
-            </label>
-            <div class="flex items-center gap-2">
-                <input type="hidden" name="is_active" value="0">
-                <input type="checkbox" name="is_active" value="1" @checked(!$isEdit) id="{{ $prefix }}_is_active" class="rounded text-primary focus:ring-primary">
-                <label for="{{ $prefix }}_is_active" class="font-bold text-slate-700 text-xs cursor-pointer">حساب نشط</label>
-            </div>
+    <div class="sm:col-span-2 flex flex-wrap items-center gap-5 pt-2 border-t border-slate-100">
+        <label for="{{ $prefix }}_force_password_change" class="inline-flex items-center gap-2 cursor-pointer">
+            <input type="hidden" name="force_password_change" value="0">
+            <input type="checkbox" name="force_password_change" value="1" id="{{ $prefix }}_force_password_change" class="rounded text-primary focus:ring-primary">
+            <span class="font-bold text-slate-700 text-xs">إلزام تغيير كلمة المرور عند الدخول</span>
+        </label>
+        <div class="flex items-center gap-2">
+            <input type="hidden" name="is_active" value="0">
+            <input type="checkbox" name="is_active" value="1" @checked(!$isEdit) id="{{ $prefix }}_is_active" class="rounded text-primary focus:ring-primary">
+            <label for="{{ $prefix }}_is_active" class="font-bold text-slate-700 text-xs cursor-pointer">حساب نشط</label>
         </div>
     </div>
 </div>

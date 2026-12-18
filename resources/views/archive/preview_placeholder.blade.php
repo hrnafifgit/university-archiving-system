@@ -28,8 +28,8 @@
 
         <div class="bg-slate-50 border border-slate-200 p-3 rounded text-right text-soft space-y-1.5 text-slate-700 font-medium">
             <div class="flex flex-wrap justify-between gap-2">
-                <span class="text-slate-500">رقم الوثيقة / القيد:</span>
-                <span class="font-mono font-bold text-slate-900">{{ $version->document->auto_link_number ?? 'غير مسجل' }}</span>
+                <span class="text-slate-500">نوع الوثيقة:</span>
+                <span class="font-bold text-slate-900">{{ $version->document->documentType?->type_name_ar ?? 'غير مسجل' }}</span>
             </div>
             <div class="flex flex-wrap justify-between gap-2">
                 <span class="text-slate-500">تاريخ التسجيل:</span>

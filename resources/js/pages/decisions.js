@@ -30,6 +30,7 @@ if (!window.__uasDecisionsPageBound) {
         const hasRow = Boolean(row);
         const canPreview = hasRow && Boolean(row.dataset.previewUrl || (row.dataset.viewer && row.dataset.viewer !== 'null'));
         const dlUrl = hasRow ? (row.dataset.downloadUrl || '') : '';
+        const editUrl = hasRow ? (row.dataset.editUrl || '') : '';
         const updateUrl = hasRow ? (row.dataset.updateUrl || '') : '';
         const delUrl = hasRow ? (row.dataset.deleteUrl || '') : '';
 
@@ -40,12 +41,21 @@ if (!window.__uasDecisionsPageBound) {
             setDecisionHeaderBtnState(downloadLink, Boolean(dlUrl));
         }
 
-        setDecisionHeaderBtnState(editBtn, Boolean(hasRow && updateUrl));
+        setDecisionHeaderBtnState(editBtn, Boolean(hasRow && (editUrl || updateUrl)));
 
+        const isActive = hasRow ? (row.dataset.isActive !== '0') : true;
         if (deleteForm) {
             deleteForm.action = delUrl;
+            deleteForm.setAttribute('data-confirm', isActive
+                ? 'تأكيد تعطيل هذا القرار (نشط = 0) دون حذفه؟'
+                : 'تأكيد إعادة تفعيل هذا القرار (نشط = 1)؟');
         }
         setDecisionHeaderBtnState(deleteBtn, Boolean(delUrl));
+        if (deleteBtn) {
+            const ico = deleteBtn.querySelector('i');
+            if (ico) ico.className = isActive ? 'fa-solid fa-ban' : 'fa-solid fa-circle-check text-emerald-600';
+            deleteBtn.title = !delUrl ? 'تعطيل القرار' : (isActive ? 'تعطيل القرار (نشط = 0)' : 'تفعيل القرار (نشط = 1)');
+        }
     }
 
     window.selectDecisionRow = function (row, event) {
@@ -93,31 +103,13 @@ if (!window.__uasDecisionsPageBound) {
 
     window.editDecision = function (btnOrDec) {
         const isEl = btnOrDec instanceof HTMLElement;
-        const dec = isEl ? JSON.parse(btnOrDec.getAttribute('data-dec') || '{}') : btnOrDec;
-        const updateUrl = isEl ? btnOrDec.getAttribute('data-update-url') : '';
-        if (updateUrl) {
-            const form = document.getElementById('form-edit-decision');
-            if (form) form.action = updateUrl;
-        }
-        const setVal = (id, val) => {
-            const el = document.getElementById(id);
-            if (el) el.value = val;
-        };
-        setVal('edit_dec_type_id', dec.decision_type_id || '');
-        setVal('edit_dec_number', dec.decision_number || '');
-        setVal('edit_dec_annual_number', dec.annual_number || '');
-        setVal('edit_dec_year', dec.decision_year || '');
-        setVal('edit_dec_issue_date', dec.issue_date ? dec.issue_date.substring(0, 10) : '');
-        setVal('edit_dec_effective_start_date', dec.effective_start_date ? dec.effective_start_date.substring(0, 10) : '');
-        setVal('edit_dec_effective_end_date', dec.effective_end_date ? dec.effective_end_date.substring(0, 10) : '');
-        setVal('edit_dec_is_valid', dec.is_valid ? '1' : '0');
-        setVal('edit_dec_notes', dec.notes || '');
-        setVal('edit_dec_statement', dec.statement || '');
-
-        if (typeof window.openModal === 'function') {
-            window.openModal('editDecisionModal');
-        } else {
-            document.getElementById('editDecisionModal')?.classList.remove('hidden');
+        const editUrl = isEl ? (btnOrDec.getAttribute('data-edit-url') || '') : '';
+        if (editUrl) {
+            if (typeof window.pjaxNavigate === 'function') {
+                window.pjaxNavigate(editUrl, true);
+            } else {
+                window.location.assign(editUrl);
+            }
         }
     };
 
@@ -139,18 +131,6 @@ if (!window.__uasDecisionsPageBound) {
             onDone: () => resetDecisionsSelection(),
         });
     }
-
-    document.addEventListener('uas:rt:decisions', (e) => {
-        if (!document.getElementById('decisions-tbody')) return;
-        if (window.UasRealtime?.isSelfEvent?.(e?.detail) && Date.now() - lastLocalDecisionMutationAt < 2500) {
-            return;
-        }
-        window.UasRealtime?.scheduleRefresh('decisions-live', 450, refreshDecisionsLive, {
-            deferWhileHidden: true,
-            deferWhileModal: true,
-            deferWhileTyping: true,
-        });
-    });
 
     document.addEventListener('uas:live-form:decisions', () => {
         if (!document.getElementById('decisions-tbody')) return;

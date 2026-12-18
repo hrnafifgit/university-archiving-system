@@ -196,11 +196,8 @@ class Phase3BackendOptimizationTest extends TestCase
 
         $this->assertTrue(UnitType::where('type_name_ar', 'وحدة بحثية '.$suffix)->exists());
 
-        $iso = Str::upper(Str::random(2));
         $this->postJson(route('quick-add.country'), [
             'country_name_ar' => 'دولة اختبار '.$suffix,
-            'country_name_en' => 'Test Country '.$suffix,
-            'iso_code' => $iso,
         ])->assertStatus(200)->assertJsonPath('success', true);
 
         $this->assertTrue(Country::where('country_name_ar', 'دولة اختبار '.$suffix)->exists());

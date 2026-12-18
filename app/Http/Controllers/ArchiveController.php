@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\ArchiveChanged;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
 use App\Models\Document;
@@ -55,7 +55,7 @@ class ArchiveController extends Controller
                         'decision.type',
                     ])
                     ->withCount('versions')
-                    ->orderByDesc('documents.created_at'),
+                    ->orderByDesc('documents.document_date'),
                 $request,
                 25
             );
@@ -110,7 +110,7 @@ class ArchiveController extends Controller
         $docCountsByUnit = (clone $baseVisibleQuery)
             ->join('employee_organizational_units as eou', function ($j) {
                 $j->on('documents.employee_id', '=', 'eou.employee_id')
-                    ->whereNull('eou.end_date');
+                    ->where('eou.is_primary_unit', true);
             })
             ->select('eou.organizational_unit_id', DB::raw('COUNT(DISTINCT documents.document_id) as total'))
             ->groupBy('eou.organizational_unit_id')
@@ -161,7 +161,7 @@ class ArchiveController extends Controller
         $topUnitsBreakdown = (clone $filteredBaseQuery)
             ->join('employee_organizational_units as eou', function ($j) {
                 $j->on('documents.employee_id', '=', 'eou.employee_id')
-                    ->whereNull('eou.end_date');
+                    ->where('eou.is_primary_unit', true);
             })
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->select(
@@ -236,7 +236,7 @@ class ArchiveController extends Controller
         $topUnits = (clone $filteredQuery)
             ->join('employee_organizational_units as eou', function ($j) {
                 $j->on('documents.employee_id', '=', 'eou.employee_id')
-                    ->whereNull('eou.end_date');
+                    ->where('eou.is_primary_unit', true);
             })
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->select(
@@ -276,7 +276,9 @@ class ArchiveController extends Controller
         $empQuery = Employee::visibleTo($user)
             ->active()
             ->whereHas('unitAssignments', function ($uq) use ($unitIds) {
-                $uq->whereIn('organizational_unit_id', $unitIds)->whereNull('end_date');
+                $uq->whereIn('organizational_unit_id', $unitIds)
+                    ->where('is_primary_unit', true)
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_o WHERE eou_o.employee_id = employee_organizational_units.employee_id AND eou_o.is_primary_unit = true AND eou_o.start_date > employee_organizational_units.start_date)');
             })
             ->when($q !== '', fn ($query) => $query->search($q, false))
             ->withCount(['documents' => function ($dq) use ($user) {
@@ -319,7 +321,7 @@ class ArchiveController extends Controller
             ->where('employee_id', $employee->employee_id)
             ->with(['documentType:document_type_id,type_name_ar', 'currentVersion'])
             ->withCount('versions')
-            ->orderByDesc('created_at');
+            ->orderByDesc('document_date');
 
         $canDelete = ($user?->isSystemOwner() ?? false) && $user->hasPermission('archive.delete');
         $docs = $docsQuery->get()->map(function (Document $doc) use ($employee, $canDelete) {
@@ -333,10 +335,9 @@ class ArchiveController extends Controller
                 'document_title' => $doc->document_title,
                 'type_id' => $doc->document_type_id,
                 'type_name' => $doc->documentType?->type_name_ar ?? 'عام',
-                'auto_link_number' => $doc->auto_link_number,
                 'is_confidential' => (bool) $doc->is_confidential,
                 'document_date' => $doc->document_date ? $doc->document_date->format('Y-m-d') : null,
-                'doc_date' => $doc->document_date ? $doc->document_date->format('Y-m-d') : ($doc->created_at ? $doc->created_at->format('Y-m-d') : '—'),
+                'doc_date' => $doc->document_date ? $doc->document_date->format('Y-m-d') : '—',
                 'has_file' => $hasFile,
                 'size_kb' => $fileSizeBytes > 0 ? (int) max(1, round($fileSizeBytes / 1024)) : 0,
                 'versions_count' => (int) ($doc->versions_count ?? 0),
@@ -351,7 +352,6 @@ class ArchiveController extends Controller
                 'viewer' => $v ? [
                     'title' => $doc->document_title,
                     'typeName' => $doc->documentType?->type_name_ar ?? 'عام',
-                    'autoLinkNumber' => $doc->auto_link_number,
                     'employeeName' => $employee->full_name_ar,
                     'employeeUrl' => route('employees.show', $employee->employee_id, false),
                     'versionId' => $v->document_version_id,
@@ -386,7 +386,6 @@ class ArchiveController extends Controller
             $s = trim((string) $request->input('search'));
             $query->where(function ($q) use ($s) {
                 ArabicSearchService::whereNormalizedMatch($q, 'document_title', $s, true, 'where');
-                ArabicSearchService::whereIdentifierMatch($q, 'auto_link_number', $s, 'or');
                 $q->orWhereHas('employee', fn ($eq) => $eq->search($s, false));
             });
         }
@@ -398,15 +397,15 @@ class ArchiveController extends Controller
         if ($request->filled('unit_id') && Str::isUuid((string) $request->input('unit_id'))) {
             $unitIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('unit_id'));
             $query->whereHas('employee.unitAssignments', function ($uq) use ($unitIds) {
-                $uq->whereIn('organizational_unit_id', $unitIds)->whereNull('end_date');
+                $uq->whereIn('organizational_unit_id', $unitIds);
             });
         }
 
         if ($request->filled('year') && is_numeric($request->input('year'))) {
             $year = (int) $request->input('year');
             $yearExpr = DB::getDriverName() === 'pgsql'
-                ? 'CAST(EXTRACT(YEAR FROM COALESCE(documents.document_date, documents.created_at)) AS INTEGER)'
-                : "CAST(strftime('%Y', COALESCE(documents.document_date, documents.created_at)) AS INTEGER)";
+                ? 'CAST(EXTRACT(YEAR FROM documents.document_date) AS INTEGER)'
+                : "CAST(strftime('%Y', documents.document_date) AS INTEGER)";
             $query->whereRaw("{$yearExpr} = ?", [$year]);
         }
 
@@ -469,7 +468,6 @@ class ArchiveController extends Controller
             'employee_id' => 'required|uuid|exists:employees,employee_id',
             'document_type_id' => 'required|uuid|exists:document_types,document_type_id',
             'document_title' => 'required|string|max:250',
-            'auto_link_number' => 'nullable|string|max:100',
             'document_number' => 'nullable|string|max:100',
             'document_date' => 'nullable|date',
             'qualification_id' => [
@@ -540,12 +538,10 @@ class ArchiveController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $storedDoc->document_id,
-            'created',
-            (string) $employee->employee_id,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
         ));
 
         $msg = 'تمت أرشفة الوثيقة في المستودع الرقمي المحمي بنجاح وحفظ الملف إلكترونياً.';
@@ -570,7 +566,6 @@ class ArchiveController extends Controller
         $validated = $request->validate([
             'document_type_id' => 'required|exists:document_types,document_type_id',
             'document_title' => 'required|string|max:250',
-            'auto_link_number' => 'nullable|string|max:100',
             'document_date' => 'nullable|date',
             'qualification_id' => 'nullable|exists:employee_qualifications,qualification_id',
             'decision_id' => 'nullable|exists:employee_decisions,decision_id',
@@ -621,7 +616,6 @@ class ArchiveController extends Controller
         $old = [
             'document_type_id' => $document->document_type_id,
             'document_title' => $document->document_title,
-            'auto_link_number' => $document->auto_link_number,
             'document_date' => $document->document_date?->format('Y-m-d'),
             'qualification_id' => $document->qualification_id,
             'decision_id' => $document->decision_id,
@@ -636,7 +630,6 @@ class ArchiveController extends Controller
         $document->update([
             'document_type_id' => $validated['document_type_id'],
             'document_title' => trim($validated['document_title']),
-            'auto_link_number' => $validated['auto_link_number'] ?? null,
             'document_date' => $validated['document_date'] ?? null,
             'qualification_id' => $validated['qualification_id'] ?? null,
             'decision_id' => $validated['decision_id'] ?? null,
@@ -649,7 +642,6 @@ class ArchiveController extends Controller
         AuditLogService::log('DOCUMENT_METADATA_UPDATE', 'documents', $document->document_id, $old, [
             'document_type_id' => $document->document_type_id,
             'document_title' => $document->document_title,
-            'auto_link_number' => $document->auto_link_number,
             'document_date' => $document->document_date?->format('Y-m-d'),
             'qualification_id' => $document->qualification_id,
             'decision_id' => $document->decision_id,
@@ -659,12 +651,10 @@ class ArchiveController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $document->document_id,
-            'metadata_updated',
-            $document->employee_id ? (string) $document->employee_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
         ));
 
         $msg = 'تم تحديث البيانات الوصفية للوثيقة بنجاح.';
@@ -707,12 +697,10 @@ class ArchiveController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $document->document_id,
-            'version_uploaded',
-            $document->employee_id ? (string) $document->employee_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
         ));
 
         $msg = "تم رفع النسخة الجديدة (الإصدار v{$version->version_number}) للوثيقة بنجاح وتحديث البصمة الرقمية.";
@@ -764,7 +752,6 @@ class ArchiveController extends Controller
             'document_id' => $document->document_id,
             'title' => $document->document_title,
             'type_name' => $document->documentType?->type_name_ar ?? 'وثيقة رسمية',
-            'auto_link_number' => $document->auto_link_number,
             'employee_name' => $document->employee?->full_name_ar,
             'employee_number' => $document->employee?->employee_number,
             'employee_url' => $document->employee ? route('employees.show', $document->employee->employee_id, false) : null,
@@ -869,12 +856,10 @@ class ArchiveController extends Controller
             'version_number' => $version->version_number,
         ]);
 
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $document->document_id,
-            'version_activated',
-            $document->employee_id ? (string) $document->employee_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
         ));
 
         $msg = "تم اعتماد الإصدار (v{$version->version_number}) كنسخة حالية للوثيقة بنجاح.";
@@ -936,12 +921,10 @@ class ArchiveController extends Controller
         AuditLogService::log('DOCUMENT_VERSION_DELETE', 'document_versions', $versionId, $old, null);
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $document->document_id,
-            'version_deleted',
-            $document->employee_id ? (string) $document->employee_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
         ));
 
         $msg = "تم حذف الإصدار (v{$old['version_number']}) بنجاح.";
@@ -965,18 +948,48 @@ class ArchiveController extends Controller
 
         $empId = $document->employee_id ? (string) $document->employee_id : null;
         $unitId = $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null;
-        DocumentStorageService::deleteDocument($document);
+
+        if ($document->decision_id) {
+            $hasOtherDoc = Document::where('decision_id', $document->decision_id)
+                ->where('document_id', '!=', $document->document_id)
+                ->exists();
+            if (! $hasOtherDoc) {
+                $err = 'لا يمكن حذف الوثيقة الوحيدة المرتبطة بالقرار الإداري؛ يجب أن يحتفظ كل قرار بوثيقة مرفقة واحدة على الأقل.';
+                if ($request->expectsJson()) {
+                    return response()->json(['ok' => false, 'message' => $err], 422);
+                }
+
+                return back()->withErrors(['document' => $err]);
+            }
+        }
+
+        $old = [
+            'document_title' => $document->document_title,
+            'document_type_id' => $document->document_type_id,
+            'employee_id' => $empId,
+            'versions_count' => $document->versions->count(),
+        ];
+
+        DB::transaction(function () use ($document) {
+            $lockedDoc = Document::where('document_id', $document->document_id)->lockForUpdate()->firstOrFail();
+            $versions = DocumentVersion::where('document_id', $lockedDoc->document_id)->lockForUpdate()->get();
+            foreach ($versions as $version) {
+                DocumentStorageService::deletePhysicalFileIfUnreferenced($version->storage_key, $version->document_version_id);
+                $version->delete();
+            }
+            $lockedDoc->delete();
+        });
+
+        AuditLogService::log('DOCUMENT_DELETE', 'documents', (string) $docId, $old, null);
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $docId,
-            'deleted',
-            $empId,
-            $unitId,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $unitId
         ));
 
-        $msg = 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.';
+        $msg = 'تم حذف الوثيقة وكافة إصداراتها من المستودع الرقمي بنجاح.';
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'message' => $msg, 'employee_id' => $empId]);
         }

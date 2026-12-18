@@ -71,7 +71,6 @@
         $mOu = $employee->current_unit;
         $mFaculty = $mOu?->rootBranchUnit() ?? $mOu;
         $mDept = $mOu?->subUnitOrDepartment();
-        $mPayroll = $employee->latestPayroll;
         $mEarliestRankHistory = $employee->academicStaff?->rankHistories->sortBy('start_date')->first();
         $mBachelor = $qualificationsByLevel['bachelor'];
         $mMaster = $qualificationsByLevel['master'];
@@ -83,7 +82,7 @@
             ?? ($mBachelor?->level?->level_name_ar ?? '—');
         $mFirstDoc = $employee->documents->first();
         $mFirstDocVersion = $mFirstDoc?->currentVersion ?? $mFirstDoc?->versions?->sortByDesc('version_number')->first();
-        $mDocNum = $mFirstDoc?->auto_link_number ?? ($employee->employee_number ?: '—');
+        $mDocNum = $employee->employee_number ?: '—';
         $mGenderText = \App\Support\StaffConstants::genderLabel($employee->gender);
         $mFirstAppointDate = $employee->first_appointment_date
             ?? $employee->academicStaff?->academic_appointment_date
@@ -131,10 +130,10 @@
         </div>
 
         <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs text-xs space-y-2">
-            <h4 class="font-black text-slate-800 border-b border-slate-100 pb-1.5">كشف الراتب والتعيين</h4>
+            <h4 class="font-black text-slate-800 border-b border-slate-100 pb-1.5">البيانات الوظيفية والتعيين</h4>
             <div class="grid grid-cols-2 gap-2.5 text-compact">
-                <div><span class="text-2xs text-slate-400 block">حالة الراتب</span><strong class="text-slate-800">{{ $mPayroll?->payrollStatus?->status_name_ar ?? 'غير محدد' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">الدرجة بالراتب</span><strong class="text-slate-800">{{ $mPayroll?->jobGrade?->grade_name_ar ?? $employee->current_job_grade?->grade_name_ar ?? 'غير محدد' }}</strong></div>
+                <div><span class="text-2xs text-slate-400 block">المسمى الوظيفي</span><strong class="text-slate-800">{{ $mPrimaryRec?->jobTitle?->title_name_ar ?? 'غير محدد' }}</strong></div>
+                <div><span class="text-2xs text-slate-400 block">الدرجة الوظيفية</span><strong class="text-slate-800">{{ $employee->current_job_grade?->grade_name_ar ?? 'غير محدد' }}</strong></div>
                 <div><span class="text-2xs text-slate-400 block">أول تعيين</span><strong class="font-mono text-slate-800">{{ $mFirstAppointDate ? $mFirstAppointDate->format('Y/m/d') : '—' }}</strong></div>
                 <div><span class="text-2xs text-slate-400 block">تعيين أكاديمي</span><strong class="font-mono text-slate-800">{{ $employee->academicStaff?->academic_appointment_date ? $employee->academicStaff->academic_appointment_date->format('Y/m/d') : '—' }}</strong></div>
                 <div><span class="text-2xs text-slate-400 block">مؤهل التعيين</span><strong class="text-slate-800">{{ $employee->appointmentQualLevel?->level_name_ar ?? '—' }}</strong></div>
@@ -153,7 +152,7 @@
                     <div class="grid grid-cols-2 gap-1.5 text-slate-600">
                         <div><span class="text-2xs text-slate-400 block">الجامعة</span><strong class="text-slate-800">{{ $qObj?->university?->university_name_ar ?? '—' }}</strong></div>
                         <div><span class="text-2xs text-slate-400 block">الدولة</span><strong class="text-slate-800">{{ $qObj?->country?->country_name_ar ?? '—' }}</strong></div>
-                        <div><span class="text-2xs text-slate-400 block">التقدير</span><strong class="text-slate-800">{{ $qObj?->grade_or_gpa ?? '—' }}</strong></div>
+                        <div><span class="text-2xs text-slate-400 block">التقدير</span><strong class="text-slate-800">{{ $qObj?->grade?->grade_name_ar ?? '—' }}</strong></div>
                         <div><span class="text-2xs text-slate-400 block">السنة</span><strong class="font-mono text-slate-800">{{ $qObj?->graduation_date ? $qObj->graduation_date->format('Y') : '—' }}</strong></div>
                     </div>
                 </div>
@@ -216,7 +215,6 @@
             $ou = $employee->current_unit;
             $faculty = $ou?->rootBranchUnit() ?? $ou;
             $dept = $ou?->subUnitOrDepartment();
-            $payroll = $employee->latestPayroll;
             $earliestRankHistory = $employee->academicStaff?->rankHistories->sortBy('start_date')->first();
 
             $bachelor = $qualificationsByLevel['bachelor'];
@@ -231,7 +229,7 @@
 
             $firstDoc = $employee->documents->first();
             $firstDocVersion = $firstDoc?->currentVersion ?? $firstDoc?->versions?->sortByDesc('version_number')->first();
-            $docNum = $firstDoc?->auto_link_number ?? ($employee->employee_number ?: '—');
+            $docNum = $employee->employee_number ?: '—';
 
             $genderText = \App\Support\StaffConstants::genderLabel($employee->gender);
             $firstAppointDate = $employee->first_appointment_date
@@ -315,18 +313,18 @@
                 </tr>
             </table>
 
-            <!-- 3. جدول البيانات بحسب كشف الراتب -->
+            <!-- 3. جدول البيانات الوظيفية الحالية -->
             <table class="w-full text-center border border-black border-collapse text-[11px] font-bold" style="border: 1.5px solid black;">
                 <tr>
-                    <td rowspan="2" style="background-color: #eae5d9; border: 1px solid black; width: 14%; padding: 4px; font-size: 10px;">البيانات بحسب كشف الراتب</td>
-                    <td style="background-color: #eae5d9; border: 1px solid black; width: 28%; padding: 3px;">الحالة بحسب كشف الراتب</td>
-                    <td style="background-color: #eae5d9; border: 1px solid black; width: 30%; padding: 3px;">الوظيفة الحالية بكشف الراتب</td>
-                    <td style="background-color: #eae5d9; border: 1px solid black; width: 28%; padding: 3px;">الدرجة بحسب كشف الراتب</td>
+                    <td rowspan="2" style="background-color: #eae5d9; border: 1px solid black; width: 14%; padding: 4px; font-size: 10px;">البيانات الوظيفية الحالية</td>
+                    <td style="background-color: #eae5d9; border: 1px solid black; width: 28%; padding: 3px;">الوضع الوظيفي الحالي</td>
+                    <td style="background-color: #eae5d9; border: 1px solid black; width: 30%; padding: 3px;">المسمى الوظيفي الحالي</td>
+                    <td style="background-color: #eae5d9; border: 1px solid black; width: 28%; padding: 3px;">الدرجة الوظيفية</td>
                 </tr>
                 <tr>
-                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ $payroll?->payrollStatus?->status_name_ar ?? 'غير محدد' }}</td>
-                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ $payroll?->jobTitle?->title_name_ar ?? $primaryRec?->jobTitle?->title_name_ar ?? 'غير محدد' }}</td>
-                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ $payroll?->jobGrade?->grade_name_ar ?? $employee->current_job_grade?->grade_name_ar ?? 'غير محدد' }}</td>
+                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ $primaryRec?->employmentStatus?->status_name_ar ?? 'غير محدد' }}</td>
+                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ $primaryRec?->jobTitle?->title_name_ar ?? 'غير محدد' }}</td>
+                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ $employee->current_job_grade?->grade_name_ar ?? 'غير محدد' }}</td>
                 </tr>
             </table>
 
@@ -360,7 +358,7 @@
                     </td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">التقدير</td>
                     <td colspan="2" style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
-                        {{ $bachelor?->grade_or_gpa ?? '—' }}
+                        {{ $bachelor?->grade?->grade_name_ar ?? '—' }}
                     </td>
                 </tr>
 
@@ -409,7 +407,7 @@
                     </td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">التقدير</td>
                     <td colspan="2" style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
-                        {{ $master?->grade_or_gpa ?? '—' }}
+                        {{ $master?->grade?->grade_name_ar ?? '—' }}
                     </td>
                 </tr>
 
@@ -460,7 +458,7 @@
                     </td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">التقدير</td>
                     <td colspan="2" style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
-                        {{ $phd?->grade_or_gpa ?? '—' }}
+                        {{ $phd?->grade?->grade_name_ar ?? '—' }}
                     </td>
                 </tr>
 

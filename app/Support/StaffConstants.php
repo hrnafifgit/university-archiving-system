@@ -2,7 +2,8 @@
 
 namespace App\Support;
 
-use App\Events\Realtime\DashboardMetricsInvalidated;
+use App\Events\Realtime\SidebarTabUpdated;
+use App\Services\AuditLogService;
 use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
 use App\Support\Realtime\RealtimeDispatcher;
@@ -61,15 +62,41 @@ final class StaffConstants
     ];
 
     public const DATA_DOMAINS = [
-        'all' => 'كافة البيانات',
-        'academic' => 'الأكاديميون فقط',
-        'administrative' => 'الموارد البشرية (الإداريون)',
-        'contractor' => 'المتعاقدون فقط',
-        'academic_and_contractor' => 'الشؤون الأكاديمية (الأكاديميون والمتعاقدون)',
-        'dispatched' => 'البعثات والموفدون',
-        'legal' => 'الشؤون القانونية (القرارات)',
-        'self' => 'الملف الشخصي فقط',
+        'all' => 'الكل (أكاديمي وإداري)',
+        'academic' => 'أكاديمي',
+        'administrative' => 'إداري',
+        'contractor' => 'متعاقدون',
+        'academic_and_contractor' => 'أكاديمي',
+        'dispatched' => 'موفدون',
+        'legal' => 'الكل (أكاديمي وإداري)',
+        'self' => 'الملف الشخصي',
     ];
+
+    /**
+     * النطاقات النوعية المبسطة المعروضة في واجهات الصلاحيات والأدوار (أكاديمي / إداري / الكل).
+     */
+    public const UI_DATA_DOMAINS = [
+        'all' => 'أكاديمي وإداري',
+        'academic' => 'أكاديمي',
+        'administrative' => 'إداري',
+    ];
+
+    /**
+     * النطاق الجغرافي المبسط المعروض في واجهات الصلاحيات والأدوار (الملف الشخصي / الوحدة التنظيمية).
+     */
+    public const UI_SCOPE_MODES = [
+        'self' => 'الملف الشخصي',
+        'unit' => 'الوحدة التنظيمية',
+    ];
+
+    public static function normalizeUiDataDomain(?string $raw): string
+    {
+        return match (strtolower(trim((string) $raw))) {
+            'academic', 'academic_and_contractor' => 'academic',
+            'administrative' => 'administrative',
+            default => 'all',
+        };
+    }
 
     public static function normalizeHourlyClassification(?string $raw): string
     {
@@ -103,7 +130,7 @@ final class StaffConstants
         $levels = ['university' => 'الجامعة ككل (وحدة الجامعة)'];
         try {
             $unitTypes = ReferenceCacheService::unitTypes()
-                ->filter(fn ($ut) => (bool) ($ut->is_active ?? true) && (bool) ($ut->is_scope_enabled ?? false));
+                ->filter(fn ($ut) => $ut->isScopeEligible());
 
             foreach ($unitTypes as $ut) {
                 $tier = $ut->effectiveScopeLevel();
@@ -265,7 +292,6 @@ final class StaffConstants
         'unit_data' => 'الوحدة التنظيمية والتنقلات',
         'rank_data' => 'الرتبة العلمية والتدرج',
         'employment_data' => 'التعيين والسجل الوظيفي',
-        'payroll_data' => 'بيانات كشف الراتب',
         'qualification' => 'المؤهلات العلمية',
         'document_upload' => 'الوثائق والأرشيف',
         'other' => 'تعديل بيانات عامة',
@@ -770,7 +796,6 @@ final class StaffConstants
             'appointing_authority_id',
             'exact_specialization_id',
             'appointment_qual_level_id',
-            'notes',
         ],
         'academic_staff' => [
             'academic_appointment_date',
@@ -787,20 +812,16 @@ final class StaffConstants
             'weekly_hours',
             'contract_start_date',
             'contract_end_date',
-            'notes',
         ],
         'employee_organizational_units' => [
             'organizational_unit_id',
             'start_date',
-            'end_date',
             'is_primary_unit',
         ],
         'academic_rank_histories' => [
             'academic_rank_id',
             'decision_id',
             'start_date',
-            'end_date',
-            'is_current',
         ],
         'employment_records' => [
             'employment_status_id',
@@ -809,27 +830,22 @@ final class StaffConstants
             'start_date',
             'end_date',
             'is_primary',
-            'notes',
         ],
         'administrative_grade_histories' => [
             'job_grade_id',
             'decision_id',
             'start_date',
-            'end_date',
-            'is_current',
         ],
         'employee_qualifications' => [
             'qualification_level_id',
             'specialization_id',
             'university_id',
-            'grade_or_gpa',
-            'dispatch_decision_id',
+            'qualification_grade_id',
             'graduation_date',
         ],
         'documents' => [
             'document_type_id',
             'document_title',
-            'auto_link_number',
             'document_date',
             'qualification_id',
             'decision_id',
@@ -942,21 +958,18 @@ final class StaffConstants
         'start_date' => 'تاريخ البدء',
         'end_date' => 'تاريخ الانتهاء',
         'is_primary' => 'التكليف الرئيسي',
-        'payroll_month' => 'شهر الكشف',
-        'payroll_status_id' => 'الحالة بكشف الراتب',
         'qualification_level_id' => 'المستوى العلمي',
         'specialization_id' => 'التخصص العلمي',
         'university_id' => 'الجامعة المانحة',
         'country_id' => 'الدولة',
         'degree_title' => 'عنوان الدرجة العلمية',
-        'grade_or_gpa' => 'التقدير / المعدل',
+        'qualification_grade_id' => 'التقدير',
         'graduation_date' => 'تاريخ التخرج',
         'award_date' => 'تاريخ المنح / المعادلة',
         'is_highest_qualification' => 'أعلى مؤهل علمي',
         'verification_status' => 'حالة التحقق والمصادقة',
         'document_type_id' => 'نوع الوثيقة',
         'document_title' => 'عنوان الوثيقة',
-        'auto_link_number' => 'رقم الربط / القيد',
         'document_date' => 'تاريخ الوثيقة',
         'qualification_id' => 'المؤهل المرتبط',
         'decision_id' => 'القرار المرتبط',
@@ -971,7 +984,6 @@ final class StaffConstants
         'scope_level' => 'مستوى النطاق الهرمي',
         'scope_unit_id' => 'وحدة النطاق',
         'is_active' => 'الحالة (مفعل)',
-        'notes' => 'ملاحظات',
     ];
 
     public static function fieldLabel(string $field): string
@@ -1013,13 +1025,14 @@ final class StaffConstants
         Cache::forget('dashboard_core_metrics');
         $version = (int) Cache::get('uas_stats_version', 1);
         Cache::forever('uas_stats_version', $version + 1);
+        AuditLogService::invalidateAuditSummaryCache();
         ReferenceCacheService::clearCache(false);
         OperationalAlertService::clearSnapshotCache();
 
         RealtimeDispatcher::dispatchThrottled(
             'dashboard_metrics',
             1,
-            static fn () => new DashboardMetricsInvalidated(['all'])
+            static fn () => new SidebarTabUpdated('dashboard')
         );
     }
 }

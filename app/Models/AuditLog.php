@@ -20,7 +20,6 @@ class AuditLog extends Model
     protected $fillable = [
         'user_id',
         'action_code',
-        'action_result',
         'entity_name',
         'entity_id',
         'occurred_at',
@@ -43,16 +42,12 @@ class AuditLog extends Model
 
     public function actionResultLabel(): string
     {
-        return self::ACTION_RESULT_LABELS[$this->action_result ?? 'success'] ?? ($this->action_result ?: 'ناجحة');
+        return 'ناجحة';
     }
 
     public function actionResultBadgeClass(): string
     {
-        return match ($this->action_result ?? 'success') {
-            'failure' => 'bg-rose-50 text-rose-700 border-rose-200',
-            'denied' => 'bg-amber-50 text-amber-800 border-amber-200',
-            default => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        };
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
 
     public const ACTION_LABELS = [
@@ -112,16 +107,15 @@ class AuditLog extends Model
         'RANK_HISTORY_UPDATE' => 'تحديث رتبة علمية',
         'EMPLOYMENT_ASSIGNMENT_CREATE' => 'إضافة تعيين وظيفي',
         'EMPLOYMENT_ASSIGNMENT_UPDATE' => 'تحديث تعيين وظيفي',
-        'PAYROLL_CREATE' => 'إضافة سجل راتب',
-        'PAYROLL_UPDATE' => 'تحديث سجل راتب',
-        'PAYROLL_DELETE' => 'حذف سجل راتب',
         'QUALIFICATION_CREATE' => 'إضافة مؤهل علمي',
         'QUALIFICATION_UPDATE' => 'تحديث مؤهل علمي',
 
         // القرارات الإدارية
         'DECISION_CREATE' => 'إصدار قرار إداري',
         'DECISION_UPDATE' => 'تعديل قرار إداري',
+        'DECISION_STATUS_TOGGLE' => 'تحديث سريان قرار إداري',
         'DECISION_DELETE' => 'حذف قرار إداري',
+        'DOCUMENT_DELETE' => 'حذف وثيقة أرشيفية',
 
         // طلبات التعديل والاعتماد
         'SUBMIT_CHANGE_REQUEST' => 'تقديم طلب تعديل',
@@ -154,8 +148,6 @@ class AuditLog extends Model
         'employee_organizational_units' => 'تسكين الوحدات التنظيمية',
         'employee_unit_assignments' => 'تسكين الوحدات التنظيمية',
         'organizational_units' => 'الهيكل والوحدات التنظيمية',
-        'payroll_records' => 'سجلات الرواتب',
-        'payroll_statuses' => 'حالات الرواتب',
         'qualifications' => 'المؤهلات العلمية',
         'employee_qualifications' => 'المؤهلات العلمية',
         'academic_ranks' => 'الرتب العلمية',
@@ -179,7 +171,6 @@ class AuditLog extends Model
         'app_roles' => 'الأدوار الوظيفية',
         'role_permissions' => 'صلاحيات الأدوار',
         'user_permissions' => 'الصلاحيات الاستثنائية',
-        'system_critical_owners' => 'امتياز مسؤول النظام الحساس',
         'api_tokens' => 'مفاتيح الربط والـ API',
         'system' => 'النظام العام',
     ];

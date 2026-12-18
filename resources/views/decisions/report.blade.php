@@ -101,7 +101,7 @@
                             <tr class="hover:bg-slate-50/70 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}">
                                 <td class="py-2 px-3 text-center font-mono text-slate-400">{{ $idx + 1 }}</td>
                                 <td class="py-2 px-3 text-center font-mono font-bold text-slate-900 truncate">{{ $dec->decision_number }}</td>
-                                <td class="py-2 px-3 text-center font-mono text-slate-600 whitespace-nowrap">{{ $dec->annual_number ? "{$dec->annual_number}/{$dec->decision_year}" : ($dec->decision_year ?? '—') }}</td>
+                                <td class="py-2 px-3 text-center font-mono text-slate-600 whitespace-nowrap">{{ $dec->issue_date?->format('Y') ?? '—' }}</td>
                                 <td class="py-2 px-3 font-semibold text-slate-800 truncate">{{ $dec->type?->type_name_ar ?? '—' }}</td>
                                 <td class="py-2 px-3 font-semibold text-primary max-w-0 truncate" title="{{ $memberText }}">{{ $memberText }}</td>
                                 <td class="py-2 px-3 text-center font-mono text-slate-600 whitespace-nowrap">{{ $dec->issue_date?->format('Y-m-d') ?? '—' }}</td>
@@ -109,7 +109,7 @@
                                 <td class="py-2 px-3 text-center whitespace-nowrap">
                                     <x-status-badge :label="$dec->is_valid ? 'سارٍ' : 'غير سارٍ'" :tone="$dec->is_valid ? 'success' : 'neutral'" />
                                 </td>
-                                <td class="py-2 px-3 text-slate-600 max-w-0 truncate overflow-hidden" title="{{ $dec->statement ?? $dec->notes ?? '' }}">{{ $dec->statement ?? $dec->notes ?? '—' }}</td>
+                                <td class="py-2 px-3 text-slate-600 max-w-0 truncate overflow-hidden" title="{{ $dec->statement ?? '' }}">{{ $dec->statement ?? '—' }}</td>
                             </tr>
                         @empty
                             <x-empty-state colspan="9" title="لا توجد قرارات مطابقة لمعايير التصفية." />

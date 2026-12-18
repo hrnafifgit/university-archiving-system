@@ -137,19 +137,14 @@ class MasterDataTreeExplorerTest extends TestCase
         }
 
         $hiddenMasterDataFields = [
-            'org_units' => ['unit_name_en'],
-            'unit_types' => ['type_name_en'],
-            'ranks' => ['rank_code', 'rank_name_en'],
-            'grades' => ['grade_code', 'grade_name_en'],
-            'statuses' => ['status_code', 'status_name_en'],
-            'job_positions' => ['position_code', 'position_name_en'],
+            'ranks' => ['rank_code'],
+            'grades' => ['grade_code'],
+            'statuses' => ['status_code'],
+            'job_positions' => ['position_code'],
             'payroll_statuses' => ['status_code'],
-            'doc_types' => ['type_code', 'type_name_en'],
-            'job_titles' => ['title_name_en'],
-            'decision_types' => ['type_code', 'type_name_en'],
-            'specializations' => ['specialization_name_en'],
-            'qualification_levels' => ['level_code', 'level_name_en'],
-            'countries' => ['country_name_en', 'iso_code'],
+            'doc_types' => ['type_code'],
+            'decision_types' => ['type_code'],
+            'qualification_levels' => ['level_code'],
         ];
         foreach ($hiddenMasterDataFields as $tab => $fields) {
             $html = $this->get(route('master_data.index', ['tab' => $tab]))->assertOk()->getContent();
@@ -163,7 +158,6 @@ class MasterDataTreeExplorerTest extends TestCase
         // 1. Organizational Units
         $this->post(route('master_data.units.store'), [
             'unit_name_ar' => 'كلية الاختبار '.$suffix,
-            'unit_name_en' => 'Test Faculty '.$suffix,
             'unit_type_id' => UnitType::idForCode('faculty'),
         ])->assertRedirect();
         $unit = OrganizationalUnit::where('unit_name_ar', 'كلية الاختبار '.$suffix)->firstOrFail();
@@ -172,17 +166,16 @@ class MasterDataTreeExplorerTest extends TestCase
             'unit_name_ar' => 'كلية المعدلة '.$suffix,
             'unit_type_id' => UnitType::idForCode('college'),
         ])->assertRedirect();
-        $this->assertSame('Test Faculty '.$suffix, $unit->fresh()->unit_name_en);
+        $this->assertSame('كلية محدثة '.$suffix, $unit->fresh()->unit_name_ar);
 
         $this->post(route('master_data.unit_types.store'), [
             'type_name_ar' => 'نوع وحدة اختباري '.$suffix,
-            'type_name_en' => 'Test Unit Type '.$suffix,
         ])->assertRedirect();
         $unitType = UnitType::where('type_name_ar', 'نوع وحدة اختباري '.$suffix)->firstOrFail();
         $this->put(route('master_data.unit_types.update', $unitType->unit_type_id), [
             'type_name_ar' => 'نوع وحدة معدل '.$suffix,
         ])->assertRedirect();
-        $this->assertSame('Test Unit Type '.$suffix, $unitType->fresh()->type_name_en);
+        $this->assertSame('نوع وحدة معدل '.$suffix, $unitType->fresh()->type_name_ar);
 
         // 2. Job Positions (جديد وفق المخطط)
         $this->post(route('master_data.positions.store'), [
@@ -207,14 +200,13 @@ class MasterDataTreeExplorerTest extends TestCase
         // 4. Job Titles (بدون employee_category_id)
         $this->post(route('master_data.jobtitles.store'), [
             'title_name_ar' => 'مسمى اختباري '.$suffix,
-            'title_name_en' => 'Test Title '.$suffix,
         ])->assertRedirect();
         $jt = JobTitle::where('title_name_ar', 'مسمى اختباري '.$suffix)->firstOrFail();
 
         $this->put(route('master_data.jobtitles.update', $jt->job_title_id), [
             'title_name_ar' => 'مسمى محدث '.$suffix,
         ])->assertRedirect();
-        $this->assertSame('Test Title '.$suffix, $jt->fresh()->title_name_en);
+        $this->assertSame('مسمى محدث '.$suffix, $jt->fresh()->title_name_ar);
 
         // 5. Ranks, Grades, Statuses, DocTypes, DecisionTypes, Universities, Specializations, QualLevels
         $this->post(route('master_data.ranks.store'), [
@@ -285,7 +277,6 @@ class MasterDataTreeExplorerTest extends TestCase
 
         $this->post(route('master_data.specializations.store'), [
             'specialization_name_ar' => 'تخصص اختباري '.$suffix,
-            'specialization_name_en' => 'Test Specialization '.$suffix,
             'specialization_type' => 'general',
         ])->assertRedirect();
         $spec = Specialization::where('specialization_name_ar', 'تخصص اختباري '.$suffix)->firstOrFail();
@@ -293,7 +284,7 @@ class MasterDataTreeExplorerTest extends TestCase
             'specialization_name_ar' => 'تخصص معدل '.$suffix,
             'specialization_type' => 'general',
         ])->assertRedirect();
-        $this->assertSame('Test Specialization '.$suffix, $spec->fresh()->specialization_name_en);
+        $this->assertSame('تخصص معدل '.$suffix, $spec->fresh()->specialization_name_ar);
 
         $this->post(route('master_data.quallevels.store'), [
             'level_name_ar' => 'مستوى اختباري '.$suffix,
@@ -310,15 +301,12 @@ class MasterDataTreeExplorerTest extends TestCase
 
         $this->post(route('master_data.countries.store'), [
             'country_name_ar' => 'دولة اختبارية '.$suffix,
-            'country_name_en' => 'Test Country '.$suffix,
-            'iso_code' => substr($suffix, 0, 2),
         ])->assertRedirect();
         $country = Country::where('country_name_ar', 'دولة اختبارية '.$suffix)->firstOrFail();
         $this->put(route('master_data.countries.update', $country->country_id), [
             'country_name_ar' => 'دولة معدلة '.$suffix,
         ])->assertRedirect();
-        $this->assertSame('Test Country '.$suffix, $country->fresh()->country_name_en);
-        $this->assertSame(substr($suffix, 0, 2), $country->fresh()->iso_code);
+        $this->assertSame('دولة معدلة '.$suffix, $country->fresh()->country_name_ar);
 
         // 6. Clean Deletions
         $this->delete(route('master_data.quallevels.destroy', $ql->qualification_level_id))->assertRedirect();
@@ -924,8 +912,6 @@ class MasterDataTreeExplorerTest extends TestCase
         $suffix = Str::upper(Str::random(4));
         $country = Country::create([
             'country_name_ar' => 'دولة الشجرة '.$suffix,
-            'country_name_en' => 'Tree Country '.$suffix,
-            'iso_code' => substr($suffix, 0, 2),
         ]);
         $university = University::create([
             'university_name_ar' => 'جامعة الشجرة '.$suffix,
@@ -946,7 +932,6 @@ class MasterDataTreeExplorerTest extends TestCase
             'is_active' => true,
         ]);
         $precise = Specialization::create([
-            'parent_specialization_id' => $general->specialization_id,
             'specialization_name_ar' => 'دقيق الشجرة '.$suffix,
             'specialization_type' => 'sub',
             'is_active' => true,

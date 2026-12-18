@@ -21,7 +21,6 @@ class SaveUnitAssignmentRequest extends FormRequest
         return [
             'organizational_unit_id' => 'required|exists:organizational_units,organizational_unit_id',
             'start_date' => 'required|date',
-            'end_date' => 'nullable|date|after_or_equal:start_date',
             'is_primary_unit' => 'nullable|boolean',
         ];
     }

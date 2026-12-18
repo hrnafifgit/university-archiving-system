@@ -95,7 +95,7 @@ class ArchiveComplianceService
     private function computeComplianceDataset(?AppUser $user, array $filters): array
     {
         // تحميل كافة الوحدات التنظيمية (بغض النظر عن is_active للوحدات الوسيطة) لضمان تتبع الجذر التنظيمي
-        $units = OrganizationalUnit::with('unitType:unit_type_id,type_name_ar,type_name_en,scope_level,is_top_branch')
+        $units = OrganizationalUnit::with('unitType:unit_type_id,type_name_ar,scope_level,is_top_branch')
             ->get([
                 'organizational_unit_id',
                 'parent_unit_id',
@@ -277,7 +277,7 @@ class ArchiveComplianceService
                     'documents.qualification_id',
                     'documents.decision_id',
                     'documents.document_title',
-                    'document_types.type_code',
+                    'document_types.type_name_ar',
                     'document_types.applies_to',
                     'document_types.is_required_by_default',
                     'document_versions.storage_key',
@@ -307,7 +307,6 @@ class ArchiveComplianceService
             $assignments = DB::table('employee_organizational_units')
                 ->whereIn('employee_id', $chunk)
                 ->where('is_primary_unit', true)
-                ->orderByRaw('CASE WHEN end_date IS NULL THEN 0 ELSE 1 END ASC')
                 ->orderByDesc('start_date')
                 ->get(['employee_id', 'organizational_unit_id']);
 
@@ -384,17 +383,19 @@ class ArchiveComplianceService
                 $paperOnlyDocs++;
             }
 
-            $typeCode = strtoupper((string) ($doc->type_code ?? ''));
+            $typeName = (string) ($doc->type_name_ar ?? '');
             $appliesTo = strtolower((string) ($doc->applies_to ?? ''));
             $title = (string) ($doc->document_title ?? '');
             $state = $hasScan ? 'scanned' : 'paper_only';
 
-            if ($typeCode === 'PHOTO' || str_contains($title, 'صورة شخصية')) {
+            if (str_contains($typeName, 'صورة') || str_contains($title, 'صورة شخصية')) {
                 $pillars['photo'] = $this->upgradeState($pillars['photo'], $state);
             }
 
-            if ($typeCode === 'PERSONAL_ID'
-                || ($appliesTo === 'employee' && $typeCode !== 'PHOTO' && $typeCode !== 'CV' && ! empty($doc->is_required_by_default))
+            if (str_contains($typeName, 'هوية')
+                || str_contains($typeName, 'بطاقة')
+                || str_contains($typeName, 'جواز')
+                || ($appliesTo === 'employee' && ! str_contains($typeName, 'صورة') && ! str_contains($typeName, 'سيرة ذاتية') && ! empty($doc->is_required_by_default))
                 || str_contains($title, 'هوية')
                 || str_contains($title, 'بطاقة')
                 || str_contains($title, 'جواز')) {
@@ -402,13 +403,14 @@ class ArchiveComplianceService
             }
 
             if (! empty($doc->qualification_id)
-                || in_array($typeCode, ['BACHELOR_CERT', 'MASTER_CERT', 'DOCTORATE_CERT'], true)
+                || str_contains($typeName, 'شهادة')
+                || str_contains($typeName, 'مؤهل')
                 || $appliesTo === 'qualification') {
                 $pillars['qualification_doc'] = $this->upgradeState($pillars['qualification_doc'], $state);
             }
 
             if (! empty($doc->decision_id)
-                || in_array($typeCode, ['APPOINTMENT_DECISION', 'PROMOTION_DECISION', 'SCHOLARSHIP_DECISION', 'DECISION_DOC'], true)
+                || str_contains($typeName, 'قرار')
                 || $appliesTo === 'decision') {
                 $pillars['decision_doc'] = $this->upgradeState($pillars['decision_doc'], $state);
             }

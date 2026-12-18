@@ -15,5 +15,7 @@ class Country extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['country_name_ar', 'country_name_en', 'iso_code'];
+    protected $fillable = ['country_name_ar'];
+
+    protected $casts = [];
 }

@@ -136,7 +136,7 @@ trait ManagesApprovalChain
             return AppUser::with(['roles.permissions', 'directPermissions'])
                 ->where('is_active', true)
                 ->whereIn('scope_level', $scopedLevels)
-                ->orderByDesc('is_unit_manager')
+                ->orderBy('username')
                 ->get()
                 ->filter(fn (AppUser $u) => $u->hasPermission('change_requests.approve'))
                 ->pluck('user_id')
@@ -238,10 +238,6 @@ trait ManagesApprovalChain
                 continue;
             }
 
-            if (self::isBlockedByDesignatedUnitManager($candidate, $cr, $pool)) {
-                continue;
-            }
-
             return true;
         }
 
@@ -289,7 +285,6 @@ trait ManagesApprovalChain
                         'name' => $admin->display_name,
                         'role' => $admin->roles->pluck('role_name')->implode('، ') ?: 'مدير النظام',
                         'unit' => 'جامعة إب (النظام ككل)',
-                        'is_unit_manager' => false,
                     ];
                 }
             } else {
@@ -306,14 +301,10 @@ trait ManagesApprovalChain
                     if (self::competentAuthorityError($candidate, $syntheticCr) !== null) {
                         continue;
                     }
-                    if (self::isBlockedByDesignatedUnitManager($candidate, $syntheticCr, $pool)) {
-                        continue;
-                    }
                     $matchingApprovers[] = [
                         'name' => $candidate->display_name,
                         'role' => $candidate->roles->pluck('role_name')->implode('، ') ?: 'معتمد',
                         'unit' => $candidate->scopeUnit?->unit_name_ar ?? 'جامعة إب',
-                        'is_unit_manager' => (bool) $candidate->is_unit_manager,
                     ];
                 }
             }
@@ -458,10 +449,6 @@ trait ManagesApprovalChain
             return false;
         }
 
-        if (self::isBlockedByDesignatedUnitManager($user, $cr, $candidates)) {
-            return false;
-        }
-
         return self::currentStage($cr, $candidates) === $actingLevel;
     }
 
@@ -510,10 +497,6 @@ trait ManagesApprovalChain
         $isSuperAdminOverride = $user->isSuperAdmin() && in_array($action, ['rejected', 'revision_requested'], true);
 
         if (! $isSuperAdminOverride) {
-            if (self::isBlockedByDesignatedUnitManager($user, $cr)) {
-                return ['code' => 403, 'message' => 'اعتماد الطلبات في هذه الوحدة محصور بمدير الوحدة المعيّن.'];
-            }
-
             // يجب أن يكون المستخدم في المرحلة الصحيحة
             if ($actingLevel !== $currentStage || ($level !== '' && $level !== $actingLevel)) {
                 $stageLabel = self::levelLabel($currentStage, $cr->competent_authority);
@@ -526,48 +509,6 @@ trait ManagesApprovalChain
         }
 
         return null;
-    }
-
-    /**
-     * يتحقق مما إذا كانت الوحدة الإدارية للمستخدم تضم مديراً معيّناً ونشطاً ومخولاً في نفس المرحلة،
-     * وفي حال وجوده يُحصر الاعتماد به وحده لمنع تضارب الصلاحيات داخل الوحدة.
-     */
-    private static function isBlockedByDesignatedUnitManager(AppUser $user, ChangeRequest $cr, ?Collection $candidates = null): bool
-    {
-        if ($user->isSuperAdmin() || $user->is_unit_manager || empty($user->scope_unit_id)) {
-            return false;
-        }
-
-        $actingLevel = self::actingApprovalLevel($user);
-        if (! in_array($actingLevel, ['dept', 'faculty'], true)) {
-            return false;
-        }
-
-        $pool = $candidates ?? self::activeApproverCandidates();
-        foreach ($pool as $candidate) {
-            if (! $candidate->is_unit_manager) {
-                continue;
-            }
-            if ((string) $candidate->scope_unit_id !== (string) $user->scope_unit_id) {
-                continue;
-            }
-            if ((string) $candidate->user_id === (string) $cr->requested_by_user_id) {
-                continue;
-            }
-            if (self::actingApprovalLevel($candidate) !== $actingLevel) {
-                continue;
-            }
-            if (! self::userCanAccessChangeRequestTarget($candidate, $cr)) {
-                continue;
-            }
-            if (self::competentAuthorityError($candidate, $cr) !== null) {
-                continue;
-            }
-
-            return true;
-        }
-
-        return false;
     }
 
     /**
@@ -690,17 +631,14 @@ trait ManagesApprovalChain
                 'unit_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['employee_organizational_units'],
                 'rank_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['academic_rank_histories'],
                 'employment_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['employment_records'],
-                'payroll_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['payroll_records'],
                 'qualification' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['employee_qualifications'],
                 'document_upload' => [
                     'document_type_id',
                     'document_title',
-                    'auto_link_number',
                     'document_date',
                     'is_confidential',
                     'qualification_id',
                     'decision_id',
-                    'notes',
                 ],
                 'other' => array_values(array_unique(array_merge(
                     StaffConstants::WORKFLOW_ALLOWED_FIELDS['employees'],
@@ -736,8 +674,7 @@ trait ManagesApprovalChain
             'employee.administrativeStaff',
             'employee.hourlyContractor',
             'employee.employmentRecords.employmentStatus',
-            'employee.payrollRecords.payrollStatus',
-            'employee.qualifications:qualification_id,employee_id,dispatch_decision_id',
+            'employee.qualifications:qualification_id,employee_id',
             'requestedBy.employee',
             'requestedBy.roles.permissions',
             'requestedBy.directPermissions',

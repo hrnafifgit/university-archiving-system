@@ -30,7 +30,6 @@ use App\Http\Controllers\SystemHealthController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\EnsureDesktopAuthenticated;
 use App\Http\Middleware\EnsureHasPermission;
-use App\Http\Middleware\EnsureSystemOwner;
 use App\Models\AppUser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -65,6 +64,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     // لوحة العمليات المركزية
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/dashboard/live-data', [DashboardController::class, 'liveData'])->name('dashboard.live_data');
+    Route::get('/dashboard/live-audit-stats', [DashboardController::class, 'liveAuditStats'])->name('dashboard.live_audit_stats');
     Route::get('/search/global', GlobalSearchController::class)->middleware('throttle:browse-search')->name('search.global');
 
     // بوابة الحساب الذاتي والأمان والملف الشخصي للموظف
@@ -76,7 +76,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     // دليل وسجلات الكادر (CRUD) واستيراد Excel
     Route::get('/employees', [EmployeeController::class, 'index'])->middleware([EnsureHasPermission::class.':employees.view', 'throttle:browse-search'])->name('employees.index');
-    Route::post('/employees/bulk-status', [EmployeeController::class, 'bulkStatus'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.bulk_status');
+    Route::post('/employees/bulk-status', [EmployeeController::class, 'bulkStatus'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.bulk_status');
     Route::get('/employees/search', [EmployeeController::class, 'search'])->middleware([EnsureHasPermission::class.':employees.view|decisions.create|decisions.update|archive.create', 'throttle:browse-search'])->name('employees.search');
     Route::middleware([EnsureHasPermission::class.':employees.create'])->group(function () {
         Route::get('/employees/import', [EmployeeImportController::class, 'index'])->name('employees.import.index');
@@ -85,11 +85,15 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/employees/import/commit', [EmployeeImportController::class, 'commit'])->name('employees.import.commit');
     });
     Route::get('/employees/create', [EmployeeController::class, 'create'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.create');
+    Route::post('/employees/ocr-extract', [EmployeeController::class, 'extractFromDocument'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.ocr_extract');
     Route::post('/employees', [EmployeeController::class, 'store'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.store');
     Route::get('/employees/{id}', [EmployeeController::class, 'show'])->whereUuid('id')->name('employees.show');
+    Route::get('/employees/{id}/edit', [EmployeeController::class, 'edit'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.edit');
+    Route::put('/employees/{id}', [EmployeeController::class, 'update'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.update');
     Route::get('/employees/{id}/live-sections', [EmployeeController::class, 'liveSections'])->whereUuid('id')->name('employees.live_sections');
-    Route::post('/employees/{id}/restore', [EmployeeController::class, 'restore'])->whereUuid('id')->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.restore');
-    Route::delete('/employees/{id}', [EmployeeController::class, 'destroy'])->whereUuid('id')->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.destroy');
+    Route::post('/employees/{id}/restore', [EmployeeController::class, 'restore'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.restore');
+    Route::post('/employees/{id}/toggle-active', [EmployeeController::class, 'toggleActive'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.toggle_active');
+    Route::delete('/employees/{id}', [EmployeeController::class, 'destroy'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.destroy');
 
     // عمليات الملف الموحد التكميلية 360° (Modals & Actions)
     Route::put('/employees/{id}/basic', [EmployeeProfileController::class, 'updateBasic'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.update.basic');
@@ -100,31 +104,31 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     // عقود المتعاقدين (contractor_contracts 1:N + طباعة نموذج العقد PDF)
     Route::post('/employees/{id}/contracts', [EmployeeContractController::class, 'storeContract'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.contracts.store');
     Route::put('/employees/{id}/contracts/{contractId}', [EmployeeContractController::class, 'updateContract'])->whereUuid(['id', 'contractId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.contracts.update');
-    Route::delete('/employees/{id}/contracts/{contractId}', [EmployeeContractController::class, 'deleteContract'])->whereUuid(['id', 'contractId'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.contracts.destroy');
+    Route::delete('/employees/{id}/contracts/{contractId}', [EmployeeContractController::class, 'deleteContract'])->whereUuid(['id', 'contractId'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.contracts.destroy');
     Route::get('/employees/{id}/contracts/{contractId}/print', [EmployeeContractController::class, 'printContract'])->whereUuid(['id', 'contractId'])->middleware(EnsureHasPermission::class.':employees.view|employees.export')->name('employees.contracts.print');
 
     // علاقة يعمل_في التاريخية (تنقلات الوحدات التنظيمية)
     Route::post('/employees/{id}/units', [EmployeeAssignmentController::class, 'storeUnitAssignment'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.units.store');
-    Route::put('/employees/{id}/units/{assignmentId}', [EmployeeAssignmentController::class, 'updateUnitAssignment'])->whereUuid(['id', 'assignmentId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.units.update');
-    Route::delete('/employees/{id}/units/{assignmentId}', [EmployeeAssignmentController::class, 'deleteUnitAssignment'])->whereUuid(['id', 'assignmentId'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.units.destroy');
+    Route::put('/employees/{id}/units/{assignmentId}', [EmployeeAssignmentController::class, 'updateUnitAssignment'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.units.update');
+    Route::delete('/employees/{id}/units/{assignmentId}', [EmployeeAssignmentController::class, 'deleteUnitAssignment'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.units.destroy');
 
     // علاقة يتدرج_برتبة التاريخية (تدرج الرتب العلمية للأكاديمي)
     Route::post('/employees/{id}/ranks', [EmployeeCareerRecordController::class, 'storeRankHistory'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.ranks.store');
-    Route::put('/employees/{id}/ranks/{rankHistoryId}', [EmployeeCareerRecordController::class, 'updateRankHistory'])->whereUuid(['id', 'rankHistoryId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.ranks.update');
-    Route::delete('/employees/{id}/ranks/{rankHistoryId}', [EmployeeCareerRecordController::class, 'deleteRankHistory'])->whereUuid(['id', 'rankHistoryId'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.ranks.destroy');
+    Route::put('/employees/{id}/ranks/{rankHistoryId}', [EmployeeCareerRecordController::class, 'updateRankHistory'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.ranks.update');
+    Route::delete('/employees/{id}/ranks/{rankHistoryId}', [EmployeeCareerRecordController::class, 'deleteRankHistory'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.ranks.destroy');
 
     // السجل الوظيفي (الحالة والموقف والمسمى والدرجة)
     Route::post('/employees/{id}/assignments', [EmployeeAssignmentController::class, 'storeAssignment'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.assignments.store');
     Route::put('/employees/{id}/assignments/{assignmentId}', [EmployeeAssignmentController::class, 'updateAssignment'])->whereUuid(['id', 'assignmentId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.assignments.update');
-    Route::delete('/employees/{id}/assignments/{assignmentId}', [EmployeeAssignmentController::class, 'deleteAssignment'])->whereUuid(['id', 'assignmentId'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.assignments.destroy');
+    Route::delete('/employees/{id}/assignments/{assignmentId}', [EmployeeAssignmentController::class, 'deleteAssignment'])->whereUuid(['id', 'assignmentId'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.assignments.destroy');
 
     // المؤهلات والوثائق
     Route::post('/employees/{id}/qualifications', [EmployeeCareerRecordController::class, 'storeQualification'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.qualifications.store');
     Route::put('/employees/{employeeId}/qualifications/{qualId}', [EmployeeCareerRecordController::class, 'updateQualification'])->whereUuid(['employeeId', 'qualId'])->middleware(EnsureHasPermission::class.':employees.update')->name('employees.qualifications.update');
-    Route::delete('/employees/{employeeId}/qualifications/{qualId}', [EmployeeCareerRecordController::class, 'deleteQualification'])->whereUuid(['employeeId', 'qualId'])->middleware([EnsureHasPermission::class.':employees.delete', EnsureSystemOwner::class])->name('employees.qualifications.destroy');
+    Route::delete('/employees/{employeeId}/qualifications/{qualId}', [EmployeeCareerRecordController::class, 'deleteQualification'])->whereUuid(['employeeId', 'qualId'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.qualifications.destroy');
     Route::get('/employees/{id}/documents/download-zip', [EmployeeDocumentController::class, 'downloadDocumentsZip'])->whereUuid('id')->middleware('throttle:heavy-export')->name('employees.documents.zip');
     Route::post('/employees/{id}/documents', [EmployeeDocumentController::class, 'storeDocument'])->whereUuid('id')->middleware(EnsureHasPermission::class.':archive.create')->name('employees.documents.store');
-    Route::delete('/employees/{employeeId}/documents/{docId}', [EmployeeDocumentController::class, 'deleteDocument'])->whereUuid(['employeeId', 'docId'])->middleware([EnsureHasPermission::class.':archive.delete', EnsureSystemOwner::class])->name('employees.documents.destroy');
+    Route::delete('/employees/{employeeId}/documents/{docId}', [EmployeeDocumentController::class, 'deleteDocument'])->whereUuid(['employeeId', 'docId'])->middleware(EnsureHasPermission::class.':archive.delete')->name('employees.documents.destroy');
 
     // منظومة سير العمل وطلبات التعديل والموافقات الرقمية
     Route::get('/change-requests', [ChangeRequestController::class, 'index'])->middleware([EnsureHasPermission::class.':change_requests.view', 'throttle:browse-search'])->name('change_requests.index');
@@ -160,6 +164,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/master-data/universities', [AcademicReferenceController::class, 'storeUniversity'])->name('master_data.universities.store');
         Route::post('/master-data/specializations', [AcademicReferenceController::class, 'storeSpecialization'])->name('master_data.specializations.store');
         Route::post('/master-data/qual-levels', [AcademicReferenceController::class, 'storeQualificationLevel'])->name('master_data.quallevels.store');
+        Route::post('/master-data/qual-grades', [AcademicReferenceController::class, 'storeQualificationGrade'])->name('master_data.qualgrades.store');
         Route::post('/master-data/countries', [AcademicReferenceController::class, 'storeCountry'])->name('master_data.countries.store');
         Route::post('/master-data/appointing-authorities', [PersonnelReferenceController::class, 'storeAppointingAuthority'])->name('master_data.appointing_authorities.store');
     });
@@ -177,11 +182,12 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::put('/master-data/universities/{id}', [AcademicReferenceController::class, 'updateUniversity'])->whereUuid('id')->name('master_data.universities.update');
         Route::put('/master-data/specializations/{id}', [AcademicReferenceController::class, 'updateSpecialization'])->whereUuid('id')->name('master_data.specializations.update');
         Route::put('/master-data/qual-levels/{id}', [AcademicReferenceController::class, 'updateQualificationLevel'])->whereNumber('id')->name('master_data.quallevels.update');
+        Route::put('/master-data/qual-grades/{id}', [AcademicReferenceController::class, 'updateQualificationGrade'])->whereNumber('id')->name('master_data.qualgrades.update');
         Route::put('/master-data/countries/{id}', [AcademicReferenceController::class, 'updateCountry'])->whereNumber('id')->name('master_data.countries.update');
         Route::put('/master-data/appointing-authorities/{id}', [PersonnelReferenceController::class, 'updateAppointingAuthority'])->whereNumber('id')->name('master_data.appointing_authorities.update');
     });
 
-    Route::middleware([EnsureHasPermission::class.':master_data.delete', EnsureSystemOwner::class])->group(function () {
+    Route::middleware([EnsureHasPermission::class.':master_data.delete'])->group(function () {
         Route::delete('/master-data/units/{id}', [OrganizationalUnitController::class, 'destroyUnit'])->whereUuid('id')->name('master_data.units.destroy');
         Route::delete('/master-data/unit-types/{id}', [OrganizationalUnitController::class, 'destroyUnitType'])->whereNumber('id')->name('master_data.unit_types.destroy');
         Route::delete('/master-data/ranks/{id}', [PersonnelReferenceController::class, 'destroyRank'])->whereUuid('id')->name('master_data.ranks.destroy');
@@ -194,6 +200,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::delete('/master-data/universities/{id}', [AcademicReferenceController::class, 'destroyUniversity'])->whereUuid('id')->name('master_data.universities.destroy');
         Route::delete('/master-data/specializations/{id}', [AcademicReferenceController::class, 'destroySpecialization'])->whereUuid('id')->name('master_data.specializations.destroy');
         Route::delete('/master-data/qual-levels/{id}', [AcademicReferenceController::class, 'destroyQualificationLevel'])->whereNumber('id')->name('master_data.quallevels.destroy');
+        Route::delete('/master-data/qual-grades/{id}', [AcademicReferenceController::class, 'destroyQualificationGrade'])->whereNumber('id')->name('master_data.qualgrades.destroy');
         Route::delete('/master-data/countries/{id}', [AcademicReferenceController::class, 'destroyCountry'])->whereNumber('id')->name('master_data.countries.destroy');
         Route::delete('/master-data/appointing-authorities/{id}', [PersonnelReferenceController::class, 'destroyAppointingAuthority'])->whereNumber('id')->name('master_data.appointing_authorities.destroy');
     });
@@ -201,9 +208,11 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     // القرارات الإدارية
     Route::get('/decisions', [DecisionController::class, 'index'])->middleware([EnsureHasPermission::class.':decisions.view', 'throttle:browse-search'])->name('decisions.index');
     Route::get('/decisions/create', [DecisionController::class, 'create'])->middleware(EnsureHasPermission::class.':decisions.create')->name('decisions.create');
+    Route::post('/decisions/ocr-extract', [DecisionController::class, 'extractFromDocument'])->middleware(EnsureHasPermission::class.':decisions.create')->name('decisions.ocr_extract');
     Route::post('/decisions', [DecisionController::class, 'store'])->middleware(EnsureHasPermission::class.':decisions.create')->name('decisions.store');
+    Route::get('/decisions/{id}/edit', [DecisionController::class, 'edit'])->whereUuid('id')->middleware(EnsureHasPermission::class.':decisions.update')->name('decisions.edit');
     Route::put('/decisions/{id}', [DecisionController::class, 'update'])->whereUuid('id')->middleware(EnsureHasPermission::class.':decisions.update')->name('decisions.update');
-    Route::delete('/decisions/{id}', [DecisionController::class, 'destroy'])->whereUuid('id')->middleware([EnsureHasPermission::class.':decisions.delete', EnsureSystemOwner::class])->name('decisions.destroy');
+    Route::delete('/decisions/{id}', [DecisionController::class, 'destroy'])->whereUuid('id')->middleware(EnsureHasPermission::class.':decisions.delete')->name('decisions.destroy');
 
     // المستودع الرقمي ومحرك بحث الأرشيف الإلكتروني
     Route::middleware([EnsureHasPermission::class.':archive.view', 'throttle:browse-search'])->group(function () {
@@ -219,44 +228,44 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/archive/{docId}/versions', [ArchiveController::class, 'uploadNewVersion'])->whereUuid('docId')->middleware(EnsureHasPermission::class.':archive.create')->name('archive.versions.store');
     Route::put('/archive/{docId}', [ArchiveController::class, 'updateMetadata'])->whereUuid('docId')->middleware(EnsureHasPermission::class.':archive.update')->name('archive.update_metadata');
     Route::post('/archive/{docId}/versions/{versionId}/activate', [ArchiveController::class, 'activateVersion'])->whereUuid(['docId', 'versionId'])->middleware(EnsureHasPermission::class.':archive.update')->name('archive.versions.activate');
-    Route::delete('/archive/{docId}/versions/{versionId}', [ArchiveController::class, 'deleteVersion'])->whereUuid(['docId', 'versionId'])->middleware([EnsureHasPermission::class.':archive.delete', EnsureSystemOwner::class])->name('archive.versions.destroy');
-    Route::delete('/archive/{docId}', [ArchiveController::class, 'destroyDocument'])->whereUuid('docId')->middleware([EnsureHasPermission::class.':archive.delete', EnsureSystemOwner::class])->name('archive.destroy');
+    Route::delete('/archive/{docId}/versions/{versionId}', [ArchiveController::class, 'deleteVersion'])->whereUuid(['docId', 'versionId'])->middleware(EnsureHasPermission::class.':archive.delete')->name('archive.versions.destroy');
+    Route::delete('/archive/{docId}', [ArchiveController::class, 'destroyDocument'])->whereUuid('docId')->middleware(EnsureHasPermission::class.':archive.delete')->name('archive.destroy');
 
     // إدارة الحسابات ومصفوفة الصلاحيات
-    Route::get('/users', [UserController::class, 'index'])->middleware([EnsureHasPermission::class.':users.view|roles.view', EnsureSystemOwner::class, 'throttle:browse-search'])->name('users.index');
-    Route::get('/users/matrix-search', [RoleManagementController::class, 'matrixSearch'])->middleware([EnsureHasPermission::class.':users.view|roles.view', EnsureSystemOwner::class])->name('users.matrix_search');
-    Route::get('/users/employees-search', [UserController::class, 'employeesSearch'])->middleware([EnsureHasPermission::class.':users.create|users.update', EnsureSystemOwner::class])->name('users.employees_search');
-    Route::post('/users', [UserController::class, 'store'])->middleware([EnsureHasPermission::class.':users.create', EnsureSystemOwner::class])->name('users.store');
-    Route::put('/users/{id}', [UserController::class, 'update'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.update');
-    Route::post('/users/{id}/toggle', [UserController::class, 'toggleStatus'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.toggle');
-    Route::post('/users/{id}/unlock', [UserController::class, 'unlockAccount'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.unlock');
-    Route::post('/users/{id}/lock', [UserController::class, 'lockAccount'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.lock');
-    Route::post('/users/{id}/force-password-change', [UserController::class, 'forcePasswordReset'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.force_password_change');
-    Route::post('/users/{id}/reset-2fa', [UserController::class, 'resetTwoFactor'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update', EnsureSystemOwner::class])->name('users.reset_2fa');
-    Route::post('/users/{id}/direct-permissions', [UserController::class, 'updateDirectPermissions'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.update|roles.update', EnsureSystemOwner::class])->name('users.direct_permissions.update');
-    Route::delete('/users/{id}', [UserController::class, 'destroy'])->whereUuid('id')->middleware([EnsureHasPermission::class.':users.delete', EnsureSystemOwner::class])->name('users.destroy');
+    Route::get('/users', [UserController::class, 'index'])->middleware([EnsureHasPermission::class.':users.view|roles.view', 'throttle:browse-search'])->name('users.index');
+    Route::get('/users/matrix-search', [RoleManagementController::class, 'matrixSearch'])->middleware(EnsureHasPermission::class.':users.view|roles.view')->name('users.matrix_search');
+    Route::get('/users/employees-search', [UserController::class, 'employeesSearch'])->middleware(EnsureHasPermission::class.':users.create|users.update')->name('users.employees_search');
+    Route::post('/users', [UserController::class, 'store'])->middleware(EnsureHasPermission::class.':users.create')->name('users.store');
+    Route::put('/users/{id}', [UserController::class, 'update'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.update');
+    Route::post('/users/{id}/toggle', [UserController::class, 'toggleStatus'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.toggle');
+    Route::post('/users/{id}/unlock', [UserController::class, 'unlockAccount'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.unlock');
+    Route::post('/users/{id}/lock', [UserController::class, 'lockAccount'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.lock');
+    Route::post('/users/{id}/force-password-change', [UserController::class, 'forcePasswordReset'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.force_password_change');
+    Route::post('/users/{id}/reset-2fa', [UserController::class, 'resetTwoFactor'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update')->name('users.reset_2fa');
+    Route::post('/users/{id}/direct-permissions', [UserController::class, 'updateDirectPermissions'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.update|roles.update')->name('users.direct_permissions.update');
+    Route::delete('/users/{id}', [UserController::class, 'destroy'])->whereUuid('id')->middleware(EnsureHasPermission::class.':users.delete')->name('users.destroy');
 
-    Route::post('/users/role-permissions', [RoleManagementController::class, 'updateRolePermissions'])->middleware([EnsureHasPermission::class.':roles.update', EnsureSystemOwner::class])->name('users.role_permissions.update');
-    Route::post('/users/roles', [RoleManagementController::class, 'storeRole'])->middleware([EnsureHasPermission::class.':roles.create', EnsureSystemOwner::class])->name('users.roles.store');
-    Route::put('/users/roles/{roleId}', [RoleManagementController::class, 'updateRole'])->whereUuid('roleId')->middleware([EnsureHasPermission::class.':roles.update', EnsureSystemOwner::class])->name('users.roles.update');
-    Route::delete('/users/roles/{roleId}', [RoleManagementController::class, 'destroyRole'])->whereUuid('roleId')->middleware([EnsureHasPermission::class.':roles.delete', EnsureSystemOwner::class])->name('users.roles.destroy');
+    Route::post('/users/role-permissions', [RoleManagementController::class, 'updateRolePermissions'])->middleware(EnsureHasPermission::class.':roles.update')->name('users.role_permissions.update');
+    Route::post('/users/roles', [RoleManagementController::class, 'storeRole'])->middleware(EnsureHasPermission::class.':roles.create')->name('users.roles.store');
+    Route::put('/users/roles/{roleId}', [RoleManagementController::class, 'updateRole'])->whereUuid('roleId')->middleware(EnsureHasPermission::class.':roles.update')->name('users.roles.update');
+    Route::delete('/users/roles/{roleId}', [RoleManagementController::class, 'destroyRole'])->whereUuid('roleId')->middleware(EnsureHasPermission::class.':roles.delete')->name('users.roles.destroy');
 
     // سجل التدقيق والنسخ الاحتياطي وصحة النظام
-    Route::middleware([EnsureHasPermission::class.':audit_logs.view', EnsureSystemOwner::class])->group(function () {
+    Route::middleware([EnsureHasPermission::class.':audit_logs.view'])->group(function () {
         Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('throttle:browse-search')->name('audit_logs.index');
         Route::get('/maintenance/backups', [BackupMaintenanceController::class, 'index'])->name('maintenance.backups.index');
         Route::get('/maintenance/system', [SystemHealthController::class, 'index'])->name('maintenance.system.index');
     });
-    Route::middleware([EnsureHasPermission::class.':audit_logs.create', EnsureSystemOwner::class])->group(function () {
+    Route::middleware([EnsureHasPermission::class.':audit_logs.create'])->group(function () {
         Route::post('/maintenance/backups', [BackupMaintenanceController::class, 'store'])->name('maintenance.backups.store');
         Route::post('/maintenance/backups/{filename}/verify', [BackupMaintenanceController::class, 'verify'])->name('maintenance.backups.verify');
         Route::post('/maintenance/archive-integrity', [BackupMaintenanceController::class, 'verifyArchive'])->name('maintenance.archive.verify');
         Route::post('/maintenance/system/run', [SystemHealthController::class, 'runTask'])->name('maintenance.system.run');
         Route::post('/maintenance/system/failed-jobs/{id}/retry', [SystemHealthController::class, 'retryFailed'])->name('maintenance.system.retry_failed');
     });
-    Route::get('/maintenance/backups/{filename}/download', [BackupMaintenanceController::class, 'download'])->middleware([EnsureHasPermission::class.':audit_logs.export', EnsureSystemOwner::class])->name('maintenance.backups.download');
-    Route::delete('/maintenance/backups/{filename}', [BackupMaintenanceController::class, 'destroy'])->middleware([EnsureHasPermission::class.':audit_logs.delete', EnsureSystemOwner::class])->name('maintenance.backups.destroy');
-    Route::post('/maintenance/system/failed-jobs/flush', [SystemHealthController::class, 'flushFailed'])->middleware([EnsureHasPermission::class.':audit_logs.delete', EnsureSystemOwner::class])->name('maintenance.system.flush_failed');
+    Route::get('/maintenance/backups/{filename}/download', [BackupMaintenanceController::class, 'download'])->middleware(EnsureHasPermission::class.':audit_logs.export')->name('maintenance.backups.download');
+    Route::delete('/maintenance/backups/{filename}', [BackupMaintenanceController::class, 'destroy'])->middleware(EnsureHasPermission::class.':audit_logs.delete')->name('maintenance.backups.destroy');
+    Route::post('/maintenance/system/failed-jobs/flush', [SystemHealthController::class, 'flushFailed'])->middleware(EnsureHasPermission::class.':audit_logs.delete')->name('maintenance.system.flush_failed');
 
     // مركز الإشعارات والتنبيهات التشغيلية
     Route::get('/alerts', [AlertController::class, 'index'])->name('alerts.index');

@@ -20,6 +20,7 @@ class AiChatSession extends Model
     protected $keyType = 'string';
 
     protected $fillable = [
+        'session_id',
         'user_id',
         'title',
         'model',

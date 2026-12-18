@@ -19,7 +19,7 @@ trait BuildsScopedEmployeeQueries
     }
 
     /**
-     * يوزع الموظفين في فئات تصنيف حصرية لا تتداخل وفق قاعدة Disjoint + Total ISA (أكاديمي / إداري / متعاقد).
+     * ظٹظˆط²ط¹ ط§ظ„ظ…ظˆط¸ظپظٹظ† ظپظٹ ظپط¦ط§طھ طھطµظ†ظٹظپ ط­طµط±ظٹط© ظ„ط§ طھطھط¯ط§ط®ظ„ ظˆظپظ‚ ظ‚ط§ط¹ط¯ط© Disjoint + Total ISA (ط£ظƒط§ط¯ظٹظ…ظٹ / ط¥ط¯ط§ط±ظٹ / ظ…طھط¹ط§ظ‚ط¯).
      */
     public function getExclusiveStaffCategoryCounts(
         ?array $unitIds,
@@ -49,13 +49,13 @@ trait BuildsScopedEmployeeQueries
                 AND '.StaffConstants::hourlyAcademicSqlCondition('hrc').'
                 THEN e.employee_id END) as contractor_academic,
             COUNT(DISTINCT CASE WHEN hrc.employee_id IS NOT NULL
-                AND NOT ('.StaffConstants::hourlyAcademicSqlCondition('hrc').")
+                AND NOT ('.StaffConstants::hourlyAcademicSqlCondition('hrc').')
                 THEN e.employee_id END) as contractor_administrative,
-            COUNT(DISTINCT CASE WHEN COALESCE(e.notes, '') LIKE '%مزدوج%' THEN e.employee_id END) as dual_noted,
+            0 as dual_noted,
             COUNT(DISTINCT CASE WHEN acs.employee_id IS NULL
                 AND adm.employee_id IS NULL
                 AND hrc.employee_id IS NULL THEN e.employee_id END) as unspecified
-        ")->first();
+        ')->first();
 
         $academicOnly = (int) ($row->academic_only ?? 0);
         $adminOnly = (int) ($row->administrative_only ?? 0);
@@ -84,7 +84,7 @@ trait BuildsScopedEmployeeQueries
     }
 
     /**
-     * أعداد بطاقات لوحة المؤشرات للكوادر المعتمدة ضمن النطاق والصلاحيات وبحصر غير متداخل (أكاديمي / إداري / متعاقد).
+     * ط£ط¹ط¯ط§ط¯ ط¨ط·ط§ظ‚ط§طھ ظ„ظˆط­ط© ط§ظ„ظ…ط¤ط´ط±ط§طھ ظ„ظ„ظƒظˆط§ط¯ط± ط§ظ„ظ…ط¹طھظ…ط¯ط© ط¶ظ…ظ† ط§ظ„ظ†ط·ط§ظ‚ ظˆط§ظ„طµظ„ط§ط­ظٹط§طھ ظˆط¨ط­طµط± ط؛ظٹط± ظ…طھط¯ط§ط®ظ„ (ط£ظƒط§ط¯ظٹظ…ظٹ / ط¥ط¯ط§ط±ظٹ / ظ…طھط¹ط§ظ‚ط¯).
      */
     public function getDashboardStaffCounts(
         ?array $unitIds,
@@ -114,7 +114,7 @@ trait BuildsScopedEmployeeQueries
             COUNT(DISTINCT CASE WHEN {$academicCondition} THEN e.employee_id END) as academic_count,
             COUNT(DISTINCT CASE WHEN {$administrativeCondition} THEN e.employee_id END) as admin_count,
             COUNT(DISTINCT CASE WHEN {$contractorCondition} THEN e.employee_id END) as contract_count,
-            COUNT(DISTINCT CASE WHEN COALESCE(e.notes, '') LIKE '%مزدوج%' THEN e.employee_id END) as dual_noted_count,
+            0 as dual_noted_count,
             COUNT(DISTINCT CASE WHEN {$retiredOrInactive} THEN e.employee_id END) as inactive_count,
             COUNT(DISTINCT CASE WHEN {$academicCondition} AND {$retiredOrInactive} THEN e.employee_id END) as academic_inactive_count,
             COUNT(DISTINCT CASE WHEN {$administrativeCondition} AND {$retiredOrInactive} THEN e.employee_id END) as admin_inactive_count,
@@ -150,7 +150,7 @@ trait BuildsScopedEmployeeQueries
                         ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
                         ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
                         ->whereNull('er_act.end_date')
-                        ->where('es_act.is_active_status', true);
+                        ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
                 });
             })->orWhereExists(function ($hcActive) use ($empAlias) {
                 $hcActive->select(DB::raw(1))
@@ -174,7 +174,7 @@ trait BuildsScopedEmployeeQueries
         return "(1 = 0
             OR (
                 NOT EXISTS (SELECT 1 FROM hourly_contractors hc_chk WHERE hc_chk.employee_id = {$employeeAlias}.employee_id)
-                AND COALESCE({$employmentStatusAlias}.is_active_status, false) = false
+                AND COALESCE({$employmentStatusAlias}.status_name_ar, '') NOT IN ('موجود', 'على رأس العمل')
             )
             OR (
                 EXISTS (SELECT 1 FROM hourly_contractors hc_chk2 WHERE hc_chk2.employee_id = {$employeeAlias}.employee_id)
@@ -191,15 +191,7 @@ trait BuildsScopedEmployeeQueries
                 JOIN employment_statuses es_retired
                     ON es_retired.employment_status_id = er_retired.employment_status_id
                 WHERE er_retired.employee_id = {$employeeAlias}.employee_id
-                    AND es_retired.status_code = 'RETIRED'
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM payroll_records pr_retired
-                JOIN payroll_statuses ps_retired
-                    ON ps_retired.payroll_status_id = pr_retired.payroll_status_id
-                WHERE pr_retired.employee_id = {$employeeAlias}.employee_id
-                    AND ps_retired.status_code = 'RETIREMENT_TERM'
+                    AND es_retired.status_name_ar IN ('بلغ أجل التقاعد', 'متقاعد')
             ))";
     }
 
@@ -222,8 +214,7 @@ trait BuildsScopedEmployeeQueries
             ->leftJoin('academic_staff as acs', 'e.employee_id', '=', 'acs.employee_id')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('acs.employee_id', '=', 'arh.employee_id')
-                    ->where('arh.is_current', '=', true)
-                    ->whereNull('arh.end_date');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
             })
             ->leftJoin('administrative_staff as adm', 'e.employee_id', '=', 'adm.employee_id')
             ->leftJoin('hourly_contractors as hrc', 'e.employee_id', '=', 'hrc.employee_id');
@@ -246,17 +237,13 @@ trait BuildsScopedEmployeeQueries
                         ->from('employee_organizational_units as eou_f')
                         ->whereColumn('eou_f.employee_id', 'e.employee_id')
                         ->whereIn('eou_f.organizational_unit_id', $unitIds)
-                        ->where(function ($activeOrFinal) {
-                            $activeOrFinal->whereNull('eou_f.end_date')
-                                ->orWhere(function ($finalPrimary) {
-                                    $finalPrimary->where('eou_f.is_primary_unit', true)
-                                        ->whereNotExists(function ($open) {
-                                            $open->select(DB::raw(1))
-                                                ->from('employee_organizational_units as eou_o')
-                                                ->whereColumn('eou_o.employee_id', 'e.employee_id')
-                                                ->whereNull('eou_o.end_date');
-                                        });
-                                });
+                        ->where('eou_f.is_primary_unit', true)
+                        ->whereNotExists(function ($newer) {
+                            $newer->select(DB::raw(1))
+                                ->from('employee_organizational_units as eou_o')
+                                ->whereColumn('eou_o.employee_id', 'eou_f.employee_id')
+                                ->where('eou_o.is_primary_unit', true)
+                                ->whereColumn('eou_o.start_date', '>', 'eou_f.start_date');
                         });
                 });
             }
@@ -273,14 +260,30 @@ trait BuildsScopedEmployeeQueries
 
     protected function applyActiveEmployeeSqlFilter($query, string $empAlias = 'e'): void
     {
-        $query->whereExists(function ($q) use ($empAlias): void {
-            $q->select(DB::raw(1))
-                ->from('employment_records as er_act')
-                ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
-                ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
-                ->whereNull('er_act.end_date')
-                ->where('es_act.is_active_status', true);
-        });
+        $query->where("{$empAlias}.is_active", true)
+            ->where(function ($activeQ) use ($empAlias): void {
+                $activeQ->where(function ($permQ) use ($empAlias): void {
+                    $permQ->whereNotExists(function ($hc) use ($empAlias): void {
+                        $hc->select(DB::raw(1))
+                            ->from('hourly_contractors as hc_chk')
+                            ->whereColumn('hc_chk.employee_id', "{$empAlias}.employee_id");
+                    })->whereExists(function ($q) use ($empAlias): void {
+                        $q->select(DB::raw(1))
+                            ->from('employment_records as er_act')
+                            ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                            ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
+                            ->whereNull('er_act.end_date')
+                            ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
+                    });
+                })->orWhereExists(function ($hcAct) use ($empAlias): void {
+                    $hcAct->select(DB::raw(1))
+                        ->from('hourly_contractors as hc_act')
+                        ->join('contractor_contracts as cc_act', 'cc_act.employee_id', '=', 'hc_act.employee_id')
+                        ->whereColumn('hc_act.employee_id', "{$empAlias}.employee_id")
+                        ->where(fn ($s) => $s->whereNull('cc_act.contract_start_date')->orWhereDate('cc_act.contract_start_date', '<=', now()->toDateString()))
+                        ->where(fn ($e) => $e->whereNull('cc_act.contract_end_date')->orWhereDate('cc_act.contract_end_date', '>=', now()->toDateString()));
+                });
+            });
     }
 
     public function applyCategoryFilterToBuilder(
@@ -296,9 +299,11 @@ trait BuildsScopedEmployeeQueries
             }
             $query->whereExists(function ($q) use ($empAlias) {
                 $q->select(DB::raw(1))
-                    ->from('employee_qualifications as eqd')
-                    ->whereColumn('eqd.employee_id', "{$empAlias}.employee_id")
-                    ->whereNotNull('eqd.dispatch_decision_id');
+                    ->from('employment_records as er_disp')
+                    ->join('employment_statuses as es_disp', 'es_disp.employment_status_id', '=', 'er_disp.employment_status_id')
+                    ->whereColumn('er_disp.employee_id', "{$empAlias}.employee_id")
+                    ->whereNull('er_disp.end_date')
+                    ->where('es_disp.status_name_ar', 'like', 'موفد%');
             });
 
             return;

@@ -29,7 +29,7 @@
                                         <a href="{{ route('archive.preview', $decVerFirst->document_version_id) }}" target="_blank" class="text-primary" title="معاينة"><i class="fa-solid fa-file-pdf"></i></a>
                                     @endif
                                     @if($canUpdateDecisions)
-                                        <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('decisions.update', $dec->decision_id) }}" :data-dec="$dec->toJson()" onclick="openEmployeeDecisionModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                        <x-button :href="route('decisions.edit', ['id' => $dec->decision_id, 'redirect_to' => 'employee'])" variant="icon-ghost" size="inline" title="تعديل القرار"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                     @endif
                                     @if($canDeleteDecisions)
                                         <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
@@ -68,7 +68,7 @@
                                             <a href="{{ route('archive.preview', $decVerFirst->document_version_id) }}" target="_blank" class="text-primary" title="معاينة"><i class="fa-solid fa-file-pdf"></i></a>
                                         @endif
                                         @if($canUpdateDecisions)
-                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('decisions.update', $dec->decision_id) }}" :data-dec="$dec->toJson()" onclick="openEmployeeDecisionModal(this)" class="mr-1"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            <x-button :href="route('decisions.edit', ['id' => $dec->decision_id, 'redirect_to' => 'employee'])" variant="icon-ghost" size="inline" title="تعديل القرار" class="mr-1"><i class="fa-solid fa-pen-to-square"></i></x-button>
                                         @endif
                                         @if($canDeleteDecisions)
                                             <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">

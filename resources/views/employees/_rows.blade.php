@@ -9,11 +9,14 @@
         $empRec = $emp->active_employment;
         $acadRank = $emp->current_academic_rank;
     @endphp
-    <tr class="employee-row hover:bg-slate-50/80 transition cursor-pointer select-none {{ $rowNum % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }}"
+    <tr class="employee-row hover:bg-slate-50/80 transition cursor-pointer select-none {{ $rowNum % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }} {{ ! $emp->is_active ? 'opacity-65' : '' }}"
         onclick="selectEmployeeRow(this, event)"
         ondblclick="openSelectedEmployeeRow(this, event)"
         data-emp-id="{{ $emp->employee_id }}"
-        data-show-url="{{ route('employees.show', $emp->employee_id) }}">
+        data-show-url="{{ route('employees.show', $emp->employee_id) }}"
+        data-edit-url="{{ route('employees.edit', $emp->employee_id) }}"
+        data-toggle-url="{{ route('employees.toggle_active', $emp->employee_id) }}"
+        data-is-active="{{ $emp->is_active ? '1' : '0' }}">
         <td class="py-2.5 px-2.5 text-center text-slate-400 font-mono text-xs">{{ $rowNum }}</td>
         <td class="py-2.5 px-2.5 font-mono font-bold text-slate-800 text-center text-xs whitespace-nowrap">
             {{ $emp->employee_number ?? '—' }}
@@ -27,7 +30,9 @@
                         <i class="fa-solid fa-user"></i>
                     </span>
                 @endif
-                <span class="truncate max-w-[220px]" title="{{ $emp->full_name_ar }}">{{ $emp->full_name_ar }}</span>
+                <a href="{{ route('employees.show', $emp->employee_id) }}"
+                   class="truncate max-w-[220px] hover:text-primary hover:underline focus:outline-none"
+                   title="{{ $emp->full_name_ar }}">{{ $emp->full_name_ar }}</a>
                 @if($emp->hasDualRoleConflict())
                     <span class="px-1.5 py-0.5 rounded text-2xs font-semibold border shrink-0 bg-white text-rose-700 border-rose-200" title="{{ $emp->dual_role_conflict_note }}">
                         تضارب مسار
@@ -53,11 +58,20 @@
             @endif
         </td>
         <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
-            @php $isEmpActive = (bool) ($empRec?->employmentStatus?->is_active_status ?? $emp->is_active_record); @endphp
-            <x-status-badge
-                :label="$empRec?->employmentStatus?->status_name_ar ?? ($emp->is_active_record ? 'على رأس العمل' : 'مؤرشف')"
-                :tone="$isEmpActive ? 'success' : 'neutral'"
-                class="select-none" />
+            @if(! $emp->is_active)
+                <x-status-badge label="معطّل (0)" tone="danger" class="select-none" />
+            @else
+                @php
+                    $statusName = $empRec?->employmentStatus?->status_name_ar;
+                    $isEmpActive = $statusName !== null
+                        ? in_array($statusName, ['موجود', 'على رأس العمل'], true)
+                        : (bool) $emp->is_active_record;
+                @endphp
+                <x-status-badge
+                    :label="$statusName ?? ($emp->is_active_record ? 'موجود' : 'مؤرشف')"
+                    :tone="$isEmpActive ? 'success' : 'neutral'"
+                    class="select-none" />
+            @endif
         </td>
     </tr>
 @empty

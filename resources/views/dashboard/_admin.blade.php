@@ -140,6 +140,7 @@
                     :href="$card['href'] ?? null"
                     :compact="$isCompactTopRow"
                     data-module-key="{{ $card['moduleKey'] ?? '' }}"
+                    data-stat-key="{{ $card['statKey'] ?? '' }}"
                     class="dashboard-stat-card"
                 />
             @endforeach

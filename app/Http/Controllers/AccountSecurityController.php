@@ -112,7 +112,7 @@ class AccountSecurityController extends Controller
 
         if ($user->enforcesSingleActiveSession()) {
             $newSessionToken = bin2hex(random_bytes(32));
-            $updatePayload['active_session_id'] = hash('sha256', $newSessionToken);
+            Cache::put("user_active_session:{$user->user_id}", hash('sha256', $newSessionToken), now()->addHours(12));
             Session::put('logged_session_token', $newSessionToken);
         }
 

@@ -88,14 +88,9 @@
                     btn.appendChild(numEl);
                     btn.onclick = () => {
                         window.setEmployeeSelection(prefix, emp.employee_id, `${emp.full_name_ar} (${emp.employee_number || '—'})`);
-                        const scopeSel = document.getElementById(prefix + '_scope_level');
-                        const unitSel = document.getElementById(prefix + '_scope_unit_id');
-                        if (unitSel && emp.scope_eligible_unit_id && scopeSel && scopeSel.value !== 'self') {
-                            const hasOpt = Array.from(unitSel.options).some(o => o.value === emp.scope_eligible_unit_id);
-                            if (hasOpt) {
-                                unitSel.value = emp.scope_eligible_unit_id;
-                                window.syncUnitSelectionToScope(prefix);
-                            }
+                        const scopeModeEl = document.getElementById(prefix + '_scope_mode');
+                        if (emp.scope_eligible_unit_id && scopeModeEl && scopeModeEl.value === 'unit') {
+                            window.selectUsersUnitById(prefix, emp.scope_eligible_unit_id, true);
                         }
                     };
                     results.appendChild(btn);
@@ -114,117 +109,227 @@
         return unitLevels.includes(scopeVal);
     }
 
-    window.syncUnitSelectionToScope = function (prefix) {
-        const scopeSel = document.getElementById(prefix + '_scope_level');
-        const unitSel = document.getElementById(prefix + '_scope_unit_id');
-        if (scopeSel && unitSel && unitSel.value) {
-            const opt = unitSel.options[unitSel.selectedIndex];
-            const unitScopeLevel = opt ? (opt.getAttribute('data-scope-level') || '') : '';
-            if (unitScopeLevel && Array.from(scopeSel.options).some(o => o.value === unitScopeLevel && !o.disabled)) {
-                scopeSel.value = unitScopeLevel;
+    function normalizeUiDomain(domainVal) {
+        const d = String(domainVal || '').toLowerCase().trim();
+        if (d === 'academic' || d === 'academic_and_contractor') return 'academic';
+        if (d === 'administrative') return 'administrative';
+        return 'all';
+    }
+
+    function expandUnitAncestors(pickerEl, itemEl) {
+        let cursor = itemEl?.parentElement;
+        while (cursor && cursor !== pickerEl) {
+            if (cursor.classList.contains('users-tree-children')) {
+                cursor.classList.remove('hidden');
+                const parentItem = cursor.parentElement;
+                const toggleBtn = parentItem?.querySelector(':scope > .users-tree-row .users-tree-toggle');
+                if (toggleBtn) toggleBtn.textContent = '−';
             }
+            cursor = cursor.parentElement;
         }
-        window.syncUnitManagerNotice(prefix);
+    }
+
+    window.toggleUsersUnitBranch = function (btn) {
+        const item = btn?.closest('.users-tree-item');
+        const children = item?.querySelector(':scope > .users-tree-children');
+        if (!children) return;
+        const willOpen = children.classList.contains('hidden');
+        children.classList.toggle('hidden', !willOpen);
+        btn.textContent = willOpen ? '−' : '+';
     };
 
-    window.syncUnitManagerNotice = function (prefix) {
-        const unitSel = document.getElementById(prefix + '_scope_unit_id');
-        const mgrChk = document.getElementById(prefix + '_is_unit_manager');
-        const noticeEl = document.getElementById(prefix + '_unit_manager_notice');
-        const empWrap = document.getElementById(prefix + '_emp_wrapper');
-        if (!unitSel || !mgrChk || !noticeEl) return;
+    window.expandOrCollapseUsersTree = function (prefix, expand) {
+        const picker = document.getElementById(prefix + '_unit_tree_picker');
+        if (!picker) return;
+        picker.querySelectorAll('.users-tree-item').forEach(item => {
+            const isRoot = item.getAttribute('data-tree-depth') === '1';
+            const children = item.querySelector(':scope > .users-tree-children');
+            const toggleBtn = item.querySelector(':scope > .users-tree-row .users-tree-toggle');
+            if (!children) return;
+            const shouldOpen = expand || isRoot;
+            children.classList.toggle('hidden', !shouldOpen);
+            if (toggleBtn) toggleBtn.textContent = shouldOpen ? '−' : '+';
+        });
+    };
 
-        const opt = unitSel.options[unitSel.selectedIndex];
-        const existingMgrId = opt ? (opt.getAttribute('data-manager-user-id') || '') : '';
-        const existingMgrUsername = opt ? (opt.getAttribute('data-manager-username') || '') : '';
-        const currentEditUserId = empWrap ? (empWrap.getAttribute('data-exclude-user-id') || '') : '';
+    window.filterUsersUnitTree = function (prefix, rawQuery) {
+        const picker = document.getElementById(prefix + '_unit_tree_picker');
+        if (!picker) return;
+        const q = String(rawQuery || '').toLowerCase().trim();
+        const items = Array.from(picker.querySelectorAll('.users-tree-item'));
 
-        if (!unitSel.value) {
-            noticeEl.textContent = '';
-            noticeEl.className = 'text-2xs font-semibold text-slate-500';
+        if (q === '') {
+            items.forEach(item => item.classList.remove('hidden'));
+            window.expandOrCollapseUsersTree(prefix, false);
+            const selectedId = document.getElementById(prefix + '_scope_unit_id')?.value || '';
+            if (selectedId) {
+                const selectedRow = picker.querySelector(`[data-users-unit-row="${selectedId}"]`);
+                if (selectedRow) expandUnitAncestors(picker, selectedRow.closest('.users-tree-item'));
+            }
             return;
         }
 
-        if (existingMgrUsername && existingMgrId !== currentEditUserId) {
-            if (mgrChk.checked) {
-                noticeEl.textContent = `تنبيه: الوحدة لديها مدير حالي (${existingMgrUsername})؛ الحفظ سيفشل حتى يتم تغيير مديرها أو تعطيل الخيار.`;
-                noticeEl.className = 'text-2xs font-bold text-rose-600';
-            } else {
-                noticeEl.textContent = `المدير النشط الحالي للوحدة: ${existingMgrUsername} (يمكن ربط أكثر من مستخدم بنفس الوحدة بدون تفعيل صفة المدير)`;
-                noticeEl.className = 'text-2xs font-semibold text-amber-700';
+        items.forEach(item => item.classList.add('hidden'));
+        items.forEach(item => {
+            const text = (item.getAttribute('data-search-text') || '').toLowerCase();
+            if (text.includes(q)) {
+                item.classList.remove('hidden');
+                // Show all ancestors and expand them
+                let ancestor = item.parentElement;
+                while (ancestor && ancestor !== picker) {
+                    if (ancestor.classList.contains('users-tree-item')) {
+                        ancestor.classList.remove('hidden');
+                    }
+                    if (ancestor.classList.contains('users-tree-children')) {
+                        ancestor.classList.remove('hidden');
+                        const toggleBtn = ancestor.parentElement?.querySelector(':scope > .users-tree-row .users-tree-toggle');
+                        if (toggleBtn) toggleBtn.textContent = '−';
+                    }
+                    ancestor = ancestor.parentElement;
+                }
             }
-        } else if (mgrChk.checked) {
-            noticeEl.textContent = 'سيُعتمد كمدير الوحدة الوحيد لهذه الوحدة.';
-            noticeEl.className = 'text-2xs font-bold text-primary';
-        } else {
-            noticeEl.textContent = 'مرتبط بالوحدة (علاقة 1:N) دون تعيين كمدير وحدة.';
-            noticeEl.className = 'text-2xs font-semibold text-slate-500';
-        }
+        });
     };
 
-    window.syncScopeUnitField = function (prefix) {
-        const scopeSel = document.getElementById(prefix + '_scope_level');
-        const unitWrap = document.getElementById(prefix + '_unit_wrapper');
-        const unitSel = document.getElementById(prefix + '_scope_unit_id');
-        const mgrChk = document.getElementById(prefix + '_is_unit_manager');
-        if (!scopeSel || !unitWrap || !unitSel) return;
+    window.selectUsersUnitNode = function (prefix, rowEl, autoExpand) {
+        const picker = document.getElementById(prefix + '_unit_tree_picker');
+        if (!picker || !rowEl) return;
 
-        const requiresUnit = isUnitScopedLevel(scopeSel.value);
-        unitWrap.classList.toggle('hidden', !requiresUnit);
-        unitSel.required = requiresUnit;
-        if (!requiresUnit) {
-            unitSel.value = '';
-            if (mgrChk) mgrChk.checked = false;
-        } else if (scopeSel.value === 'university') {
-            const rootUnitId = getUsersConfig().rootUnitId || '';
-            const curOpt = unitSel.options[unitSel.selectedIndex];
-            const isRootSelected = curOpt && curOpt.getAttribute('data-is-root') === '1';
-            if (!isRootSelected && rootUnitId && Array.from(unitSel.options).some(o => o.value === rootUnitId)) {
-                unitSel.value = rootUnitId;
-            }
-        }
-        window.syncUnitManagerNotice(prefix);
-    };
+        const unitId = rowEl.getAttribute('data-unit-id') || '';
+        const unitName = rowEl.getAttribute('data-unit-name') || '';
+        const unitType = rowEl.getAttribute('data-unit-type') || '';
+        const unitPath = rowEl.getAttribute('data-unit-path') || unitName;
+        const unitScopeLevel = rowEl.getAttribute('data-scope-level') || 'faculty';
 
-    window.syncMatrixUnitToScope = function (unitSel) {
-        const scopeSel = document.getElementById('matrix-scope-level');
-        if (!unitSel || !scopeSel || !unitSel.value) return;
-        const opt = unitSel.options[unitSel.selectedIndex];
-        const unitScopeLevel = opt ? (opt.getAttribute('data-scope-level') || '') : '';
-        if (unitScopeLevel && Array.from(scopeSel.options).some(o => o.value === unitScopeLevel)) {
-            scopeSel.value = unitScopeLevel;
-            window.toggleMatrixScopeUnit(unitScopeLevel, true);
-        }
-    };
+        // Clear previous highlight
+        picker.querySelectorAll('.users-tree-row').forEach(r => {
+            r.classList.remove('bg-primary/10', 'border-primary/40', 'text-primary');
+            r.classList.add('border-transparent', 'hover:bg-slate-50', 'text-slate-800');
+            r.querySelector('.users-tree-check')?.classList.add('hidden');
+        });
 
-    window.toggleMatrixScopeUnit = function (scopeVal, skipAutoSelect) {
-        const isUnitScoped = isUnitScopedLevel(scopeVal);
-        const unitSel = document.getElementById('matrix-scope-unit-id');
-        const mgrWrap = document.getElementById('matrix-unit-manager-wrap');
-        const mgrChk = document.getElementById('matrix-is-unit-manager');
-        if (unitSel) {
-            unitSel.classList.toggle('hidden', !isUnitScoped);
-            if (!isUnitScoped) {
-                unitSel.value = '';
-            } else if (!skipAutoSelect && scopeVal === 'university') {
-                const rootUnitId = getUsersConfig().rootUnitId || '';
-                const curOpt = unitSel.options[unitSel.selectedIndex];
-                const isRootSelected = curOpt && curOpt.getAttribute('data-is-root') === '1';
-                if (!isRootSelected && rootUnitId && Array.from(unitSel.options).some(o => o.value === rootUnitId)) {
-                    unitSel.value = rootUnitId;
+        rowEl.classList.remove('border-transparent', 'hover:bg-slate-50', 'text-slate-800');
+        rowEl.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
+        rowEl.querySelector('.users-tree-check')?.classList.remove('hidden');
+
+        // Expand ancestors and direct children underneath selected unit
+        const item = rowEl.closest('.users-tree-item');
+        if (item) {
+            expandUnitAncestors(picker, item);
+            if (autoExpand) {
+                const directChildren = item.querySelector(':scope > .users-tree-children');
+                const toggleBtn = rowEl.querySelector('.users-tree-toggle');
+                if (directChildren) {
+                    directChildren.classList.remove('hidden');
+                    if (toggleBtn) toggleBtn.textContent = '−';
                 }
             }
         }
-        const isMatrixSuperAdmin = mgrWrap && mgrWrap.getAttribute('data-is-super-admin') === '1';
-        const showMatrixMgr = isUnitScoped && !isMatrixSuperAdmin;
-        if (mgrWrap) {
-            mgrWrap.classList.toggle('hidden', !showMatrixMgr);
-            mgrWrap.classList.toggle('inline-flex', showMatrixMgr);
-        }
-        if (!showMatrixMgr && mgrChk) {
-            mgrChk.checked = false;
+
+        const hiddenUnitInput = document.getElementById(prefix + '_scope_unit_id');
+        if (hiddenUnitInput) hiddenUnitInput.value = unitId;
+
+        const labelEl = document.getElementById(prefix + '_unit_selected_label');
+        if (labelEl) {
+            labelEl.textContent = unitPath + (unitType ? ` (${unitType})` : '');
+            labelEl.classList.remove('text-slate-400');
+            labelEl.classList.add('text-primary');
         }
 
+        const tierBadge = document.getElementById(prefix + '_unit_tier_badge');
+        if (tierBadge) {
+            tierBadge.textContent = unitType || unitScopeLevel;
+            tierBadge.classList.remove('hidden');
+        }
+
+        if (prefix === 'matrix') {
+            const scopeHidden = document.getElementById('matrix-scope-level');
+            if (scopeHidden) scopeHidden.value = unitScopeLevel;
+            const btnLabel = document.getElementById('matrix_unit_btn_label');
+            if (btnLabel) btnLabel.textContent = unitName;
+            window.applyMatrixMasterDataState(unitScopeLevel);
+        } else {
+            const scopeHidden = document.getElementById(prefix + '_scope_level');
+            if (scopeHidden) scopeHidden.value = unitScopeLevel;
+        }
+    };
+
+    window.selectUsersUnitById = function (prefix, unitId, autoExpand) {
+        const picker = document.getElementById(prefix + '_unit_tree_picker');
+        if (!picker) return false;
+        if (!unitId) {
+            picker.querySelectorAll('.users-tree-row').forEach(r => {
+                r.classList.remove('bg-primary/10', 'border-primary/40', 'text-primary');
+                r.classList.add('border-transparent', 'hover:bg-slate-50', 'text-slate-800');
+                r.querySelector('.users-tree-check')?.classList.add('hidden');
+            });
+            const hiddenUnitInput = document.getElementById(prefix + '_scope_unit_id');
+            if (hiddenUnitInput) hiddenUnitInput.value = '';
+            const labelEl = document.getElementById(prefix + '_unit_selected_label');
+            if (labelEl) {
+                labelEl.textContent = 'اختر وحدة من الشجرة أدناه';
+                labelEl.classList.add('text-slate-400');
+                labelEl.classList.remove('text-primary');
+            }
+            const tierBadge = document.getElementById(prefix + '_unit_tier_badge');
+            if (tierBadge) tierBadge.classList.add('hidden');
+            if (prefix === 'matrix') {
+                const btnLabel = document.getElementById('matrix_unit_btn_label');
+                if (btnLabel) btnLabel.textContent = 'اختر الوحدة من الشجرة';
+            }
+            return false;
+        }
+        const rowEl = picker.querySelector(`[data-users-unit-row="${unitId}"]`);
+        if (!rowEl) return false;
+        window.selectUsersUnitNode(prefix, rowEl, autoExpand !== false);
+        return true;
+    };
+
+    window.syncUnitSelectionToScope = function (prefix) {
+        const hiddenUnitInput = document.getElementById(prefix + '_scope_unit_id');
+        if (hiddenUnitInput && hiddenUnitInput.value) {
+            window.selectUsersUnitById(prefix, hiddenUnitInput.value, false);
+        }
+    };
+
+    window.syncScopeModeField = function (prefix) {
+        const modeSel = document.getElementById(prefix + '_scope_mode');
+        const scopeHidden = document.getElementById(prefix + '_scope_level');
+        const unitWrap = document.getElementById(prefix + '_unit_wrapper');
+        const hiddenUnitInput = document.getElementById(prefix + '_scope_unit_id');
+        const domainSel = document.getElementById(prefix + '_data_domain');
+        if (!modeSel || !unitWrap) return;
+
+        const isUnitMode = modeSel.value === 'unit';
+        unitWrap.classList.toggle('hidden', !isUnitMode);
+        if (domainSel) {
+            domainSel.disabled = !isUnitMode;
+            domainSel.classList.toggle('opacity-50', !isUnitMode);
+            domainSel.classList.toggle('cursor-not-allowed', !isUnitMode);
+            domainSel.closest('div')?.classList.toggle('hidden', !isUnitMode);
+        }
+        if (!isUnitMode) {
+            if (scopeHidden) scopeHidden.value = 'self';
+            window.selectUsersUnitById(prefix, '', false);
+        } else {
+            const currentUnitId = hiddenUnitInput?.value || '';
+            if (currentUnitId) {
+                window.selectUsersUnitById(prefix, currentUnitId, true);
+            } else {
+                const rootUnitId = getUsersConfig().rootUnitId || '';
+                if (scopeHidden && (scopeHidden.value === 'self' || !scopeHidden.value)) {
+                    scopeHidden.value = 'university';
+                }
+                if (rootUnitId && (scopeHidden?.value === 'university')) {
+                    window.selectUsersUnitById(prefix, rootUnitId, true);
+                }
+            }
+        }
+    };
+
+    window.syncScopeUnitField = window.syncScopeModeField;
+
+    window.applyMatrixMasterDataState = function (scopeVal) {
         const canManageMasterData = scopeVal === 'university' || scopeVal === 'system';
         document.querySelectorAll('#matrix-permissions-form tr[data-matrix-screen="master_data"]').forEach(row => {
             row.classList.toggle('opacity-55', !canManageMasterData);
@@ -236,39 +341,103 @@
                 if (!canManageMasterData) chk.checked = false;
             });
         });
-
-        const staffChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-staff-type-chk'));
-        if (staffChks.length === 0) return;
-
-        if (scopeVal === 'self') {
-            staffChks.forEach(chk => {
-                chk.checked = false;
-                chk.closest('label')?.classList.add('opacity-50');
-            });
-            return;
-        }
-
-        const anyChecked = staffChks.some(chk => chk.checked);
-        staffChks.forEach(chk => {
-            chk.closest('label')?.classList.remove('opacity-50');
-            if (!anyChecked) {
-                chk.checked = true;
-            }
-        });
     };
 
-    window.applyStaffTypeCheckboxes = function (prefix, types) {
-        const list = Array.isArray(types) ? types : [];
-        const isAll = list.includes('all');
-        document.querySelectorAll('.' + prefix + '-staff-type-chk').forEach(chk => {
-            chk.checked = isAll || list.includes(chk.value);
-        });
+    window.closeMatrixUnitPickerPanel = function () {
+        const wrap = document.getElementById('matrix_unit_wrapper');
+        if (!wrap) return;
+        wrap.classList.add('hidden');
+        wrap.classList.remove('flex');
+    };
+
+    window.toggleMatrixUnitPickerPanel = function () {
+        const wrap = document.getElementById('matrix_unit_wrapper');
+        if (!wrap) return;
+        const willOpen = wrap.classList.contains('hidden');
+        wrap.classList.toggle('hidden', !willOpen);
+        wrap.classList.toggle('flex', willOpen);
+        if (willOpen) {
+            const selectedId = document.getElementById('matrix_scope_unit_id')?.value || '';
+            if (selectedId) {
+                const picker = document.getElementById('matrix_unit_tree_picker');
+                const rowEl = picker?.querySelector(`[data-users-unit-row="${selectedId}"]`);
+                if (rowEl && picker) {
+                    expandUnitAncestors(picker, rowEl.closest('.users-tree-item'));
+                    const directChildren = rowEl.closest('.users-tree-item')?.querySelector(':scope > .users-tree-children');
+                    const toggleBtn = rowEl.querySelector('.users-tree-toggle');
+                    if (directChildren) {
+                        directChildren.classList.remove('hidden');
+                        if (toggleBtn) toggleBtn.textContent = '−';
+                    }
+                }
+            }
+        }
+    };
+
+    window.toggleMatrixScopeMode = function (modeVal) {
+        const isUnitMode = modeVal === 'unit';
+        const scopeHidden = document.getElementById('matrix-scope-level');
+        const pickerBtn = document.getElementById('matrix-unit-picker-btn');
+        const unitWrap = document.getElementById('matrix_unit_wrapper');
+        const domainSel = document.getElementById('matrix-data-domain');
+
+        if (pickerBtn) {
+            pickerBtn.classList.toggle('hidden', !isUnitMode);
+            pickerBtn.classList.toggle('inline-flex', isUnitMode);
+        }
+        if (domainSel) {
+            domainSel.disabled = !isUnitMode;
+            domainSel.classList.toggle('hidden', !isUnitMode);
+        }
+        if (!isUnitMode) {
+            if (scopeHidden) scopeHidden.value = 'self';
+            if (unitWrap) {
+                unitWrap.classList.add('hidden');
+                unitWrap.classList.remove('flex');
+            }
+            window.selectUsersUnitById('matrix', '', false);
+            window.applyMatrixMasterDataState('self');
+        } else {
+            const selectedUnitId = document.getElementById('matrix_scope_unit_id')?.value || '';
+            if (selectedUnitId) {
+                window.selectUsersUnitById('matrix', selectedUnitId, false);
+            } else {
+                const rootUnitId = getUsersConfig().rootUnitId || '';
+                if (scopeHidden && (scopeHidden.value === 'self' || !scopeHidden.value)) {
+                    scopeHidden.value = 'university';
+                }
+                if (rootUnitId) {
+                    window.applyMatrixMasterDataState('university');
+                } else {
+                    window.applyMatrixMasterDataState(scopeHidden?.value || 'faculty');
+                }
+            }
+            if (unitWrap) {
+                unitWrap.classList.remove('hidden');
+                unitWrap.classList.add('flex');
+            }
+        }
+    };
+
+    window.toggleMatrixScopeUnit = function (scopeVal, skipAutoSelect) {
+        const isUnitScoped = isUnitScopedLevel(scopeVal);
+        const modeSel = document.getElementById('matrix-scope-mode');
+        const scopeHidden = document.getElementById('matrix-scope-level');
+        if (modeSel) modeSel.value = isUnitScoped ? 'unit' : 'self';
+        if (scopeHidden) scopeHidden.value = scopeVal || (isUnitScoped ? 'university' : 'self');
+        window.toggleMatrixScopeMode(isUnitScoped ? 'unit' : 'self');
+        if (!skipAutoSelect && isUnitScoped && scopeVal === 'university') {
+            const rootUnitId = getUsersConfig().rootUnitId || '';
+            if (rootUnitId) window.selectUsersUnitById('matrix', rootUnitId, true);
+        }
+        window.applyMatrixMasterDataState(scopeVal);
     };
 
     window.syncRoleFormFields = function (prefix, preserveExplicit) {
         const selectEl = document.getElementById(prefix + '_role_id');
-        const scopeSel = document.getElementById(prefix + '_scope_level');
-        const unitSel = document.getElementById(prefix + '_scope_unit_id');
+        const modeSel = document.getElementById(prefix + '_scope_mode');
+        const scopeHidden = document.getElementById(prefix + '_scope_level');
+        const domainSel = document.getElementById(prefix + '_data_domain');
         const summaryEl = document.getElementById(prefix + '_role_summary');
         const empHint = document.getElementById(prefix + '_emp_hint');
         const empSel = document.getElementById(prefix + '_employee_id');
@@ -278,41 +447,37 @@
         const roleCode = opt ? (opt.getAttribute('data-role-code') || '') : '';
         const summary = opt ? (opt.getAttribute('data-summary') || '') : '';
         const defaultScope = opt ? (opt.getAttribute('data-scope-level') || 'university') : 'university';
-        const defaultUnitId = opt ? (opt.getAttribute('data-default-unit-id') || '') : '';
-        const defaultTypes = opt ? JSON.parse(opt.getAttribute('data-staff-types') || '["all"]') : ['all'];
+        const defaultDomain = normalizeUiDomain(opt ? (opt.getAttribute('data-domain') || 'all') : 'all');
         const requiresEmp = opt && opt.getAttribute('data-requires-emp') === '1';
 
-        if (scopeSel) {
-            Array.from(scopeSel.options).forEach(o => {
-                o.disabled = roleCode === 'SUPER_ADMIN' && o.value !== 'university';
+        if (modeSel) {
+            Array.from(modeSel.options).forEach(o => {
+                o.disabled = roleCode === 'SUPER_ADMIN' && o.value !== 'unit';
             });
             if (roleCode === 'SUPER_ADMIN') {
-                scopeSel.value = 'university';
+                modeSel.value = 'unit';
+                if (scopeHidden) scopeHidden.value = 'university';
+                const rootUnitId = getUsersConfig().rootUnitId || '';
+                if (rootUnitId) window.selectUsersUnitById(prefix, rootUnitId, true);
             }
-        }
-
-        const mgrRow = document.getElementById(prefix + '_unit_manager_row');
-        const mgrChk = document.getElementById(prefix + '_is_unit_manager');
-        const isSuperAdminRole = roleCode === 'SUPER_ADMIN';
-        if (mgrRow) {
-            mgrRow.classList.toggle('hidden', isSuperAdminRole);
-        }
-        if (isSuperAdminRole && mgrChk) {
-            mgrChk.checked = false;
         }
 
         if (summaryEl) {
             summaryEl.textContent = summary;
             summaryEl.classList.toggle('hidden', summary === '');
         }
-        if (!preserveExplicit && scopeSel && opt && opt.value) {
-            scopeSel.value = defaultScope;
-            if (unitSel && defaultUnitId && Array.from(unitSel.options).some(o => o.value === defaultUnitId)) {
-                unitSel.value = defaultUnitId;
+        if (!preserveExplicit && opt && opt.value) {
+            if (modeSel) modeSel.value = defaultScope === 'self' ? 'self' : 'unit';
+            if (scopeHidden) scopeHidden.value = defaultScope;
+            if (domainSel) domainSel.value = defaultDomain;
+            if (defaultScope === 'university') {
+                const rootUnitId = getUsersConfig().rootUnitId || '';
+                if (rootUnitId) window.selectUsersUnitById(prefix, rootUnitId, true);
+            } else if (defaultScope === 'self') {
+                window.selectUsersUnitById(prefix, '', false);
             }
-            window.applyStaffTypeCheckboxes(prefix, defaultTypes);
         }
-        window.syncScopeUnitField(prefix);
+        window.syncScopeModeField(prefix);
 
         if (empHint && empSel) {
             empHint.textContent = requiresEmp
@@ -342,13 +507,15 @@
         if (!form || !modal) return;
         if (updateUrl) form.action = updateUrl;
         const usernameEl = document.getElementById('edit_username');
+        const modeEl = document.getElementById('edit_scope_mode');
         const scopeLevelEl = document.getElementById('edit_scope_level');
-        const scopeUnitEl = document.getElementById('edit_scope_unit_id');
-        const isUnitMgrEl = document.getElementById('edit_is_unit_manager');
+        const domainEl = document.getElementById('edit_data_domain');
         if (usernameEl) usernameEl.value = user.username || '';
-        if (scopeLevelEl) scopeLevelEl.value = user.scope_level || 'university';
-        if (scopeUnitEl) scopeUnitEl.value = user.scope_unit_id || '';
-        if (isUnitMgrEl) isUnitMgrEl.checked = !!user.is_unit_manager;
+        const userScopeLevel = user.scope_level || 'university';
+        if (scopeLevelEl) scopeLevelEl.value = userScopeLevel;
+        if (modeEl) modeEl.value = userScopeLevel === 'self' ? 'self' : 'unit';
+        if (domainEl) domainEl.value = normalizeUiDomain(user.data_domain || 'all');
+        window.selectUsersUnitById('edit', user.scope_unit_id || '', true);
         const editEmpWrapper = document.getElementById('edit_emp_wrapper');
         if (editEmpWrapper) {
             editEmpWrapper.setAttribute('data-exclude-user-id', user.user_id || '');
@@ -361,21 +528,12 @@
         if (activeEl) activeEl.checked = !!user.is_active;
         const forcePwdEl = document.getElementById('edit_force_password_change');
         if (forcePwdEl) forcePwdEl.checked = !!user.force_password_change;
-        const timeoutEl = document.getElementById('edit_session_timeout_minutes');
-        if (timeoutEl) timeoutEl.value = user.session_timeout_minutes ?? '';
 
         const primaryRoleId = (user.roles && user.roles.length > 0) ? user.roles[0].role_id : '';
         const editRoleSel = document.getElementById('edit_role_id');
         if (editRoleSel) {
             editRoleSel.value = primaryRoleId;
         }
-
-        const userTypes = Array.isArray(user.allowed_staff_types) && user.allowed_staff_types.length > 0
-            ? user.allowed_staff_types
-            : (['academic', 'academic_and_contractor', 'dispatched'].includes(user.data_domain)
-                ? ['academic']
-                : (['administrative', 'contractor'].includes(user.data_domain) ? ['administrative'] : ['all']));
-        window.applyStaffTypeCheckboxes('edit', userTypes);
 
         const isCoreAdmin = user.username === 'admin';
         const activeChk = document.getElementById('edit_is_active');
@@ -811,7 +969,7 @@
                 const form = document.getElementById('user-header-delete-form');
                 if (form) {
                     form.action = selectedUserRow.dataset.deleteUrl || '';
-                    form.setAttribute('data-confirm', `تأكيد حذف حساب المستخدم [${selectedUserRow.dataset.username || ''}] نهائياً؟`);
+                    form.setAttribute('data-confirm', `تأكيد تعطيل حساب المستخدم [${selectedUserRow.dataset.username || ''}] (نشط = 0)؟`);
                     form.requestSubmit();
                 }
                 return;
@@ -890,16 +1048,6 @@
                 return;
             }
             refreshUsersWorkspace(redirectUrl || null);
-        });
-
-        document.addEventListener('uas:rt:users', () => {
-            const ws = document.getElementById('users-workspace');
-            if (!ws || !window.UasRealtime || window.UasRealtime.hasOpenModal() || window.UasRealtime.isUserActivelyTyping()) {
-                return;
-            }
-            window.UasRealtime.debounce('users-live', 500, () => {
-                refreshUsersWorkspace();
-            });
         });
     }
 

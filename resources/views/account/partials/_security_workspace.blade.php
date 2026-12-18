@@ -120,7 +120,7 @@
                                 <span>المصادقة الثنائية (TOTP 2FA)</span>
                             </div>
                             <div class="text-2xs text-slate-500 mt-0.5">
-                                مهلة الجلسة: <strong class="font-mono text-slate-700">{{ $user->session_timeout_minutes ? $user->session_timeout_minutes.' دقيقة' : 'الافتراضية' }}</strong>
+                                مهلة الجلسة: <strong class="font-mono text-slate-700">{{ config('session.lifetime', 120) }} دقيقة</strong>
                                 @if($user->password_changed_at)
                                     • آخر تغيير لكلمة المرور: <strong class="font-mono text-slate-700" dir="ltr">{{ $user->password_changed_at->format('Y-m-d H:i') }}</strong>
                                 @endif

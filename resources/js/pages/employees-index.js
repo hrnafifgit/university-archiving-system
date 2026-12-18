@@ -18,9 +18,43 @@ if (!window.__uasEmployeesBound) {
         else el.removeAttribute('tabindex');
     }
 
+    function setEmpHeaderButtonState(el, enabled) {
+        if (!el) return;
+        el.disabled = !enabled;
+        el.classList.toggle('opacity-40', !enabled);
+        el.classList.toggle('pointer-events-none', !enabled);
+        el.classList.toggle('cursor-pointer', enabled);
+        el.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    }
+
     function updateEmployeesHeaderRowActions(row) {
         const showUrl = row ? (row.dataset.showUrl || '') : '';
+        const editUrl = row ? (row.dataset.editUrl || '') : '';
+        const toggleUrl = row ? (row.dataset.toggleUrl || '') : '';
+        const isActive = row ? (row.dataset.isActive === '1') : true;
+
         setEmpHeaderLinkState(document.getElementById('emp-hdr-show'), showUrl);
+        setEmpHeaderLinkState(document.getElementById('emp-hdr-edit'), editUrl);
+
+        const toggleForm = document.getElementById('emp-hdr-toggle-form');
+        const toggleBtn = document.getElementById('emp-hdr-toggle');
+        if (toggleForm) {
+            toggleForm.action = toggleUrl || '#';
+        }
+        if (toggleBtn) {
+            setEmpHeaderButtonState(toggleBtn, Boolean(toggleUrl));
+            const iconEl = toggleBtn.querySelector('i');
+            if (iconEl) {
+                iconEl.className = isActive ? 'fa-solid fa-ban' : 'fa-solid fa-circle-check text-emerald-600';
+            }
+            toggleBtn.title = !toggleUrl
+                ? 'تعطيل أو تفعيل الكادر المحدد'
+                : (isActive ? 'تعطيل ملف الكادر (نشط = 0)' : 'تفعيل ملف الكادر (نشط = 1)');
+            toggleBtn.setAttribute('aria-label', isActive ? 'تعطيل' : 'تفعيل');
+        }
+        window.__selectedEmpToggleMsg = isActive
+            ? 'هل تريد تعطيل ملف الكادر المحدد (نشط = 0) دون حذف سجلاته؟'
+            : 'هل تريد إعادة تفعيل ملف الكادر المحدد (نشط = 1)؟';
     }
 
     window.selectEmployeeRow = function (row, event) {
@@ -62,15 +96,6 @@ if (!window.__uasEmployeesBound) {
             },
         });
     }
-
-    document.addEventListener('uas:rt:employees', () => {
-        if (!document.getElementById('employees-tbody')) return;
-        window.UasRealtime?.scheduleRefresh('employees-index', 450, refreshEmployeesDirectoryLive, {
-            deferWhileHidden: true,
-            deferWhileModal: true,
-            deferWhileTyping: true,
-        });
-    });
 
     document.addEventListener('uas:page-load', resetEmployeesSelection);
     resetEmployeesSelection();

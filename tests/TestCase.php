@@ -23,17 +23,15 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
-use App\Models\PayrollRecord;
-use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
-use App\Models\SystemCriticalOwner;
 use App\Models\UnitType;
 use App\Support\StaffConstants;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\SystemAuthSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -80,18 +78,8 @@ abstract class TestCase extends BaseTestCase
 
         $admin = AppUser::where('username', 'admin')->first();
         if (! $admin) {
-            $admin = $this->createScopedUser('system', 'SUPER_ADMIN');
+            $admin = $this->createScopedUser('university', 'SUPER_ADMIN');
         }
-
-        SystemCriticalOwner::query()->updateOrCreate(
-            ['owner_key' => SystemCriticalOwner::PRIMARY_OWNER_KEY],
-            [
-                'user_id' => $admin->user_id,
-                'assigned_by_user_id' => null,
-                'reason' => 'Automated test fixture owner assignment.',
-                'assigned_at' => now(),
-            ]
-        );
 
         return $this->actingAsAppUser($admin);
     }
@@ -117,7 +105,7 @@ abstract class TestCase extends BaseTestCase
         ]);
 
         if ($sessionToken) {
-            $user->forceFill(['active_session_id' => hash('sha256', $sessionToken)])->save();
+            Cache::put("user_active_session:{$user->user_id}", hash('sha256', $sessionToken), now()->addHours(12));
         }
 
         return $user;
@@ -216,32 +204,19 @@ abstract class TestCase extends BaseTestCase
 
     protected function ensureLookupFixtures(): array
     {
-        $status = EmploymentStatus::where('is_active_status', true)->first()
+        $status = EmploymentStatus::where('status_name_ar', 'على رأس العمل')->first()
             ?? EmploymentStatus::create([
-                'status_code' => 'ACTIVE',
                 'status_name_ar' => 'على رأس العمل',
-                'is_active_status' => true,
             ]);
 
         $jobPosition = JobPosition::first()
             ?? JobPosition::create([
-                'position_code' => 'FIXED',
                 'position_name_ar' => 'مثبت',
-                'is_active' => true,
             ]);
 
-        $payrollStatus = PayrollStatus::first()
-            ?? PayrollStatus::create([
-                'status_code' => 'CONTINUOUS',
-                'status_name_ar' => 'مستمر',
-                'scope' => 'all',
-                'is_active' => true,
-            ]);
-
-        $rank = AcademicRank::where('rank_code', 'ASST_PROF')->first()
+        $rank = AcademicRank::where('rank_name_ar', 'أستاذ مساعد')->first()
             ?? AcademicRank::orderByDesc('rank_order')->first()
             ?? AcademicRank::create([
-                'rank_code' => 'ASST_PROF',
                 'rank_name_ar' => 'أستاذ مساعد',
                 'rank_order' => 3,
             ]);
@@ -251,7 +226,6 @@ abstract class TestCase extends BaseTestCase
             ->first()
             ?? JobTitle::create([
                 'title_name_ar' => 'موظف مختص اختباري',
-                'is_active' => true,
                 'is_unique_per_unit' => false,
                 'allowed_unit_type_ids' => null,
             ]);
@@ -267,36 +241,29 @@ abstract class TestCase extends BaseTestCase
             ?? Specialization::create([
                 'specialization_name_ar' => 'علوم الحاسوب',
                 'specialization_type' => 'sub',
-                'is_active' => true,
             ]);
 
-        $qualLevelPhd = QualificationLevel::whereIn('level_code', ['DOCTORATE', 'PROF_DOCTORATE', 'PHD'])->first()
+        $qualLevelPhd = QualificationLevel::where('level_order', '>=', 9)->first()
             ?? QualificationLevel::first()
             ?? QualificationLevel::create([
-                'level_code' => 'PHD',
                 'level_name_ar' => 'دكتوراه',
-                'level_order' => 3,
+                'level_order' => 9,
             ]);
 
-        $docType = DocumentType::where('type_code', '!=', 'PHOTO')->first()
+        $docType = DocumentType::where('type_name_ar', '!=', 'الصورة الشخصية الرسمية')->first()
             ?? DocumentType::create([
-                'type_code' => 'TEST_DOC',
                 'type_name_ar' => 'وثيقة رسمية اختبارية',
                 'applies_to' => 'employee',
-                'is_active' => true,
             ]);
 
         $decType = DecisionType::first()
             ?? DecisionType::create([
-                'type_code' => 'APPOINTMENT',
                 'type_name_ar' => 'قرار تعيين',
-                'is_active' => true,
             ]);
 
         return compact(
             'status',
             'jobPosition',
-            'payrollStatus',
             'rank',
             'jobTitle',
             'jobGrade',
@@ -313,13 +280,8 @@ abstract class TestCase extends BaseTestCase
         $hourlyClass = $overrides['job_classification'] ?? 'administrative';
         unset($overrides['job_classification']);
 
-        if ($subtype === 'dual') {
-            $overrides['notes'] = Employee::appendDualNoteText($overrides['notes'] ?? null);
-        }
-
         $authority = AppointingAuthority::firstOrCreate(
-            ['name_ar' => 'جامعة إب'],
-            ['is_active' => true]
+            ['name_ar' => 'جامعة إب']
         );
 
         unset(
@@ -394,17 +356,6 @@ abstract class TestCase extends BaseTestCase
                 'employee_id' => $employee->employee_id,
                 'job_grade_id' => $lookups['jobGrade']->job_grade_id,
                 'start_date' => '2024-01-01',
-                'is_current' => true,
-            ]);
-        }
-
-        if ($subtype !== 'hourly') {
-            PayrollRecord::create([
-                'employee_id' => $employee->employee_id,
-                'payroll_month' => '2026-01',
-                'payroll_status_id' => $lookups['payrollStatus']->payroll_status_id,
-                'job_title_id' => $lookups['jobTitle']->job_title_id,
-                'job_grade_id' => $lookups['jobGrade']->job_grade_id,
             ]);
         }
 

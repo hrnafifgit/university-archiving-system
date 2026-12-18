@@ -167,7 +167,6 @@ window.selectUnitTreePickerNode = function (row, unitId, label) {
 window.openEditUnit = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-unit', 'modal-edit-unit', {
         unit_name_ar: 'edit_unit_name_ar',
-        unit_name_en: 'edit_unit_name_en',
         unit_type_id: 'edit_unit_type_id',
         parent_unit_id: 'edit_unit_parent_id',
         is_active: 'edit_unit_is_active',
@@ -178,21 +177,14 @@ window.openEditUnit = function (btn) {
 window.openEditUnitType = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-unittype', 'modal-edit-unittype', {
         type_name_ar: 'edit_unittype_name_ar',
-        type_name_en: 'edit_unittype_name_en',
-        sort_order: 'edit_unittype_sort_order',
         scope_level: 'edit_unittype_scope_level',
         is_top_branch: 'edit_unittype_is_top_branch',
-        is_scope_enabled: 'edit_unittype_is_scope_enabled',
-        is_active: 'edit_unittype_is_active',
     });
 };
 
 window.openEditStatus = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-status', 'modal-edit-status', {
-        status_code: 'edit_status_code',
         status_name_ar: 'edit_status_name_ar',
-        status_name_en: 'edit_status_name_en',
-        is_active_status: 'edit_status_is_active',
     });
 };
 
@@ -200,8 +192,6 @@ window.openEditJobTitle = function (btn) {
     const data = JSON.parse(btn.getAttribute('data-payload') || '{}');
     window.openEditModalFromBtn(btn, 'form-edit-jobtitle', 'modal-edit-jobtitle', {
         title_name_ar: 'edit_jobtitle_name_ar',
-        title_name_en: 'edit_jobtitle_name_en',
-        is_active: 'edit_jobtitle_is_active',
         is_unique_per_unit: 'edit_jobtitle_is_unique',
     });
     const allowed = Array.isArray(data.allowed_unit_type_ids)
@@ -214,21 +204,15 @@ window.openEditJobTitle = function (btn) {
 
 window.openEditDecisionType = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-decisiontype', 'modal-edit-decisiontype', {
-        type_code: 'edit_decisiontype_code',
         type_name_ar: 'edit_decisiontype_name_ar',
-        type_name_en: 'edit_decisiontype_name_en',
         requires_end_date: 'edit_decisiontype_requires_end_date',
-        is_active: 'edit_decisiontype_is_active',
     });
 };
 
 window.openEditSpecialization = function (btn) {
     window.openEditModalFromBtn(btn, 'form-edit-specialization', 'modal-edit-specialization', {
         specialization_name_ar: 'edit_spec_name_ar',
-        specialization_name_en: 'edit_spec_name_en',
         specialization_type: 'edit_spec_type',
-        parent_specialization_id: 'edit_spec_parent_id',
-        is_active: 'edit_spec_is_active',
     });
 };
 
@@ -317,16 +301,6 @@ if (!window.__uasMasterDataLiveBound) {
 
     document.addEventListener('uas:live-form:master-data', () => {
         refreshMasterDataWorkspace();
-    });
-
-    document.addEventListener('uas:rt:reference-data', () => {
-        const sidebar = document.getElementById('md-sidebar');
-        if (!sidebar || !window.UasRealtime || window.UasRealtime.hasOpenModal() || window.UasRealtime.isUserActivelyTyping()) {
-            return;
-        }
-        window.UasRealtime.debounce('master-data-live', 500, () => {
-            refreshMasterDataWorkspace();
-        });
     });
 }
 

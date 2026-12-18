@@ -6,8 +6,8 @@
 @php
     $photoDocId = $employee->photoDocument?->document_id;
     $archivedDocs = $employee->documents
-        ->filter(fn ($d) => $d->document_id !== $photoDocId && $d->documentType?->type_code !== 'PHOTO')
-        ->sortByDesc('created_at');
+        ->filter(fn ($d) => $d->document_id !== $photoDocId && $d->documentType?->type_name_ar !== 'الصورة الشخصية الرسمية')
+        ->sortByDesc('document_date');
     $curr = $employee->active_employment;
     $currUnit = $employee->current_unit;
     $acadRank = $employee->current_academic_rank;
@@ -81,8 +81,8 @@
         'year' => date('Y'),
         'month' => now()->format('Y-m'),
         'crEmpRecordId' => $employee->active_employment?->employment_record_id ?? '',
-        'crRankHistoryId' => $employee->academicStaff?->currentRankAssignment?->rank_history_id ?? '',
-        'crGradeHistoryId' => $employee->administrativeStaff?->currentGradeAssignment?->admin_grade_history_id ?? '',
+        'crRankHistoryId' => $employee->academicStaff?->currentRankAssignment?->academic_rank_id ?? '',
+        'crGradeHistoryId' => $employee->administrativeStaff?->currentGradeAssignment?->job_grade_id ?? '',
     ];
 @endphp
 <script type="application/json" id="employee-show-config">@json($employeeShowConfig)</script>

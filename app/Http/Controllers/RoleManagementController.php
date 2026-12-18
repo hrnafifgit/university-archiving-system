@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\UserDirectoryChanged;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\OrganizationalUnit;
@@ -95,15 +95,17 @@ class RoleManagementController extends Controller
             }
         }
 
-        $allowedScopeKeys = $this->policy->allowedScopeKeys($role->default_scope_level === 'system' ? null : $role->default_scope_level);
+        $allowedScopeKeys = array_values(array_unique(array_merge(
+            $this->policy->allowedScopeKeys($role->default_scope_level === 'system' ? null : $role->default_scope_level),
+            ['unit', 'self']
+        )));
         $validated = $request->validate([
             'role_id' => 'required|exists:app_roles,role_id',
             'permissions' => 'nullable|array',
             'permissions.*' => 'exists:app_permissions,permission_id',
             'default_scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
-            'default_scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative',
+            'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
+            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
         ]);
 
         $previousScopeLevel = $role->effectiveScopeLevel();
@@ -113,9 +115,23 @@ class RoleManagementController extends Controller
             $this->policy->assertActorCanGrantPermissions($actingUser, $permissionIds);
         }
 
-        if ($request->boolean('scope_configured') || $request->has('default_scope_level') || $request->has('default_scope_unit_id') || $request->has('allowed_staff_types')) {
+        if ($request->boolean('scope_configured') || $request->has('default_scope_level') || $request->has('data_domain')) {
             $isSuperAdminRole = $role->role_code === 'SUPER_ADMIN';
             $scopeLevel = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
+            if ($scopeLevel === 'self' && ! empty($validated['scope_unit_id'])) {
+                return $this->liveErrorResponse($request, 'لا يمكن إسناد وحدة تنظيمية لدور على مستوى الملف الشخصي.', [
+                    'scope_unit_id' => 'لا يمكن إسناد وحدة تنظيمية لدور على مستوى الملف الشخصي.',
+                ]);
+            }
+            $selectedUnit = ($scopeLevel !== 'self' && ! empty($validated['scope_unit_id']))
+                ? OrganizationalUnit::with('unitType')->find($validated['scope_unit_id'])
+                : null;
+            if ($scopeLevel !== 'self' && $selectedUnit) {
+                $scopeLevel = $selectedUnit->effectiveScopeLevel();
+            }
+            if ($scopeLevel === 'unit') {
+                $scopeLevel = 'faculty';
+            }
             if ($scopeLevel === 'system') {
                 return $this->liveErrorResponse($request, 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
             }
@@ -123,39 +139,13 @@ class RoleManagementController extends Controller
                 return $this->liveErrorResponse($request, 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.');
             }
 
-            $defaultUnitId = $scopeLevel === 'self'
-                ? null
-                : ($validated['default_scope_unit_id'] ?? $role->default_scope_unit_id);
-
-            if ($scopeLevel === 'university' && empty($defaultUnitId)) {
-                $defaultUnitId = OrganizationalUnit::rootUnitId();
-            }
-
-            if ($defaultUnitId && $scopeLevel !== 'self') {
-                $unitObj = OrganizationalUnit::find($defaultUnitId);
-                if (! $unitObj) {
-                    return $this->liveErrorResponse($request, 'الوحدة التنظيمية المحددة غير موجودة.');
-                }
-                if ($unitError = $this->policy->validateUnitScopeAndSingleManager($unitObj->effectiveScopeLevel(), $defaultUnitId, false, true, null, $role->default_scope_unit_id)) {
-                    return $this->liveErrorResponse($request, $unitError);
-                }
-                $scopeLevel = $unitObj->effectiveScopeLevel();
-            }
-
-            if ($isSuperAdminRole && $scopeLevel !== 'university') {
-                return $this->liveErrorResponse($request, 'لا يمكن خفض النطاق الافتراضي لدور مدير النظام (SUPER_ADMIN) عن مستوى الجامعة.');
-            }
-
+            $defaultUnitId = $selectedUnit?->organizational_unit_id
+                ?? ($scopeLevel === 'university' ? OrganizationalUnit::rootUnitId() : null);
             $applyToAll = $request->boolean('apply_scope_to_users');
-            if ($applyToAll && $scopeLevel !== 'self' && empty($defaultUnitId)) {
-                return $this->liveErrorResponse($request, 'عند تفعيل تعميم النطاق على المستوى الحالي يجب تحديد الوحدة التنظيمية (الكلية أو الوحدة) المراد التعميم عليها.');
-            }
 
             $permissionIds = $this->policy->filterMasterDataPermissionsForScope($permissionIds, $scopeLevel, $isSuperAdminRole);
-            $staffTypes = $scopeLevel === 'self'
-                ? []
-                : StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'] ?? $role->effectiveStaffTypes());
-            $legacyDomain = $this->policy->deriveLegacyDomain($scopeLevel, $staffTypes);
+            $legacyDomain = $validated['data_domain'] ?? ($scopeLevel === 'self' ? 'self' : ($role->data_domain ?? 'all'));
+            $staffTypes = $scopeLevel === 'self' ? [] : StaffConstants::normalizeStaffTypes(null, $legacyDomain);
 
             if (! $actingUser->isSuperAdmin()) {
                 $this->policy->assertActorCanManageTargetScope($actingUser, $scopeLevel, $defaultUnitId, $staffTypes, $legacyDomain);
@@ -164,8 +154,7 @@ class RoleManagementController extends Controller
             $role->permissions()->sync($permissionIds);
             $role->update([
                 'default_scope_level' => $scopeLevel,
-                'default_scope_unit_id' => $defaultUnitId,
-                'allowed_staff_types' => $staffTypes,
+                'data_domain' => $legacyDomain,
             ]);
 
             $crossedSelfBoundary = $previousScopeLevel !== $scopeLevel
@@ -190,16 +179,11 @@ class RoleManagementController extends Controller
                     }
                     $userUpdates = [
                         'scope_level' => $scopeLevel,
-                        'allowed_staff_types' => $staffTypes,
                         'data_domain' => $legacyDomain,
                     ];
                     if ($scopeLevel === 'self') {
                         $userUpdates['scope_unit_id'] = null;
-                        $userUpdates['is_unit_manager'] = false;
                     } elseif ($defaultUnitId) {
-                        if ((string) $rUser->scope_unit_id !== (string) $defaultUnitId) {
-                            $userUpdates['is_unit_manager'] = false;
-                        }
                         $userUpdates['scope_unit_id'] = $defaultUnitId;
                     } elseif (empty($rUser->scope_unit_id)) {
                         $eligibleUnit = $this->policy->resolveNearestScopeEligibleUnit($rUser->employee?->current_unit);
@@ -226,13 +210,11 @@ class RoleManagementController extends Controller
             'role_code' => $role->role_code,
             'permissions_count' => count($permissionIds),
             'default_scope_level' => $role->default_scope_level,
-            'allowed_staff_types' => $role->allowed_staff_types,
+            'data_domain' => $role->data_domain,
         ]);
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-            'role_permissions_updated',
-            null,
-            (string) $role->role_id,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'users',
             $actingUser?->user_id ? (string) $actingUser->user_id : null
         ));
 
@@ -256,12 +238,9 @@ class RoleManagementController extends Controller
         $validated = $request->validate([
             'role_name' => ['required', 'string', 'max:100', 'not_regex:/[\'"`<>]/', 'unique:app_roles,role_name'],
             'role_code' => 'required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code',
-            'description' => 'nullable|string|max:500',
             'copy_from_role_id' => 'nullable|exists:app_roles,role_id',
             'default_scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
-            'default_scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative',
+            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
         ], [
             'role_name.not_regex' => 'اسم الدور يحتوي على رموز غير مسموحة (مثل علامات التنصيص أو الأقواس الزاوية).',
             'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
@@ -278,18 +257,7 @@ class RoleManagementController extends Controller
         }
 
         $defaultScope = $validated['default_scope_level'] ?? null;
-        $defaultUnitId = $defaultScope === 'self'
-            ? null
-            : ($validated['default_scope_unit_id'] ?? ($defaultScope === 'university' ? OrganizationalUnit::rootUnitId() : null));
-        if ($defaultUnitId && $defaultScope !== 'self') {
-            $unitObj = OrganizationalUnit::find($defaultUnitId);
-            if ($unitObj) {
-                $defaultScope = $unitObj->effectiveScopeLevel();
-            }
-        }
-        $defaultStaffTypes = isset($validated['allowed_staff_types'])
-            ? StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'])
-            : null;
+        $dataDomain = $validated['data_domain'] ?? ($defaultScope === 'self' ? 'self' : 'all');
 
         $copyIds = [];
         if (! empty($validated['copy_from_role_id'])) {
@@ -306,16 +274,10 @@ class RoleManagementController extends Controller
             $rolePayload = [
                 'role_name' => trim($validated['role_name']),
                 'role_code' => $roleCode,
-                'description' => ! empty($validated['description']) ? trim($validated['description']) : null,
+                'data_domain' => $dataDomain,
             ];
             if ($defaultScope !== null) {
                 $rolePayload['default_scope_level'] = $defaultScope;
-            }
-            if ($defaultUnitId !== null || $defaultScope === 'self') {
-                $rolePayload['default_scope_unit_id'] = $defaultUnitId;
-            }
-            if ($defaultStaffTypes !== null) {
-                $rolePayload['allowed_staff_types'] = $defaultStaffTypes;
             }
 
             $role = AppRole::create($rolePayload);
@@ -331,10 +293,8 @@ class RoleManagementController extends Controller
 
             DB::commit();
 
-            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-                'role_created',
-                null,
-                (string) $role->role_id,
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'users',
                 $actingUser?->user_id ? (string) $actingUser->user_id : null
             ));
 
@@ -376,11 +336,8 @@ class RoleManagementController extends Controller
         $validated = $request->validate([
             'role_name' => ['required', 'string', 'max:100', 'not_regex:/[\'"`<>]/', "unique:app_roles,role_name,{$role->role_id},role_id"],
             'role_code' => "required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code,{$role->role_id},role_id",
-            'description' => 'nullable|string|max:500',
             'default_scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
-            'default_scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative',
+            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
         ], [
             'role_name.not_regex' => 'اسم الدور يحتوي على رموز غير مسموحة (مثل علامات التنصيص أو الأقواس الزاوية).',
             'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
@@ -398,11 +355,10 @@ class RoleManagementController extends Controller
         $updatePayload = [
             'role_name' => trim($validated['role_name']),
             'role_code' => $newCode,
-            'description' => ! empty($validated['description']) ? trim($validated['description']) : null,
         ];
 
         $scopeChanged = false;
-        if ($request->has('default_scope_level') || $request->has('default_scope_unit_id') || $request->has('allowed_staff_types')) {
+        if ($request->has('default_scope_level') || $request->has('data_domain')) {
             $targetScope = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
             if ($targetScope === 'system') {
                 return $this->liveErrorResponse(
@@ -418,22 +374,9 @@ class RoleManagementController extends Controller
                     route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
                 );
             }
-            $targetUnitId = $targetScope === 'self'
-                ? null
-                : ($validated['default_scope_unit_id'] ?? ($targetScope === 'university' ? OrganizationalUnit::rootUnitId() : $role->default_scope_unit_id));
-            if ($targetUnitId && $targetScope !== 'self') {
-                $unitObj = OrganizationalUnit::find($targetUnitId);
-                if ($unitObj) {
-                    $targetScope = $unitObj->effectiveScopeLevel();
-                }
-            }
-            $targetStaffTypes = $targetScope === 'self'
-                ? []
-                : StaffConstants::normalizeStaffTypes($validated['allowed_staff_types'] ?? $role->effectiveStaffTypes());
 
             $updatePayload['default_scope_level'] = $targetScope;
-            $updatePayload['default_scope_unit_id'] = $targetUnitId;
-            $updatePayload['allowed_staff_types'] = $targetStaffTypes;
+            $updatePayload['data_domain'] = $validated['data_domain'] ?? ($targetScope === 'self' ? 'self' : ($role->data_domain ?? 'all'));
             $scopeChanged = true;
         }
 
@@ -449,10 +392,8 @@ class RoleManagementController extends Controller
             'role_name' => $role->role_name,
         ]);
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-            'role_updated',
-            null,
-            (string) $role->role_id,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'users',
             $actingUser?->user_id ? (string) $actingUser->user_id : null
         ));
 
@@ -476,47 +417,49 @@ class RoleManagementController extends Controller
         if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES)) {
             return $this->liveErrorResponse(
                 request(),
-                "لا يمكن حذف الدور القياسي الأساسي ({$role->role_name}).",
+                "لا يمكن تعطيل الدور القياسي الأساسي ({$role->role_name}).",
                 route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
             );
         }
 
-        if ($role->users_count > 0) {
+        $targetActive = ! (bool) ($role->is_active ?? true);
+
+        if (! $targetActive && $role->users_count > 0) {
             return $this->liveErrorResponse(
                 request(),
-                "لا يمكن حذف الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.",
+                "لا يمكن تعطيل الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.",
                 route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
             );
         }
 
         DB::beginTransaction();
         try {
-            $roleName = $role->role_name;
-            $role->permissions()->detach();
-            $role->delete();
+            $oldActive = (bool) ($role->is_active ?? true);
+            $role->forceFill(['is_active' => $targetActive])->save();
 
-            AuditLogService::log('DELETE_APP_ROLE', 'app_roles', $roleId, null, [
-                'role_name' => $roleName,
+            AuditLogService::log('TOGGLE_APP_ROLE_STATUS', 'app_roles', $roleId, ['is_active' => $oldActive], [
+                'role_name' => $role->role_name,
+                'is_active' => $targetActive,
             ]);
 
             DB::commit();
 
-            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-                'role_deleted',
-                null,
-                (string) $roleId,
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'users',
                 $actingUser?->user_id ? (string) $actingUser->user_id : null
             ));
 
+            $verb = $targetActive ? 'تفعيل' : 'تعطيل';
+
             return $this->liveSuccessResponse(
                 request(),
-                "تم حذف الدور [{$roleName}] بنجاح.",
-                route('users.index', ['tab' => 'matrix', 'mode' => 'roles']),
-                ['role_id' => (string) $roleId]
+                "تم {$verb} الدور [{$role->role_name}] بنجاح.",
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id]),
+                ['role_id' => (string) $roleId, 'is_active' => $targetActive]
             );
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Failed to delete app role', ['role_id' => $roleId, 'exception' => $e->getMessage()]);
+            Log::error('Failed to toggle app role status', ['role_id' => $roleId, 'exception' => $e->getMessage()]);
 
             return $this->liveErrorResponse(
                 request(),

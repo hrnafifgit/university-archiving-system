@@ -6,6 +6,7 @@ use App\Models\AppUser;
 use App\Models\Country;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
+use App\Models\EmploymentStatus;
 use App\Models\Specialization;
 use App\Models\University;
 use Illuminate\Support\Facades\Cache;
@@ -83,34 +84,7 @@ class AiDataQualityService
             ];
         };
 
-        // 1. تكرار الهوية أو رقم الهاتف (استعلام تجميعي مباشر)
-        $dupNatHashes = $baseScope()
-            ->whereNotNull('national_id_hash')
-            ->select('national_id_hash')
-            ->groupBy('national_id_hash')
-            ->havingRaw('COUNT(*) > 1')
-            ->limit(25)
-            ->pluck('national_id_hash');
-        if ($dupNatHashes->isNotEmpty()) {
-            foreach ($baseScope()->whereIn('national_id_hash', $dupNatHashes)->with($unitRelations)->limit(40)->get() as $emp) {
-                $addIssue($emp, 'duplicate_national_id', 'حرج', 'تكرار هوية', 'تطابق بصمة الرقم الوطني مع سجل موظف آخر.', 'مراجعة السجلات المتطابقة ودمج أو تصحيح الرقم الوطني.');
-            }
-        }
-
-        $dupPhoneHashes = $baseScope()
-            ->whereNotNull('phone_number_hash')
-            ->select('phone_number_hash')
-            ->groupBy('phone_number_hash')
-            ->havingRaw('COUNT(*) > 1')
-            ->limit(25)
-            ->pluck('phone_number_hash');
-        if ($dupPhoneHashes->isNotEmpty()) {
-            foreach ($baseScope()->whereIn('phone_number_hash', $dupPhoneHashes)->with($unitRelations)->limit(40)->get() as $emp) {
-                $addIssue($emp, 'duplicate_phone', 'متوسط', 'تكرار هاتف', 'تطابق بصمة رقم الهاتف مع سجل آخر.', 'التحقق من رقم الهاتف المسجل لكل موظف.');
-            }
-        }
-
-        // 2. منطقية تاريخ الميلاد وسن التعيين
+        // 1. منطقية تاريخ الميلاد وسن التعيين
         foreach ($baseScope()->whereNull('date_of_birth')->with($unitRelations)->limit(40)->get() as $emp) {
             $addIssue($emp, 'missing_dob', 'عالي', 'نقص جوهري', 'تاريخ الميلاد غير مسجل، ما يمنع احتساب العمر والتنبؤ بالتقاعد.', 'استكمال تاريخ الميلاد من الوثيقة الشخصية.');
         }
@@ -128,26 +102,6 @@ class AiDataQualityService
 
         foreach ($baseScope()->whereDate('first_appointment_date', '>', now()->toDateString())->with($unitRelations)->limit(40)->get() as $emp) {
             $addIssue($emp, 'future_appointment', 'عالي', 'تاريخ غير منطقي', "تاريخ أول تعيين مستقبلي ({$emp->first_appointment_date->format('Y-m-d')}).", 'تصحيح تاريخ التعيين.');
-        }
-
-        // 3. تعارض الدرجة الوظيفية الإدارية مع درجة كشف الراتب
-        $gradeConflictEmps = $baseScope()
-            ->whereHas('administrativeStaff')
-            ->whereHas('payrollRecords')
-            ->with([
-                ...$unitRelations,
-                'administrativeStaff.currentGradeAssignment.jobGrade',
-                'administrativeStaff.latestGradeAssignment.jobGrade',
-                'latestPayroll.jobGrade',
-            ])
-            ->limit(200)
-            ->get();
-        foreach ($gradeConflictEmps as $emp) {
-            $adminGrade = $emp->current_job_grade;
-            $payrollGrade = $emp->latestPayroll?->jobGrade;
-            if ($adminGrade && $payrollGrade && (int) $adminGrade->job_grade_id !== (int) $payrollGrade->job_grade_id) {
-                $addIssue($emp, 'payroll_grade_conflict', 'حرج', 'تعارض الدرجة والراتب', "الدرجة الإدارية ({$adminGrade->grade_name_ar}) لا تطابق درجة كشف الراتب ({$payrollGrade->grade_name_ar}).", 'مطابقة درجة كشف الراتب مع أحدث قرار ترقية أو تعديل وضع.');
-            }
         }
 
         // 4. تعارض الرتبة العلمية مع أعلى مؤهل
@@ -177,7 +131,7 @@ class AiDataQualityService
         $dualEmps = $baseScope()
             ->where(function ($q) {
                 $q->where(fn ($s) => $s->whereHas('academicStaff')->whereHas('administrativeStaff'))
-                    ->orWhere(fn ($s) => $s->whereHas('administrativeStaff')->whereHas('qualifications.level', fn ($l) => $l->whereIn('level_code', ['PHD', 'DOCTORATE', 'PROF_DOCTORATE'])));
+                    ->orWhere(fn ($s) => $s->whereHas('administrativeStaff')->whereHas('qualifications.level', fn ($l) => $l->where('level_order', '>=', 9)));
             })
             ->with([
                 ...$unitRelations,
@@ -228,7 +182,7 @@ class AiDataQualityService
         // 7. تعارض حالة التقاعد/الخدمة مع السجل النشط
         $statusMismatchEmps = $baseScope()
             ->active()
-            ->whereHas('employmentRecords.employmentStatus', fn ($q) => $q->where('is_active_status', false))
+            ->whereHas('employmentRecords.employmentStatus', fn ($q) => $q->whereNotIn('status_name_ar', EmploymentStatus::ACTIVE_STATUS_NAMES))
             ->with([...$unitRelations, 'currentEmployment.employmentStatus', 'latestEmployment.employmentStatus', 'employmentRecords.employmentStatus'])
             ->limit(40)
             ->get();
@@ -240,21 +194,23 @@ class AiDataQualityService
             }
         }
 
-        // 8. تداخل الوحدات الأساسية
+        // 8. تداخل الوحدات الأساسية في نفس تاريخ البداية
         $multiUnitEmpIds = DB::table('employee_organizational_units')
             ->whereIn('employee_id', $baseScope()->select('employee_id'))
             ->where('is_primary_unit', true)
-            ->whereNull('end_date')
             ->select('employee_id')
-            ->groupBy('employee_id')
+            ->groupBy('employee_id', 'start_date')
             ->havingRaw('COUNT(*) > 1')
             ->limit(40)
             ->pluck('employee_id');
         if ($multiUnitEmpIds->isNotEmpty()) {
             foreach ($baseScope()->whereIn('employee_id', $multiUnitEmpIds)->with([...$unitRelations, 'unitAssignments'])->get() as $emp) {
-                $activePrimaryUnits = $emp->unitAssignments->filter(fn ($u) => $u->is_primary_unit && $u->end_date === null)->count();
+                $latestStart = $emp->unitAssignments->where('is_primary_unit', true)->max('start_date');
+                $activePrimaryUnits = $latestStart
+                    ? $emp->unitAssignments->filter(fn ($u) => $u->is_primary_unit && (string) $u->start_date === (string) $latestStart)->count()
+                    : 0;
                 if ($activePrimaryUnits > 1) {
-                    $addIssue($emp, 'multiple_primary_units', 'متوسط', 'تضارب وحدة أساسية', "الموظف منسب إلى {$activePrimaryUnits} وحدات أساسية نشطة في نفس الوقت.", 'إغلاق التنسيب القديم وتحديد وحدة أساسية واحدة.');
+                    $addIssue($emp, 'multiple_primary_units', 'متوسط', 'تضارب وحدة أساسية', "الموظف منسب إلى {$activePrimaryUnits} وحدات أساسية بنفس تاريخ المباشرة.", 'تحديد وحدة أساسية واحدة.');
                 }
             }
         }

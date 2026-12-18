@@ -17,15 +17,10 @@ class JobPosition extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'position_code',
         'position_name_ar',
-        'position_name_en',
-        'is_active',
     ];
 
-    protected $casts = [
-        'is_active' => 'boolean',
-    ];
+    protected $casts = [];
 
     public function employmentRecords(): HasMany
     {

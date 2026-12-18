@@ -22,7 +22,7 @@ class MasterDataController extends Controller
         $allowedTabs = [
             'org_units', 'unit_types', 'ranks', 'grades', 'statuses', 'job_positions',
             'doc_types', 'job_titles', 'decision_types',
-            'specializations', 'qualification_levels', 'countries', 'appointing_authorities',
+            'specializations', 'qualification_levels', 'qualification_grades', 'countries', 'appointing_authorities',
         ];
         $requestedTab = (string) $request->query('tab', 'org_units');
         $tab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'org_units';
@@ -40,6 +40,7 @@ class MasterDataController extends Controller
             "SELECT 'universities' AS lookup_key, COUNT(*) AS total FROM universities",
             "SELECT 'specializations' AS lookup_key, COUNT(*) AS total FROM specializations",
             "SELECT 'qualification_levels' AS lookup_key, COUNT(*) AS total FROM qualification_levels",
+            "SELECT 'qualification_grades' AS lookup_key, COUNT(*) AS total FROM qualification_grades",
             "SELECT 'countries' AS lookup_key, COUNT(*) AS total FROM countries",
             "SELECT 'appointing_authorities' AS lookup_key, COUNT(*) AS total FROM appointing_authorities",
         ];
@@ -73,7 +74,7 @@ class MasterDataController extends Controller
         $emptyCollection = collect();
         $needsUnitTypes = in_array($tab, ['org_units', 'unit_types', 'job_titles'], true);
         $unitTypes = $needsUnitTypes
-            ? UnitType::withCount('organizationalUnits')->orderBy('sort_order')->orderBy('type_name_ar')->get()
+            ? UnitType::withCount('organizationalUnits')->orderBy('type_name_ar')->get()
             : $emptyCollection;
         $activeUnitTypes = $needsUnitTypes ? ReferenceCacheService::activeUnitTypes() : $emptyCollection;
         $ranks = $tab === 'ranks' ? ReferenceCacheService::academicRanks() : $emptyCollection;
@@ -89,11 +90,12 @@ class MasterDataController extends Controller
             : $emptyCollection;
         $countryUniversityRankTree = collect();
         $specializations = $tab === 'specializations'
-            ? Specialization::with('parent')->orderBy('specialization_type')->orderBy('specialization_name_ar')->get()
+            ? Specialization::orderBy('specialization_type')->orderBy('specialization_name_ar')->get()
             : $emptyCollection;
         $generalSpecializations = $specializations->where('specialization_type', 'general')->values();
         $needsQualificationLevels = in_array($tab, ['ranks', 'qualification_levels', 'countries'], true);
         $qualificationLevels = $needsQualificationLevels ? ReferenceCacheService::qualificationLevels() : $emptyCollection;
+        $qualificationGrades = $tab === 'qualification_grades' ? ReferenceCacheService::qualificationGrades() : $emptyCollection;
 
         $viewData = compact(
             'tab',
@@ -122,6 +124,7 @@ class MasterDataController extends Controller
             'specializations',
             'generalSpecializations',
             'qualificationLevels',
+            'qualificationGrades',
             'countryUniversityRankTree'
         );
 

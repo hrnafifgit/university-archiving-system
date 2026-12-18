@@ -71,6 +71,23 @@ class DashboardController extends Controller
     }
 
     /**
+     * نقطة نهاية خفيفة ومستهدفة لتحديث إحصائيات سجل التدقيق فقط دون إعادة بناء بقية وحدات اللوحة.
+     */
+    public function liveAuditStats(Request $request): JsonResponse
+    {
+        $user = AppUser::current($request);
+        $context = DashboardContext::fromUser($user, $request->get('college_id'));
+
+        if ($context->showSelfPortal || ! $context->canViewDashboard || ! $context->hasModule('audit_logs')) {
+            return response()->json(['ok' => false, 'message' => 'غير مصرح.'], 403);
+        }
+
+        $payload = $this->dashboardStatsService->buildAuditLogsLivePayload($context);
+
+        return response()->json(array_merge(['ok' => true], $payload));
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function buildMetrics(?AppUser $user, DashboardContext $context): array

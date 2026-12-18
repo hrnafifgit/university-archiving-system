@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -29,9 +28,7 @@ class AppUser extends Model
 
     protected $keyType = 'string';
 
-    const CREATED_AT = 'created_at';
-
-    const UPDATED_AT = 'updated_at';
+    public $timestamps = false;
 
     protected $fillable = [
         'employee_id',
@@ -40,20 +37,14 @@ class AppUser extends Model
         'is_active',
         'scope_level', // self, department, faculty, university, system
         'scope_unit_id',
-        'is_unit_manager',
-        'data_domain', // all, self, academic, administrative
-        'allowed_staff_types', // ['academic', 'administrative'] or ['all']
+        'data_domain', // all, self, academic, administrative, legal, dispatched
         'last_login_at',
-        'active_session_id',
-        'last_login_ip',
-        'last_user_agent',
         'failed_login_attempts',
         'locked_until',
         'password_changed_at',
         'force_password_change',
         'two_factor_enabled',
         'two_factor_secret',
-        'session_timeout_minutes',
     ];
 
     public const UNIVERSITY_ADMIN_ROLES = [
@@ -95,23 +86,17 @@ class AppUser extends Model
 
     protected $hidden = [
         'password_hash',
-        'active_session_id',
-        'last_login_ip',
-        'last_user_agent',
         'two_factor_secret',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
-        'is_unit_manager' => 'boolean',
         'last_login_at' => 'datetime',
-        'allowed_staff_types' => 'array',
         'failed_login_attempts' => 'integer',
         'locked_until' => 'datetime',
         'password_changed_at' => 'datetime',
         'force_password_change' => 'boolean',
         'two_factor_enabled' => 'boolean',
-        'session_timeout_minutes' => 'integer',
     ];
 
     public function isLocked(): bool
@@ -165,12 +150,6 @@ class AppUser extends Model
     {
         return $this->belongsToMany(AppPermission::class, 'user_permissions', 'user_id', 'permission_id')
             ->withPivot(['expires_at', 'effect']);
-    }
-
-    public function criticalOwnerAssignment(): HasOne
-    {
-        return $this->hasOne(SystemCriticalOwner::class, 'user_id', 'user_id')
-            ->where('owner_key', SystemCriticalOwner::PRIMARY_OWNER_KEY);
     }
 
     public function changeRequestsCreated(): HasMany
@@ -319,7 +298,7 @@ class AppUser extends Model
                 'scope_level' => $this->scope_level ?? 'self',
                 'scope_unit_id' => $this->scope_unit_id,
                 'data_domain' => $this->data_domain ?? 'all',
-                'allowed_staff_types' => $this->allowed_staff_types,
+                'allowed_staff_types' => StaffConstants::normalizeStaffTypes(null, $this->data_domain),
             ];
         });
     }
@@ -562,9 +541,7 @@ class AppUser extends Model
 
     public function isSystemOwner(): bool
     {
-        return (bool) $this->is_active
-            && $this->isSuperAdmin()
-            && $this->loadMissing('criticalOwnerAssignment')->criticalOwnerAssignment !== null;
+        return (bool) $this->is_active && $this->isSuperAdmin();
     }
 
     public function hasAnyRole(array $roleCodes): bool
@@ -853,26 +830,28 @@ class AppUser extends Model
         }
 
         if ($employee->relationLoaded('unitAssignments')) {
-            $assignments = $employee->unitAssignments;
-            $activeAssignments = $assignments->whereNull('end_date');
-            if ($activeAssignments->isNotEmpty()) {
-                return $activeAssignments->contains(
-                    fn ($assignment): bool => in_array($assignment->organizational_unit_id, $allowedUnits, true)
-                );
+            $primary = $employee->unitAssignments
+                ->where('is_primary_unit', true)
+                ->sortByDesc('start_date')
+                ->first();
+            if ($primary) {
+                return in_array($primary->organizational_unit_id, $allowedUnits, true);
             }
 
-            return $assignments
-                ->where('is_primary_unit', true)
-                ->contains(fn ($assignment): bool => in_array($assignment->organizational_unit_id, $allowedUnits, true));
+            return $employee->unitAssignments->contains(
+                fn ($assignment): bool => in_array($assignment->organizational_unit_id, $allowedUnits, true)
+            );
         }
 
-        $activeUnitIds = $employee->unitAssignments()->whereNull('end_date')->pluck('organizational_unit_id')->all();
-        if (! empty($activeUnitIds)) {
-            return ! empty(array_intersect($activeUnitIds, $allowedUnits));
+        $latestPrimaryUnitId = $employee->unitAssignments()
+            ->where('is_primary_unit', true)
+            ->orderByDesc('start_date')
+            ->value('organizational_unit_id');
+        if ($latestPrimaryUnitId !== null) {
+            return in_array($latestPrimaryUnitId, $allowedUnits, true);
         }
 
         return $employee->unitAssignments()
-            ->where('is_primary_unit', true)
             ->whereIn('organizational_unit_id', $allowedUnits)
             ->exists();
     }
@@ -923,10 +902,6 @@ class AppUser extends Model
             return [];
         }
 
-        if (is_array($this->allowed_staff_types) && ! empty($this->allowed_staff_types)) {
-            return StaffConstants::normalizeStaffTypes($this->allowed_staff_types);
-        }
-
         if (! empty($this->data_domain) && ! in_array($this->data_domain, ['all', 'legal'], true)) {
             return StaffConstants::normalizeStaffTypes(null, $this->data_domain);
         }
@@ -969,10 +944,6 @@ class AppUser extends Model
 
     public function getDataDomainLabelAttribute(): string
     {
-        if (is_array($this->allowed_staff_types) && ! empty($this->allowed_staff_types)) {
-            return $this->staff_types_label;
-        }
-
         return StaffConstants::DATA_DOMAINS[$this->data_domain ?? 'all'] ?? ($this->data_domain ?? 'all');
     }
 

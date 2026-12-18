@@ -42,7 +42,7 @@
                     @else
                         <h3 class="text-xs font-extrabold text-slate-800 truncate">{{ $panelLabel }}</h3>
                     @endif
-                    <span class="text-[11px] font-bold font-mono text-primary shrink-0">{{ number_format($totalVal) }}</span>
+                    <span data-panel-total="{{ $key }}" class="text-[11px] font-bold font-mono text-primary shrink-0">{{ number_format($totalVal) }}</span>
                 </div>
 
                 @if($key === 'employees')

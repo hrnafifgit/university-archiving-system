@@ -10,22 +10,19 @@
                 </div>
 
                 <div class="p-3 sm:p-3.5 space-y-3">
-                    {{-- المسار الأكاديمي + سجل الرتب والترقيات --}}
+                    {{-- المسار الأكاديمي + الرتبة العلمية --}}
                     <div id="panel-academic" class="subtype-panel bg-sky-50/50 border border-sky-200/80 rounded-xl p-3.5 space-y-3" data-staff-panel="academic">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="flex items-center gap-2 text-sky-900 font-extrabold text-xs">
                                 <i class="fa-solid fa-graduation-cap text-sky-600"></i>
-                                <span>بيانات المسار الأكاديمي وسجل الرتب العلمية</span>
+                                <span>بيانات المسار الأكاديمي والرتبة العلمية</span>
                             </div>
-                            <x-button type="button" variant="info" size="sm" class="px-3 rounded-lg" onclick="addRepeaterRow('rank-histories-list', 'tpl-rank-history')" icon="fa-solid fa-plus">
-                                إضافة رتبة / ترقية علمية
-                            </x-button>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
                             <div>
-                                <label class="{{ $labelCls }}">تاريخ التعيين الأكاديمي</label>
-                                <input type="date" id="academic_appointment_date" name="academic_appointment_date" min="1950-01-01" value="{{ old('academic_appointment_date', date('Y-m-d')) }}"
+                                <label class="{{ $labelCls }}">تاريخ التعيين بالجامعة (أكاديمي)</label>
+                                <input type="date" id="academic_appointment_date" name="academic_appointment_date" min="1950-01-01" value="{{ $val('academic_appointment_date', $isEdit ? '' : date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('academic_appointment_date')])>
                             </div>
                             <div class="pb-1">
@@ -33,34 +30,36 @@
                             </div>
                         </div>
 
-                        <div id="rank-histories-list" class="space-y-2.5" data-next-index="{{ count($oldRanks) }}">
-                            @foreach($oldRanks as $rIdx => $rRow)
-                                <div class="repeater-row bg-white border border-sky-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-                                    <div class="lg:col-span-5">
-                                        <label class="{{ $labelCls }}">الرتبة العلمية</label>
-                                        <select name="rank_histories[{{ $rIdx }}][academic_rank_id]" class="{{ $inputCls }} font-bold rank-select" onchange="validateFormBusinessRules()">
-                                            <option value="">-- اختر الرتبة العلمية --</option>
-                                            @foreach($ranks as $rk)
-                                                <option value="{{ $rk->academic_rank_id }}"
-                                                        data-rank-code="{{ $rk->rank_code }}"
-                                                        data-rank-order="{{ $rk->rank_order }}"
-                                                        @selected(($rRow['academic_rank_id'] ?? '') == $rk->academic_rank_id)>{{ $rk->rank_name_ar }}</option>
-                                            @endforeach
-                                        </select>
-                                    </div>
-                                    <div class="lg:col-span-3">
-                                        <label class="{{ $labelCls }}">تاريخ الحصول / المباشرة</label>
-                                        <input type="date" name="rank_histories[{{ $rIdx }}][start_date]" value="{{ $rRow['start_date'] ?? '' }}" class="{{ $inputCls }} font-mono rank-start-date" onchange="validateFormBusinessRules()">
-                                    </div>
-                                    <div class="lg:col-span-3">
-                                        <label class="{{ $labelCls }}">تاريخ الانتهاء (فارغ = حالية)</label>
-                                        <input type="date" name="rank_histories[{{ $rIdx }}][end_date]" value="{{ $rRow['end_date'] ?? '' }}" class="{{ $inputCls }} font-mono rank-end-date" onchange="validateFormBusinessRules()">
-                                    </div>
-                                    <div class="lg:col-span-1 flex items-center justify-end pb-1">
-                                        <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs" title="حذف السجل"><i class="fa-solid fa-trash-can"></i></x-button>
-                                    </div>
+                        @php $singleRankRow = $oldRanks[0] ?? []; @endphp
+                        <div id="rank-histories-list" class="space-y-2.5">
+                            <div class="repeater-row bg-white border border-sky-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                                <div>
+                                    <label class="{{ $labelCls }}">الرتبة العلمية</label>
+                                    <select name="rank_histories[0][academic_rank_id]" class="{{ $inputCls }} font-bold rank-select" onchange="validateFormBusinessRules()">
+                                        <option value="">-- اختر الرتبة العلمية --</option>
+                                        @foreach($ranks as $rk)
+                                            <option value="{{ $rk->academic_rank_id }}"
+                                                    data-rank-order="{{ $rk->rank_order }}"
+                                                    @selected(($singleRankRow['academic_rank_id'] ?? '') == $rk->academic_rank_id)>{{ $rk->rank_name_ar }}</option>
+                                        @endforeach
+                                    </select>
                                 </div>
-                            @endforeach
+                                <div>
+                                    <label class="{{ $labelCls }}">تاريخ الحصول عليها</label>
+                                    <input type="date" name="rank_histories[0][start_date]" value="{{ $singleRankRow['start_date'] ?? '' }}" class="{{ $inputCls }} font-mono rank-start-date" onchange="validateFormBusinessRules()">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="pt-2 border-t border-sky-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
+                                <button type="button" data-ocr-trigger="employment"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
+                                    <i class="fa-solid fa-award"></i>
+                                    <span>إدراج قرار الرتبة / التعيين الأكاديمي (OCR)</span>
+                                </button>
+                            </div>
+                            <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                         </div>
                     </div>
 
@@ -78,8 +77,8 @@
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label class="{{ $labelCls }}">تاريخ التعيين الإداري</label>
-                                <input type="date" id="admin_appointment_date" name="admin_appointment_date" min="1950-01-01" value="{{ old('admin_appointment_date', date('Y-m-d')) }}"
+                                <label class="{{ $labelCls }}">تاريخ التعيين بالجامعة (إداري)</label>
+                                <input type="date" id="admin_appointment_date" name="admin_appointment_date" min="1950-01-01" value="{{ $val('admin_appointment_date', $isEdit ? '' : date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('admin_appointment_date')])>
                             </div>
                         </div>
@@ -87,8 +86,8 @@
                         <div id="grade-histories-list" class="space-y-2.5" data-next-index="{{ count($oldGrades) }}">
                             @foreach($oldGrades as $gIdx => $gRow)
                                 <div class="repeater-row bg-white border border-amber-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-                                    <div class="lg:col-span-5">
-                                        <label class="{{ $labelCls }}">الدرجة الوظيفية</label>
+                                    <div class="lg:col-span-6">
+                                        <label class="{{ $labelCls }}">الدرجة الوظيفية (المعين فيها / الحالية)</label>
                                         <select name="grade_histories[{{ $gIdx }}][job_grade_id]" class="{{ $inputCls }} font-bold">
                                             <option value="">-- اختر الدرجة الوظيفية --</option>
                                             @foreach($grades as $grd)
@@ -96,19 +95,26 @@
                                             @endforeach
                                         </select>
                                     </div>
-                                    <div class="lg:col-span-3">
+                                    <div class="lg:col-span-5">
                                         <label class="{{ $labelCls }}">تاريخ الاستحقاق</label>
                                         <input type="date" name="grade_histories[{{ $gIdx }}][start_date]" value="{{ $gRow['start_date'] ?? '' }}" class="{{ $inputCls }} font-mono grade-start-date" onchange="validateFormBusinessRules()">
-                                    </div>
-                                    <div class="lg:col-span-3">
-                                        <label class="{{ $labelCls }}">تاريخ الانتهاء (فارغ = حالية)</label>
-                                        <input type="date" name="grade_histories[{{ $gIdx }}][end_date]" value="{{ $gRow['end_date'] ?? '' }}" class="{{ $inputCls }} font-mono grade-end-date" onchange="validateFormBusinessRules()">
                                     </div>
                                     <div class="lg:col-span-1 flex items-center justify-end pb-1">
                                         <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs" title="حذف السجل"><i class="fa-solid fa-trash-can"></i></x-button>
                                     </div>
                                 </div>
                             @endforeach
+                        </div>
+                        <div class="pt-2 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
+                                <button type="button" data-ocr-trigger="employment"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
+                                    <i class="fa-solid fa-briefcase"></i>
+                                    <span>إدراج قرار الدرجة / التعيين الإداري (OCR)</span>
+                                </button>
+                            </div>
+                            <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                         </div>
                     </div>
 
@@ -119,9 +125,12 @@
                             <span>بيانات التعاقد والأجر</span>
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            @if(! empty($val('contract_id')))
+                                <input type="hidden" name="contract_id" value="{{ $val('contract_id') }}">
+                            @endif
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ التعاقد الأول</label>
-                                <input type="date" id="first_contract_date" name="first_contract_date" min="1950-01-01" value="{{ old('first_contract_date', date('Y-m-d')) }}"
+                                <input type="date" id="first_contract_date" name="first_contract_date" min="1950-01-01" value="{{ $val('first_contract_date', $isEdit ? '' : date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('first_contract_date')])>
                             </div>
                             <div>
@@ -129,7 +138,7 @@
                                     $stepSpecUser = \App\Models\AppUser::current();
                                     $canAcadContract = $stepSpecUser?->canAccessStaffType('academic') ?? true;
                                     $canAdminContract = $stepSpecUser?->canAccessStaffType('administrative') ?? true;
-                                    $defaultJobClass = old('job_classification', $canAcadContract ? 'academic' : 'administrative');
+                                    $defaultJobClass = $val('job_classification', $canAcadContract ? 'academic' : 'administrative');
                                 @endphp
                                 <label class="{{ $labelCls }}">تصنيف المتعاقد</label>
                                 <select id="job_classification" name="job_classification" @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('job_classification')])>
@@ -143,29 +152,35 @@
                             </div>
                             <div>
                                 <label class="{{ $labelCls }}">رقم العقد</label>
-                                <input type="text" id="contract_number" name="contract_number" maxlength="60" dir="ltr" value="{{ old('contract_number') }}" placeholder="تلقائي إن تُرك فارغاً"
+                                <input type="text" id="contract_number" name="contract_number" maxlength="60" dir="ltr" value="{{ $val('contract_number') }}" placeholder="تلقائي إن تُرك فارغاً"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_number')])>
                             </div>
                             <div>
                                 <label class="{{ $labelCls }}">الساعات الأسبوعية</label>
-                                <input type="number" id="weekly_hours" min="1" max="168" name="weekly_hours" dir="ltr" value="{{ old('weekly_hours') }}" placeholder="مثال: 12"
+                                <input type="number" id="weekly_hours" min="1" max="168" name="weekly_hours" dir="ltr" value="{{ $val('weekly_hours') }}" placeholder="مثال: 12"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('weekly_hours')])>
                             </div>
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ بدء العقد</label>
-                                <input type="date" id="contract_start_date" name="contract_start_date" min="1950-01-01" value="{{ old('contract_start_date', date('Y-m-d')) }}"
+                                <input type="date" id="contract_start_date" name="contract_start_date" min="1950-01-01" value="{{ $val('contract_start_date', $isEdit ? '' : date('Y-m-d')) }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_start_date')])>
                             </div>
                             <div>
                                 <label class="{{ $labelCls }}">تاريخ انتهاء العقد <span class="text-rose-600">*</span></label>
-                                <input type="date" id="contract_end_date" name="contract_end_date" min="1950-01-01" value="{{ old('contract_end_date') }}"
+                                <input type="date" id="contract_end_date" name="contract_end_date" min="1950-01-01" value="{{ $val('contract_end_date') }}"
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_end_date')])>
                             </div>
-                            <div class="sm:col-span-2 lg:col-span-2">
-                                <label class="{{ $labelCls }}">ملاحظات العقد</label>
-                                <input type="text" id="contract_notes" name="contract_notes" maxlength="1000" value="{{ old('contract_notes') }}" placeholder="تفاصيل إضافية حول العقد"
-                                       @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_notes')])>
+                        </div>
+                        <div class="mt-3 pt-2 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
+                                <button type="button" data-ocr-trigger="employment"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
+                                    <i class="fa-solid fa-file-contract"></i>
+                                    <span>إدراج وثيقة العقد (OCR)</span>
+                                </button>
                             </div>
+                            <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                         </div>
                     </div>
                 </div>

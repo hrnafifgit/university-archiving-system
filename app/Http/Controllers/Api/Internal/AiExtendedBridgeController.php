@@ -346,7 +346,7 @@ class AiExtendedBridgeController extends Controller
             ->with(['type', 'employees' => fn ($em) => $em->visibleTo($user)->approvedOnly()]);
 
         if ($year) {
-            $query->where('decision_year', $year);
+            $query->whereYear('issue_date', $year);
         }
         if ($term !== '') {
             $query->where(function ($q) use ($term) {

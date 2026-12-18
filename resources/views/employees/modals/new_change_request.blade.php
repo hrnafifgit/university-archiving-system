@@ -138,9 +138,6 @@
                             @endforeach
                         </x-form.select>
                     </div>
-                    <div data-cr-field-row="notes" data-cr-label="ملاحظات الملف الوظيفي" class="sm:col-span-2 hidden">
-                        <x-form.textarea id="cr_emp_notes" label="ملاحظات الملف الوظيفي" :value="$employee->notes" data-initial="{{ $employee->notes ?? '' }}" data-field="notes" rows="2" class="focus:border-indigo-600" />
-                    </div>
                 </div>
             </div>
 
@@ -195,18 +192,18 @@
             @if($employee->isAcademic() && $crCanAcad)
             <div id="cr-group-rank" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_rank_history_id" label="2. اختر العملية أو السجل المستهدف" onchange="hydrateCrRecordSelection(this, 'rank')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['academic_rank_id' => $crRankMeta['next_rank']?->academic_rank_id ?? '', 'start_date' => date('Y-m-d'), 'end_date' => '', 'is_current' => true], JSON_UNESCAPED_UNICODE) }}">+ تسجيل ترقية / رتبة علمية جديدة</option>
+                    <option value="" data-record="{{ json_encode(['academic_rank_id' => $crRankMeta['next_rank']?->academic_rank_id ?? '', 'start_date' => date('Y-m-d')], JSON_UNESCAPED_UNICODE) }}">+ تسجيل ترقية / رتبة علمية جديدة</option>
                     @foreach($employee->academicStaff?->rankHistories ?? [] as $rh)
-                        <option value="{{ $rh->rank_history_id }}"
-                                @selected($activeRankHist?->rank_history_id === $rh->rank_history_id)
-                                data-record="{{ json_encode(['academic_rank_id' => $rh->academic_rank_id, 'start_date' => $rh->start_date?->format('Y-m-d') ?? '', 'end_date' => $rh->end_date?->format('Y-m-d') ?? '', 'is_current' => (bool) $rh->is_current], JSON_UNESCAPED_UNICODE) }}">
+                        <option value="{{ $rh->academic_rank_id }}"
+                                @selected($activeRankHist && $activeRankHist->academic_rank_id === $rh->academic_rank_id && $activeRankHist->start_date?->format('Y-m-d') === $rh->start_date?->format('Y-m-d'))
+                                data-record="{{ json_encode(['academic_rank_id' => $rh->academic_rank_id, 'start_date' => $rh->start_date?->format('Y-m-d') ?? ''], JSON_UNESCAPED_UNICODE) }}">
                             تعديل سجل: {{ $rh->academicRank?->rank_name_ar ?? 'رتبة' }} ({{ $rh->start_date?->format('Y-m-d') }})
                         </option>
                     @endforeach
                 </x-form.select>
                 <div data-cr-picker-wrap class="space-y-1.5"></div>
                 <div data-cr-fields-list class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div data-cr-field-row="academic_rank_id" data-cr-label="الرتبة العلمية" class="sm:col-span-2">
+                    <div data-cr-field-row="academic_rank_id" data-cr-label="الرتبة العلمية">
                         <x-form.select id="cr_academic_rank_id" label="الرتبة العلمية" placeholder="-- اختر الرتبة --" data-field="academic_rank_id" class="font-bold focus:border-indigo-600">
                             @foreach($ranks as $rk)
                                 <option value="{{ $rk->academic_rank_id }}" @selected($activeRankHist?->academic_rank_id === $rk->academic_rank_id)>{{ $rk->rank_name_ar }}</option>
@@ -216,15 +213,6 @@
                     <div data-cr-field-row="start_date" data-cr-label="تاريخ بدء الرتبة">
                         <x-form.input type="date" id="cr_rank_start_date" label="تاريخ بدء الرتبة" :value="$activeRankHist?->start_date?->format('Y-m-d') ?? date('Y-m-d')" data-field="start_date" class="font-mono focus:border-indigo-600" />
                     </div>
-                    <div data-cr-field-row="end_date" data-cr-label="تاريخ الانتهاء">
-                        <x-form.input type="date" id="cr_rank_end_date" label="تاريخ الانتهاء" :value="$activeRankHist?->end_date?->format('Y-m-d') ?? ''" data-field="end_date" class="font-mono focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="is_current" data-cr-label="اعتماد كالرتبة العلمية الحالية" class="sm:col-span-2">
-                        <label class="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
-                            <input type="checkbox" id="cr_rank_is_current" value="1" data-field="is_current" @checked($activeRankHist ? (bool) $activeRankHist->is_current : true) class="rounded border-slate-300 text-indigo-700">
-                            <span>اعتماد كالرتبة العلمية الحالية للكادر</span>
-                        </label>
-                    </div>
                 </div>
             </div>
             @endif
@@ -233,18 +221,18 @@
             @if($employee->isAdministrative() && $crCanAdmin)
             <div id="cr-group-grade" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_grade_history_id" label="2. اختر العملية أو السجل المستهدف" onchange="hydrateCrRecordSelection(this, 'grade')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['job_grade_id' => '', 'start_date' => date('Y-m-d'), 'end_date' => '', 'is_current' => true], JSON_UNESCAPED_UNICODE) }}">+ تسجيل درجة وظيفية جديدة</option>
+                    <option value="" data-record="{{ json_encode(['job_grade_id' => '', 'start_date' => date('Y-m-d')], JSON_UNESCAPED_UNICODE) }}">+ تسجيل درجة وظيفية جديدة</option>
                     @foreach($employee->administrativeStaff?->gradeHistories ?? [] as $gh)
-                        <option value="{{ $gh->admin_grade_history_id }}"
-                                @selected($activeGradeHist?->admin_grade_history_id === $gh->admin_grade_history_id)
-                                data-record="{{ json_encode(['job_grade_id' => $gh->job_grade_id, 'start_date' => $gh->start_date?->format('Y-m-d') ?? '', 'end_date' => $gh->end_date?->format('Y-m-d') ?? '', 'is_current' => (bool) $gh->is_current], JSON_UNESCAPED_UNICODE) }}">
+                        <option value="{{ $gh->job_grade_id }}"
+                                @selected($activeGradeHist && $activeGradeHist->job_grade_id === $gh->job_grade_id && $activeGradeHist->start_date?->format('Y-m-d') === $gh->start_date?->format('Y-m-d'))
+                                data-record="{{ json_encode(['job_grade_id' => $gh->job_grade_id, 'start_date' => $gh->start_date?->format('Y-m-d') ?? ''], JSON_UNESCAPED_UNICODE) }}">
                             تعديل سجل: {{ $gh->jobGrade?->grade_name_ar ?? 'درجة' }} ({{ $gh->start_date?->format('Y-m-d') }})
                         </option>
                     @endforeach
                 </x-form.select>
                 <div data-cr-picker-wrap class="space-y-1.5"></div>
                 <div data-cr-fields-list class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div data-cr-field-row="job_grade_id" data-cr-label="الدرجة الوظيفية" class="sm:col-span-2">
+                    <div data-cr-field-row="job_grade_id" data-cr-label="الدرجة الوظيفية">
                         <x-form.select id="cr_job_grade_id" label="الدرجة الوظيفية" placeholder="-- اختر الدرجة الوظيفية --" data-field="job_grade_id" class="font-bold focus:border-indigo-600">
                             @foreach($grades as $jg)
                                 <option value="{{ $jg->job_grade_id }}" @selected($activeGradeHist?->job_grade_id === $jg->job_grade_id)>{{ $jg->grade_name_ar }}</option>
@@ -254,15 +242,6 @@
                     <div data-cr-field-row="start_date" data-cr-label="تاريخ بدء الدرجة">
                         <x-form.input type="date" id="cr_grade_start_date" label="تاريخ بدء الدرجة" :value="$activeGradeHist?->start_date?->format('Y-m-d') ?? date('Y-m-d')" data-field="start_date" class="font-mono focus:border-indigo-600" />
                     </div>
-                    <div data-cr-field-row="end_date" data-cr-label="تاريخ الانتهاء">
-                        <x-form.input type="date" id="cr_grade_end_date" label="تاريخ الانتهاء" :value="$activeGradeHist?->end_date?->format('Y-m-d') ?? ''" data-field="end_date" class="font-mono focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="is_current" data-cr-label="اعتماد كالدرجة الوظيفية الحالية" class="sm:col-span-2">
-                        <label class="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
-                            <input type="checkbox" id="cr_grade_is_current" value="1" data-field="is_current" @checked($activeGradeHist ? (bool) $activeGradeHist->is_current : true) class="rounded border-slate-300 text-indigo-700">
-                            <span>اعتماد كالدرجة الوظيفية الحالية</span>
-                        </label>
-                    </div>
                 </div>
             </div>
             @endif
@@ -271,11 +250,11 @@
             @if($employee->isHourly())
             <div id="cr-group-contract" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_contract_id" label="2. اختر العملية أو العقد المستهدف" onchange="hydrateCrRecordSelection(this, 'contract')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['contract_number' => '', 'weekly_hours' => '', 'contract_start_date' => date('Y-m-d'), 'contract_end_date' => date('Y-m-d', strtotime('+6 months')), 'notes' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة عقد جديد</option>
+                    <option value="" data-record="{{ json_encode(['contract_number' => '', 'weekly_hours' => '', 'contract_start_date' => date('Y-m-d'), 'contract_end_date' => date('Y-m-d', strtotime('+6 months'))], JSON_UNESCAPED_UNICODE) }}">+ إضافة عقد جديد</option>
                     @foreach($employee->hourlyContractor?->contracts ?? [] as $cntItem)
                         <option value="{{ $cntItem->contract_id }}"
                                 @selected($latestCrContract?->contract_id === $cntItem->contract_id)
-                                data-record="{{ json_encode(['contract_number' => $cntItem->contract_number ?? '', 'weekly_hours' => $cntItem->weekly_hours ?? '', 'contract_start_date' => $cntItem->contract_start_date?->format('Y-m-d') ?? '', 'contract_end_date' => $cntItem->contract_end_date?->format('Y-m-d') ?? '', 'notes' => $cntItem->notes ?? ''], JSON_UNESCAPED_UNICODE) }}">
+                                data-record="{{ json_encode(['contract_number' => $cntItem->contract_number ?? '', 'weekly_hours' => $cntItem->weekly_hours ?? '', 'contract_start_date' => $cntItem->contract_start_date?->format('Y-m-d') ?? '', 'contract_end_date' => $cntItem->contract_end_date?->format('Y-m-d') ?? ''], JSON_UNESCAPED_UNICODE) }}">
                             تعديل العقد: {{ $cntItem->contract_number ?: $cntItem->contract_start_date?->format('Y-m-d') }}
                         </option>
                     @endforeach
@@ -294,9 +273,6 @@
                     <div data-cr-field-row="contract_end_date" data-cr-label="تاريخ انتهاء العقد">
                         <x-form.input type="date" id="cr_contract_end_date" label="تاريخ انتهاء العقد" :value="$latestCrContract?->contract_end_date?->format('Y-m-d') ?? date('Y-m-d', strtotime('+6 months'))" data-field="contract_end_date" class="font-mono focus:border-indigo-600" />
                     </div>
-                    <div data-cr-field-row="notes" data-cr-label="ملاحظات العقد" class="sm:col-span-2">
-                        <x-form.textarea id="cr_contract_notes" label="ملاحظات العقد" :value="$latestCrContract?->notes ?? ''" data-field="notes" rows="2" class="focus:border-indigo-600" />
-                    </div>
                 </div>
             </div>
             @endif
@@ -304,18 +280,18 @@
             {{-- 4. الوحدة التنظيمية والتنقلات --}}
             <div id="cr-group-unit_assignment" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_unit_assignment_id" label="2. اختر العملية أو التكليف المستهدف" onchange="hydrateCrRecordSelection(this, 'unit_assignment')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['organizational_unit_id' => '', 'start_date' => date('Y-m-d'), 'end_date' => '', 'is_primary_unit' => true], JSON_UNESCAPED_UNICODE) }}">+ طلب نقل أو تكليف لوحدة تنظيمية جديدة</option>
+                    <option value="" data-record="{{ json_encode(['organizational_unit_id' => '', 'start_date' => date('Y-m-d'), 'is_primary_unit' => true], JSON_UNESCAPED_UNICODE) }}">+ طلب نقل أو تكليف لوحدة تنظيمية جديدة</option>
                     @foreach($employee->unitAssignments as $ua)
-                        <option value="{{ $ua->unit_assignment_id }}"
-                                @selected($activeUnitAssign?->unit_assignment_id === $ua->unit_assignment_id)
-                                data-record="{{ json_encode(['organizational_unit_id' => $ua->organizational_unit_id, 'start_date' => $ua->start_date?->format('Y-m-d') ?? '', 'end_date' => $ua->end_date?->format('Y-m-d') ?? '', 'is_primary_unit' => (bool) $ua->is_primary_unit], JSON_UNESCAPED_UNICODE) }}">
+                        <option value="{{ $ua->organizational_unit_id }}"
+                                @selected($activeUnitAssign && $activeUnitAssign->organizational_unit_id === $ua->organizational_unit_id && $activeUnitAssign->start_date?->format('Y-m-d') === $ua->start_date?->format('Y-m-d'))
+                                data-record="{{ json_encode(['organizational_unit_id' => $ua->organizational_unit_id, 'start_date' => $ua->start_date?->format('Y-m-d') ?? '', 'is_primary_unit' => (bool) $ua->is_primary_unit], JSON_UNESCAPED_UNICODE) }}">
                             تعديل تكليف: {{ $ua->organizationalUnit?->unit_name_ar ?? 'وحدة' }} ({{ $ua->start_date?->format('Y-m-d') }})
                         </option>
                     @endforeach
                 </x-form.select>
                 <div data-cr-picker-wrap class="space-y-1.5"></div>
                 <div data-cr-fields-list class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div data-cr-field-row="organizational_unit_id" data-cr-label="الوحدة التنظيمية" class="sm:col-span-2">
+                    <div data-cr-field-row="organizational_unit_id" data-cr-label="الوحدة التنظيمية">
                         <x-form.select id="cr_unit_org_id" label="الوحدة التنظيمية (الكلية / القسم / المركز)" placeholder="-- اختر الوحدة التنظيمية --" data-field="organizational_unit_id" class="font-bold focus:border-indigo-600">
                             @foreach($unitHierarchyOptions ?? [] as $opt)
                                 <option value="{{ $opt['id'] }}" @selected($activeUnitAssign?->organizational_unit_id === $opt['id'])>
@@ -326,9 +302,6 @@
                     </div>
                     <div data-cr-field-row="start_date" data-cr-label="تاريخ البدء">
                         <x-form.input type="date" id="cr_unit_start_date" label="تاريخ البدء" :value="$activeUnitAssign?->start_date?->format('Y-m-d') ?? date('Y-m-d')" data-field="start_date" class="font-mono focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="end_date" data-cr-label="تاريخ الانتهاء">
-                        <x-form.input type="date" id="cr_unit_end_date" label="تاريخ الانتهاء" :value="$activeUnitAssign?->end_date?->format('Y-m-d') ?? ''" data-field="end_date" class="font-mono focus:border-indigo-600" />
                     </div>
                     <div data-cr-field-row="is_primary_unit" data-cr-label="اعتماد كوحدة تنظيمية أساسية" class="sm:col-span-2">
                         <label class="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
@@ -342,11 +315,11 @@
             {{-- 5. السجل الوظيفي --}}
             <div id="cr-group-employment" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_employment_id" label="2. اختر العملية أو السجل الوظيفي" onchange="hydrateCrRecordSelection(this, 'employment')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['job_position_id' => '', 'employment_status_id' => '', 'job_title_id' => '', 'start_date' => date('Y-m-d'), 'end_date' => '', 'is_primary' => true, 'notes' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة سجل وظيفي جديد</option>
+                    <option value="" data-record="{{ json_encode(['job_position_id' => '', 'employment_status_id' => '', 'job_title_id' => '', 'start_date' => date('Y-m-d'), 'end_date' => '', 'is_primary' => true], JSON_UNESCAPED_UNICODE) }}">+ إضافة سجل وظيفي جديد</option>
                     @foreach($employee->employmentRecords as $er)
                         <option value="{{ $er->employment_record_id }}"
                                 @selected($activeEmpRecord?->employment_record_id === $er->employment_record_id)
-                                data-record="{{ json_encode(['job_position_id' => (string) ($er->job_position_id ?? ''), 'employment_status_id' => (string) ($er->employment_status_id ?? ''), 'job_title_id' => $er->job_title_id ?? '', 'start_date' => $er->start_date?->format('Y-m-d') ?? '', 'end_date' => $er->end_date?->format('Y-m-d') ?? '', 'is_primary' => (bool) $er->is_primary, 'notes' => $er->notes ?? ''], JSON_UNESCAPED_UNICODE) }}">
+                                data-record="{{ json_encode(['job_position_id' => (string) ($er->job_position_id ?? ''), 'employment_status_id' => (string) ($er->employment_status_id ?? ''), 'job_title_id' => $er->job_title_id ?? '', 'start_date' => $er->start_date?->format('Y-m-d') ?? '', 'end_date' => $er->end_date?->format('Y-m-d') ?? '', 'is_primary' => (bool) $er->is_primary], JSON_UNESCAPED_UNICODE) }}">
                             تعديل سجل: {{ $er->jobTitle?->title_name_ar ?? ($er->employmentStatus?->status_name_ar ?? 'تكليف') }} ({{ $er->start_date?->format('Y-m-d') }})
                         </option>
                     @endforeach
@@ -386,19 +359,16 @@
                             <span>اعتماد كالسجل الوظيفي الرئيسي</span>
                         </label>
                     </div>
-                    <div data-cr-field-row="notes" data-cr-label="ملاحظات السجل" class="sm:col-span-2">
-                        <x-form.textarea id="cr_emp_rec_notes" label="ملاحظات السجل" :value="$activeEmpRecord?->notes ?? ''" data-field="notes" rows="2" class="focus:border-indigo-600" />
-                    </div>
                 </div>
             </div>
 
             {{-- 6. المؤهلات العلمية --}}
             <div id="cr-group-qualification" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_qual_id" label="2. اختر العملية أو المؤهل المستهدف" onchange="hydrateCrRecordSelection(this, 'qualification')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['qualification_level_id' => '', 'specialization_id' => '', 'university_id' => '', 'grade_or_gpa' => '', 'dispatch_decision_id' => '', 'graduation_date' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة مؤهل علمي جديد</option>
+                    <option value="" data-record="{{ json_encode(['qualification_level_id' => '', 'specialization_id' => '', 'university_id' => '', 'qualification_grade_id' => '', 'graduation_date' => ''], JSON_UNESCAPED_UNICODE) }}">+ إضافة مؤهل علمي جديد</option>
                     @foreach($employee->qualifications as $q)
                         <option value="{{ $q->qualification_id }}"
-                                data-record="{{ json_encode(['qualification_level_id' => (string) ($q->qualification_level_id ?? ''), 'specialization_id' => $q->specialization_id ?? '', 'university_id' => $q->university_id ?? '', 'grade_or_gpa' => $q->grade_or_gpa ?? '', 'dispatch_decision_id' => $q->dispatch_decision_id ?? '', 'graduation_date' => $q->graduation_date?->format('Y-m-d') ?? ''], JSON_UNESCAPED_UNICODE) }}">
+                                data-record="{{ json_encode(['qualification_level_id' => (string) ($q->qualification_level_id ?? ''), 'specialization_id' => $q->specialization_id ?? '', 'university_id' => $q->university_id ?? '', 'qualification_grade_id' => (string) ($q->qualification_grade_id ?? ''), 'graduation_date' => $q->graduation_date?->format('Y-m-d') ?? ''], JSON_UNESCAPED_UNICODE) }}">
                             تعديل: {{ $q->level?->level_name_ar ?? 'مؤهل' }} — {{ $q->specialization?->specialization_name_ar ?? ($q->university?->university_name_ar ?? '') }}
                         </option>
                     @endforeach
@@ -426,17 +396,14 @@
                             @endforeach
                         </x-form.select>
                     </div>
-                    <div data-cr-field-row="grade_or_gpa" data-cr-label="التقدير / المعدل (بكالوريوس)">
-                        <x-form.input id="cr_qual_gpa" label="التقدير / المعدل (بكالوريوس)" placeholder="امتياز / جيد جداً" data-field="grade_or_gpa" class="focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="dispatch_decision_id" data-cr-label="قرار الابتعاث">
-                        <x-form.select id="cr_qual_dispatch_dec_id" label="قرار الابتعاث (إن وجد)" placeholder="-- بدون --" data-field="dispatch_decision_id" class="focus:border-indigo-600">
-                            @foreach($employee->decisions as $decItem)
-                                <option value="{{ $decItem->decision_id }}">{{ $decItem->decision_number ?: ($decItem->annual_number.'/'.$decItem->decision_year) }} — {{ $decItem->type?->type_name_ar ?? 'قرار' }}</option>
+                    <div data-cr-field-row="qualification_grade_id" data-cr-label="التقدير">
+                        <x-form.select id="cr_qual_grade_id" label="التقدير" placeholder="-- اختر التقدير --" data-field="qualification_grade_id" class="focus:border-indigo-600">
+                            @foreach($qualificationGrades ?? [] as $qg)
+                                <option value="{{ $qg->qualification_grade_id }}">{{ $qg->grade_name_ar }}</option>
                             @endforeach
                         </x-form.select>
                     </div>
-                    <div data-cr-field-row="graduation_date" data-cr-label="تاريخ التخرج">
+                    <div data-cr-field-row="graduation_date" data-cr-label="تاريخ التخرج" class="sm:col-span-2">
                         <x-form.input type="date" id="cr_qual_grad_date" label="تاريخ التخرج" data-field="graduation_date" class="font-mono focus:border-indigo-600" />
                     </div>
                 </div>
@@ -445,10 +412,10 @@
             {{-- 8. الأرشيف الرقمي والوثائق --}}
             <div id="cr-group-document" class="hidden space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-lg p-3" data-cr-mode="multi">
                 <x-form.select id="cr_target_doc_id" label="2. اختر العملية الأرشيفية" onchange="hydrateCrRecordSelection(this, 'document')" class="font-bold focus:border-indigo-600">
-                    <option value="" data-record="{{ json_encode(['document_type_id' => '', 'document_title' => '', 'auto_link_number' => '', 'document_date' => date('Y-m-d'), 'qualification_id' => '', 'decision_id' => '', 'contract_id' => '', 'is_confidential' => false], JSON_UNESCAPED_UNICODE) }}">+ طلب أرشفة وثيقة رقمية جديدة</option>
+                    <option value="" data-record="{{ json_encode(['document_type_id' => '', 'document_title' => '', 'document_date' => date('Y-m-d'), 'qualification_id' => '', 'decision_id' => '', 'contract_id' => '', 'is_confidential' => false], JSON_UNESCAPED_UNICODE) }}">+ طلب أرشفة وثيقة رقمية جديدة</option>
                     @foreach($employee->documents as $docItem)
                         <option value="{{ $docItem->document_id }}"
-                                data-record="{{ json_encode(['document_type_id' => (string) ($docItem->document_type_id ?? ''), 'document_title' => $docItem->document_title ?? '', 'auto_link_number' => $docItem->auto_link_number ?? '', 'document_date' => $docItem->document_date?->format('Y-m-d') ?? '', 'qualification_id' => $docItem->qualification_id ?? '', 'decision_id' => $docItem->decision_id ?? '', 'contract_id' => $docItem->contract_id ?? '', 'is_confidential' => (bool) $docItem->is_confidential], JSON_UNESCAPED_UNICODE) }}">
+                                data-record="{{ json_encode(['document_type_id' => (string) ($docItem->document_type_id ?? ''), 'document_title' => $docItem->document_title ?? '', 'document_date' => $docItem->document_date?->format('Y-m-d') ?? '', 'qualification_id' => $docItem->qualification_id ?? '', 'decision_id' => $docItem->decision_id ?? '', 'contract_id' => $docItem->contract_id ?? '', 'is_confidential' => (bool) $docItem->is_confidential], JSON_UNESCAPED_UNICODE) }}">
                             تعديل بيانات وثيقة: {{ $docItem->document_title }}
                         </option>
                     @endforeach
@@ -464,9 +431,6 @@
                     </div>
                     <div data-cr-field-row="document_title" data-cr-label="عنوان الوثيقة">
                         <x-form.input id="cr_doc_title" label="عنوان الوثيقة" placeholder="مثال: شهادة خبرة أو قرار إداري" data-field="document_title" class="font-bold focus:border-indigo-600" />
-                    </div>
-                    <div data-cr-field-row="auto_link_number" data-cr-label="رقم القيد / الربط الآلي">
-                        <x-form.input id="cr_doc_link_number" label="رقم القيد / الربط الآلي" placeholder="اختياري" data-field="auto_link_number" class="font-mono focus:border-indigo-600" />
                     </div>
                     <div data-cr-field-row="document_date" data-cr-label="تاريخ الوثيقة">
                         <x-form.input type="date" id="cr_doc_date" label="تاريخ الوثيقة" :value="date('Y-m-d')" data-field="document_date" class="font-mono focus:border-indigo-600" />

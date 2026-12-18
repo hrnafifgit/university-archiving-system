@@ -11,11 +11,14 @@
             ? $decDocRow->toViewerPayload($decVerRow, $dec->type?->type_name_ar ?? 'قرار إداري', $dec->decision_number) + ['employeeName' => $visiblePrimaryRow?->full_name_ar]
             : null;
     @endphp
-    <tr class="decision-row cursor-pointer select-none hover:bg-slate-50/80 transition {{ $rowNumber % 2 === 1 ? 'bg-white' : 'bg-slate-50/30' }}"
+    @php $decIsActive = (bool) ($dec->is_active ?? true); @endphp
+    <tr class="decision-row cursor-pointer select-none hover:bg-slate-50/80 transition {{ $rowNumber % 2 === 1 ? 'bg-white' : 'bg-slate-50/30' }} {{ ! $decIsActive ? 'opacity-65' : '' }}"
         onclick="selectDecisionRow(this, event)"
         ondblclick="previewSelectedDecisionRow(this, event)"
+        data-edit-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.edit', $dec->decision_id) : '' }}"
         data-update-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.update', $dec->decision_id) : '' }}"
         data-delete-url="{{ ($canDeleteDecisions ?? false) ? route('decisions.destroy', $dec->decision_id) : '' }}"
+        data-is-active="{{ $decIsActive ? '1' : '0' }}"
         data-preview-url="{{ $decVerRow ? route('archive.preview', $decVerRow->document_version_id) : '' }}"
         data-download-url="{{ $hasFileRow ? route('archive.download', $decVerRow->document_version_id) : '' }}"
         data-dec="{{ $dec->toJson() }}"
@@ -58,8 +61,8 @@
         <td class="py-2.5 px-3 text-center whitespace-nowrap">
             <x-status-badge :label="$dec->is_valid ? 'سارٍ' : 'غير سارٍ'" :tone="$dec->is_valid ? 'success' : 'neutral'" />
         </td>
-        <td class="py-2.5 px-3 text-slate-700 max-w-0 truncate overflow-hidden" title="{{ $dec->statement ?: $dec->notes }}">
-            {{ $dec->statement ?: ($dec->notes ?: '—') }}
+        <td class="py-2.5 px-3 text-slate-700 max-w-0 truncate overflow-hidden" title="{{ $dec->statement ?? '' }}">
+            {{ $dec->statement ?: '—' }}
         </td>
     </tr>
 @empty

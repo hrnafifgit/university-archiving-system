@@ -2,9 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\ChangeRequestChanged;
-use App\Events\Realtime\EmployeeDirectoryChanged;
-use App\Models\AcademicRankHistory;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\Employee;
 use App\Services\AuditLogService;
 use App\Services\WorkflowService;
@@ -89,14 +87,10 @@ abstract class EmployeeOperationController extends Controller
         $unitId = $employee->current_unit?->organizational_unit_id
             ?? ($requestedValues['organizational_unit_id'] ?? null);
 
-        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
-            (string) $createdRequest->request_id,
-            'submitted',
-            (string) $createdRequest->status,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'change_requests',
             (string) $user->user_id,
-            (string) $employee->employee_id,
-            $unitId ? (string) $unitId : null,
-            (string) $user->user_id
+            $unitId ? (string) $unitId : null
         ));
     }
 
@@ -106,13 +100,10 @@ abstract class EmployeeOperationController extends Controller
         $resolvedUnitId = $unitId ?? $employee->current_unit?->organizational_unit_id;
         $empUserId = $employee->userAccount?->user_id;
 
-        RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
-            $action,
-            (string) $employee->employee_id,
-            $resolvedUnitId ? (string) $resolvedUnitId : null,
-            null,
-            $empUserId ? (string) $empUserId : null,
-            $actorId ? (string) $actorId : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'employees',
+            $actorId ? (string) $actorId : null,
+            $resolvedUnitId ? (string) $resolvedUnitId : null
         ));
     }
 
@@ -195,14 +186,7 @@ abstract class EmployeeOperationController extends Controller
     }
 
     /**
-     * إغلاق سجل الرتبة العلمية الحالية بأسلوب آمن خالٍ من دمج النصوص في الاستعلامات.
+     * لم يعد هناك عمود end_date في جدول يتدرج_برتبة؛ الأحدث زمنياً يُحدد تلقائياً عبر start_date.
      */
-    protected function closeCurrentAcademicRanks(string $employeeId, string $endDate): void
-    {
-        AcademicRankHistory::where('employee_id', $employeeId)
-            ->whereNull('end_date')
-            ->update([
-                'end_date' => $endDate,
-            ]);
-    }
+    protected function closeCurrentAcademicRanks(string $employeeId, string $endDate): void {}
 }

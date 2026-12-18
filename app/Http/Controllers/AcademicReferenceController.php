@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Country;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
+use App\Models\QualificationGrade;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
 use App\Models\University;
@@ -81,10 +82,7 @@ class AcademicReferenceController extends MasterDataMutationController
     {
         $validated = $request->validate([
             'specialization_name_ar' => 'required|string|max:200',
-            'specialization_name_en' => 'nullable|string|max:200',
             'specialization_type' => 'required|in:general,sub',
-            'parent_specialization_id' => 'nullable|exists:specializations,specialization_id',
-            'is_active' => 'nullable|boolean',
         ]);
 
         $exists = Specialization::where('specialization_name_ar', $validated['specialization_name_ar'])
@@ -94,8 +92,7 @@ class AcademicReferenceController extends MasterDataMutationController
             return $this->masterLiveError('هذا التخصص مسجل بالفعل بنفس النوع.', ['specialization_name_ar' => 'هذا التخصص مسجل بالفعل بنفس النوع.']);
         }
 
-        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
-        $this->lookups->createSpecialization($validated, isQuickAdd: false, isActive: $isActive);
+        $this->lookups->createSpecialization($validated, isQuickAdd: false);
 
         return $this->masterLiveSuccess('specializations', 'تمت إضافة التخصص العلمي بنجاح.');
     }
@@ -105,16 +102,8 @@ class AcademicReferenceController extends MasterDataMutationController
         $spec = Specialization::findOrFail($id);
         $validated = $request->validate([
             'specialization_name_ar' => 'required|string|max:200',
-            'specialization_name_en' => 'nullable|string|max:200',
             'specialization_type' => 'required|in:general,sub',
-            'parent_specialization_id' => 'nullable|uuid|exists:specializations,specialization_id',
-            'is_active' => 'nullable|boolean',
         ]);
-
-        $parentId = $validated['parent_specialization_id'] ?? null;
-        if ($parentId === $spec->specialization_id || ($parentId && $this->lookups->wouldCreateCycle(Specialization::class, 'specialization_id', 'parent_specialization_id', $spec->specialization_id, $parentId))) {
-            return $this->masterLiveError('لا يمكن ربط التخصص بنفسه أو إنشاء حلقة تبعية مغلقة.', ['parent_specialization_id' => 'لا يمكن ربط التخصص بنفسه أو إنشاء حلقة تبعية مغلقة.']);
-        }
 
         $exists = Specialization::where('specialization_name_ar', $validated['specialization_name_ar'])
             ->where('specialization_type', $validated['specialization_type'])
@@ -127,10 +116,7 @@ class AcademicReferenceController extends MasterDataMutationController
         $old = ['specialization_name_ar' => $spec->specialization_name_ar];
         $spec->update([
             'specialization_name_ar' => $validated['specialization_name_ar'],
-            'specialization_name_en' => $validated['specialization_name_en'] ?? $spec->specialization_name_en,
             'specialization_type' => $validated['specialization_type'],
-            'parent_specialization_id' => $validated['parent_specialization_id'] ?? null,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $spec->is_active,
         ]);
 
         return $this->finishLookupMutation('specializations', 'SPEC_UPDATE', 'specializations', $spec->specialization_id, $old, $validated, 'تم تحديث التخصص العلمي بنجاح.', clearRefCache: true);
@@ -141,10 +127,9 @@ class AcademicReferenceController extends MasterDataMutationController
         return $this->destroyLookupRecord(
             Specialization::class,
             $id,
-            fn ($rec, $id) => Specialization::where('parent_specialization_id', $id)->exists()
-                || Employee::where('exact_specialization_id', $id)->exists()
+            fn ($rec, $id) => Employee::where('exact_specialization_id', $id)->exists()
                 || EmployeeQualification::where('specialization_id', $id)->exists(),
-            'لا يمكن حذف هذا التخصص لارتباطه بتخصصات فرعية أو ملفات الكوادر ومؤهلاتهم.',
+            'لا يمكن حذف هذا التخصص لارتباطه بملفات الكوادر ومؤهلاتهم.',
             'specialization_name_ar',
             'specializations',
             'SPEC_DELETE',
@@ -161,20 +146,15 @@ class AcademicReferenceController extends MasterDataMutationController
 
     public function storeQualificationLevel(Request $request)
     {
-        $this->lookups->normalizeCode($request, 'level_code');
         $validated = $request->validate([
-            'level_code' => 'nullable|string|max:40|unique:qualification_levels,level_code',
             'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar',
-            'level_name_en' => 'nullable|string|max:120',
             'level_order' => 'required|integer|min:1|max:50|unique:qualification_levels,level_order',
             'prerequisite_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
-            'min_graduation_age' => 'nullable|integer|min:12|max:40',
         ]);
 
         $ql = $this->lookups->createQualificationLevel($validated, isQuickAdd: false);
         $ql->update([
             'prerequisite_level_id' => $validated['prerequisite_level_id'] ?? null,
-            'min_graduation_age' => $validated['min_graduation_age'] ?? 15,
         ]);
 
         return $this->masterLiveSuccess('qualification_levels', 'تم إضافة المستوى العلمي بنجاح.');
@@ -183,26 +163,19 @@ class AcademicReferenceController extends MasterDataMutationController
     public function updateQualificationLevel(Request $request, $id)
     {
         $ql = QualificationLevel::findOrFail($id);
-        $this->lookups->normalizeCode($request, 'level_code');
         $validated = $request->validate([
-            'level_code' => 'nullable|string|max:40|unique:qualification_levels,level_code,'.$ql->qualification_level_id.',qualification_level_id',
             'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar,'.$ql->qualification_level_id.',qualification_level_id',
-            'level_name_en' => 'nullable|string|max:120',
             'level_order' => 'required|integer|min:1|max:50|unique:qualification_levels,level_order,'.$ql->qualification_level_id.',qualification_level_id',
             'prerequisite_level_id' => 'nullable|exists:qualification_levels,qualification_level_id|not_in:'.$ql->qualification_level_id,
-            'min_graduation_age' => 'nullable|integer|min:12|max:40',
         ]);
 
         $old = ['level_name_ar' => $ql->level_name_ar];
         $ql->update([
-            'level_code' => isset($validated['level_code']) ? strtoupper($validated['level_code']) : $ql->level_code,
             'level_name_ar' => $validated['level_name_ar'],
-            'level_name_en' => $validated['level_name_en'] ?? $ql->level_name_en,
             'level_order' => $validated['level_order'],
             'prerequisite_level_id' => array_key_exists('prerequisite_level_id', $validated)
                 ? ($validated['prerequisite_level_id'] ?: null)
                 : $ql->prerequisite_level_id,
-            'min_graduation_age' => $validated['min_graduation_age'] ?? $ql->min_graduation_age,
         ]);
 
         return $this->finishLookupMutation('qualification_levels', 'QUALLEVEL_UPDATE', 'qualification_levels', null, $old, $validated, 'تم تحديث المستوى العلمي بنجاح.', clearRefCache: true);
@@ -227,6 +200,73 @@ class AcademicReferenceController extends MasterDataMutationController
     }
 
     // ------------------------------------------------------------------
+    // 12ب. التقديرات العلمية (Qualification Grades)
+    // ------------------------------------------------------------------
+
+    public function storeQualificationGrade(Request $request)
+    {
+        $validated = $request->validate([
+            'grade_name_ar' => 'required|string|max:80|unique:qualification_grades,grade_name_ar',
+        ]);
+
+        $grade = QualificationGrade::create([
+            'grade_name_ar' => trim($validated['grade_name_ar']),
+        ]);
+
+        return $this->finishLookupMutation(
+            'qualification_grades',
+            'QUALGRADE_CREATE',
+            'qualification_grades',
+            null,
+            [],
+            $grade->toArray(),
+            'تم إضافة التقدير العلمي بنجاح.',
+            clearRefCache: true
+        );
+    }
+
+    public function updateQualificationGrade(Request $request, $id)
+    {
+        $grade = QualificationGrade::findOrFail($id);
+        $validated = $request->validate([
+            'grade_name_ar' => 'required|string|max:80|unique:qualification_grades,grade_name_ar,'.$grade->qualification_grade_id.',qualification_grade_id',
+        ]);
+
+        $old = ['grade_name_ar' => $grade->grade_name_ar];
+        $grade->update([
+            'grade_name_ar' => trim($validated['grade_name_ar']),
+        ]);
+
+        return $this->finishLookupMutation(
+            'qualification_grades',
+            'QUALGRADE_UPDATE',
+            'qualification_grades',
+            null,
+            $old,
+            $validated,
+            'تم تحديث التقدير العلمي بنجاح.',
+            clearRefCache: true
+        );
+    }
+
+    public function destroyQualificationGrade($id)
+    {
+        return $this->destroyLookupRecord(
+            QualificationGrade::class,
+            $id,
+            fn ($rec, $id) => EmployeeQualification::where('qualification_grade_id', $id)->exists(),
+            'لا يمكن حذف هذا التقدير لوجود مؤهلات علمية مرتبطة به.',
+            'grade_name_ar',
+            'qualification_grades',
+            'QUALGRADE_DELETE',
+            'qualification_grades',
+            logUuidColumn: false,
+            clearRefCache: true,
+            successMessage: 'تم حذف التقدير العلمي بنجاح.'
+        );
+    }
+
+    // ------------------------------------------------------------------
     // 13. الدول والجنسيات (Countries)
     // ------------------------------------------------------------------
 
@@ -234,8 +274,6 @@ class AcademicReferenceController extends MasterDataMutationController
     {
         $validated = $request->validate([
             'country_name_ar' => 'required|string|max:120|unique:countries,country_name_ar',
-            'country_name_en' => 'nullable|string|max:120',
-            'iso_code' => 'nullable|string|size:2|unique:countries,iso_code',
         ]);
 
         $this->lookups->createCountry($validated);
@@ -248,17 +286,11 @@ class AcademicReferenceController extends MasterDataMutationController
         $country = Country::findOrFail($id);
         $validated = $request->validate([
             'country_name_ar' => 'required|string|max:120|unique:countries,country_name_ar,'.$country->country_id.',country_id',
-            'country_name_en' => 'nullable|string|max:120',
-            'iso_code' => 'nullable|string|size:2|unique:countries,iso_code,'.$country->country_id.',country_id',
         ]);
 
-        $old = ['country_name_ar' => $country->country_name_ar, 'iso_code' => $country->iso_code];
+        $old = ['country_name_ar' => $country->country_name_ar];
         $country->update([
             'country_name_ar' => $validated['country_name_ar'],
-            'country_name_en' => $validated['country_name_en'] ?? $country->country_name_en,
-            'iso_code' => array_key_exists('iso_code', $validated)
-                ? (! empty($validated['iso_code']) ? strtoupper($validated['iso_code']) : null)
-                : $country->iso_code,
         ]);
 
         return $this->finishLookupMutation('countries', 'COUNTRY_UPDATE', 'countries', null, $old, $validated, 'تم تحديث بيانات الدولة بنجاح.', clearRefCache: true);

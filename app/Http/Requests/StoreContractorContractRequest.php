@@ -21,7 +21,6 @@ class StoreContractorContractRequest extends FormRequest
             'weekly_hours' => 'nullable|integer|min:1|max:168',
             'contract_start_date' => 'required|date',
             'contract_end_date' => 'required|date|after_or_equal:contract_start_date',
-            'notes' => 'nullable|string|max:1000',
         ];
     }
 }

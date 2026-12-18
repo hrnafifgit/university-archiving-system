@@ -20,10 +20,9 @@ class DocumentType extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['type_code', 'type_name_ar', 'type_name_en', 'applies_to', 'is_required_by_default', 'is_active'];
+    protected $fillable = ['type_name_ar', 'applies_to', 'is_required_by_default'];
 
     protected $casts = [
         'is_required_by_default' => 'boolean',
-        'is_active' => 'boolean',
     ];
 }

@@ -43,7 +43,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
         if ($isPrimary) {
             $currentPrimary = EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
                 ->where('is_primary_unit', true)
-                ->whereNull('end_date')
+                ->orderByDesc('start_date')
                 ->first();
             if ($currentPrimary && $currentPrimary->start_date && (string) $validated['start_date'] < $currentPrimary->start_date->toDateString()) {
                 return $this->respondEmployeeValidationError($request, [
@@ -60,7 +60,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 $activeTitleId ? (string) $activeTitleId : null,
                 (string) $validated['organizational_unit_id'],
                 true,
-                $validated['end_date'] ?? null
+                null
             );
             if ($unitTitleError !== null) {
                 return $this->respondEmployeeValidationError($request, ['organizational_unit_id' => $unitTitleError]);
@@ -70,7 +70,6 @@ class EmployeeAssignmentController extends EmployeeOperationController
         $unitPayload = [
             'organizational_unit_id' => $validated['organizational_unit_id'],
             'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'] ?? null,
             'is_primary_unit' => $isPrimary,
         ];
 
@@ -93,17 +92,13 @@ class EmployeeAssignmentController extends EmployeeOperationController
             );
         }
 
-        $assignment = DB::transaction(function () use ($employee, $validated, $unitPayload, $isPrimary) {
+        $assignment = DB::transaction(function () use ($employee, $unitPayload, $isPrimary) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
 
             if ($isPrimary) {
                 EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
                     ->where('is_primary_unit', true)
-                    ->whereNull('end_date')
-                    ->update([
-                        'is_primary_unit' => false,
-                        'end_date' => $validated['start_date'],
-                    ]);
+                    ->update(['is_primary_unit' => false]);
             }
 
             return EmployeeUnitAssignment::create(array_merge([
@@ -111,7 +106,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
             ], $unitPayload));
         });
 
-        AuditLogService::log('UNIT_ASSIGNMENT_CREATE', 'employee_organizational_units', $assignment->unit_assignment_id, null, $assignment->toArray());
+        AuditLogService::log('UNIT_ASSIGNMENT_CREATE', 'employee_organizational_units', $employee->employee_id, null, $assignment->toArray());
         StaffConstants::clearStatsCache();
 
         return $this->respondEmployeeMutation(
@@ -132,9 +127,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
         $employee = $this->findVisibleEmployeeOrFail($id);
         $user = $this->currentUser();
 
-        $assignment = EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
-            ->where('unit_assignment_id', $assignmentId)
-            ->firstOrFail();
+        $assignment = $this->resolveUnitAssignmentByCompositeKey($employee->employee_id, $assignmentId);
 
         $validated = $request->validated();
 
@@ -153,7 +146,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
             $activeTitleId ? (string) $activeTitleId : null,
             (string) $validated['organizational_unit_id'],
             $isPrimary,
-            $validated['end_date'] ?? null
+            null
         );
         if ($unitTitleError !== null) {
             return $this->respondEmployeeValidationError($request, ['organizational_unit_id' => $unitTitleError]);
@@ -161,7 +154,6 @@ class EmployeeAssignmentController extends EmployeeOperationController
         $unitPayload = [
             'organizational_unit_id' => $validated['organizational_unit_id'],
             'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'] ?? null,
             'is_primary_unit' => $isPrimary,
         ];
 
@@ -170,7 +162,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 $employee,
                 'unit_data',
                 'employee_organizational_units',
-                $assignment->unit_assignment_id,
+                $employee->employee_id,
                 $unitPayload,
                 array_intersect_key($old, $unitPayload),
                 'طلب تعديل سجل الوحدة التنظيمية'
@@ -184,29 +176,23 @@ class EmployeeAssignmentController extends EmployeeOperationController
             );
         }
 
-        DB::transaction(function () use ($employee, $assignment, $validated, $unitPayload, $isPrimary) {
+        DB::transaction(function () use ($employee, $assignment, $unitPayload, $isPrimary) {
             Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->firstOrFail();
 
-            if ($isPrimary && empty($validated['end_date'])) {
+            if ($isPrimary) {
                 EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
-                    ->where('unit_assignment_id', '!=', $assignment->unit_assignment_id)
                     ->where('is_primary_unit', true)
-                    ->whereNull('end_date')
-                    ->update([
-                        'is_primary_unit' => false,
-                        'end_date' => $validated['start_date'],
-                    ]);
-
-                EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
-                    ->where('unit_assignment_id', '!=', $assignment->unit_assignment_id)
-                    ->where('is_primary_unit', true)
+                    ->where(function ($q) use ($assignment) {
+                        $q->where('organizational_unit_id', '!=', $assignment->organizational_unit_id)
+                            ->orWhereDate('start_date', '!=', $assignment->start_date?->toDateString());
+                    })
                     ->update(['is_primary_unit' => false]);
             }
 
             $assignment->update($unitPayload);
         });
 
-        AuditLogService::log('UNIT_ASSIGNMENT_UPDATE', 'employee_organizational_units', $assignment->unit_assignment_id, $old, $assignment->fresh()->toArray());
+        AuditLogService::log('UNIT_ASSIGNMENT_UPDATE', 'employee_organizational_units', $employee->employee_id, $old, $assignment->fresh()->toArray());
         StaffConstants::clearStatsCache();
 
         return $this->respondEmployeeMutation(
@@ -266,7 +252,6 @@ class EmployeeAssignmentController extends EmployeeOperationController
             'job_title_id' => $validated['job_title_id'] ?? null,
             'start_date' => $validated['start_date'],
             'is_primary' => true,
-            'notes' => $validated['notes'] ?? null,
         ];
 
         if ($this->shouldQueueWorkflow()) {
@@ -322,16 +307,13 @@ class EmployeeAssignmentController extends EmployeeOperationController
             if (! empty($validated['organizational_unit_id'])) {
                 EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
                     ->where('is_primary_unit', true)
-                    ->whereNull('end_date')
-                    ->update([
-                        'is_primary_unit' => false,
-                        'end_date' => $validated['start_date'],
-                    ]);
+                    ->update(['is_primary_unit' => false]);
 
-                EmployeeUnitAssignment::create([
+                EmployeeUnitAssignment::updateOrCreate([
                     'employee_id' => $employee->employee_id,
                     'organizational_unit_id' => $validated['organizational_unit_id'],
                     'start_date' => $validated['start_date'],
+                ], [
                     'is_primary_unit' => true,
                 ]);
             }
@@ -341,17 +323,15 @@ class EmployeeAssignmentController extends EmployeeOperationController
                     'decision_type_id' => $validated['decision_type_id'] ?? null,
                     'issue_date' => $validated['issue_date'] ?? $validated['start_date'],
                     'effective_start_date' => $validated['start_date'],
-                    'notes' => $validated['notes'] ?? null,
                 ]);
 
                 if ($request->hasFile('decision_file')) {
-                    $decDocTypeId = DocumentType::where('type_code', 'DECISION')->value('document_type_id')
+                    $decDocTypeId = DocumentType::where('type_name_ar', 'like', '%قرار%')->value('document_type_id')
                         ?? DocumentType::value('document_type_id');
                     DocumentStorageService::storeEmployeeDocument($employee, $request->file('decision_file'), [
                         'document_type_id' => $decDocTypeId,
                         'decision_id' => $decision->decision_id,
                         'document_title' => 'وثيقة قرار التعيين / التكليف رقم '.$decision->decision_number,
-                        'auto_link_number' => $decision->decision_number,
                         'document_date' => $validated['issue_date'] ?? $validated['start_date'],
                         'is_confidential' => false,
                     ]);
@@ -421,7 +401,6 @@ class EmployeeAssignmentController extends EmployeeOperationController
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'] ?? null,
             'is_primary' => $closingPrimary ? false : $record->is_primary,
-            'notes' => $validated['notes'] ?? null,
         ];
 
         if ($this->shouldQueueWorkflow()) {
@@ -482,9 +461,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
         $this->requireSystemOwnerForDelete();
         $employee = $this->findVisibleEmployeeOrFail($id);
 
-        $assignment = EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
-            ->where('unit_assignment_id', $assignmentId)
-            ->firstOrFail();
+        $assignment = $this->resolveUnitAssignmentByCompositeKey($employee->employee_id, $assignmentId);
 
         if ($employee->unitAssignments()->count() <= 1) {
             return $this->respondEmployeeValidationError(request(), [
@@ -497,12 +474,24 @@ class EmployeeAssignmentController extends EmployeeOperationController
             $assignment,
             'UNIT_ASSIGNMENT_DELETE',
             'employee_organizational_units',
-            $assignmentId,
+            $employee->employee_id,
             'تم حذف سجل الوحدة التنظيمية وتحديث الوحدة الأساسية بنجاح.',
             flagColumn: 'is_primary_unit',
             fallbackQuery: fn () => EmployeeUnitAssignment::where('employee_id', $employee->employee_id)->orderByDesc('start_date'),
             fallbackUpdate: ['is_primary_unit' => true]
         );
+    }
+
+    private function resolveUnitAssignmentByCompositeKey(string $employeeId, string $compositeKey): EmployeeUnitAssignment
+    {
+        $parts = explode('|', $compositeKey, 2);
+        $query = EmployeeUnitAssignment::where('employee_id', $employeeId)
+            ->where('organizational_unit_id', $parts[0]);
+        if (! empty($parts[1])) {
+            $query->whereDate('start_date', $parts[1]);
+        }
+
+        return $query->orderByDesc('start_date')->firstOrFail();
     }
 
     /**

@@ -11,10 +11,7 @@
                 @endforeach
             </x-form.select>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <x-form.input type="date" name="start_date" id="unit_modal_start_date" label="تاريخ البدء" required :value="date('Y-m-d')" class="font-mono" />
-                <x-form.input type="date" name="end_date" id="unit_modal_end_date" label="تاريخ الانتهاء" class="font-mono" />
-            </div>
+            <x-form.input type="date" name="start_date" id="unit_modal_start_date" label="تاريخ البدء" required :value="date('Y-m-d')" class="font-mono" />
 
             <label class="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
                 <input type="checkbox" name="is_primary_unit" id="unit_modal_is_primary" value="1" checked class="rounded text-primary">

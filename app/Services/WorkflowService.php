@@ -16,7 +16,6 @@ use App\Models\EmployeeQualification;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
 use App\Models\HourlyContractor;
-use App\Models\PayrollRecord;
 use App\Services\Concerns\ManagesApprovalChain;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
@@ -101,7 +100,7 @@ class WorkflowService
                 $employee,
                 (string) $filtered['academic_rank_id'],
                 (string) ($filtered['start_date'] ?? now()->toDateString()),
-                array_key_exists('is_current', $filtered) ? (bool) $filtered['is_current'] : true,
+                true,
                 ! empty($targetRecordId) ? (string) $targetRecordId : null
             );
             if ($rankError !== null) {
@@ -114,7 +113,7 @@ class WorkflowService
                 $employee,
                 (string) $filtered['job_grade_id'],
                 (string) ($filtered['start_date'] ?? now()->toDateString()),
-                array_key_exists('is_current', $filtered) ? (bool) $filtered['is_current'] : true,
+                true,
                 ! empty($targetRecordId) ? (string) $targetRecordId : null
             );
             if ($gradeError !== null) {
@@ -133,12 +132,6 @@ class WorkflowService
             );
             if ($qualError !== null) {
                 return ['requested_values' => $qualError];
-            }
-        }
-
-        if ($table === 'employee_qualifications' && ! empty($filtered['dispatch_decision_id'])) {
-            if (! DocumentStorageService::decisionBelongsToEmployee((string) $filtered['dispatch_decision_id'], (string) $employee->employee_id)) {
-                return ['requested_values' => 'قرار الابتعاث المحدد لا يخص ملف الكادر المعني.'];
             }
         }
 
@@ -171,21 +164,10 @@ class WorkflowService
                 $activeTitleId ? (string) $activeTitleId : null,
                 (string) $filtered['organizational_unit_id'],
                 $isPrimaryUnit,
-                $filtered['end_date'] ?? null
+                null
             );
             if ($unitErr !== null) {
                 return ['requested_values' => $unitErr];
-            }
-        }
-
-        if ($table === 'payroll_records') {
-            $payErr = $careerService->validatePayrollRules(
-                $employee,
-                $filtered['payroll_status_id'] ?? null,
-                $filtered['job_grade_id'] ?? null
-            );
-            if ($payErr !== null) {
-                return ['requested_values' => $payErr];
             }
         }
 
@@ -233,11 +215,10 @@ class WorkflowService
             'administrative_staff' => $recordId === $employeeId && AdministrativeStaff::where('employee_id', $recordId)->exists(),
             'hourly_contractors' => $recordId === $employeeId && HourlyContractor::where('employee_id', $recordId)->exists(),
             'contractor_contracts' => ContractorContract::where('employee_id', $employeeId)->where('contract_id', $recordId)->exists(),
-            'employee_organizational_units' => EmployeeUnitAssignment::where('employee_id', $employeeId)->where('unit_assignment_id', $recordId)->exists(),
-            'academic_rank_histories' => AcademicRankHistory::where('employee_id', $employeeId)->where('rank_history_id', $recordId)->exists(),
-            'administrative_grade_histories' => AdministrativeGradeHistory::where('employee_id', $employeeId)->where('admin_grade_history_id', $recordId)->exists(),
+            'employee_organizational_units' => EmployeeUnitAssignment::where('employee_id', $employeeId)->exists(),
+            'academic_rank_histories' => AcademicRankHistory::where('employee_id', $employeeId)->exists(),
+            'administrative_grade_histories' => AdministrativeGradeHistory::where('employee_id', $employeeId)->exists(),
             'employment_records' => EmploymentRecord::where('employee_id', $employeeId)->where('employment_record_id', $recordId)->exists(),
-            'payroll_records' => PayrollRecord::where('employee_id', $employeeId)->where('payroll_id', $recordId)->exists(),
             'employee_qualifications' => EmployeeQualification::where('employee_id', $employeeId)->where('qualification_id', $recordId)->exists(),
             default => false,
         };
@@ -260,12 +241,6 @@ class WorkflowService
                     'nullable',
                     'string',
                     'max:50',
-                    function (string $attribute, mixed $value, \Closure $fail) use ($empId) {
-                        $hash = EncryptionAtRestService::blindIndex((string) $value, 'pii');
-                        if ($hash && Employee::where('national_id_hash', $hash)->where('employee_id', '!=', $empId)->exists()) {
-                            $fail('الرقم الوطني مسجل مسبقاً لكادر آخر.');
-                        }
-                    },
                 ],
                 'phone_number' => 'nullable|string|max:40',
                 'address' => 'nullable|string|max:255',
@@ -307,8 +282,6 @@ class WorkflowService
             'academic_rank_histories' => [
                 'academic_rank_id' => ($isNewRecord ? 'required' : 'sometimes|required').'|uuid|exists:academic_ranks,academic_rank_id',
                 'start_date' => 'nullable|date',
-                'end_date' => 'nullable|date',
-                'is_current' => 'nullable|boolean',
             ],
             'employment_records' => [
                 'employment_status_id' => 'nullable|integer|exists:employment_statuses,employment_status_id',
@@ -317,18 +290,14 @@ class WorkflowService
                 'start_date' => 'nullable|date',
                 'end_date' => 'nullable|date',
                 'is_primary' => 'nullable|boolean',
-                'notes' => 'nullable|string|max:2000',
             ],
             'administrative_grade_histories' => [
                 'job_grade_id' => ($isNewRecord ? 'required' : 'sometimes|required').'|uuid|exists:job_grades,job_grade_id',
                 'start_date' => 'nullable|date',
-                'end_date' => 'nullable|date',
-                'is_current' => 'nullable|boolean',
             ],
             'documents' => [
                 'document_type_id' => ($isNewRecord ? 'required' : 'sometimes|required').'|uuid|exists:document_types,document_type_id',
                 'document_title' => ($isNewRecord ? 'required' : 'sometimes|required').'|string|max:250',
-                'auto_link_number' => 'nullable|string|max:100',
                 'document_date' => 'nullable|date',
                 'qualification_id' => 'nullable|uuid|exists:employee_qualifications,qualification_id',
                 'decision_id' => 'nullable|uuid|exists:employee_decisions,decision_id',
@@ -339,8 +308,7 @@ class WorkflowService
                 'qualification_level_id' => ($isNewRecord ? 'required' : 'sometimes|required').'|integer|exists:qualification_levels,qualification_level_id',
                 'specialization_id' => 'nullable|uuid|exists:specializations,specialization_id',
                 'university_id' => 'nullable|uuid|exists:universities,university_id',
-                'grade_or_gpa' => 'nullable|string|max:100',
-                'dispatch_decision_id' => 'nullable|uuid|exists:employee_decisions,decision_id',
+                'qualification_grade_id' => 'nullable|integer|exists:qualification_grades,qualification_grade_id',
                 'graduation_date' => 'nullable|date',
             ],
             default => [],
@@ -436,7 +404,7 @@ class WorkflowService
             ? $competentAuthority
             : self::deriveCompetentAuthority($employee, $category, $targetTable, $requestType, $requestedValues);
 
-        return DB::transaction(function () use ($user, $employee, $category, $requestedValues, $targetTable, $targetRecordId, $oldValues, $notes, $requestType, $resolvedAuthority, $requestChannel) {
+        return DB::transaction(function () use ($user, $employee, $category, $requestedValues, $targetTable, $targetRecordId, $notes, $requestType, $resolvedAuthority, $requestChannel) {
             if ($employee) {
                 Employee::where('employee_id', $employee->employee_id)->lockForUpdate()->first();
 
@@ -453,7 +421,6 @@ class WorkflowService
                 }
             }
 
-            $encryptedOldValues = self::encryptPiiFields($oldValues);
             $encryptedRequestedValues = self::encryptPiiFields($requestedValues);
 
             $changeRequest = ChangeRequest::create([
@@ -462,7 +429,6 @@ class WorkflowService
                 'request_type' => $requestType,
                 'target_table' => $targetTable,
                 'target_record_id' => $targetRecordId,
-                'old_values' => $encryptedOldValues,
                 'requested_values' => $encryptedRequestedValues,
                 'status' => 'pending',
                 'notes' => $notes,
@@ -794,69 +760,37 @@ class WorkflowService
                             break;
 
                         case 'employee_organizational_units':
-                            if (! empty($changeRequest->target_record_id)) {
-                                if (! empty($data['is_primary_unit']) && empty($data['end_date'])) {
-                                    EmployeeUnitAssignment::where('employee_id', $employeeId)
-                                        ->where('unit_assignment_id', '!=', $changeRequest->target_record_id)
-                                        ->where('is_primary_unit', true)
-                                        ->whereNull('end_date')
-                                        ->update([
-                                            'is_primary_unit' => false,
-                                            'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                        ]);
-                                }
+                            unset($data['end_date']);
+                            $unitIdVal = $data['organizational_unit_id'] ?? $changeRequest->target_record_id;
+                            $isPrimaryUnit = array_key_exists('is_primary_unit', $data) ? (bool) $data['is_primary_unit'] : true;
+                            if ($isPrimaryUnit) {
                                 EmployeeUnitAssignment::where('employee_id', $employeeId)
-                                    ->where('unit_assignment_id', $changeRequest->target_record_id)
-                                    ->update($data);
-                            } else {
-                                $isPrimaryUnit = array_key_exists('is_primary_unit', $data) ? (bool) $data['is_primary_unit'] : true;
-                                if ($isPrimaryUnit && empty($data['end_date'])) {
-                                    EmployeeUnitAssignment::where('employee_id', $employeeId)
-                                        ->where('is_primary_unit', true)
-                                        ->whereNull('end_date')
-                                        ->update([
-                                            'is_primary_unit' => false,
-                                            'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                        ]);
-                                }
-                                EmployeeUnitAssignment::create(array_merge([
-                                    'employee_id' => $employeeId,
-                                    'start_date' => now()->toDateString(),
-                                ], $data, [
-                                    'is_primary_unit' => $isPrimaryUnit,
-                                ]));
+                                    ->where('is_primary_unit', true)
+                                    ->update(['is_primary_unit' => false]);
                             }
-                            $appliedToTarget = true;
+                            if (! empty($unitIdVal)) {
+                                EmployeeUnitAssignment::updateOrCreate([
+                                    'employee_id' => $employeeId,
+                                    'organizational_unit_id' => $unitIdVal,
+                                    'start_date' => $data['start_date'] ?? now()->toDateString(),
+                                ], [
+                                    'is_primary_unit' => $isPrimaryUnit,
+                                ]);
+                                $appliedToTarget = true;
+                            }
                             break;
 
                         case 'academic_rank_histories':
-                            if (AcademicStaff::where('employee_id', $employeeId)->exists()) {
-                                unset($data['is_current']);
-                                if (! empty($changeRequest->target_record_id)) {
-                                    if (empty($data['end_date'])) {
-                                        AcademicRankHistory::where('employee_id', $employeeId)
-                                            ->where('rank_history_id', '!=', $changeRequest->target_record_id)
-                                            ->whereNull('end_date')
-                                            ->update([
-                                                'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                            ]);
-                                    }
-                                    AcademicRankHistory::where('employee_id', $employeeId)
-                                        ->where('rank_history_id', $changeRequest->target_record_id)
-                                        ->update($data);
-                                } else {
-                                    if (empty($data['end_date'])) {
-                                        AcademicRankHistory::where('employee_id', $employeeId)
-                                            ->whereNull('end_date')
-                                            ->update([
-                                                'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                            ]);
-                                    }
-                                    AcademicRankHistory::create(array_merge([
-                                        'employee_id' => $employeeId,
-                                        'start_date' => now()->toDateString(),
-                                    ], $data));
-                                }
+                            $rankIdVal = $data['academic_rank_id'] ?? $changeRequest->target_record_id;
+                            if (AcademicStaff::where('employee_id', $employeeId)->exists() && ! empty($rankIdVal)) {
+                                unset($data['is_current'], $data['end_date']);
+                                AcademicRankHistory::updateOrCreate([
+                                    'employee_id' => $employeeId,
+                                    'academic_rank_id' => $rankIdVal,
+                                    'start_date' => $data['start_date'] ?? now()->toDateString(),
+                                ], array_filter([
+                                    'decision_id' => $data['decision_id'] ?? null,
+                                ], static fn ($v) => $v !== null));
                                 $appliedToTarget = true;
                             }
                             break;
@@ -903,33 +837,16 @@ class WorkflowService
                             break;
 
                         case 'administrative_grade_histories':
-                            if (AdministrativeStaff::where('employee_id', $employeeId)->exists()) {
-                                unset($data['is_current']);
-                                if (! empty($changeRequest->target_record_id)) {
-                                    if (empty($data['end_date'])) {
-                                        AdministrativeGradeHistory::where('employee_id', $employeeId)
-                                            ->where('admin_grade_history_id', '!=', $changeRequest->target_record_id)
-                                            ->whereNull('end_date')
-                                            ->update([
-                                                'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                            ]);
-                                    }
-                                    AdministrativeGradeHistory::where('employee_id', $employeeId)
-                                        ->where('admin_grade_history_id', $changeRequest->target_record_id)
-                                        ->update($data);
-                                } else {
-                                    if (empty($data['end_date'])) {
-                                        AdministrativeGradeHistory::where('employee_id', $employeeId)
-                                            ->whereNull('end_date')
-                                            ->update([
-                                                'end_date' => $data['start_date'] ?? now()->toDateString(),
-                                            ]);
-                                    }
-                                    AdministrativeGradeHistory::create(array_merge([
-                                        'employee_id' => $employeeId,
-                                        'start_date' => now()->toDateString(),
-                                    ], $data));
-                                }
+                            $gradeIdVal = $data['job_grade_id'] ?? $changeRequest->target_record_id;
+                            if (AdministrativeStaff::where('employee_id', $employeeId)->exists() && ! empty($gradeIdVal)) {
+                                unset($data['is_current'], $data['end_date']);
+                                AdministrativeGradeHistory::updateOrCreate([
+                                    'employee_id' => $employeeId,
+                                    'job_grade_id' => $gradeIdVal,
+                                    'start_date' => $data['start_date'] ?? now()->toDateString(),
+                                ], array_filter([
+                                    'decision_id' => $data['decision_id'] ?? null,
+                                ], static fn ($v) => $v !== null));
                                 $appliedToTarget = true;
                             }
                             break;
@@ -942,7 +859,6 @@ class WorkflowService
                             } else {
                                 EmployeeQualification::create(array_merge([
                                     'employee_id' => $employeeId,
-                                    'created_at' => now(),
                                 ], $data));
                             }
                             $appliedToTarget = true;

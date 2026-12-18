@@ -284,15 +284,15 @@ class StrategicPlan2CoreSchemaAndRulesTest extends TestCase
         $missingEndResp = $this->post(route('employees.contracts.store', $empA->employee_id), [
             'contract_number' => 'CNT-MISSING-END',
             'weekly_hours' => 10,
-            'contract_start_date' => '2026-06-01',
+            'contract_start_date' => '2028-06-01',
         ]);
         $missingEndResp->assertSessionHasErrors('contract_end_date');
 
         $okContractResp = $this->post(route('employees.contracts.store', $empA->employee_id), [
             'contract_number' => 'CNT-VALID-2026',
             'weekly_hours' => 12,
-            'contract_start_date' => '2026-06-01',
-            'contract_end_date' => '2026-12-31',
+            'contract_start_date' => '2028-06-01',
+            'contract_end_date' => '2028-12-31',
         ]);
         $okContractResp->assertSessionHasNoErrors();
         $contract = ContractorContract::where('employee_id', $empA->employee_id)

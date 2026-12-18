@@ -161,15 +161,16 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $zip->close();
         @unlink($zipPath);
 
-        // 5. حذف الوثيقة مباشرة من الأرشيف
+        // 5. تعطيل الوثيقة في الأرشيف عبر is_active=false مع بقاء السجل وملفه محفوظين
         $v1StorageKey = $v1->storage_key;
         $this->delete(route('archive.destroy', $doc->document_id))
             ->assertRedirect(route('archive.index'));
-        $this->assertDatabaseMissing('documents', ['document_id' => $doc->document_id]);
-        Storage::disk('local')->assertMissing($v1StorageKey);
-
-        // 6. تنظيف ملفات مساعدة
-        $this->assertNull(DocumentStorageService::resolvePhysicalPath($v1));
+        $this->assertDatabaseHas('documents', [
+            'document_id' => $doc->document_id,
+            'is_active' => false,
+        ]);
+        Storage::disk('local')->assertExists($v1StorageKey);
+        $this->assertNotNull(DocumentStorageService::resolvePhysicalPath($v1));
     }
 
     public function test_only_staff_report_csv_export_is_available(): void

@@ -24,46 +24,58 @@ class UnitType extends Model
 
     protected $fillable = [
         'type_name_ar',
-        'type_name_en',
         'is_top_branch',
-        'is_scope_enabled',
         'scope_level',
-        'sort_order',
-        'is_active',
     ];
 
     protected $casts = [
         'is_top_branch' => 'boolean',
-        'is_scope_enabled' => 'boolean',
-        'sort_order' => 'integer',
-        'is_active' => 'boolean',
     ];
+
+    public static function arabicNameToSemanticKey(?string $nameAr, ?string $scopeLevel = null): string
+    {
+        $normalized = trim((string) $nameAr);
+        $mapped = match ($normalized) {
+            'جامعة' => 'university',
+            'كلية' => 'faculty',
+            'كلية فرعية' => 'college',
+            'مركز' => 'center',
+            'إدارة عامة' => 'administration',
+            'معهد' => 'institute',
+            'قسم علمي / إداري', 'قسم' => 'department',
+            'مكتب' => 'office',
+            'وحدة' => 'unit',
+            'أخرى' => 'other',
+            default => null,
+        };
+        if ($mapped !== null) {
+            return $mapped;
+        }
+
+        $scope = strtolower(trim((string) $scopeLevel));
+
+        return $scope !== '' ? $scope : 'unit';
+    }
 
     public function semanticKey(): string
     {
-        $en = strtolower(trim((string) ($this->type_name_en ?? '')));
-        if ($en !== '') {
-            return $en;
-        }
+        return self::arabicNameToSemanticKey($this->type_name_ar, $this->scope_level);
+    }
 
-        $scope = strtolower(trim((string) ($this->scope_level ?? '')));
-        if ($scope !== '') {
-            return $scope;
-        }
-
-        return (string) $this->unit_type_id;
+    public function isScopeEligible(): bool
+    {
+        return trim((string) ($this->scope_level ?? '')) !== '' || (bool) $this->is_top_branch;
     }
 
     /**
-     * رموز أنواع الوحدات المفعّل عليها تحديد النطاق المكاني حالياً.
+     * رموز أنواع الوحدات المؤهلة لتحديد النطاق المكاني حالياً.
      *
      * @return list<string>
      */
     public static function scopeEnabledUnitCodes(bool $includeUniversity = true): array
     {
         return ReferenceCacheService::unitTypes()
-            ->filter(fn (self $ut) => (bool) ($ut->is_active ?? true)
-                && (bool) ($ut->is_scope_enabled ?? false)
+            ->filter(fn (self $ut) => $ut->isScopeEligible()
                 && ($includeUniversity || $ut->effectiveScopeLevel() !== 'university'))
             ->map(fn (self $ut) => $ut->semanticKey())
             ->values()
@@ -84,10 +96,10 @@ class UnitType extends Model
             return 'faculty';
         }
 
-        return match (strtolower((string) ($this->type_name_en ?? ''))) {
+        return match (self::arabicNameToSemanticKey($this->type_name_ar)) {
             'university' => 'university',
             'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
-            'department' => 'department',
+            'department', 'office' => 'department',
             default => 'unit',
         };
     }
@@ -108,8 +120,8 @@ class UnitType extends Model
 
         $cached = ReferenceCacheService::unitTypes()
             ->first(function (self $ut) use ($normalized, $targetEn): bool {
-                $en = strtolower(trim((string) ($ut->type_name_en ?? '')));
-                if ($en === $targetEn || $en === $normalized) {
+                $key = $ut->semanticKey();
+                if ($key === $targetEn || $key === $normalized) {
                     return true;
                 }
 
@@ -120,8 +132,7 @@ class UnitType extends Model
             return (int) $cached->unit_type_id;
         }
 
-        $existing = static::whereRaw('LOWER(COALESCE(type_name_en, \'\')) = ?', [$targetEn])
-            ->orWhereRaw('LOWER(COALESCE(scope_level, \'\')) = ?', [$targetEn])
+        $existing = static::whereRaw('LOWER(COALESCE(scope_level, \'\')) = ?', [$targetEn])
             ->value('unit_type_id');
 
         return $existing !== null ? (int) $existing : null;
@@ -144,28 +155,34 @@ class UnitType extends Model
         $normalized = strtolower(trim($typeCode));
         $targetEn = $normalized === 'college' ? 'faculty' : $normalized;
 
-        $existing = static::whereRaw('LOWER(COALESCE(type_name_en, \'\')) = ?', [$targetEn])
-            ->orWhereRaw('LOWER(COALESCE(scope_level, \'\')) = ?', [$targetEn])
-            ->first();
-        if ($existing) {
+        $existingId = static::idForCode($normalized);
+        if ($existingId !== null && ($existing = static::find($existingId))) {
             return $existing;
         }
 
         $scopeLevel = match ($targetEn) {
             'university' => 'university',
             'faculty', 'college', 'center', 'institute', 'administration' => 'faculty',
-            'department' => 'department',
+            'department', 'office' => 'department',
             default => 'unit',
         };
 
+        $arabicName = match ($targetEn) {
+            'university' => 'جامعة',
+            'faculty' => 'كلية',
+            'center' => 'مركز',
+            'administration' => 'إدارة عامة',
+            'institute' => 'معهد',
+            'department' => 'قسم علمي / إداري',
+            'office' => 'مكتب',
+            'unit' => 'وحدة',
+            default => $normalized,
+        };
+
         $created = static::create([
-            'type_name_ar' => $normalized,
-            'type_name_en' => ucfirst($targetEn),
+            'type_name_ar' => $arabicName,
             'is_top_branch' => in_array($targetEn, ['faculty', 'college', 'center', 'institute', 'administration'], true),
-            'is_scope_enabled' => in_array($targetEn, ['university', 'faculty', 'college', 'center', 'institute', 'administration'], true),
             'scope_level' => $scopeLevel,
-            'sort_order' => ((int) static::max('sort_order')) + 1,
-            'is_active' => true,
         ]);
 
         ReferenceCacheService::clearCache();

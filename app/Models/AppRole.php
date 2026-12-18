@@ -6,7 +6,6 @@ use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class AppRole extends Model
@@ -26,32 +25,19 @@ class AppRole extends Model
     protected $fillable = [
         'role_code',
         'role_name',
+        'data_domain',
         'default_scope_level',
-        'default_scope_unit_id',
-        'allowed_staff_types',
-        'description',
+        'is_active',
     ];
 
     protected $casts = [
-        'allowed_staff_types' => 'array',
+        'is_active' => 'boolean',
     ];
-
-    public function defaultScopeUnit(): BelongsTo
-    {
-        return $this->belongsTo(OrganizationalUnit::class, 'default_scope_unit_id', 'organizational_unit_id');
-    }
 
     public function effectiveScopeLevel(): string
     {
         if ($this->default_scope_level === 'self') {
             return 'self';
-        }
-
-        if (! empty($this->default_scope_unit_id)) {
-            $unit = OrganizationalUnit::find($this->default_scope_unit_id);
-            if ($unit) {
-                return $unit->effectiveScopeLevel();
-            }
         }
 
         if (! empty($this->default_scope_level)) {
@@ -69,10 +55,6 @@ class AppRole extends Model
             return null;
         }
 
-        if (! empty($this->default_scope_unit_id)) {
-            return (string) $this->default_scope_unit_id;
-        }
-
         if ($this->effectiveScopeLevel() === 'university') {
             return OrganizationalUnit::rootUnitId();
         }
@@ -82,17 +64,7 @@ class AppRole extends Model
 
     public function effectiveStaffTypes(): array
     {
-        $types = $this->allowed_staff_types;
-        if (is_array($types) && ! empty($types)) {
-            return StaffConstants::normalizeStaffTypes($types);
-        }
-
-        $profile = StaffConstants::ROLE_PROFILES[$this->role_code] ?? null;
-        if ($profile) {
-            return $profile['allowed_staff_types'] ?? StaffConstants::normalizeStaffTypes(null, $profile['data_domain'] ?? 'all');
-        }
-
-        return ['all'];
+        return StaffConstants::normalizeStaffTypes(null, $this->data_domain);
     }
 
     public function users(): BelongsToMany

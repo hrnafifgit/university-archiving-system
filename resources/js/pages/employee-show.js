@@ -35,7 +35,6 @@ window.openContractModal = function (btn = null) {
         document.getElementById('contract_weekly_hours_field').value = c.weekly_hours ?? '';
         document.getElementById('contract_start_date_field').value = c.contract_start_date ? c.contract_start_date.substring(0, 10) : '';
         document.getElementById('contract_end_date_field').value = c.contract_end_date ? c.contract_end_date.substring(0, 10) : '';
-        document.getElementById('contract_notes_field').value = c.notes || '';
     } else {
         form.action = cfg.contractsStoreUrl || '';
         methodInput.value = 'POST';
@@ -44,7 +43,6 @@ window.openContractModal = function (btn = null) {
         document.getElementById('contract_weekly_hours_field').value = '';
         document.getElementById('contract_start_date_field').value = cfg.today || '';
         document.getElementById('contract_end_date_field').value = '';
-        document.getElementById('contract_notes_field').value = '';
     }
     window.openModal('modal-contract');
 };
@@ -60,9 +58,10 @@ window.editQual = function (btnOrQual) {
     const univEl = document.getElementById('edit_qual_university_id');
     if (univEl) univEl.value = qual.university_id || '';
     document.getElementById('edit_qual_graduation_date').value = qual.graduation_date ? qual.graduation_date.substring(0, 10) : '';
-    const dispatchEl = document.getElementById('edit_qual_dispatch_decision_id');
-    if (dispatchEl) dispatchEl.value = qual.dispatch_decision_id || '';
-    document.getElementById('edit_qual_grade_or_gpa').value = qual.grade_or_gpa || '';
+    const gradeEl = document.getElementById('edit_qual_grade_id');
+    if (gradeEl) {
+        gradeEl.value = qual.qualification_grade_id || '';
+    }
     if (typeof window.syncEditQualDerivedUI === 'function') {
         window.syncEditQualDerivedUI();
     }
@@ -76,7 +75,6 @@ window.openEditDocMetaModal = function (btn) {
     form.action = btn.getAttribute('data-update-url') || '';
     document.getElementById('edit_doc_meta_type_id').value = doc.document_type_id || '';
     document.getElementById('edit_doc_meta_title').value = doc.document_title || '';
-    document.getElementById('edit_doc_meta_link_num').value = doc.auto_link_number || '';
     document.getElementById('edit_doc_meta_date').value = doc.document_date ? String(doc.document_date).substring(0, 10) : '';
     const qualEl = document.getElementById('edit_doc_meta_qual_id');
     if (qualEl) qualEl.value = doc.qualification_id || '';
@@ -94,8 +92,6 @@ window.openEmployeeDecisionModal = function (btn) {
     if (!form) return;
     const methodEl = document.getElementById('emp_dec_method');
     const titleEl = document.getElementById('emp_dec_modal_title');
-    const annualEl = document.getElementById('emp_dec_annual_number');
-    const yearEl = document.getElementById('emp_dec_year');
     const stmtEl = document.getElementById('emp_dec_statement');
 
     if (btn) {
@@ -105,13 +101,10 @@ window.openEmployeeDecisionModal = function (btn) {
         titleEl.textContent = 'تعديل بيانات القرار الإداري';
         document.getElementById('emp_dec_type_id').value = dec.decision_type_id || '';
         document.getElementById('emp_dec_number').value = dec.decision_number || '';
-        if (annualEl) annualEl.value = dec.annual_number || '';
-        if (yearEl) yearEl.value = dec.decision_year || '';
         document.getElementById('emp_dec_issue_date').value = dec.issue_date ? String(dec.issue_date).substring(0, 10) : '';
         document.getElementById('emp_dec_start_date').value = dec.effective_start_date ? String(dec.effective_start_date).substring(0, 10) : '';
         document.getElementById('emp_dec_end_date').value = dec.effective_end_date ? String(dec.effective_end_date).substring(0, 10) : '';
         document.getElementById('emp_dec_is_valid').value = dec.is_valid ? '1' : '0';
-        document.getElementById('emp_dec_notes').value = dec.notes || '';
         if (stmtEl) stmtEl.value = dec.statement || '';
         document.getElementById('emp_dec_existing_doc_id').value = '';
     } else {
@@ -120,13 +113,10 @@ window.openEmployeeDecisionModal = function (btn) {
         titleEl.textContent = 'إصدار قرار إداري للكادر';
         document.getElementById('emp_dec_type_id').selectedIndex = 0;
         document.getElementById('emp_dec_number').value = '';
-        if (annualEl) annualEl.value = '';
-        if (yearEl) yearEl.value = cfg.year || '';
         document.getElementById('emp_dec_issue_date').value = cfg.today || '';
         document.getElementById('emp_dec_start_date').value = cfg.today || '';
         document.getElementById('emp_dec_end_date').value = '';
         document.getElementById('emp_dec_is_valid').value = '1';
-        document.getElementById('emp_dec_notes').value = '';
         if (stmtEl) stmtEl.value = '';
         document.getElementById('emp_dec_existing_doc_id').value = '';
     }
@@ -143,7 +133,6 @@ window.editAssignment = function (btnOrHist) {
     document.getElementById('edit_assign_job_title_id').value = hist.job_title_id || '';
     document.getElementById('edit_assign_start_date').value = hist.start_date ? hist.start_date.substring(0, 10) : '';
     document.getElementById('edit_assign_end_date').value = hist.end_date ? hist.end_date.substring(0, 10) : '';
-    document.getElementById('edit_assign_notes').value = hist.notes || '';
     window.openModal('modal-edit-assignment');
 };
 
@@ -159,7 +148,6 @@ window.openUnitModal = function (btn) {
         title.textContent = 'تعديل سجل الوحدة التنظيمية';
         document.getElementById('unit_modal_org_id').value = ua.organizational_unit_id || '';
         document.getElementById('unit_modal_start_date').value = ua.start_date ? ua.start_date.substring(0, 10) : '';
-        document.getElementById('unit_modal_end_date').value = ua.end_date ? ua.end_date.substring(0, 10) : '';
         document.getElementById('unit_modal_is_primary').checked = !!ua.is_primary_unit;
     } else {
         form.action = cfg.unitsStoreUrl || '';
@@ -167,7 +155,6 @@ window.openUnitModal = function (btn) {
         title.textContent = 'تسجيل انتقال / وحدة تنظيمية';
         document.getElementById('unit_modal_org_id').value = '';
         document.getElementById('unit_modal_start_date').value = cfg.today || '';
-        document.getElementById('unit_modal_end_date').value = '';
         document.getElementById('unit_modal_is_primary').checked = true;
     }
     window.openModal('modal-unit-assignment');
@@ -192,7 +179,6 @@ window.openRankModal = function (btn) {
         const decEl = document.getElementById('rank_modal_decision_id');
         if (decEl) decEl.value = rh.decision_id || '';
         document.getElementById('rank_modal_start_date').value = rh.start_date ? rh.start_date.substring(0, 10) : '';
-        document.getElementById('rank_modal_end_date').value = rh.end_date ? rh.end_date.substring(0, 10) : '';
     } else {
         Array.from(rankSelect.options).forEach((opt) => {
             opt.disabled = opt.getAttribute('data-allowed') === '0';
@@ -205,7 +191,6 @@ window.openRankModal = function (btn) {
         const decEl = document.getElementById('rank_modal_decision_id');
         if (decEl) decEl.value = '';
         document.getElementById('rank_modal_start_date').value = cfg.today || '';
-        document.getElementById('rank_modal_end_date').value = '';
     }
     window.openModal('modal-rank-history');
 };
@@ -421,23 +406,17 @@ window.hydrateCrRecordSelection = function (selectEl, groupKey) {
     if (groupKey === 'rank') {
         setFieldVal('cr_academic_rank_id', rec.academic_rank_id);
         setFieldVal('cr_rank_start_date', rec.start_date);
-        setFieldVal('cr_rank_end_date', rec.end_date);
-        setFieldVal('cr_rank_is_current', rec.is_current);
     } else if (groupKey === 'grade') {
         setFieldVal('cr_job_grade_id', rec.job_grade_id);
         setFieldVal('cr_grade_start_date', rec.start_date);
-        setFieldVal('cr_grade_end_date', rec.end_date);
-        setFieldVal('cr_grade_is_current', rec.is_current);
     } else if (groupKey === 'contract') {
         setFieldVal('cr_contract_number', rec.contract_number);
         setFieldVal('cr_weekly_hours', rec.weekly_hours);
         setFieldVal('cr_contract_start_date', rec.contract_start_date);
         setFieldVal('cr_contract_end_date', rec.contract_end_date);
-        setFieldVal('cr_contract_notes', rec.notes);
     } else if (groupKey === 'unit_assignment') {
         setFieldVal('cr_unit_org_id', rec.organizational_unit_id);
         setFieldVal('cr_unit_start_date', rec.start_date);
-        setFieldVal('cr_unit_end_date', rec.end_date);
         setFieldVal('cr_unit_is_primary', rec.is_primary_unit);
     } else if (groupKey === 'employment') {
         setFieldVal('cr_job_position_id', rec.job_position_id);
@@ -446,18 +425,15 @@ window.hydrateCrRecordSelection = function (selectEl, groupKey) {
         setFieldVal('cr_emp_rec_start', rec.start_date);
         setFieldVal('cr_emp_rec_end', rec.end_date);
         setFieldVal('cr_emp_rec_is_primary', rec.is_primary);
-        setFieldVal('cr_emp_rec_notes', rec.notes);
     } else if (groupKey === 'qualification') {
         setFieldVal('cr_qual_level_id', rec.qualification_level_id);
         setFieldVal('cr_qual_spec_id', rec.specialization_id);
         setFieldVal('cr_qual_university_id', rec.university_id);
-        setFieldVal('cr_qual_gpa', rec.grade_or_gpa);
-        setFieldVal('cr_qual_dispatch_dec_id', rec.dispatch_decision_id);
+        setFieldVal('cr_qual_grade_id', rec.qualification_grade_id);
         setFieldVal('cr_qual_grad_date', rec.graduation_date);
     } else if (groupKey === 'document') {
         setFieldVal('cr_doc_type_id', rec.document_type_id);
         setFieldVal('cr_doc_title', rec.document_title);
-        setFieldVal('cr_doc_link_number', rec.auto_link_number);
         setFieldVal('cr_doc_date', rec.document_date);
         setFieldVal('cr_doc_qual_id', rec.qualification_id);
         setFieldVal('cr_doc_dec_id', rec.decision_id);
@@ -636,23 +612,15 @@ window.prepareChangeRequest = function (event) {
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
         const rk = document.getElementById('cr_academic_rank_id')?.value;
         const sd = document.getElementById('cr_rank_start_date')?.value;
-        const ed = document.getElementById('cr_rank_end_date')?.value;
-        const isCurr = document.getElementById('cr_rank_is_current')?.checked ? 1 : 0;
         if (rk) payload.academic_rank_id = rk;
         if (sd) payload.start_date = sd;
-        if (ed) payload.end_date = ed;
-        payload.is_current = isCurr;
     } else if (cat === 'grade') {
         const targetSel = document.getElementById('cr_target_grade_history_id');
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
         const grd = document.getElementById('cr_job_grade_id')?.value;
         const sd = document.getElementById('cr_grade_start_date')?.value;
-        const ed = document.getElementById('cr_grade_end_date')?.value;
-        const isCurr = document.getElementById('cr_grade_is_current')?.checked ? 1 : 0;
         if (grd) payload.job_grade_id = grd;
         if (sd) payload.start_date = sd;
-        if (ed) payload.end_date = ed;
-        payload.is_current = isCurr;
     } else if (cat === 'contract') {
         const targetSel = document.getElementById('cr_target_contract_id');
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
@@ -660,22 +628,18 @@ window.prepareChangeRequest = function (event) {
         const hrs = document.getElementById('cr_weekly_hours')?.value.trim();
         const sDate = document.getElementById('cr_contract_start_date')?.value;
         const eDate = document.getElementById('cr_contract_end_date')?.value;
-        const notes = document.getElementById('cr_contract_notes')?.value.trim();
         if (cNum) payload.contract_number = cNum;
         if (hrs !== '' && hrs !== undefined) payload.weekly_hours = hrs;
         if (sDate) payload.contract_start_date = sDate;
         if (eDate) payload.contract_end_date = eDate;
-        if (notes) payload.notes = notes;
     } else if (cat === 'unit_assignment') {
         const targetSel = document.getElementById('cr_target_unit_assignment_id');
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
         const unitId = document.getElementById('cr_unit_org_id')?.value;
         const sd = document.getElementById('cr_unit_start_date')?.value;
-        const ed = document.getElementById('cr_unit_end_date')?.value;
         const isPrim = document.getElementById('cr_unit_is_primary')?.checked ? 1 : 0;
         if (unitId) payload.organizational_unit_id = unitId;
         if (sd) payload.start_date = sd;
-        if (ed) payload.end_date = ed;
         payload.is_primary_unit = isPrim;
     } else if (cat === 'employment') {
         const targetSel = document.getElementById('cr_target_employment_id');
@@ -686,28 +650,24 @@ window.prepareChangeRequest = function (event) {
         const sd = document.getElementById('cr_emp_rec_start')?.value;
         const ed = document.getElementById('cr_emp_rec_end')?.value;
         const isPrim = document.getElementById('cr_emp_rec_is_primary')?.checked ? 1 : 0;
-        const notes = document.getElementById('cr_emp_rec_notes')?.value.trim();
         if (pos) payload.job_position_id = pos;
         if (st) payload.employment_status_id = st;
         if (ttl) payload.job_title_id = ttl;
         if (sd) payload.start_date = sd;
         if (ed) payload.end_date = ed;
         payload.is_primary = isPrim;
-        if (notes) payload.notes = notes;
     } else if (cat === 'qualification') {
         const targetSel = document.getElementById('cr_target_qual_id');
         document.getElementById('cr_hidden_target_record_id').value = targetSel ? targetSel.value : '';
         const lvl = document.getElementById('cr_qual_level_id')?.value;
         const spec = document.getElementById('cr_qual_spec_id')?.value;
         const univ = document.getElementById('cr_qual_university_id')?.value;
-        const gpa = document.getElementById('cr_qual_gpa')?.value.trim();
-        const disp = document.getElementById('cr_qual_dispatch_dec_id')?.value;
+        const qgId = document.getElementById('cr_qual_grade_id')?.value;
         const gd = document.getElementById('cr_qual_grad_date')?.value;
         if (lvl) payload.qualification_level_id = lvl;
         if (spec) payload.specialization_id = spec;
         if (univ) payload.university_id = univ;
-        if (gpa) payload.grade_or_gpa = gpa;
-        if (disp) payload.dispatch_decision_id = disp;
+        if (qgId) payload.qualification_grade_id = qgId;
         if (gd) payload.graduation_date = gd;
     } else if (cat === 'document') {
         const targetSel = document.getElementById('cr_target_doc_id');
@@ -715,7 +675,6 @@ window.prepareChangeRequest = function (event) {
         document.getElementById('cr_hidden_target_record_id').value = targetDocId;
         const dt = document.getElementById('cr_doc_type_id')?.value;
         const title = document.getElementById('cr_doc_title')?.value.trim();
-        const lnk = document.getElementById('cr_doc_link_number')?.value.trim();
         const dd = document.getElementById('cr_doc_date')?.value;
         const qid = document.getElementById('cr_doc_qual_id')?.value;
         const did = document.getElementById('cr_doc_dec_id')?.value;
@@ -730,7 +689,6 @@ window.prepareChangeRequest = function (event) {
         }
         if (dt) payload.document_type_id = dt;
         if (title) payload.document_title = title;
-        if (lnk) payload.auto_link_number = lnk;
         if (dd) payload.document_date = dd;
         if (qid) payload.qualification_id = qid;
         if (did) payload.decision_id = did;
@@ -772,17 +730,26 @@ document.addEventListener('click', (e) => {
     }
 });
 
+function openRequestedEditModalFromQuery() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('edit') === 'basic' && document.getElementById('modal-edit-basic') && typeof window.openModal === 'function') {
+        window.openModal('modal-edit-basic');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('cr-form')) {
         const sel = document.getElementById('cr_category_select');
         window.toggleCrFields(sel?.value || '');
     }
+    openRequestedEditModalFromQuery();
 });
 document.addEventListener('uas:page-load', () => {
     if (document.getElementById('cr-form')) {
         const sel = document.getElementById('cr_category_select');
         window.toggleCrFields(sel?.value || '');
     }
+    openRequestedEditModalFromQuery();
 });
 
 if (!window.__uasEmployeeShowRealtimeBound) {
@@ -812,7 +779,7 @@ if (!window.__uasEmployeeShowRealtimeBound) {
         window.UasRealtime?.debounce('employee-show', 400, refreshEmployeeShowSections);
     }
 
-    ['uas:rt:employees', 'uas:rt:change-requests', 'uas:rt:decisions', 'uas:rt:archive', 'uas:live-form:employees', 'uas:live-form:change-requests'].forEach((evName) => {
+    ['uas:live-form:employees', 'uas:live-form:change-requests'].forEach((evName) => {
         document.addEventListener(evName, handleEmployeeShowEvent);
     });
 

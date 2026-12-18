@@ -541,7 +541,7 @@ class AiDataBridgeController extends Controller
             if ($typeId !== null) {
                 $filteredQuery->where('unit_type_id', $typeId);
             } else {
-                $filteredQuery->whereHas('unitType', fn ($q) => $q->whereRaw('LOWER(COALESCE(type_name_en, \'\')) = ?', [strtolower($unitType)]));
+                $filteredQuery->whereHas('unitType', fn ($q) => $q->whereRaw('LOWER(COALESCE(scope_level, \'\')) = ?', [strtolower($unitType)]));
             }
         }
         if ($search !== '') {

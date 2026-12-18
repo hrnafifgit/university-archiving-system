@@ -118,7 +118,7 @@ class AiAnalyticsService
 
         if ($rank !== '') {
             $query->whereHas('academicStaff.rankHistories', function ($rh) use ($rank) {
-                $rh->whereNull('end_date')
+                $rh->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_o WHERE arh_o.employee_id = academic_rank_histories.employee_id AND arh_o.start_date > academic_rank_histories.start_date)')
                     ->whereHas('academicRank', fn ($ar) => ArabicSearchService::whereNormalizedMatch($ar, 'rank_name_ar', $rank));
             });
         }
@@ -300,7 +300,7 @@ class AiAnalyticsService
             ->leftJoin('employee_organizational_units as eou', function ($join) {
                 $join->on('eou.employee_id', '=', 'e.employee_id')
                     ->where('eou.is_primary_unit', '=', true)
-                    ->whereNull('eou.end_date');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_n WHERE eou_n.employee_id = e.employee_id AND eou_n.is_primary_unit = true AND eou_n.start_date > eou.start_date)');
             })
             ->leftJoin('organizational_units as ou', 'ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
             ->leftJoin('academic_staff as ac', 'ac.employee_id', '=', 'e.employee_id')

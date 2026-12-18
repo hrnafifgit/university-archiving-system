@@ -349,7 +349,8 @@ class AiArchiveAndExportBridgeController extends Controller
         if ($unitFilter !== '') {
             $likeUnit = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $unitFilter).'%';
             $query->whereHas('unitAssignments', function ($ua) use ($likeUnit): void {
-                $ua->whereNull('end_date')
+                $ua->where('is_primary_unit', true)
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_o WHERE eou_o.employee_id = employee_organizational_units.employee_id AND eou_o.is_primary_unit = true AND eou_o.start_date > employee_organizational_units.start_date)')
                     ->whereHas('organizationalUnit', fn ($u) => $u->where('unit_name_ar', 'ilike', $likeUnit));
             });
         }

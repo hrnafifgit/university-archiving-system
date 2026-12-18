@@ -2,10 +2,11 @@
 
 namespace App\Services;
 
-use App\Events\Realtime\AuditLogRecorded;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Support\Realtime\RealtimeDispatcher;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -15,6 +16,10 @@ use Illuminate\Support\Str;
 
 class AuditLogService
 {
+    public const AUDIT_STATS_VERSION_CACHE_KEY = 'uas_audit_stats_version';
+
+    public const SUMMARY_STATS_CACHE_KEY = 'audit_logs_summary_stats';
+
     /**
      * مفاتيح الأسرار وبيانات التحقق الحساسة التي تُحجب بالكامل في سجلات التدقيق.
      *
@@ -100,7 +105,6 @@ class AuditLogService
             $record = AuditLog::create([
                 'user_id' => $userId,
                 'action_code' => strtoupper($actionCode),
-                'action_result' => $normalizedResult,
                 'entity_name' => strtolower($entityName),
                 'entity_id' => $entityId,
                 'occurred_at' => now(),
@@ -109,17 +113,12 @@ class AuditLogService
                 'new_values' => self::redactSensitiveData($newValues),
             ]);
 
-            Cache::forget('audit_logs_summary_stats');
+            self::invalidateAuditSummaryCache();
 
             RealtimeDispatcher::dispatchThrottled(
                 'audit_log',
                 1,
-                static fn () => new AuditLogRecorded(
-                    $record->action_code,
-                    $record->entity_name,
-                    $record->action_result,
-                    $record->log_id ? (string) $record->log_id : null
-                )
+                static fn () => new SidebarTabUpdated('audit_logs')
             );
 
             return $record;
@@ -129,6 +128,123 @@ class AuditLogService
 
             return null;
         }
+    }
+
+    /**
+     * إبطال ذاكرة التخزين المؤقت لإحصائيات سجل التدقيق بشكل معزول عن بقية وحدات لوحة التحكم.
+     */
+    public static function invalidateAuditSummaryCache(): void
+    {
+        try {
+            Cache::forget(self::SUMMARY_STATS_CACHE_KEY);
+            Cache::forget('audit_logs_distinct_action_codes');
+            Cache::forget('audit_logs_distinct_entity_names');
+
+            $version = (int) Cache::get(self::AUDIT_STATS_VERSION_CACHE_KEY, 1);
+            Cache::forever(self::AUDIT_STATS_VERSION_CACHE_KEY, $version + 1);
+        } catch (\Throwable) {
+            // تجاهل أي عطل عابر في الكاش حتى لا تتعطل العملية الأساسية
+        }
+    }
+
+    public static function hasRollupTables(): bool
+    {
+        return false;
+    }
+
+    /**
+     * قراءة ملخص إحصائيات سجل التدقيق الإجمالية.
+     *
+     * @return array{total: int, today: int, login_ok: int, login_failed: int, mutations: int, critical: int}
+     */
+    public static function getGlobalSummaryStats(): array
+    {
+        $todayStart = now()->startOfDay();
+        $summary = DB::table('audit_logs')
+            ->selectRaw("
+                COUNT(*) as total_logs,
+                SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
+                SUM(CASE WHEN UPPER(action_code) IN ('LOGIN', 'LOGIN_SUCCESS', 'QUICK_ROLE_LOGIN') THEN 1 ELSE 0 END) as login_ok,
+                SUM(CASE WHEN UPPER(action_code) = 'LOGIN_FAILED' THEN 1 ELSE 0 END) as login_failed,
+                SUM(CASE WHEN UPPER(action_code) LIKE '%CREATE%' OR UPPER(action_code) LIKE '%INSERT%' OR UPPER(action_code) LIKE '%STORE%' OR UPPER(action_code) LIKE '%UPDATE%' OR UPPER(action_code) LIKE '%UPLOAD%' OR UPPER(action_code) LIKE '%APPROVE%' THEN 1 ELSE 0 END) as mutation_logs,
+                SUM(CASE WHEN UPPER(action_code) LIKE '%DELETE%' OR UPPER(action_code) LIKE '%DESTROY%' OR UPPER(action_code) LIKE '%REVOKE%' OR UPPER(action_code) LIKE '%REJECT%' OR UPPER(action_code) LIKE '%FAILED%' THEN 1 ELSE 0 END) as critical_logs
+            ", [$todayStart])
+            ->first();
+
+        return [
+            'total' => (int) ($summary->total_logs ?? 0),
+            'today' => (int) ($summary->today_logs ?? 0),
+            'login_ok' => (int) ($summary->login_ok ?? 0),
+            'login_failed' => (int) ($summary->login_failed ?? 0),
+            'mutations' => (int) ($summary->mutation_logs ?? 0),
+            'critical' => (int) ($summary->critical_logs ?? 0),
+        ];
+    }
+
+    /**
+     * @return Collection<int, object>
+     */
+    public static function getGlobalDimensionCounts(string $dimensionType, int $limit = 8): Collection
+    {
+        $column = $dimensionType === 'entity' ? 'entity_name' : 'action_code';
+
+        return DB::table('audit_logs')
+            ->whereNotNull($column)
+            ->select("{$column} as name", DB::raw('COUNT(*) as total'))
+            ->groupBy($column)
+            ->orderByDesc('total')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, object>
+     */
+    public static function getGlobalDailyActivity(int $days = 7): Collection
+    {
+        $startDate = now()->subDays(max(0, $days - 1))->startOfDay();
+        $dateExpr = DB::getDriverName() === 'pgsql' ? 'DATE(occurred_at)' : 'DATE(occurred_at)';
+
+        return DB::table('audit_logs')
+            ->where('occurred_at', '>=', $startDate)
+            ->selectRaw("{$dateExpr} as name, COUNT(*) as total")
+            ->groupByRaw($dateExpr)
+            ->orderByRaw("{$dateExpr}")
+            ->get()
+            ->map(static fn (object $row): object => (object) [
+                'name' => (string) $row->name,
+                'total' => (int) $row->total,
+            ]);
+    }
+
+    /**
+     * @return Collection<int, object>
+     */
+    public static function getGlobalTopActors(int $limit = 6): Collection
+    {
+        return DB::table('audit_logs as a')
+            ->join('app_users as u', 'a.user_id', '=', 'u.user_id')
+            ->whereNotNull('u.username')
+            ->select('u.username as name', DB::raw('COUNT(*) as total'))
+            ->groupBy('u.user_id', 'u.username')
+            ->orderByDesc('total')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function getDistinctDimensionKeys(string $dimensionType): array
+    {
+        $column = $dimensionType === 'entity' ? 'entity_name' : 'action_code';
+
+        return DB::table('audit_logs')
+            ->whereNotNull($column)
+            ->select($column)
+            ->distinct()
+            ->pluck($column)
+            ->all();
     }
 
     /**

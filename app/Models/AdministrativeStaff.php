@@ -20,6 +20,8 @@ class AdministrativeStaff extends Model
 
     protected $keyType = 'string';
 
+    public $timestamps = false;
+
     protected $fillable = [
         'employee_id',
         'admin_appointment_date',
@@ -37,14 +39,12 @@ class AdministrativeStaff extends Model
     public function gradeHistories(): HasMany
     {
         return $this->hasMany(AdministrativeGradeHistory::class, 'employee_id', 'employee_id')
-            ->orderByRaw('(end_date IS NULL) DESC')
             ->orderByDesc('start_date');
     }
 
     public function currentGradeAssignment(): HasOne
     {
         return $this->hasOne(AdministrativeGradeHistory::class, 'employee_id', 'employee_id')
-            ->whereNull('end_date')
             ->latest('start_date');
     }
 

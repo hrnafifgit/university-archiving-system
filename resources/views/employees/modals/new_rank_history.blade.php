@@ -33,17 +33,14 @@
 
             <x-form.select name="decision_id" id="rank_modal_decision_id" label="قرار الترقية / التعيين (اختياري)" placeholder="-- بدون ربط بقرار --">
                 @foreach($employee->decisions as $d)
-                    <option value="{{ $d->decision_id }}">{{ $d->decision_number ?: ($d->annual_number.'/'.$d->decision_year) }} — {{ $d->type?->type_name_ar ?? 'قرار' }}</option>
+                    <option value="{{ $d->decision_id }}">{{ $d->decision_number ?: 'بدون رقم' }} — {{ $d->type?->type_name_ar ?? 'قرار' }}</option>
                 @endforeach
             </x-form.select>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <x-form.input type="date" name="start_date" id="rank_modal_start_date" label="تاريخ بدء الرتبة" required :value="date('Y-m-d')" class="font-mono" />
-                <x-form.input type="date" name="end_date" id="rank_modal_end_date" label="تاريخ الانتهاء (فارغ = حالية)" class="font-mono" />
-            </div>
+            <x-form.input type="date" name="start_date" id="rank_modal_start_date" label="تاريخ بدء الرتبة" required :value="date('Y-m-d')" class="font-mono" />
 
             <p class="text-2xs-plus text-slate-500 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
-                ترك تاريخ الانتهاء فارغاً يجعل هذا السجل هو الرتبة العلمية الحالية تلقائياً.
+                تُعتمد الرتبة العلمية الحالية تلقائياً بحسب أحدث تاريخ بدء مسجّل.
             </p>
 
             <x-modal-footer closeId="modal-rank-history" submitLabel="حفظ الرتبة" submitIcon="" />

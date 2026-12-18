@@ -6,7 +6,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <x-form.select name="qualification_level_id" id="edit_qual_level_id" label="المستوى العلمي" required class="font-bold">
                     @foreach($qualLevels as $ql)
-                        <option value="{{ $ql->qualification_level_id }}" data-level-code="{{ strtoupper((string) ($ql->level_code ?? '')) }}">{{ $ql->level_name_ar }}</option>
+                        <option value="{{ $ql->qualification_level_id }}">{{ $ql->level_name_ar }}</option>
                     @endforeach
                 </x-form.select>
 
@@ -38,42 +38,28 @@
                     <label class="block text-xs font-bold mb-1 text-slate-700">دولة التخرج (تُشتق من الجامعة)</label>
                     <input type="text" id="edit_qual_country_display" readonly value="—" class="w-full bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-600 font-medium">
                 </div>
-                <div id="edit_qual_gpa_wrap" class="hidden">
-                    <x-form.input name="grade_or_gpa" id="edit_qual_grade_or_gpa" label="التقدير / المعدل (للبكالوريوس فقط)" />
+                <div>
+                    <x-form.select name="qualification_grade_id" id="edit_qual_grade_id" label="التقدير" placeholder="-- اختر التقدير --">
+                        @foreach($qualificationGrades ?? [] as $qg)
+                            <option value="{{ $qg->qualification_grade_id }}">{{ $qg->grade_name_ar }}</option>
+                        @endforeach
+                    </x-form.select>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <x-form.input type="date" name="graduation_date" id="edit_qual_graduation_date" label="تاريخ التخرج" class="font-mono" />
-                <x-form.select name="dispatch_decision_id" id="edit_qual_dispatch_decision_id" label="قرار الإيفاد (إن وجد)" placeholder="-- بدون قرار إيفاد --">
-                    @foreach($employee->decisions as $d)
-                        <option value="{{ $d->decision_id }}">{{ $d->decision_number ?: ($d->annual_number.'/'.$d->decision_year) }} — {{ $d->type?->type_name_ar ?? 'قرار' }}</option>
-                    @endforeach
-                </x-form.select>
-            </div>
+            <x-form.input type="date" name="graduation_date" id="edit_qual_graduation_date" label="تاريخ التخرج" class="font-mono" />
 
             <script>
                 (function () {
-                    const lvl = document.getElementById('edit_qual_level_id');
-                    const gpaWrap = document.getElementById('edit_qual_gpa_wrap');
-                    const gpaInp = document.getElementById('edit_qual_grade_or_gpa');
                     const uni = document.getElementById('edit_qual_university_id');
                     const countryDisp = document.getElementById('edit_qual_country_display');
-                    const syncGpa = () => {
-                        if (!lvl || !gpaWrap) return;
-                        const opt = lvl.options[lvl.selectedIndex];
-                        const isBach = opt && (opt.dataset.levelCode === 'BACHELOR' || (opt.text || '').includes('بكالوريوس'));
-                        gpaWrap.classList.toggle('hidden', !isBach);
-                        if (!isBach && gpaInp) gpaInp.value = '';
-                    };
                     const syncCountry = () => {
                         if (!uni || !countryDisp) return;
                         const opt = uni.options[uni.selectedIndex];
                         countryDisp.value = (opt && opt.dataset.country) ? opt.dataset.country : '—';
                     };
-                    lvl?.addEventListener('change', syncGpa);
                     uni?.addEventListener('change', syncCountry);
-                    window.syncEditQualDerivedUI = () => { syncGpa(); syncCountry(); };
+                    window.syncEditQualDerivedUI = () => { syncCountry(); };
                 })();
             </script>
 

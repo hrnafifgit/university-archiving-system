@@ -8,11 +8,9 @@ use App\Models\AdministrativeGradeHistory;
 use App\Models\Employee;
 use App\Models\EmployeeQualification;
 use App\Models\EmployeeUnitAssignment;
-use App\Models\EmploymentRecord;
 use App\Models\JobGrade;
 use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
-use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
@@ -38,7 +36,13 @@ class CareerProgressionService
         $dupQuery = AcademicRankHistory::where('employee_id', $employee->employee_id)
             ->where('academic_rank_id', $newRankId);
         if ($ignoreHistoryId !== null) {
-            $dupQuery->where('rank_history_id', '!=', $ignoreHistoryId);
+            $ignoreParts = explode('|', $ignoreHistoryId, 2);
+            $dupQuery->where(function ($q) use ($ignoreParts) {
+                $q->where('academic_rank_id', '!=', $ignoreParts[0]);
+                if (! empty($ignoreParts[1])) {
+                    $q->orWhereDate('start_date', '!=', $ignoreParts[1]);
+                }
+            });
         }
         if ($dupQuery->exists()) {
             return 'الموظف حصل على هذه الرتبة العلمية مسبقاً ولا يمكن منحها له مرة أخرى.';
@@ -46,10 +50,16 @@ class CareerProgressionService
 
         if ($ignoreHistoryId !== null) {
             if ($isCurrent) {
+                $ignoreParts = explode('|', $ignoreHistoryId, 2);
                 $higherHeld = AcademicRankHistory::query()
                     ->join('academic_ranks', 'academic_rank_histories.academic_rank_id', '=', 'academic_ranks.academic_rank_id')
                     ->where('academic_rank_histories.employee_id', $employee->employee_id)
-                    ->where('academic_rank_histories.rank_history_id', '!=', $ignoreHistoryId)
+                    ->where(function ($q) use ($ignoreParts) {
+                        $q->where('academic_rank_histories.academic_rank_id', '!=', $ignoreParts[0]);
+                        if (! empty($ignoreParts[1])) {
+                            $q->orWhereDate('academic_rank_histories.start_date', '!=', $ignoreParts[1]);
+                        }
+                    })
                     ->where('academic_ranks.rank_order', '<', $newRank->rank_order)
                     ->value('academic_ranks.rank_name_ar');
 
@@ -60,7 +70,7 @@ class CareerProgressionService
         } else {
             $currentHistory = AcademicRankHistory::with('academicRank')
                 ->where('employee_id', $employee->employee_id)
-                ->whereNull('end_date')
+                ->orderByDesc('start_date')
                 ->first();
 
             $highestHistory = $currentHistory
@@ -92,8 +102,6 @@ class CareerProgressionService
                 if ($isCurrent && $highestHistory->start_date && $startDate < $highestHistory->start_date->toDateString()) {
                     return "تاريخ بدء الرتبة الجديدة ({$startDate}) لا يمكن أن يسبق تاريخ بدء الرتبة الحالية ({$highestHistory->start_date->toDateString()}).";
                 }
-            } elseif (! $newRank->is_entry_rank && AcademicRank::where('is_entry_rank', true)->exists()) {
-                return "لا يمكن منح رتبة ({$newRank->rank_name_ar}) كرتبة أولية مباشرة دون التدرج في الرتب العلمية السابقة.";
             }
         }
 
@@ -127,7 +135,7 @@ class CareerProgressionService
 
         $heldIds = $histories->pluck('academic_rank_id')->map(fn ($id) => (string) $id)->all();
 
-        $currentHistory = $histories->first(fn ($h) => $h->end_date === null)
+        $currentHistory = $histories->sortByDesc('start_date')->first()
             ?? $histories->sortBy(fn ($h) => $h->academicRank?->rank_order ?? 999)->first();
 
         $currentRank = $currentHistory?->academicRank;
@@ -139,9 +147,8 @@ class CareerProgressionService
                 ->first();
             $allowedIds = $nextRank ? [(string) $nextRank->academic_rank_id] : [];
         } else {
-            $hasEntryRanks = AcademicRank::where('is_entry_rank', true)->exists();
             $allowedIds = AcademicRank::query()
-                ->when($hasEntryRanks, fn ($q) => $q->where('is_entry_rank', true))
+                ->orderBy('rank_order')
                 ->pluck('academic_rank_id')
                 ->map(fn ($id) => (string) $id)
                 ->all();
@@ -186,11 +193,10 @@ class CareerProgressionService
             return null;
         }
 
-        $rankCode = strtoupper(trim((string) $academicRank->rank_code));
-        $levelCode = strtoupper(trim((string) $qualLevel->level_code));
+        $rankOrder = (int) $academicRank->rank_order;
         $levelOrder = (int) $qualLevel->level_order;
-        $rankName = $academicRank->rank_name_ar ?: $rankCode;
-        $qualName = $qualLevel->level_name_ar ?: $levelCode;
+        $rankName = $academicRank->rank_name_ar;
+        $qualName = $qualLevel->level_name_ar;
 
         // القراءة الديناميكية من جدول academic_ranks.min_qualification_level_id
         if ($academicRank->min_qualification_level_id) {
@@ -200,34 +206,34 @@ class CareerProgressionService
             }
         }
 
-        $isDoctorate = in_array($levelCode, ['DOCTORATE', 'PROF_DOCTORATE', 'BOARD', 'PHD'], true) || $levelOrder >= 9;
-        $isMaster = in_array($levelCode, ['MASTER', 'MSC'], true) || $levelOrder === 8;
-        $isBachelor = $levelCode === 'BACHELOR' || $levelOrder === 6;
+        $isDoctorate = $levelOrder >= 9;
+        $isMaster = $levelOrder === 8;
+        $isBachelor = $levelOrder === 6;
 
         if ($this->isQualificationBelowBachelor($qualLevel)) {
             return "لا يمكن تسجيل الكادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل المحدد: {$qualName}).";
         }
 
         if ($isDoctorate) {
-            if ($rankCode === 'TEACHING_ASST') {
+            if ($rankOrder === 5 || str_contains($rankName, 'معيد')) {
                 return "تضارب غير منطقي في البيانات: لا يمكن تعيين حامل مؤهل ({$qualName}) برتبة (معيد)؛ رتبة معيد مخصصة لحملة البكالوريوس، والرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.";
             }
-            if ($rankCode === 'LECTURER') {
+            if ($rankOrder === 4 || $rankName === 'مدرس') {
                 return "تضارب في البيانات: لا يمكن تعيين حامل مؤهل ({$qualName}) برتبة (مدرس)؛ الرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.";
             }
         }
 
         if ($isBachelor) {
-            if (in_array($rankCode, ['PROF', 'ASSOC_PROF', 'ASST_PROF'], true)) {
+            if ($rankOrder > 0 && $rankOrder <= 3) {
                 return "تضارب في المؤهل والرتبة: لا يمكن منح رتبة ({$rankName}) لحامل مؤهل البكالوريوس؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه والتدرج العلمي.";
             }
-            if ($rankCode === 'LECTURER') {
+            if ($rankOrder === 4 || $rankName === 'مدرس') {
                 return "تضارب في المؤهل والرتبة: رتبة (مدرس) تشترط الحصول على درجة الماجستير على الأقل، والمؤهل الحالي هو ({$qualName}).";
             }
         }
 
         if ($isMaster) {
-            if (in_array($rankCode, ['PROF', 'ASSOC_PROF', 'ASST_PROF'], true)) {
+            if ($rankOrder > 0 && $rankOrder <= 3) {
                 return "تضارب في المؤهل والرتبة: لا يمكن منح رتبة ({$rankName}) لحامل مؤهل الماجستير؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه.";
             }
         }
@@ -240,18 +246,7 @@ class CareerProgressionService
      */
     public function isQualificationBelowBachelor(QualificationLevel $qualLevel): bool
     {
-        $levelCode = strtoupper(trim((string) $qualLevel->level_code));
-        $levelOrder = (int) $qualLevel->level_order;
-
-        if (in_array($levelCode, ['DOCTORATE', 'PROF_DOCTORATE', 'BOARD', 'PHD', 'MASTER', 'MSC', 'HIGHER_DIPLOMA', 'BACHELOR'], true)) {
-            return false;
-        }
-
-        if (str_starts_with($levelCode, 'MSC-') || str_starts_with($levelCode, 'PHD-')) {
-            return false;
-        }
-
-        return $levelOrder < 6;
+        return (int) $qualLevel->level_order < 6;
     }
 
     /**
@@ -269,7 +264,13 @@ class CareerProgressionService
         $dup = AdministrativeGradeHistory::where('employee_id', $employee->employee_id)
             ->where('job_grade_id', $newGradeId);
         if ($ignoreHistoryId !== null) {
-            $dup->where('admin_grade_history_id', '!=', $ignoreHistoryId);
+            $ignoreParts = explode('|', $ignoreHistoryId, 2);
+            $dup->where(function ($q) use ($ignoreParts) {
+                $q->where('job_grade_id', '!=', $ignoreParts[0]);
+                if (! empty($ignoreParts[1])) {
+                    $q->orWhereDate('start_date', '!=', $ignoreParts[1]);
+                }
+            });
         }
         if ($dup->exists()) {
             return 'الدرجة الوظيفية/الإدارية مسجلة للموظف مسبقاً ولا يمكن تكرارها.';
@@ -277,7 +278,7 @@ class CareerProgressionService
 
         $current = AdministrativeGradeHistory::with('jobGrade')
             ->where('employee_id', $employee->employee_id)
-            ->whereNull('end_date')
+            ->orderByDesc('start_date')
             ->first();
 
         if ($current && $current->jobGrade) {
@@ -328,9 +329,9 @@ class CareerProgressionService
 
         if ($employee->date_of_birth && $graduationDate) {
             $ageAtGrad = $employee->date_of_birth->diffInYears(Carbon::parse($graduationDate), false);
-            $minAge = (int) ($newLevel->min_graduation_age ?? 15);
+            $minAge = 15;
             if ($ageAtGrad < $minAge) {
-                return "عمر الموظف عند التخرج ({$ageAtGrad} سنة) أقل من الحد الأدنى المسموح لمستوى ({$newLevel->level_name_ar}: {$minAge} سنة).";
+                return "عمر الموظف عند التخرج ({$ageAtGrad} سنة) أقل من الحد الأدنى المسموح ({$minAge} سنة).";
             }
         }
 
@@ -391,7 +392,7 @@ class CareerProgressionService
         $targetUnitId = $unitId ?: ($employee
             ? EmployeeUnitAssignment::where('employee_id', $employee->employee_id)
                 ->where('is_primary_unit', true)
-                ->whereNull('end_date')
+                ->orderByDesc('start_date')
                 ->value('organizational_unit_id')
             : null);
 
@@ -425,48 +426,10 @@ class CareerProgressionService
                 ->when($employee !== null, fn ($q) => $q->where('er.employee_id', '!=', $employee->employee_id))
                 ->where('eou.organizational_unit_id', $targetUnitId)
                 ->where('eou.is_primary_unit', true)
-                ->whereNull('eou.end_date')
                 ->value('e.full_name_ar');
 
             if ($conflictName !== null) {
                 return "يوجد حالياً شاغل نشط لمنصب ({$jobTitle->title_name_ar}) في ({$unit->unit_name_ar}) وهو ({$conflictName})؛ يجب إنهاء تكليفه أولاً.";
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * التحقق من قواعد كشف الراتب (عدم الصرف النشط لمتقاعد/منتهي ومطابقة الدرجة الإدارية).
-     */
-    public function validatePayrollRules(Employee $employee, mixed $payrollStatusId, ?string $jobGradeId): ?string
-    {
-        if ($employee->isHourly()) {
-            return 'لا يمكن تسجيل كشف راتب ثابت لكادر متعاقد؛ تُدار مستحقاته عبر العقود.';
-        }
-
-        if ($payrollStatusId) {
-            $payStatus = PayrollStatus::find($payrollStatusId);
-            if ($payStatus && $payStatus->is_active_disbursement) {
-                $activeEmp = EmploymentRecord::with('employmentStatus')
-                    ->where('employee_id', $employee->employee_id)
-                    ->where('is_primary', true)
-                    ->whereNull('end_date')
-                    ->first();
-
-                if ($activeEmp && $activeEmp->employmentStatus && ! $activeEmp->employmentStatus->is_active_status) {
-                    return "لا يمكن تسجيل صرف راتب مستمر لموظف حالته الوظيفية ({$activeEmp->employmentStatus->status_name_ar}).";
-                }
-            }
-        }
-
-        if ($jobGradeId) {
-            $currentGradeId = AdministrativeGradeHistory::where('employee_id', $employee->employee_id)
-                ->whereNull('end_date')
-                ->value('job_grade_id');
-
-            if ($currentGradeId && (string) $currentGradeId !== (string) $jobGradeId) {
-                return 'درجة كشف الراتب لا تطابق الدرجة الإدارية الحالية للموظف.';
             }
         }
 

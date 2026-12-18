@@ -33,7 +33,6 @@ class UpdateHourlyContractorRequest extends FormRequest
             'contract_start_date' => 'nullable|date',
             'contract_end_date' => 'required_with:contract_start_date,contract_number|nullable|date|after_or_equal:contract_start_date',
             'weekly_hours' => 'nullable|integer|min:1|max:168',
-            'notes' => 'nullable|string|max:1000',
         ];
     }
 }

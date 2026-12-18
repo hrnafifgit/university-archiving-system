@@ -15,10 +15,9 @@ class DecisionType extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['type_code', 'type_name_ar', 'type_name_en', 'requires_end_date', 'is_active'];
+    protected $fillable = ['type_name_ar', 'requires_end_date'];
 
     protected $casts = [
         'requires_end_date' => 'boolean',
-        'is_active' => 'boolean',
     ];
 }

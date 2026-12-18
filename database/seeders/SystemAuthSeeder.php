@@ -21,49 +21,41 @@ class SystemAuthSeeder extends Seeder
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'SUPER_ADMIN',
                 'role_name' => 'مدير النظام',
-                'description' => 'صلاحيات تقنية وإدارية كاملة وشاملة على كل مكونات النظام وقواعد البيانات',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'UNIVERSITY_LEADERSHIP',
                 'role_name' => 'قيادة الجامعة',
-                'description' => 'استعراض كافة الإحصائيات والتقارير التفصيلية على مستوى الجامعة دون تعديل أو إدخال',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'FACULTY_ADMIN',
                 'role_name' => 'مسؤول الكلية',
-                'description' => 'إدارة بيانات موظفي الكلية والقرارات والأرشيف وطلبات التعديل بشكل كامل ضمن نطاق الكلية',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'HR_MANAGER',
                 'role_name' => 'الموارد البشرية',
-                'description' => 'إدارة بيانات الموظفين الإداريين وقراراتهم وأرشيفهم بشكل كامل على مستوى الجامعة',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'ACADEMIC_AFFAIRS_MANAGER',
                 'role_name' => 'الشؤون الأكاديمية',
-                'description' => 'إدارة بيانات الأكاديميين والمتعاقدين وقراراتهم وأرشيفهم بشكل كامل على مستوى الجامعة',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'ARCHIVE_OFFICER',
                 'role_name' => 'مسؤول الأرشيف',
-                'description' => 'إدارة المستودع الرقمي ورفع وأرشفة الوثائق وإصداراتها واستعراض التقارير',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'LEGAL_AFFAIRS',
                 'role_name' => 'الشؤون القانونية',
-                'description' => 'إصدار وتعديل وحذف القرارات الإدارية واستعراض تقاريرها على مستوى الجامعة',
             ],
             [
                 'role_id' => Str::uuid()->toString(),
                 'role_code' => 'EMPLOYEE_SELF',
                 'role_name' => 'الموظف',
-                'description' => 'الاطلاع على بيانات الملف الشخصي للموظف فقط دون أي صلاحيات تعديل أو إضافة',
             ],
         ];
 
@@ -72,25 +64,20 @@ class SystemAuthSeeder extends Seeder
         foreach ($roles as $role) {
             $profile = StaffConstants::ROLE_PROFILES[$role['role_code']] ?? null;
             $defaultScope = $profile['scope_level'] ?? 'university';
-            $defaultUnitId = $defaultScope === 'university' ? $rootUnitId : null;
-            $defaultTypes = $defaultScope === 'self'
-                ? []
-                : StaffConstants::normalizeStaffTypes(null, $profile['data_domain'] ?? 'all');
+            $dataDomain = $profile['data_domain'] ?? 'all';
 
             $existingRole = DB::table('app_roles')->where('role_code', $role['role_code'])->first();
             if ($existingRole) {
                 DB::table('app_roles')->where('role_id', $existingRole->role_id)->update([
                     'role_name' => $role['role_name'],
-                    'description' => $role['description'],
+                    'data_domain' => $dataDomain,
                     'default_scope_level' => $defaultScope,
-                    'default_scope_unit_id' => $defaultUnitId,
-                    'allowed_staff_types' => json_encode($defaultTypes, JSON_UNESCAPED_UNICODE),
                 ]);
             } else {
                 DB::table('app_roles')->insert(array_merge($role, [
+                    'data_domain' => $dataDomain,
                     'default_scope_level' => $defaultScope,
-                    'default_scope_unit_id' => $defaultUnitId,
-                    'allowed_staff_types' => json_encode($defaultTypes, JSON_UNESCAPED_UNICODE),
+                    'is_active' => true,
                 ]));
             }
         }
@@ -102,12 +89,8 @@ class SystemAuthSeeder extends Seeder
         foreach (StaffConstants::PERMISSION_METADATA as $code => $meta) {
             $existing = DB::table('app_permissions')->where('permission_code', $code)->first();
             $payload = [
-                'screen_key' => $meta['screen_key'] ?? null,
-                'action_key' => $meta['action_key'] ?? null,
-                'sort_order' => $meta['sort_order'] ?? 0,
                 'screen_name' => $meta['screen_name'],
                 'operation_name' => $meta['operation_name'],
-                'description' => $meta['description'],
             ];
             if ($existing) {
                 DB::table('app_permissions')->where('permission_id', $existing->permission_id)->update($payload);
@@ -160,18 +143,15 @@ class SystemAuthSeeder extends Seeder
                 'is_active' => true,
                 'scope_level' => 'university',
                 'scope_unit_id' => $rootUnitId,
-                'is_unit_manager' => false,
-                'created_at' => now(),
-                'updated_at' => now(),
+                'data_domain' => 'all',
             ]);
         } else {
             $superUserId = $existingAdmin->user_id;
             DB::table('app_users')->where('user_id', $superUserId)->update([
                 'scope_level' => 'university',
                 'scope_unit_id' => $rootUnitId,
-                'is_unit_manager' => false,
+                'data_domain' => 'all',
                 'is_active' => true,
-                'updated_at' => now(),
             ]);
         }
 

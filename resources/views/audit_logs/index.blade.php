@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - سجل التدقيق والرقابة الأمنية')
 
 @php
-    $activeAuditFilterCount = collect(['action_code', 'entity_name', 'action_result'])
+    $activeAuditFilterCount = collect(['action_code', 'entity_name'])
         ->filter(fn ($k) => request()->filled($k))
         ->count();
     $hasAnyAuditFilter = $activeAuditFilterCount > 0 || request()->filled('search');
@@ -108,11 +108,7 @@
                         </div>
                         <div class="flex flex-wrap items-center justify-between gap-1.5 text-2xs">
                             <div class="flex items-center gap-2 font-mono">
-                                <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-bold text-slate-800">الكل: {{ number_format((int) $activeEmp->total_actions) }}</span>
-                                <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-bold text-primary">ناجح: {{ number_format((int) $activeEmp->successful_actions) }}</span>
-                                @if((int) $activeEmp->failed_actions > 0)
-                                    <span class="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 font-bold text-rose-700">فشل: {{ number_format((int) $activeEmp->failed_actions) }}</span>
-                                @endif
+                                <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-bold text-slate-800">العمليات: {{ number_format((int) $activeEmp->total_actions) }}</span>
                             </div>
                             <span class="font-mono text-slate-400" dir="ltr">{{ $activeEmp->last_activity_at ? \Carbon\Carbon::parse($activeEmp->last_activity_at)->format('m-d H:i') : '—' }}</span>
                         </div>
@@ -127,8 +123,6 @@
                             <th class="p-2">الموظف</th>
                             <th class="p-2">اسم المستخدم</th>
                             <th class="p-2 text-center">إجمالي الحركات</th>
-                            <th class="p-2 text-center">الناجحة</th>
-                            <th class="p-2 text-center">الفاشلة / المرفوضة</th>
                             <th class="p-2">آخر نشاط</th>
                         </tr>
                     </thead>
@@ -146,8 +140,6 @@
                                 </td>
                                 <td class="p-2 font-mono text-slate-600" dir="ltr">{{ $activeEmp->username }}</td>
                                 <td class="p-2 text-center font-mono font-bold text-slate-900">{{ number_format((int) $activeEmp->total_actions) }}</td>
-                                <td class="p-2 text-center font-mono text-emerald-700 font-semibold">{{ number_format((int) $activeEmp->successful_actions) }}</td>
-                                <td class="p-2 text-center font-mono {{ (int) $activeEmp->failed_actions > 0 ? 'text-rose-700 font-bold' : 'text-slate-400' }}">{{ number_format((int) $activeEmp->failed_actions) }}</td>
                                 <td class="p-2 font-mono text-2xs text-slate-500" dir="ltr">{{ $activeEmp->last_activity_at ? \Carbon\Carbon::parse($activeEmp->last_activity_at)->format('Y-m-d H:i') : '—' }}</td>
                             </tr>
                         @endforeach
@@ -197,16 +189,6 @@
                                 {{ \App\Models\AuditLog::entityLabelFor($entity) }}
                             </option>
                         @endforeach
-                    </select>
-                </div>
-
-                <div class="min-w-0">
-                    <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نتيجة العملية</label>
-                    <select name="action_result" form="audit-filter-form" onchange="this.form.requestSubmit()" class="w-full text-xs py-1 px-2 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
-                        <option value="">جميع النتائج</option>
-                        <option value="success" {{ request('action_result') === 'success' ? 'selected' : '' }}>ناجحة</option>
-                        <option value="failure" {{ request('action_result') === 'failure' ? 'selected' : '' }}>فاشلة</option>
-                        <option value="denied" {{ request('action_result') === 'denied' ? 'selected' : '' }}>مرفوضة</option>
                     </select>
                 </div>
             </div>

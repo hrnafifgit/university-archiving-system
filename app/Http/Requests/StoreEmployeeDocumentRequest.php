@@ -25,7 +25,6 @@ class StoreEmployeeDocumentRequest extends FormRequest
             'document_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
             'document_type_id' => 'nullable|exists:document_types,document_type_id',
             'document_title' => 'required|string|max:250',
-            'auto_link_number' => 'nullable|string|max:100',
             'document_number' => 'nullable|string|max:100',
             'document_date' => 'nullable|date',
             'is_confidential' => 'nullable|boolean',

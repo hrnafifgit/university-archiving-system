@@ -23,12 +23,9 @@ class AppointingAuthority extends Model
 
     protected $fillable = [
         'name_ar',
-        'is_active',
     ];
 
-    protected $casts = [
-        'is_active' => 'boolean',
-    ];
+    protected $casts = [];
 
     public function employees(): HasMany
     {

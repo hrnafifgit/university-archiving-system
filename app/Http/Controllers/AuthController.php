@@ -16,6 +16,7 @@ use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use App\Support\TotpAuthenticator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -91,17 +92,10 @@ class AuthController extends Controller
         // منع ربط أي حساب عام مجهول بسجل موظف قائم أو كشف أسماء المستخدمين أو تعديل بياناته
         $matchedEmployee = null;
         if ($empNumber) {
-            $empNumHash = EncryptionAtRestService::blindIndex($empNumber, 'pii');
-            $matchedEmployee = Employee::where('employee_number', $empNumber)
-                ->when($empNumHash, fn ($q) => $q->orWhere('national_id_hash', $empNumHash))
-                ->first();
+            $matchedEmployee = Employee::where('employee_number', $empNumber)->first();
         }
         if (! $matchedEmployee && $natId) {
-            $natHash = EncryptionAtRestService::blindIndex($natId, 'pii');
-            $matchedEmployee = Employee::query()
-                ->when($natHash, fn ($q) => $q->where('national_id_hash', $natHash))
-                ->orWhere('employee_number', $natId)
-                ->first();
+            $matchedEmployee = Employee::where('employee_number', $natId)->first();
         }
 
         if ($matchedEmployee) {
@@ -119,9 +113,8 @@ class AuthController extends Controller
             $isDual = $staffType === 'dual' || $request->boolean('is_dual_role');
             $today = now()->toDateString();
 
-            $activeStatus = EmploymentStatus::where('is_active_status', true)->first()
-                ?? EmploymentStatus::first();
-            $defaultPos = JobPosition::where('position_code', 'PERMANENT')->first()
+            $activeStatus = EmploymentStatus::defaultActive();
+            $defaultPos = JobPosition::where('position_name_ar', 'مثبت')->first()
                 ?? JobPosition::first();
 
             $user = AppUser::create([
@@ -131,7 +124,6 @@ class AuthController extends Controller
                 'is_active' => false,
                 'scope_level' => 'self',
                 'data_domain' => 'self',
-                'allowed_staff_types' => [],
                 'scope_unit_id' => $validated['organizational_unit_id'] ?? null,
             ]);
 
@@ -259,13 +251,7 @@ class AuthController extends Controller
         $candidates = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
             ->join('employees', 'app_users.employee_id', '=', 'employees.employee_id')
             ->where('app_users.is_active', true)
-            ->where(function ($query) use ($loginIdentifier, $identifierHash) {
-                $query->where('employees.employee_number', $loginIdentifier);
-                if ($identifierHash) {
-                    $query->orWhere('employees.national_id_hash', $identifierHash)
-                        ->orWhere('employees.phone_number_hash', $identifierHash);
-                }
-            })
+            ->where('employees.employee_number', $loginIdentifier)
             ->select('app_users.*')
             ->orderBy('app_users.user_id')
             ->limit(10)
@@ -478,23 +464,20 @@ class AuthController extends Controller
 
     private function establishUserSession(Request $request, AppUser $user, string $auditAction = 'LOGIN'): void
     {
-        $previousTokenHash = $user->active_session_id;
+        $previousTokenHash = Cache::get("user_active_session:{$user->user_id}");
         $request->session()->regenerate();
         $sessionToken = bin2hex(random_bytes(32));
         $sessionTokenHash = hash('sha256', $sessionToken);
 
         $enforceSingleSession = $user->enforcesSingleActiveSession();
-        $updatePayload = [
+        $user->update([
             'last_login_at' => now(),
-            'last_login_ip' => $request->ip(),
-            'last_user_agent' => mb_substr((string) $request->userAgent(), 0, 512),
             'failed_login_attempts' => 0,
             'locked_until' => null,
-        ];
+        ]);
         if ($enforceSingleSession) {
-            $updatePayload['active_session_id'] = $sessionTokenHash;
+            Cache::put("user_active_session:{$user->user_id}", $sessionTokenHash, now()->addHours(12));
         }
-        $user->update($updatePayload);
 
         if ($enforceSingleSession && $previousTokenHash && ! hash_equals($previousTokenHash, $sessionTokenHash)) {
             AuditLogService::log('SESSION_REPLACED', 'app_users', $user->user_id, null, [
@@ -650,9 +633,10 @@ class AuthController extends Controller
 
         if ($userId) {
             if ($sessionToken) {
-                AppUser::where('user_id', $userId)
-                    ->where('active_session_id', hash('sha256', (string) $sessionToken))
-                    ->update(['active_session_id' => null]);
+                $activeHash = Cache::get("user_active_session:{$userId}");
+                if (is_string($activeHash) && hash_equals($activeHash, hash('sha256', (string) $sessionToken))) {
+                    Cache::forget("user_active_session:{$userId}");
+                }
             }
 
             AuditLogService::log('LOGOUT', 'app_users', $userId, null, [

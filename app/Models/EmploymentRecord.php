@@ -19,9 +19,7 @@ class EmploymentRecord extends Model
 
     protected $keyType = 'string';
 
-    const CREATED_AT = 'created_at';
-
-    const UPDATED_AT = 'updated_at';
+    public $timestamps = false;
 
     protected $fillable = [
         'employee_id',
@@ -31,7 +29,6 @@ class EmploymentRecord extends Model
         'start_date',
         'end_date',
         'is_primary',
-        'notes',
     ];
 
     protected $casts = [

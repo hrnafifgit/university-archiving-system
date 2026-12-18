@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AdministrativeStaff;
+use App\Models\AiChatSession;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
 use App\Models\Employee;
@@ -363,7 +364,7 @@ class AiAssistantTest extends TestCase
             ->assertJsonPath('result.model_used', 'qwen3:1.7b');
     }
 
-    public function test_chat_ui_defaults_to_mandab_1_and_locks_mandab_2_pro(): void
+    public function test_chat_ui_uses_unified_mandab_model_without_duplicate_selectors(): void
     {
         $user = $this->createTestUser();
 
@@ -377,12 +378,34 @@ class AiAssistantTest extends TestCase
 
         $response->assertOk()
             ->assertSee('id="ai-page-model" value="qwen3:1.7b"', false)
-            ->assertSee('مندب 1')
-            ->assertSee('مندب 2')
-            ->assertSee('PRO')
-            ->assertSee('data-locked="true"', false)
-            ->assertSee('fa-lock', false)
+            ->assertSee('مندب')
+            ->assertDontSee('مندب 1')
+            ->assertDontSee('مندب 2')
             ->assertSee('gpt-thinking-card', false);
+    }
+
+    public function test_failed_start_task_does_not_create_duplicate_sessions(): void
+    {
+        $user = $this->createTestUser();
+
+        Http::fake([
+            '*/api/ai/tasks' => Http::response(['detail' => 'offline'], 502),
+        ]);
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->withSession([
+                'logged_user_id' => (string) $user->user_id,
+                'logged_username' => (string) $user->username,
+                'logged_is_super_admin' => false,
+                'logged_is_self' => false,
+                'logged_permissions' => ['dashboard.view'],
+            ])->postJson('/ai-assistant/tasks', [
+                'message' => 'كم عدد الموظفين؟',
+                'is_retry' => $i > 0,
+            ])->assertStatus(502);
+        }
+
+        $this->assertSame(0, AiChatSession::where('user_id', $user->user_id)->count());
     }
 
     public function test_async_task_poll_forwards_live_thinking_and_partial_reply(): void

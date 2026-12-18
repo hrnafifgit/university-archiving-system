@@ -20,5 +20,7 @@ class JobGrade extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['grade_code', 'grade_name_ar', 'grade_name_en', 'description'];
+    protected $fillable = ['grade_code', 'grade_name_ar'];
+
+    protected $casts = [];
 }

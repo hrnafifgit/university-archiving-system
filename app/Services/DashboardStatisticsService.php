@@ -12,7 +12,6 @@ use App\Support\DashboardContext;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * منسّق إحصائيات لوحة التحكم الديناميكية القابل للتركيب حسب صلاحيات الشاشات والنطاق والفئة.
@@ -511,13 +510,7 @@ class DashboardStatisticsService
                 } else {
                     $base->whereHas('employee.unitAssignments', function ($rec) use ($unitIds) {
                         $rec->whereIn('organizational_unit_id', $unitIds)
-                            ->where(function ($activeOrFinal) {
-                                $activeOrFinal->whereNull('end_date')
-                                    ->orWhere(function ($finalPrimary) {
-                                        $finalPrimary->where('is_primary_unit', true)
-                                            ->whereDoesntHave('employee.unitAssignments', fn ($open) => $open->whereNull('end_date'));
-                                    });
-                            });
+                            ->where('is_primary_unit', true);
                     });
                 }
             }
@@ -559,7 +552,6 @@ class DashboardStatisticsService
                     'employee_organizational_units' => 'unit_data',
                     'employment_records' => 'employment_data',
                     'employee_qualifications' => 'qualification',
-                    'payroll_records' => 'payroll_data',
                     'documents' => 'document_upload',
                     default => 'personal_data',
                 };
@@ -997,8 +989,8 @@ class DashboardStatisticsService
                 ->get();
 
             $scopeEnabledCounts = DB::table('unit_types')
-                ->selectRaw("CASE WHEN is_scope_enabled THEN 'نطاق إداري مفعّل' ELSE 'وحدة فرعية غير مفعل كنطاق' END as name, COUNT(*) as total")
-                ->groupBy('is_scope_enabled')
+                ->selectRaw("CASE WHEN is_top_branch THEN 'وحدة رئيسية عليا' ELSE 'وحدة فرعية' END as name, COUNT(*) as total")
+                ->groupBy('is_top_branch')
                 ->orderByDesc('total')
                 ->get();
 
@@ -1088,79 +1080,135 @@ class DashboardStatisticsService
         ];
     }
 
+    public function buildAuditLogsLivePayload(DashboardContext $context): array
+    {
+        if (! $context->hasModule('audit_logs')) {
+            return ['enabled' => false];
+        }
+
+        $module = $this->buildAuditLogsModule($context);
+        $topActionRows = collect($module['matrixData']['matrices']['ranks']['rows'] ?? [])
+            ->take(4)
+            ->values()
+            ->all();
+
+        $cards = [];
+        foreach ($module['expandedCards'] ?? [] as $card) {
+            if (! empty($card['statKey'])) {
+                $cards[$card['statKey']] = $card['value'];
+            }
+        }
+
+        $totalStaff = (int) ($module['matrixData']['totalStaff'] ?? 0);
+
+        return [
+            'enabled' => true,
+            'total' => $totalStaff,
+            'total_formatted' => number_format($totalStaff),
+            'cards' => $cards,
+            'top_actions' => $topActionRows,
+        ];
+    }
+
     protected function buildAuditLogsModule(DashboardContext $context): array
     {
         $data = $this->rememberModule($context, 'audit_logs', true, function () use ($context): array {
-            $auditBase = DB::table('audit_logs as al')
-                ->leftJoin('app_users as u', 'al.user_id', '=', 'u.user_id');
+            $useGlobalRollup = $context->isUniversityUnrestricted
+                && $context->effectiveUnitIds === null
+                && AuditLogService::hasRollupTables();
 
-            if (! $context->isUniversityUnrestricted || $context->effectiveUnitIds !== null) {
-                $unitIds = $context->effectiveUnitIds;
-                if ($unitIds !== null) {
-                    if (empty($unitIds)) {
-                        $auditBase->where('al.user_id', $context->user?->user_id);
-                    } else {
-                        $scopedEmpIds = $this->buildScopedEmployeeQuery($unitIds, $context->allowedStaffTypes, $context->dataDomain)
-                            ->select('e.employee_id');
-                        $auditBase->where(function ($q) use ($unitIds, $scopedEmpIds, $context) {
-                            $q->whereIn('u.scope_unit_id', $unitIds)
-                                ->orWhereIn('u.employee_id', clone $scopedEmpIds);
-                            if ($context->user?->user_id) {
-                                $q->orWhere('al.user_id', $context->user->user_id);
-                            }
-                        });
+            if ($useGlobalRollup) {
+                $summary = AuditLogService::getGlobalSummaryStats();
+                $totalLogs = $summary['total'];
+                $todayLogs = $summary['today'];
+                $loginOk = $summary['login_ok'];
+                $loginFailed = $summary['login_failed'];
+
+                $topActions = AuditLogService::getGlobalDimensionCounts('action', 8)
+                    ->map(fn ($r) => (object) [
+                        'name' => AuditLog::ACTION_LABELS[$r->name] ?? $r->name,
+                        'total' => (int) $r->total,
+                    ]);
+                $topEntities = AuditLogService::getGlobalDimensionCounts('entity', 8);
+                $dailyActivity = AuditLogService::getGlobalDailyActivity(7);
+                $topActors = AuditLogService::getGlobalTopActors(6);
+            } else {
+                $auditBase = DB::table('audit_logs as al')
+                    ->leftJoin('app_users as u', 'al.user_id', '=', 'u.user_id');
+
+                if (! $context->isUniversityUnrestricted || $context->effectiveUnitIds !== null) {
+                    $unitIds = $context->effectiveUnitIds;
+                    if ($unitIds !== null) {
+                        if (empty($unitIds)) {
+                            $auditBase->where('al.user_id', $context->user?->user_id);
+                        } else {
+                            $scopedEmpIds = $this->buildScopedEmployeeQuery($unitIds, $context->allowedStaffTypes, $context->dataDomain)
+                                ->select('e.employee_id');
+                            $auditBase->where(function ($q) use ($unitIds, $scopedEmpIds, $context) {
+                                $q->whereIn('u.scope_unit_id', $unitIds)
+                                    ->orWhereIn('u.employee_id', clone $scopedEmpIds);
+                                if ($context->user?->user_id) {
+                                    $q->orWhere('al.user_id', $context->user->user_id);
+                                }
+                            });
+                        }
                     }
                 }
+
+                $todayStart = now()->startOfDay();
+                $agg = (clone $auditBase)->selectRaw("
+                    COUNT(*) as total_logs,
+                    SUM(CASE WHEN al.occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
+                    SUM(CASE WHEN al.action_code IN ('LOGIN', 'LOGIN_SUCCESS', 'QUICK_ROLE_LOGIN') THEN 1 ELSE 0 END) as login_ok,
+                    SUM(CASE WHEN al.action_code = 'LOGIN_FAILED' THEN 1 ELSE 0 END) as login_failed
+                ", [$todayStart])->first();
+
+                $totalLogs = (int) ($agg->total_logs ?? 0);
+                $todayLogs = (int) ($agg->today_logs ?? 0);
+                $loginOk = (int) ($agg->login_ok ?? 0);
+                $loginFailed = (int) ($agg->login_failed ?? 0);
+
+                $topActions = (clone $auditBase)
+                    ->select('al.action_code as name', DB::raw('COUNT(*) as total'))
+                    ->groupBy('al.action_code')
+                    ->orderByDesc('total')
+                    ->limit(8)
+                    ->get()
+                    ->map(fn ($r) => (object) [
+                        'name' => AuditLog::ACTION_LABELS[$r->name] ?? $r->name,
+                        'total' => (int) $r->total,
+                    ]);
+
+                $topEntities = (clone $auditBase)
+                    ->select('al.entity_name as name', DB::raw('COUNT(*) as total'))
+                    ->groupBy('al.entity_name')
+                    ->orderByDesc('total')
+                    ->limit(8)
+                    ->get();
+
+                $dateExpr = DB::getDriverName() === 'pgsql'
+                    ? "TO_CHAR(al.occurred_at, 'YYYY-MM-DD')"
+                    : 'DATE(al.occurred_at)';
+                $dailyActivity = (clone $auditBase)
+                    ->where('al.occurred_at', '>=', now()->subDays(6)->startOfDay())
+                    ->selectRaw("{$dateExpr} as name, COUNT(*) as total")
+                    ->groupBy(DB::raw($dateExpr))
+                    ->orderBy('name')
+                    ->get();
+
+                $topActors = (clone $auditBase)
+                    ->whereNotNull('u.username')
+                    ->select('u.username as name', DB::raw('COUNT(*) as total'))
+                    ->groupBy('u.username')
+                    ->orderByDesc('total')
+                    ->limit(6)
+                    ->get();
             }
 
-            $todayStart = now()->startOfDay();
-            $agg = (clone $auditBase)->selectRaw("
-                COUNT(*) as total_logs,
-                SUM(CASE WHEN al.occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
-                SUM(CASE WHEN al.action_code IN ('LOGIN', 'LOGIN_SUCCESS', 'QUICK_ROLE_LOGIN') THEN 1 ELSE 0 END) as login_ok,
-                SUM(CASE WHEN al.action_code = 'LOGIN_FAILED' THEN 1 ELSE 0 END) as login_failed
-            ", [$todayStart])->first();
-
             $authItems = collect([
-                (object) ['name' => 'دخول ناجح', 'total' => (int) ($agg->login_ok ?? 0)],
-                (object) ['name' => 'محاولة فاشلة', 'total' => (int) ($agg->login_failed ?? 0)],
+                (object) ['name' => 'دخول ناجح', 'total' => $loginOk],
+                (object) ['name' => 'محاولة فاشلة', 'total' => $loginFailed],
             ]);
-
-            $topActions = (clone $auditBase)
-                ->select('al.action_code as name', DB::raw('COUNT(*) as total'))
-                ->groupBy('al.action_code')
-                ->orderByDesc('total')
-                ->limit(8)
-                ->get()
-                ->map(fn ($r) => (object) [
-                    'name' => AuditLog::ACTION_LABELS[$r->name] ?? $r->name,
-                    'total' => (int) $r->total,
-                ]);
-
-            $topEntities = (clone $auditBase)
-                ->select('al.entity_name as name', DB::raw('COUNT(*) as total'))
-                ->groupBy('al.entity_name')
-                ->orderByDesc('total')
-                ->limit(8)
-                ->get();
-
-            $dateExpr = DB::getDriverName() === 'pgsql'
-                ? "TO_CHAR(al.occurred_at, 'YYYY-MM-DD')"
-                : 'DATE(al.occurred_at)';
-            $dailyActivity = (clone $auditBase)
-                ->where('al.occurred_at', '>=', now()->subDays(6)->startOfDay())
-                ->selectRaw("{$dateExpr} as name, COUNT(*) as total")
-                ->groupBy(DB::raw($dateExpr))
-                ->orderBy('name')
-                ->get();
-
-            $topActors = (clone $auditBase)
-                ->whereNotNull('u.username')
-                ->select('u.username as name', DB::raw('COUNT(*) as total'))
-                ->groupBy('u.username')
-                ->orderByDesc('total')
-                ->limit(6)
-                ->get();
 
             $matrices = [
                 'gender' => $this->buildMatrixBlock('المصادقة', 'حركات تسجيل الدخول', $authItems),
@@ -1172,17 +1220,17 @@ class DashboardStatisticsService
 
             return [
                 'counts' => [
-                    'total' => (int) ($agg->total_logs ?? 0),
-                    'today' => (int) ($agg->today_logs ?? 0),
-                    'loginOk' => (int) ($agg->login_ok ?? 0),
-                    'loginFailed' => (int) ($agg->login_failed ?? 0),
+                    'total' => $totalLogs,
+                    'today' => $todayLogs,
+                    'loginOk' => $loginOk,
+                    'loginFailed' => $loginFailed,
                 ],
                 'matrixData' => [
                     'id' => 'audit_logs',
                     'code' => 'audit_logs',
                     'title' => 'إحصائيات الرقابة وسجل التدقيق',
                     'totalLabel' => 'إجمالي السجلات:',
-                    'totalStaff' => (int) ($agg->total_logs ?? 0),
+                    'totalStaff' => $totalLogs,
                     'matrices' => $matrices,
                 ],
             ];
@@ -1202,6 +1250,7 @@ class DashboardStatisticsService
                 valueClass: 'text-slate-900',
                 href: $href,
                 moduleKey: 'audit_logs',
+                statKey: 'total',
             ),
             $this->makeCard(
                 label: 'أحداث اليوم',
@@ -1211,6 +1260,7 @@ class DashboardStatisticsService
                 valueClass: 'text-sky-700',
                 href: $href,
                 moduleKey: 'audit_logs',
+                statKey: 'today',
             ),
             $this->makeCard(
                 label: 'عمليات دخول ناجحة',
@@ -1220,6 +1270,7 @@ class DashboardStatisticsService
                 valueClass: 'text-emerald-700',
                 href: $href,
                 moduleKey: 'audit_logs',
+                statKey: 'loginOk',
             ),
             $this->makeCard(
                 label: 'محاولات دخول فاشلة',
@@ -1229,6 +1280,7 @@ class DashboardStatisticsService
                 valueClass: 'text-rose-700',
                 href: $href,
                 moduleKey: 'audit_logs',
+                statKey: 'loginFailed',
             ),
         ];
 
@@ -1254,7 +1306,10 @@ class DashboardStatisticsService
      */
     protected function rememberModule(DashboardContext $context, string $module, bool $userSpecific, callable $resolver): array
     {
-        $version = (int) Cache::get('uas_stats_version', 1);
+        $versionKey = $module === 'audit_logs'
+            ? AuditLogService::AUDIT_STATS_VERSION_CACHE_KEY
+            : 'uas_stats_version';
+        $version = (int) Cache::get($versionKey, 1);
         $cacheKey = 'uas_v'.$version.'_dashmod_'.$module.'_'.$context->scopeSignature($module, $userSpecific);
 
         try {
@@ -1266,19 +1321,7 @@ class DashboardStatisticsService
 
     protected function canOpenSystemOwnerRoute(?AppUser $user): bool
     {
-        if (! $user) {
-            return false;
-        }
-
-        try {
-            if (! Schema::hasTable('system_critical_owners')) {
-                return $user->isSuperAdmin();
-            }
-
-            return $user->isSystemOwner();
-        } catch (\Throwable) {
-            return false;
-        }
+        return (bool) $user?->isSystemOwner();
     }
 
     protected function makeCard(
@@ -1292,6 +1335,7 @@ class DashboardStatisticsService
         ?string $subtitle = null,
         ?string $href = null,
         ?string $moduleKey = null,
+        ?string $statKey = null,
     ): array {
         return [
             'label' => $label,
@@ -1306,6 +1350,7 @@ class DashboardStatisticsService
             'valueClass' => $valueClass,
             'href' => $href,
             'moduleKey' => $moduleKey,
+            'statKey' => $statKey,
         ];
     }
 

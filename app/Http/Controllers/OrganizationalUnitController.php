@@ -19,7 +19,6 @@ class OrganizationalUnitController extends MasterDataMutationController
 
         $validated = $request->validate([
             'unit_name_ar' => 'required|string|max:200',
-            'unit_name_en' => 'nullable|string|max:200',
             'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
             'unit_type' => 'required_without:unit_type_id|nullable|string|max:30',
             'parent_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
@@ -57,7 +56,6 @@ class OrganizationalUnitController extends MasterDataMutationController
 
         $validated = $request->validate([
             'unit_name_ar' => 'required|string|max:200',
-            'unit_name_en' => 'nullable|string|max:200',
             'unit_type_id' => 'nullable|integer|exists:unit_types,unit_type_id',
             'unit_type' => 'required_without:unit_type_id|nullable|string|max:30',
             'parent_unit_id' => 'nullable|uuid|exists:organizational_units,organizational_unit_id',
@@ -102,7 +100,6 @@ class OrganizationalUnitController extends MasterDataMutationController
         $old = ['unit_name_ar' => $unit->unit_name_ar, 'unit_type_id' => $unit->unit_type_id, 'is_active' => $unit->is_active];
         $unit->update([
             'unit_name_ar' => $validated['unit_name_ar'],
-            'unit_name_en' => $validated['unit_name_en'] ?? $unit->unit_name_en,
             'unit_type_id' => $unitType->unit_type_id,
             'parent_unit_id' => $validated['parent_unit_id'] ?? null,
             'is_active' => $targetActive,
@@ -126,19 +123,11 @@ class OrganizationalUnitController extends MasterDataMutationController
     {
         $validated = $request->validate([
             'type_name_ar' => 'required|string|max:100|unique:unit_types,type_name_ar',
-            'type_name_en' => 'nullable|string|max:100',
             'is_top_branch' => 'nullable|boolean',
-            'is_scope_enabled' => 'nullable|boolean',
             'scope_level' => 'nullable|in:university,faculty,department,unit',
-            'sort_order' => 'nullable|integer|min:0|max:999',
-            'is_active' => 'nullable|boolean',
         ]);
 
-        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
-        if ($request->has('is_scope_enabled')) {
-            $validated['is_scope_enabled'] = $request->boolean('is_scope_enabled');
-        }
-        $this->lookups->createUnitType($validated, isActive: $isActive);
+        $this->lookups->createUnitType($validated);
 
         return $this->masterLiveSuccess('unit_types', 'تمت إضافة نوع الوحدة بنجاح.');
     }
@@ -149,33 +138,21 @@ class OrganizationalUnitController extends MasterDataMutationController
 
         $validated = $request->validate([
             'type_name_ar' => 'required|string|max:100|unique:unit_types,type_name_ar,'.$unitType->unit_type_id.',unit_type_id',
-            'type_name_en' => 'nullable|string|max:100',
             'is_top_branch' => 'nullable|boolean',
-            'is_scope_enabled' => 'nullable|boolean',
             'scope_level' => 'nullable|in:university,faculty,department,unit',
-            'sort_order' => 'nullable|integer|min:0|max:999',
-            'is_active' => 'nullable|boolean',
         ]);
 
         $isRootType = $unitType->effectiveScopeLevel() === 'university';
-        $scopeEnabled = $request->has('is_scope_enabled') ? $request->boolean('is_scope_enabled') : (bool) $unitType->is_scope_enabled;
         $scopeLevel = $validated['scope_level'] ?? $unitType->effectiveScopeLevel();
         if ($isRootType) {
-            $scopeEnabled = true;
             $scopeLevel = 'university';
         }
 
         $old = $unitType->toArray();
         $unitType->update([
             'type_name_ar' => trim($validated['type_name_ar']),
-            'type_name_en' => $validated['type_name_en'] ?? $unitType->type_name_en,
             'is_top_branch' => $request->has('is_top_branch') ? $request->boolean('is_top_branch') : $unitType->is_top_branch,
-            'is_scope_enabled' => $scopeEnabled,
             'scope_level' => $scopeLevel,
-            'sort_order' => (int) ($validated['sort_order'] ?? $unitType->sort_order),
-            'is_active' => $isRootType
-                ? true
-                : ($request->has('is_active') ? $request->boolean('is_active') : $unitType->is_active),
         ]);
 
         return $this->finishLookupMutation(

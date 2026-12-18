@@ -7,6 +7,7 @@ use App\Models\ChangeRequest;
 use App\Models\ContractorContract;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
+use App\Models\QualificationGrade;
 use App\Support\StaffConstants;
 use Carbon\CarbonInterface;
 
@@ -33,15 +34,9 @@ class ChangeRequestSchemaService
             'contractor_contracts' => $targetRecordId
                 ? ContractorContract::where('employee_id', $employee->employee_id)->where('contract_id', $targetRecordId)->first()
                 : null,
-            'employee_organizational_units' => $targetRecordId
-                ? $employee->unitAssignments()->where('unit_assignment_id', $targetRecordId)->first()
-                : null,
-            'academic_rank_histories' => $targetRecordId
-                ? $employee->academicStaff?->rankHistories()->where('rank_history_id', $targetRecordId)->first()
-                : null,
-            'administrative_grade_histories' => $targetRecordId
-                ? $employee->administrativeStaff?->gradeHistories()->where('admin_grade_history_id', $targetRecordId)->first()
-                : null,
+            'employee_organizational_units' => null,
+            'academic_rank_histories' => null,
+            'administrative_grade_histories' => null,
             'employment_records' => $targetRecordId
                 ? $employee->employmentRecords()->where('employment_record_id', $targetRecordId)->first()
                 : null,
@@ -99,12 +94,10 @@ class ChangeRequestSchemaService
 
             if (in_array($key, ['date_of_birth', 'first_appointment_date', 'academic_appointment_date', 'admin_appointment_date', 'first_contract_date', 'contract_start_date', 'contract_end_date', 'start_date', 'end_date', 'graduation_date', 'document_date'], true)) {
                 $fieldDef['type'] = 'date';
-            } elseif (in_array($key, ['is_primary_unit', 'is_current', 'is_primary', 'is_confidential'], true)) {
+            } elseif (in_array($key, ['is_primary_unit', 'is_primary', 'is_confidential'], true)) {
                 $fieldDef['type'] = 'checkbox';
             } elseif ($key === 'weekly_hours') {
                 $fieldDef['type'] = 'number';
-            } elseif ($key === 'notes') {
-                $fieldDef['type'] = 'textarea';
             } elseif ($key === 'gender') {
                 $fieldDef['type'] = 'select';
                 $fieldDef['options'] = [['value' => 'male', 'label' => 'ذكر'], ['value' => 'female', 'label' => 'أنثى']];
@@ -173,6 +166,12 @@ class ChangeRequestSchemaService
                 $fieldDef['type'] = 'select';
                 $fieldDef['options'] = ReferenceCacheService::appointingAuthorities()
                     ->map(fn ($a) => ['value' => (string) $a->appointing_authority_id, 'label' => $a->name_ar])
+                    ->values()->all();
+            } elseif ($key === 'qualification_grade_id') {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = QualificationGrade::orderBy('qualification_grade_id')
+                    ->get()
+                    ->map(fn ($qg) => ['value' => (string) $qg->qualification_grade_id, 'label' => $qg->grade_name_ar])
                     ->values()->all();
             } elseif ($key === 'document_type_id') {
                 $fieldDef['type'] = 'select';

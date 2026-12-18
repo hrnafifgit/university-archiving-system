@@ -9,11 +9,11 @@ use App\Models\ContractorContract;
 use App\Models\DocumentType;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
+use App\Models\EmploymentStatus;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -48,7 +48,7 @@ class OperationalAlertService
         ];
 
         $activeFilter = function ($q): void {
-            $q->whereHas('currentEmployment.employmentStatus', fn ($sq) => $sq->where('is_active_status', true));
+            $q->whereHas('currentEmployment.employmentStatus', fn ($sq) => $sq->whereIn('status_name_ar', EmploymentStatus::ACTIVE_STATUS_NAMES));
         };
 
         // 1. التقاعد بعد 35 سنة من تاريخ التعيين الأول فقط
@@ -113,7 +113,6 @@ class OperationalAlertService
 
         // 3. نقص وثيقة إلزامية
         $requiredDocTypes = DocumentType::where('is_required_by_default', true)
-            ->where('is_active', true)
             ->get(['document_type_id', 'type_name_ar', 'applies_to']);
 
         foreach ($requiredDocTypes as $docType) {
@@ -139,43 +138,41 @@ class OperationalAlertService
         }
 
         // 4. قرب أو انتهاء صلاحية مباشرة
-        if (Schema::hasColumn('user_permissions', 'expires_at')) {
-            $expiringPerms = DB::table('user_permissions as up')
-                ->join('app_users as u', 'u.user_id', '=', 'up.user_id')
-                ->join('app_permissions as p', 'p.permission_id', '=', 'up.permission_id')
-                ->leftJoin('employees as e', 'e.employee_id', '=', 'u.employee_id')
-                ->where('u.is_active', true)
-                ->whereNotNull('up.expires_at')
-                ->where('up.expires_at', '<=', $permThreshold)
-                ->get([
-                    'u.user_id',
-                    'u.username',
-                    'u.employee_id',
-                    'e.full_name_ar',
-                    'p.permission_id',
-                    'p.permission_code',
-                    'p.screen_name',
-                    'p.operation_name',
-                    'up.expires_at',
-                ]);
+        $expiringPerms = DB::table('user_permissions as up')
+            ->join('app_users as u', 'u.user_id', '=', 'up.user_id')
+            ->join('app_permissions as p', 'p.permission_id', '=', 'up.permission_id')
+            ->leftJoin('employees as e', 'e.employee_id', '=', 'u.employee_id')
+            ->where('u.is_active', true)
+            ->whereNotNull('up.expires_at')
+            ->where('up.expires_at', '<=', $permThreshold)
+            ->get([
+                'u.user_id',
+                'u.username',
+                'u.employee_id',
+                'e.full_name_ar',
+                'p.permission_id',
+                'p.permission_code',
+                'p.screen_name',
+                'p.operation_name',
+                'up.expires_at',
+            ]);
 
-            foreach ($expiringPerms as $row) {
-                $expDate = Carbon::parse($row->expires_at);
-                $isExpired = $expDate->lt($today);
-                $permLabel = trim(($row->screen_name ? $row->screen_name.' — ' : '').($row->operation_name ?: $row->permission_code));
-                $ownerLabel = $row->full_name_ar ?: $row->username;
-                $candidates[] = [
-                    'source_key' => 'perm_expiring:'.$row->user_id.':'.$row->permission_id,
-                    'employee_id' => $row->employee_id,
-                    'alert_type' => Alert::TYPE_PERMISSION_EXPIRING,
-                    'due_date' => $expDate->toDateString(),
-                    'title' => $isExpired
-                        ? "صلاحية منتهية ({$permLabel}): {$ownerLabel}"
-                        : "صلاحية تنتهي قريباً ({$permLabel}): {$ownerLabel}",
-                    'summary' => "المستخدم: {$row->username} — تاريخ انتهاء الصلاحية: ".$expDate->format('Y-m-d'),
-                ];
-                $byType[Alert::TYPE_PERMISSION_EXPIRING]++;
-            }
+        foreach ($expiringPerms as $row) {
+            $expDate = Carbon::parse($row->expires_at);
+            $isExpired = $expDate->lt($today);
+            $permLabel = trim(($row->screen_name ? $row->screen_name.' — ' : '').($row->operation_name ?: $row->permission_code));
+            $ownerLabel = $row->full_name_ar ?: $row->username;
+            $candidates[] = [
+                'source_key' => 'perm_expiring:'.$row->user_id.':'.$row->permission_id,
+                'employee_id' => $row->employee_id,
+                'alert_type' => Alert::TYPE_PERMISSION_EXPIRING,
+                'due_date' => $expDate->toDateString(),
+                'title' => $isExpired
+                    ? "صلاحية منتهية ({$permLabel}): {$ownerLabel}"
+                    : "صلاحية تنتهي قريباً ({$permLabel}): {$ownerLabel}",
+                'summary' => "المستخدم: {$row->username} — تاريخ انتهاء الصلاحية: ".$expDate->format('Y-m-d'),
+            ];
+            $byType[Alert::TYPE_PERMISSION_EXPIRING]++;
         }
 
         $upserted = 0;
@@ -193,7 +190,6 @@ class OperationalAlertService
                         'alert_type' => $item['alert_type'],
                         'source_key' => $item['source_key'],
                         'title' => $item['title'],
-                        'summary' => $item['summary'],
                         'due_date' => $item['due_date'],
                         'status' => 'open',
                         'created_at' => $now,
@@ -202,7 +198,6 @@ class OperationalAlertService
                 } elseif (in_array($found->status, ['open', 'in_progress'], true)) {
                     $found->update([
                         'title' => $item['title'],
-                        'summary' => $item['summary'],
                         'due_date' => $item['due_date'],
                     ]);
                     $upserted++;
@@ -239,8 +234,7 @@ class OperationalAlertService
                 'employee.administrativeStaff',
                 'employee.hourlyContractor',
                 'employee.employmentRecords.employmentStatus',
-                'employee.payrollRecords.payrollStatus',
-                'employee.qualifications:qualification_id,employee_id,dispatch_decision_id',
+                'employee.qualifications:qualification_id,employee_id',
                 'requestedBy.employee',
                 'requestedBy.roles.permissions',
                 'requestedBy.directPermissions',
@@ -298,7 +292,6 @@ class OperationalAlertService
                 'employee.administrativeStaff',
                 'employee.hourlyContractor',
                 'employee.employmentRecords.employmentStatus',
-                'employee.payrollRecords.payrollStatus',
             ])
                 ->whereNotNull('contract_end_date')
                 ->whereDate('contract_end_date', '<=', $threshold->toDateString())
@@ -372,7 +365,6 @@ class OperationalAlertService
                 'employees.administrativeStaff',
                 'employees.hourlyContractor',
                 'employees.employmentRecords.employmentStatus',
-                'employees.payrollRecords.payrollStatus',
             ])
                 ->where('is_valid', true)
                 ->whereNotNull('effective_end_date')
@@ -417,28 +409,6 @@ class OperationalAlertService
                     'eligible_domains' => $this->eligibleDomainsForEmployee($emp),
                     'required_any_permission' => ['decisions.view', 'decisions.update', 'employees.update'],
                     'allow_employee_self' => true,
-                ];
-            }
-
-            // 3. ملخص الكوادر النشطين دون كشف راتب للشهر الحالي
-            $currentMonth = now()->format('Y-m');
-            $missingPayrollCount = Employee::active()
-                ->whereDoesntHave('hourlyContractor')
-                ->whereDoesntHave('payrollRecords', fn ($q) => $q->where('payroll_month', $currentMonth))
-                ->count();
-
-            if ($missingPayrollCount > 0) {
-                $items[] = [
-                    'alert_key' => 'missing_payroll_'.$currentMonth,
-                    'category' => 'payroll',
-                    'severity' => 'info',
-                    'title' => "كشوف راتب غير مكتملة لشهر {$currentMonth}",
-                    'summary' => "يوجد {$missingPayrollCount} كادر نشط لم يُسجّل لهم كشف راتب للشهر الحالي.",
-                    'url' => route('employees.index', [], false),
-                    'employee_id' => null,
-                    'unit_ids' => null,
-                    'required_any_permission' => ['employees.view', 'employees.update'],
-                    'allow_employee_self' => false,
                 ];
             }
 
@@ -609,7 +579,6 @@ class OperationalAlertService
                 $needle = '%'.mb_strtolower(trim($search)).'%';
                 $q->where(function ($sub) use ($needle): void {
                     $sub->whereRaw('LOWER(title) LIKE ?', [$needle])
-                        ->orWhereRaw('LOWER(COALESCE(summary, \'\')) LIKE ?', [$needle])
                         ->orWhereHas('employee', function ($eq) use ($needle): void {
                             $eq->whereRaw('LOWER(full_name_ar) LIKE ?', [$needle])
                                 ->orWhereRaw('LOWER(employee_number) LIKE ?', [$needle]);
@@ -644,16 +613,13 @@ class OperationalAlertService
 
         $oldValues = [
             'status' => $alert->status,
-            'handled_by_user_id' => $alert->handled_by_user_id,
             'handled_at' => $alert->handled_at?->toIso8601String(),
         ];
 
         $alert->status = $status;
         if ($status === 'open') {
-            $alert->handled_by_user_id = null;
             $alert->handled_at = null;
         } else {
-            $alert->handled_by_user_id = $user->user_id;
             $alert->handled_at = now();
         }
         $alert->save();
@@ -665,12 +631,11 @@ class OperationalAlertService
             $oldValues,
             [
                 'status' => $alert->status,
-                'handled_by_user_id' => $alert->handled_by_user_id,
                 'handled_at' => $alert->handled_at?->toIso8601String(),
             ]
         );
 
-        return $alert->fresh(['employee', 'handledBy']);
+        return $alert->fresh(['employee']);
     }
 
     private function userCanSeeAlert(
@@ -711,7 +676,7 @@ class OperationalAlertService
         // إذا كان للمستخدم مجال بيانات مقيد (أكاديمي / إداري / متقاعدين)، نتحقق من تطابق تنبيه الكادر مع الفئات الفعلية
         if (! $user->hasUnrestrictedDomain() && ! empty($item['eligible_domains'])) {
             $allowedDomains = $user->effectiveStaffTypes();
-            if (! empty($user->data_domain) && in_array($user->data_domain, ['contractor', 'academic_and_contractor', 'dispatched'], true) && empty($user->allowed_staff_types)) {
+            if (! empty($user->data_domain) && in_array($user->data_domain, ['contractor', 'academic_and_contractor', 'dispatched'], true)) {
                 $allowedDomains = [$user->data_domain];
             }
             if (count(array_intersect($allowedDomains, $item['eligible_domains'])) === 0) {
@@ -774,7 +739,7 @@ class OperationalAlertService
 
         if (! $user->hasUnrestrictedDomain() && ! empty($item['eligible_domains'])) {
             $allowedDomains = $user->effectiveStaffTypes();
-            if (! empty($user->data_domain) && in_array($user->data_domain, ['contractor', 'academic_and_contractor', 'dispatched'], true) && empty($user->allowed_staff_types)) {
+            if (! empty($user->data_domain) && in_array($user->data_domain, ['contractor', 'academic_and_contractor', 'dispatched'], true)) {
                 $allowedDomains = [$user->data_domain];
             }
             if (count(array_intersect($allowedDomains, $item['eligible_domains'])) === 0) {

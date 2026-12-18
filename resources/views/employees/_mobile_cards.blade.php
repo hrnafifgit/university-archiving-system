@@ -16,11 +16,14 @@
                     ? ($emp->hourlyContractor?->weekly_hours ? $emp->hourlyContractor->weekly_hours . ' س/أسبوع' : 'متعاقد تدريس')
                     : '—'));
     @endphp
-    <div class="employee-row px-3 py-2.5 bg-white hover:bg-slate-50/70 transition cursor-pointer select-none flex items-center gap-2.5 text-xs"
+    <div class="employee-row px-3 py-2.5 bg-white hover:bg-slate-50/70 transition cursor-pointer select-none flex items-center gap-2.5 text-xs {{ ! $emp->is_active ? 'opacity-65' : '' }}"
          onclick="selectEmployeeRow(this, event)"
          ondblclick="openSelectedEmployeeRow(this, event)"
          data-emp-id="{{ $emp->employee_id }}"
-         data-show-url="{{ route('employees.show', $emp->employee_id) }}">
+         data-show-url="{{ route('employees.show', $emp->employee_id) }}"
+         data-edit-url="{{ route('employees.edit', $emp->employee_id) }}"
+         data-toggle-url="{{ route('employees.toggle_active', $emp->employee_id) }}"
+         data-is-active="{{ $emp->is_active ? '1' : '0' }}">
         @if($emp->photoDocument?->currentVersion)
             <img src="{{ route('archive.preview', $emp->photoDocument->currentVersion->document_version_id) }}" class="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200" alt="">
         @else
@@ -30,7 +33,8 @@
         @endif
         <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-2">
-                <span class="font-bold text-slate-900 truncate">{{ $emp->full_name_ar }}</span>
+                <a href="{{ route('employees.show', $emp->employee_id) }}"
+                   class="font-bold text-slate-900 hover:text-primary hover:underline truncate">{{ $emp->full_name_ar }}</a>
                 <x-staff-type-badge :employee="$emp" variant="compact" class="shrink-0" />
             </div>
             <div class="text-2xs-plus text-slate-500 truncate mt-0.5 flex items-center gap-1">

@@ -24,8 +24,6 @@
                 <x-form.input type="date" name="contract_start_date" label="تاريخ بدء العقد" required :value="($latestC?->contract_start_date ?? $employee->hourlyContractor?->contract_start_date) ? \Carbon\Carbon::parse($latestC?->contract_start_date ?? $employee->hourlyContractor->contract_start_date)->format('Y-m-d') : date('Y-m-d')" class="font-mono" />
 
                 <x-form.input type="date" name="contract_end_date" label="تاريخ انتهاء العقد" required :value="($latestC?->contract_end_date ?? $employee->hourlyContractor?->contract_end_date) ? \Carbon\Carbon::parse($latestC?->contract_end_date ?? $employee->hourlyContractor->contract_end_date)->format('Y-m-d') : date('Y-m-d', strtotime('+6 months'))" class="font-mono" />
-
-                <x-form.textarea name="notes" label="ملاحظات العقد" :value="$latestC?->notes ?? ''" rows="2" wrapperClass="sm:col-span-2" class="px-2.5 py-1.5" />
             </div>
 
             <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200">

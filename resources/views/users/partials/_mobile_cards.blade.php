@@ -1,0 +1,113 @@
+@php
+    $roleBadgeMeta = $roleBadgeMeta ?? static function (\App\Models\AppRole $role): array {
+        $code = strtoupper((string) $role->role_code);
+        if ($code === 'SUPER_ADMIN' || str_contains($code, 'ADMIN') || str_starts_with($code, 'UNIV_')) {
+            return ['cls' => 'bg-primary/5 text-primary border-primary/20', 'icon' => 'fa-user-shield text-primary'];
+        }
+
+        return ['cls' => 'bg-slate-50 text-slate-700 border-slate-200', 'icon' => 'fa-user-tag text-slate-500'];
+    };
+    $projectUserPayload = $projectUserPayload ?? static function (\App\Models\AppUser $userItem): array {
+        $userAttrs = $userItem->getAttributes();
+
+        return [
+            'user_id' => $userItem->user_id,
+            'username' => $userItem->username,
+            'full_name' => array_key_exists('full_name', $userAttrs) ? $userAttrs['full_name'] : $userItem->employee?->full_name_ar,
+            'email' => array_key_exists('email', $userAttrs) ? $userAttrs['email'] : null,
+            'is_active' => (bool) $userItem->is_active,
+            'force_password_change' => (bool) $userItem->force_password_change,
+            'two_factor_enabled' => (bool) $userItem->two_factor_enabled,
+            'is_locked' => $userItem->isLocked(),
+            'scope_level' => $userItem->scope_level,
+            'scope_unit_id' => $userItem->scope_unit_id,
+            'data_domain' => $userItem->data_domain ?? 'all',
+            'employee_id' => $userItem->employee_id,
+            'employee' => $userItem->employee ? [
+                'employee_id' => $userItem->employee->employee_id,
+                'full_name_ar' => $userItem->employee->full_name_ar,
+                'employee_number' => $userItem->employee->employee_number,
+            ] : null,
+            'roles' => $userItem->roles->map(static fn ($r) => [
+                'role_id' => $r->role_id,
+                'role_code' => $r->role_code,
+                'role_name' => $r->role_name,
+            ])->values()->all(),
+            'direct_permissions' => $userItem->directPermissions->map(static fn ($p) => [
+                'permission_id' => $p->permission_id,
+                'permission_code' => $p->permission_code,
+            ])->values()->all(),
+        ];
+    };
+@endphp
+
+@forelse($users as $u)
+    @php
+        $userScopeLabel = match($u->scope_level) {
+            'system' => 'نظام شامل',
+            'university' => 'الجامعة',
+            'faculty' => 'الكلية',
+            'department' => 'القسم',
+            'unit' => 'وحدة',
+            default => 'ذاتي',
+        };
+        $userStatusLabel = $u->isLocked() ? 'مقفل' : ($u->is_active ? 'نشط' : 'معطل');
+        $userStatusCls = ($u->isLocked() || !$u->is_active)
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-primary/5 text-primary border-primary/20';
+    @endphp
+    <div class="p-3 space-y-1.5 text-xs cursor-pointer transition hover:bg-slate-50"
+         data-user-row
+         data-user="{{ json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE) }}"
+         data-username="{{ $u->username }}"
+         data-is-admin="{{ $u->username === 'admin' ? '1' : '0' }}"
+         data-is-active="{{ $u->is_active ? '1' : '0' }}"
+         data-is-locked="{{ $u->isLocked() ? '1' : '0' }}"
+         data-update-url="{{ route('users.update', $u->user_id) }}"
+         data-delete-url="{{ route('users.destroy', $u->user_id) }}"
+         data-toggle-url="{{ route('users.toggle', $u->user_id) }}"
+         data-lock-url="{{ route('users.lock', $u->user_id) }}"
+         data-unlock-url="{{ route('users.unlock', $u->user_id) }}"
+         data-perms-url="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id]) }}">
+        <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+                <div class="font-mono font-bold text-slate-900 flex items-center gap-1.5">
+                    <span class="truncate">{{ $u->username }}</span>
+                    @if($u->username === 'admin')
+                        <span class="text-2xs font-sans font-semibold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded border border-slate-200">رئيسي</span>
+                    @endif
+                </div>
+                <div class="text-compact text-slate-500 truncate mt-0.5">
+                    @if($u->employee)
+                        <a href="{{ route('employees.show', $u->employee->employee_id) }}" class="text-primary hover:underline font-semibold" target="_blank">{{ $u->employee->full_name_ar }}</a>
+                    @else
+                        <span class="text-slate-400">غير مرتبط بكادر</span>
+                    @endif
+                </div>
+            </div>
+            <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md border text-2xs font-bold {{ $userStatusCls }}">
+                {{ $userStatusLabel }}
+            </span>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-compact text-slate-500 pt-1">
+            <div class="flex flex-wrap items-center gap-1 min-w-0">
+                @foreach($u->roles->take(2) as $role)
+                    @php $rb = $roleBadgeMeta($role); @endphp
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs-plus font-bold border {{ $rb['cls'] }}">
+                        <i class="fa-solid {{ $rb['icon'] }} text-2xs"></i>
+                        <span>{{ $role->role_name }}</span>
+                    </span>
+                @endforeach
+            </div>
+            <span class="truncate text-2xs text-slate-500">{{ $userScopeLabel }}{{ $u->scopeUnit ? ' · ' . $u->scopeUnit->unit_name_ar : '' }}</span>
+        </div>
+    </div>
+@empty
+    @if($users->currentPage() === 1)
+        <div class="py-10 text-center text-slate-400 font-medium px-4">
+            <i class="fa-solid fa-users text-3xl text-slate-300 mb-2 block"></i>
+            لا توجد حسابات مطابقة لمعايير البحث.
+        </div>
+    @endif
+@endforelse

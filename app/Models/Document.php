@@ -22,9 +22,7 @@ class Document extends Model
 
     protected $keyType = 'string';
 
-    const CREATED_AT = 'created_at';
-
-    const UPDATED_AT = 'updated_at';
+    public $timestamps = false;
 
     protected $fillable = [
         'employee_id',
@@ -33,7 +31,6 @@ class Document extends Model
         'decision_id',
         'contract_id',
         'document_title',
-        'auto_link_number',
         'document_date',
         'is_confidential',
     ];
@@ -125,7 +122,7 @@ class Document extends Model
         return [
             'title' => $this->document_title,
             'typeName' => $typeName ?? $this->documentType?->type_name_ar ?? 'وثيقة',
-            'autoLinkNumber' => $autoLinkNumber ?? $this->auto_link_number,
+            'autoLinkNumber' => $autoLinkNumber,
             'versionId' => $ver->document_version_id,
             'versionNumber' => (int) $ver->version_number,
             'mimeType' => $ver->mime_type,

@@ -164,7 +164,7 @@ class AiAssistantController extends Controller
             'correlation_id' => ['nullable', 'string', 'max:64'],
             'domain' => ['nullable', 'string', 'max:64'],
             'question' => ['nullable', 'string', 'max:2000'],
-            'reply_excerpt' => ['nullable', 'string', 'max:1000'],
+            'reply_excerpt' => ['nullable', 'string', 'max:4000'],
             'tools_used' => ['nullable', 'array', 'max:20'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -295,6 +295,7 @@ class AiAssistantController extends Controller
             'session_id' => ['nullable', 'uuid'],
             'thread_id' => ['nullable', 'string', 'max:80'],
             'model' => ['nullable', 'string', 'in:qwen3:1.7b'],
+            'is_retry' => ['nullable', 'boolean'],
             'image' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:20480', new ValidFileSignature(['jpg', 'jpeg', 'png', 'webp', 'pdf'])],
         ]);
 
@@ -312,12 +313,39 @@ class AiAssistantController extends Controller
         }
 
         $model = $validated['model'] ?? 'qwen3:1.7b';
-        $chatSession = $this->resolveOrCreateSession(
+        $requestedSid = $validated['session_id'] ?? ($validated['thread_id'] ?? null);
+        $chatSession = ($requestedSid && Str::isUuid((string) $requestedSid))
+            ? AiChatSession::where('session_id', $requestedSid)->where('user_id', $user->user_id)->first()
+            : null;
+        $wasExistingSession = $chatSession !== null;
+        $targetThreadId = $wasExistingSession ? $chatSession->session_id : (string) Str::uuid();
+
+        $started = $this->aiBridge->startTask(
             $user,
-            $validated['session_id'] ?? ($validated['thread_id'] ?? null),
+            $messageText,
+            $validated['history'] ?? [],
             $model,
-            $messageText
+            $targetThreadId,
+            $imageBase64
         );
+
+        if (! ($started['ok'] ?? false)) {
+            return response()->json([
+                'ok' => false,
+                'session_id' => $wasExistingSession ? $chatSession->session_id : null,
+                'error' => $started['error'] ?? 'تعذر بدء الطلب.',
+            ], (int) ($started['status'] ?? 502));
+        }
+
+        if (! $wasExistingSession) {
+            $chatSession = AiChatSession::create([
+                'session_id' => $targetThreadId,
+                'user_id' => $user->user_id,
+                'title' => mb_substr(trim($messageText), 0, 80) ?: 'محادثة جديدة',
+                'model' => $model,
+                'last_message_at' => now(),
+            ]);
+        }
 
         $attachmentMetadata = null;
         if ($request->hasFile('image')) {
@@ -328,23 +356,11 @@ class AiAssistantController extends Controller
                 'attachment_name' => $attachment?->getClientOriginalName(),
             ];
         }
-        $this->saveMessage($chatSession, 'user', $messageText, $attachmentMetadata);
-
-        $started = $this->aiBridge->startTask(
-            $user,
-            $messageText,
-            $validated['history'] ?? [],
-            $model,
-            $chatSession->session_id,
-            $imageBase64
-        );
-
-        if (! ($started['ok'] ?? false)) {
-            return response()->json([
-                'ok' => false,
-                'session_id' => $chatSession->session_id,
-                'error' => $started['error'] ?? 'تعذر بدء الطلب.',
-            ], (int) ($started['status'] ?? 502));
+        $lastUserMsg = $chatSession->messages()->latest('created_at')->first();
+        $isDuplicateRetry = (bool) ($validated['is_retry'] ?? false)
+            || ($lastUserMsg && $lastUserMsg->role === 'user' && trim((string) $lastUserMsg->content) === $messageText);
+        if (! $isDuplicateRetry) {
+            $this->saveMessage($chatSession, 'user', $messageText, $attachmentMetadata);
         }
 
         $taskOwnerKey = 'ai_task_owner_'.$started['task_id'];
@@ -407,6 +423,7 @@ class AiAssistantController extends Controller
                         'confidence' => $data['confidence'] ?? null,
                         'verification_status' => $data['verification_status'] ?? null,
                         'citations' => $data['citations'] ?? [],
+                        'images' => $data['images'] ?? [],
                         'correlation_id' => $data['correlation_id'] ?? '',
                         'thinking' => $data['thinking'] ?? '',
                         'tools_used' => $data['tools_used'] ?? [],

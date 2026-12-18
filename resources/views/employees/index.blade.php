@@ -3,11 +3,13 @@
 @section('title', 'جامعة إب - دليل وسجلات الكادر')
 
 @php
-    $activeEmpFilterCount = collect(['staff_type', 'college_id', 'rank_id', 'appointing_authority_id'])
+    $activeEmpFilterCount = collect(['staff_type', 'college_id', 'rank_id', 'appointing_authority_id', 'is_active'])
         ->filter(fn ($k) => request()->filled($k))
         ->count();
     $empIndexUser = \App\Models\AppUser::current();
     $canCreateEmp = $empIndexUser ? $empIndexUser->hasPermission('employees.create') : \App\Models\AppUser::canCurrent('employees.create');
+    $canUpdateEmp = $empIndexUser ? $empIndexUser->hasPermission('employees.update') : \App\Models\AppUser::canCurrent('employees.update');
+    $canDisableEmp = ($empIndexUser?->isSystemOwner() ?? false) && ($empIndexUser ? $empIndexUser->hasPermission('employees.delete') : \App\Models\AppUser::canCurrent('employees.delete'));
 @endphp
 
 @section('subnav_actions')
@@ -32,6 +34,24 @@
                              :badge="$activeEmpFilterCount > 0 ? $activeEmpFilterCount : null"
                              icon="fa-solid fa-sliders" label="تصفية" title="خيارات التصفية" />
         </x-slot:filter>
+
+        @if($canDisableEmp)
+            <x-slot:delete>
+                <form id="emp-hdr-toggle-form" method="POST" action="#" class="m-0 inline-flex"
+                      onsubmit="return submitConfirm(event, window.__selectedEmpToggleMsg || 'هل تريد تغيير حالة تفعيل ملف هذا الكادر؟');">
+                    @csrf
+                    <x-subnav-action type="submit" id="emp-hdr-toggle" variant="danger" :disabled="true"
+                                     icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل الكادر المحدد (نشط 0/1)" />
+                </form>
+            </x-slot:delete>
+        @endif
+
+        @if($canUpdateEmp)
+            <x-slot:edit>
+                <x-subnav-action id="emp-hdr-edit" href="#" :disabled="true"
+                                 icon="fa-solid fa-pen-to-square" label="تعديل" title="تعديل بيانات الكادر المحدد" />
+            </x-slot:edit>
+        @endif
 
         @if($canCreateEmp)
             <x-slot:add>
@@ -116,6 +136,15 @@
                                     {{ $auth->name_ar }}
                                 </option>
                             @endforeach
+                        </select>
+                    </div>
+
+                    <div class="min-w-0">
+                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">حالة التفعيل (نشط)</label>
+                        <select name="is_active" id="filter_is_active" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
+                            <option value="">الكل</option>
+                            <option value="1" {{ request('is_active') === '1' ? 'selected' : '' }}>نشط (1)</option>
+                            <option value="0" {{ request('is_active') === '0' ? 'selected' : '' }}>معطّل (0)</option>
                         </select>
                     </div>
             </div>

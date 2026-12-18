@@ -38,13 +38,14 @@ abstract class MasterDataMutationController extends Controller
         ?array $old,
         ?array $new,
         string $message,
-        bool $clearRefCache = false
+        bool $clearRefCache = false,
+        array $extra = []
     ): JsonResponse|RedirectResponse {
         AuditLogService::log($auditAction, $table, $entityId, $old, $new);
         ReferenceCacheService::clearCache(true, $tab);
         StaffConstants::clearStatsCache();
 
-        return $this->masterLiveSuccess($tab, $message, broadcast: false);
+        return $this->masterLiveSuccess($tab, $message, broadcast: false, extra: $extra);
     }
 
     /**
@@ -96,7 +97,7 @@ abstract class MasterDataMutationController extends Controller
     }
 
     /**
-     * نمط موحد لحذف أي كيان مرجعي مع فحص الارتباطات قبل الحذف.
+     * نمط موحد لتعطيل/تفعيل الوحدات التنظيمية (is_active) أو الحذف الآمن للكيانات المرجعية غير المرتبطة.
      */
     protected function destroyLookupRecord(
         string $modelClass,
@@ -113,14 +114,46 @@ abstract class MasterDataMutationController extends Controller
     ): JsonResponse|RedirectResponse {
         $this->authorizeSystemOwner();
         $record = $modelClass::findOrFail($id);
+        $name = (string) $record->{$nameColumn};
+
+        if ($table === 'organizational_units') {
+            $oldActive = (bool) ($record->is_active ?? true);
+            $targetActive = ! $oldActive;
+
+            if (! $targetActive && $inUseCheck($record, $id)) {
+                return $this->masterLiveError($inUseMessage);
+            }
+
+            $record->forceFill(['is_active' => $targetActive])->save();
+
+            $old = ['name' => $name, 'is_active' => $oldActive];
+            $new = ['name' => $name, 'is_active' => $targetActive];
+            $defaultMsg = $targetActive
+                ? 'تم إعادة تفعيل السجل (نشط = 1) بنجاح.'
+                : 'تم تعطيل السجل (نشط = 0) بنجاح.';
+
+            return $this->finishLookupMutation(
+                $tab,
+                $auditAction,
+                $table,
+                $logUuidColumn ? (string) $id : null,
+                $old,
+                $new,
+                $targetActive ? $defaultMsg : ($successMessage ? str_replace('حذف', 'تعطيل', $successMessage) : $defaultMsg),
+                $clearRefCache,
+                ['is_active' => $targetActive]
+            );
+        }
+
         if ($inUseCheck($record, $id)) {
             return $this->masterLiveError($inUseMessage);
         }
 
-        $name = (string) $record->{$nameColumn};
+        $old = ['name' => $name];
+        if (! $logUuidColumn) {
+            $old['id'] = $id;
+        }
         $record->delete();
-
-        $old = $logUuidColumn ? ['name' => $name] : ['name' => $name, 'id' => $id];
 
         return $this->finishLookupMutation(
             $tab,
@@ -129,7 +162,7 @@ abstract class MasterDataMutationController extends Controller
             $logUuidColumn ? (string) $id : null,
             $old,
             null,
-            $successMessage ?? 'تم حذف السجل بنجاح.',
+            $successMessage ?? 'تم حذف السجل المرجعي بنجاح.',
             $clearRefCache
         );
     }

@@ -1,4 +1,126 @@
+﻿import { initStaffOcr } from '../modules/staff-ocr';
+
 (function () {
+    const CREATE_DRAFT_KEY = 'uas:emp_create_draft:v1';
+    let isRestoringCreateDraft = false;
+
+    function clearCreateDraft() {
+        try {
+            sessionStorage.removeItem(CREATE_DRAFT_KEY);
+        } catch (_) {}
+    }
+
+    function saveCreateDraft() {
+        if (isRestoringCreateDraft) return;
+        const mainForm = document.getElementById('main-staff-form');
+        if (!mainForm || mainForm.dataset.isEdit === '1') return;
+
+        const fields = {};
+        Array.from(mainForm.elements).forEach(function (el) {
+            if (!el.name || el.name === '_token' || el.type === 'file') return;
+            if (el.type === 'radio') {
+                if (el.checked) fields[el.name] = el.value;
+            } else if (el.type === 'checkbox') {
+                fields[el.name] = el.checked ? '1' : '0';
+            } else {
+                fields[el.name] = el.value;
+            }
+        });
+
+        const facultySel = document.getElementById('create_faculty_select');
+        const draft = {
+            path: window.location.pathname,
+            activeTab: window.__activeCreateTabKey || 'personal',
+            staffType: getCurrentStaffType(),
+            facultyId: facultySel ? facultySel.value : '',
+            fields: fields,
+        };
+
+        try {
+            sessionStorage.setItem(CREATE_DRAFT_KEY, JSON.stringify(draft));
+        } catch (_) {}
+    }
+
+    function ensureRepeaterIndicesForDraft(fields) {
+        const groups = [
+            { prefix: 'grade_histories', containerId: 'grade-histories-list', templateId: 'tpl-grade-history' },
+            { prefix: 'qualifications', containerId: 'qualifications-list', templateId: 'tpl-qualification' },
+            { prefix: 'documents', containerId: 'documents-list', templateId: 'tpl-document' },
+        ];
+
+        groups.forEach(function (grp) {
+            const container = document.getElementById(grp.containerId);
+            if (!container) return;
+            let maxIdx = 0;
+            const re = new RegExp('^' + grp.prefix + '\\[(\\d+)\\]');
+            Object.keys(fields).forEach(function (name) {
+                const m = re.exec(name);
+                if (m) {
+                    const idx = parseInt(m[1], 10);
+                    if (idx > maxIdx) maxIdx = idx;
+                }
+            });
+            while (container.querySelectorAll('.repeater-row').length <= maxIdx) {
+                const prevLen = container.querySelectorAll('.repeater-row').length;
+                window.addRepeaterRow(grp.containerId, grp.templateId);
+                if (container.querySelectorAll('.repeater-row').length === prevLen) break;
+            }
+        });
+    }
+
+    function restoreCreateDraft() {
+        const mainForm = document.getElementById('main-staff-form');
+        if (!mainForm || mainForm.dataset.hasValidationErrors === '1' || mainForm.dataset.isEdit === '1') return;
+
+        let draft = null;
+        try {
+            const raw = sessionStorage.getItem(CREATE_DRAFT_KEY);
+            if (!raw) return;
+            draft = JSON.parse(raw);
+        } catch (_) {
+            return;
+        }
+        if (!draft || draft.path !== window.location.pathname || !draft.fields) return;
+
+        isRestoringCreateDraft = true;
+        try {
+            if (draft.staffType) {
+                const radio = mainForm.querySelector('input[name="staff_type"][value="' + draft.staffType + '"]');
+                if (radio) {
+                    radio.checked = true;
+                    window.handleStaffTypeChange(draft.staffType);
+                }
+            }
+
+            ensureRepeaterIndicesForDraft(draft.fields);
+
+            const facultySel = document.getElementById('create_faculty_select');
+            if (facultySel && draft.facultyId !== undefined) {
+                facultySel.value = draft.facultyId;
+                window.filterCreateDeptSelect();
+            }
+
+            Array.from(mainForm.elements).forEach(function (el) {
+                if (!el.name || el.name === '_token' || el.type === 'file') return;
+                if (!Object.prototype.hasOwnProperty.call(draft.fields, el.name)) return;
+                const val = draft.fields[el.name];
+                if (el.type === 'radio') {
+                    el.checked = (el.value === val);
+                } else if (el.type === 'checkbox') {
+                    el.checked = (val === '1');
+                } else {
+                    el.value = val;
+                }
+            });
+
+            if (draft.activeTab) {
+                window.switchCreateTab(draft.activeTab, { skipValidation: true });
+            }
+        } finally {
+            isRestoringCreateDraft = false;
+        }
+    }
+
     window.addRepeaterRow = function (containerId, templateId) {
         const container = document.getElementById(containerId);
         const tpl = document.getElementById(templateId);
@@ -16,6 +138,7 @@
         if (typeof window.validateFormBusinessRules === 'function') {
             window.validateFormBusinessRules({ checkRequired: false });
         }
+        saveCreateDraft();
     };
 
     window.removeRepeaterRow = function (btn) {
@@ -41,21 +164,10 @@
         if (typeof window.validateFormBusinessRules === 'function') {
             window.validateFormBusinessRules({ checkRequired: false });
         }
+        saveCreateDraft();
     };
 
-    window.toggleBachelorGpaField = function (selectEl) {
-        const row = selectEl?.closest('.repeater-row');
-        if (!row) return;
-        const gpaWrap = row.querySelector('.qual-gpa-wrap');
-        const gpaInp = row.querySelector('.qual-gpa-input');
-        if (!gpaWrap) return;
-        const opt = selectEl.options[selectEl.selectedIndex];
-        const isBachelor = Boolean(
-            opt && ((opt.getAttribute('data-level-code') || '').toUpperCase() === 'BACHELOR' || (opt.text || '').includes('بكالوريوس'))
-        );
-        gpaWrap.classList.toggle('hidden', !isBachelor);
-        if (!isBachelor && gpaInp) gpaInp.value = '';
-    };
+    window.toggleBachelorGpaField = function () {};
 
     window.syncQualRowCountry = function (selectEl) {
         const row = selectEl?.closest('.repeater-row');
@@ -163,6 +275,7 @@
         if (typeof window.validateFormBusinessRules === 'function') {
             window.validateFormBusinessRules({ checkRequired: false });
         }
+        saveCreateDraft();
     };
 
     function getCurrentStaffType() {
@@ -223,6 +336,7 @@
         });
         document.querySelectorAll('#main-staff-form [data-client-invalid="1"]').forEach(function (el) {
             el.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+            el.removeAttribute('title');
             delete el.dataset.clientInvalid;
         });
     }
@@ -232,19 +346,205 @@
         if (!el) return;
         el.dataset.clientInvalid = '1';
         el.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
+        el.setAttribute('title', message);
 
         const parent = el.parentElement;
         if (parent && !parent.querySelector('[data-live-client-error]')) {
-            const p = document.createElement('p');
+            parent.classList.add('relative');
+            const p = document.createElement('div');
             p.dataset.liveClientError = '1';
-            p.className = 'mt-1 text-2xs font-bold text-rose-600 leading-tight';
+            const isActive = (document.activeElement === el);
+            p.className = (isActive ? '' : 'hidden ') + 'pointer-events-none absolute top-full right-0 mt-1 z-40 max-w-xs rounded-md bg-rose-600 text-white px-2.5 py-1 text-2xs font-bold leading-snug shadow-md';
             p.textContent = message;
             parent.appendChild(p);
         }
     }
 
+    function validateSingleFileInput(el, allowedMimes, allowedExts, maxBytes, typeLabel) {
+        if (!el || el.disabled || !el.files || el.files.length === 0) return null;
+        const file = el.files[0];
+        if (!file) return null;
+        const nameLower = (file.name || '').toLowerCase();
+        const extOk = allowedExts.some(function (ext) { return nameLower.endsWith(ext); });
+        const mimeOk = !file.type || allowedMimes.includes(file.type.toLowerCase());
+        if (!extOk && !mimeOk) {
+            return 'صيغة الملف غير مدعومة (' + typeLabel + ').';
+        }
+        if (file.size > maxBytes) {
+            const maxMb = Math.round(maxBytes / (1024 * 1024));
+            return 'حجم الملف يتجاوز الحد المسموح (' + maxMb + ' ميجابايت).';
+        }
+        return null;
+    }
+
+    function validateFieldFormats(fieldErrors, includesTab, checkRequired, staffType) {
+        const hasArabicChars = function (v) {
+            return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(v);
+        };
+
+        if (includesTab('personal')) {
+            const fullNameEl = document.getElementById('full_name_ar');
+            if (fullNameEl && !fullNameEl.disabled) {
+                const val = (fullNameEl.value || '').trim();
+                if (!val) {
+                    if (checkRequired || fullNameEl.dataset.uasTouched === '1') {
+                        markFieldError(fieldErrors, 'personal', fullNameEl, 'الاسم مطلوب.');
+                    }
+                } else if (/[0-9\u0660-\u0669\u06F0-\u06F9]/.test(val)) {
+                    markFieldError(fieldErrors, 'personal', fullNameEl, 'الاسم لا يجب أن يحتوي على أرقام.');
+                } else if (!/^[\u0600-\u06FFA-Za-z\s.\-'ـ]+$/.test(val)) {
+                    markFieldError(fieldErrors, 'personal', fullNameEl, 'الاسم يحتوي على رموز غير صالحة.');
+                } else if ((val.match(/[\u0600-\u06FFA-Za-z]/g) || []).length < 2) {
+                    markFieldError(fieldErrors, 'personal', fullNameEl, 'يرجى إدخال اسم صحيح (حرفان على الأقل).');
+                }
+            }
+
+            const empNumEl = document.getElementById('employee_number_input');
+            if (empNumEl && !empNumEl.disabled && staffType !== 'hourly') {
+                const val = (empNumEl.value || '').trim();
+                if (!val) {
+                    if (checkRequired || empNumEl.dataset.uasTouched === '1') {
+                        markFieldError(fieldErrors, 'personal', empNumEl, 'الرقم الوظيفي إلزامي للكوادر الدائمة.');
+                    }
+                } else if (!/^[A-Za-z0-9_-]+$/.test(val)) {
+                    markFieldError(fieldErrors, 'personal', empNumEl, 'الرقم الوظيفي يجب أن يحتوي على أحرف إنجليزية وأرقام و(- أو _) فقط بدون مسافات أو أحرف عربية.');
+                }
+            }
+
+            const natIdEl = document.getElementById('national_id');
+            if (natIdEl && !natIdEl.disabled) {
+                const val = (natIdEl.value || '').trim();
+                if (val) {
+                    if (hasArabicChars(val) || !/^[0-9-]+$/.test(val)) {
+                        markFieldError(fieldErrors, 'personal', natIdEl, 'الرقم الوطني يجب أن يتكون من أرقام إنجليزية فقط بدون حروف أو مسافات.');
+                    } else if (val.replace(/\D/g, '').length < 5) {
+                        markFieldError(fieldErrors, 'personal', natIdEl, 'الرقم الوطني قصير جداً (5 أرقام على الأقل).');
+                    }
+                }
+            }
+
+            const pobEl = document.getElementById('place_of_birth');
+            if (pobEl && !pobEl.disabled) {
+                const val = (pobEl.value || '').trim();
+                if (val) {
+                    if (/^[0-9\u0660-\u0669\s\-_.,]+$/.test(val)) {
+                        markFieldError(fieldErrors, 'personal', pobEl, 'محل الميلاد يجب أن يحتوي على اسم مكان صحيح.');
+                    } else if (val.length < 2) {
+                        markFieldError(fieldErrors, 'personal', pobEl, 'محل الميلاد قصير جداً.');
+                    }
+                }
+            }
+
+            const phoneEl = document.getElementById('phone_number');
+            if (phoneEl && !phoneEl.disabled) {
+                const val = (phoneEl.value || '').trim();
+                if (val) {
+                    if (/[\u0600-\u06FFA-Za-z]/.test(val)) {
+                        markFieldError(fieldErrors, 'personal', phoneEl, 'رقم التليفون لا يقبل الحروف؛ يرجى إدخال أرقام فقط.');
+                    } else if (!/^\+?[0-9\s\-()]+$/.test(val)) {
+                        markFieldError(fieldErrors, 'personal', phoneEl, 'رقم التليفون يحتوي على رموز غير صالحة.');
+                    } else {
+                        const digitsCount = val.replace(/\D/g, '').length;
+                        if (digitsCount < 7 || digitsCount > 15) {
+                            markFieldError(fieldErrors, 'personal', phoneEl, 'رقم التليفون يجب أن يتكون من 7 إلى 15 رقماً.');
+                        }
+                    }
+                }
+            }
+
+            const emailEl = document.getElementById('email');
+            if (emailEl && !emailEl.disabled) {
+                const val = (emailEl.value || '').trim();
+                if (val) {
+                    if (hasArabicChars(val)) {
+                        markFieldError(fieldErrors, 'personal', emailEl, 'البريد الإلكتروني لا يقبل الأحرف العربية؛ يرجى الكتابة باللغة الإنجليزية.');
+                    } else if (/\s/.test(val)) {
+                        markFieldError(fieldErrors, 'personal', emailEl, 'البريد الإلكتروني لا يجب أن يحتوي على مسافات.');
+                    } else if (val.includes('..') || !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(val)) {
+                        markFieldError(fieldErrors, 'personal', emailEl, 'صيغة البريد الإلكتروني غير صحيحة (مثال: name@ibbuniv.edu.ye).');
+                    }
+                }
+            }
+
+            const addrEl = document.getElementById('address');
+            if (addrEl && !addrEl.disabled) {
+                const val = (addrEl.value || '').trim();
+                if (val && val.length < 3) {
+                    markFieldError(fieldErrors, 'personal', addrEl, 'العنوان قصير جداً (3 أحرف على الأقل).');
+                }
+            }
+
+            const photoEl = document.getElementById('photo_file');
+            const photoErr = validateSingleFileInput(
+                photoEl,
+                ['image/jpeg', 'image/png', 'image/webp'],
+                ['.jpg', '.jpeg', '.png', '.webp'],
+                10 * 1024 * 1024,
+                'JPG, PNG, WEBP'
+            );
+            if (photoErr) {
+                markFieldError(fieldErrors, 'personal', photoEl, photoErr);
+            }
+        }
+
+        if (includesTab('employment')) {
+            const decNumEl = document.getElementById('decision_number');
+            if (decNumEl && !decNumEl.disabled) {
+                const val = (decNumEl.value || '').trim();
+                if (val && (/\s/.test(val) || !/^[A-Za-z0-9\u0600-\u06FF\/_.-]+$/.test(val))) {
+                    markFieldError(fieldErrors, 'employment', decNumEl, 'رقم قرار التعيين يحتوي على مسافات أو رموز غير صالحة.');
+                }
+            }
+        }
+
+        if (includesTab('specialty') && staffType === 'hourly') {
+            const contractNumEl = document.getElementById('contract_number');
+            if (contractNumEl && !contractNumEl.disabled) {
+                const val = (contractNumEl.value || '').trim();
+                if (val && !/^[A-Za-z0-9\/_-]+$/.test(val)) {
+                    markFieldError(fieldErrors, 'specialty', contractNumEl, 'رقم العقد يجب أن يحتوي على أحرف إنجليزية وأرقام و(/ أو - أو _) فقط بدون مسافات.');
+                }
+            }
+
+            const weeklyHoursEl = document.getElementById('weekly_hours');
+            if (weeklyHoursEl && !weeklyHoursEl.disabled) {
+                const val = (weeklyHoursEl.value || '').trim();
+                if (val) {
+                    const hrs = Number(val);
+                    if (!/^\d+$/.test(val) || hrs < 1 || hrs > 168) {
+                        markFieldError(fieldErrors, 'specialty', weeklyHoursEl, 'الساعات الأسبوعية يجب أن تكون رقماً صحيحاً بين 1 و 168.');
+                    }
+                }
+            }
+
+            const cEndEl = document.getElementById('contract_end_date');
+            if (cEndEl && !cEndEl.disabled && !(cEndEl.value || '').trim()) {
+                if (checkRequired || cEndEl.dataset.uasTouched === '1') {
+                    markFieldError(fieldErrors, 'specialty', cEndEl, 'تاريخ انتهاء العقد إلزامي للمتعاقد.');
+                }
+            }
+        }
+
+        if (includesTab('documents')) {
+            document.querySelectorAll('#documents-list .repeater-row').forEach(function (row) {
+                const docFileEl = row.querySelector('input[name*="[document_file]"]');
+                const docErr = validateSingleFileInput(
+                    docFileEl,
+                    ['application/pdf', 'image/jpeg', 'image/png'],
+                    ['.pdf', '.jpg', '.jpeg', '.png'],
+                    50 * 1024 * 1024,
+                    'PDF, JPG, PNG'
+                );
+                if (docErr) {
+                    markFieldError(fieldErrors, 'documents', docFileEl, docErr);
+                }
+            });
+        }
+    }
+
     function collectCreateValidationIssues(options) {
         const checkRequired = Boolean(options && options.checkRequired);
+        const forceToast = Boolean(options && options.forceToast);
         const tabFilter = (options && Array.isArray(options.tabs)) ? options.tabs : null;
 
         clearClientValidationMarkers();
@@ -260,7 +560,9 @@
             return !tabFilter || tabFilter.includes(tabKey);
         };
 
-        // 0. التحقق من الحقول الإلزامية داخل التبويبات المطلوبة
+        // 0. التحقق من الحقول أثناء الكتابة + الحقول الإلزامية
+        validateFieldFormats(fieldErrors, includesTab, checkRequired, staffType);
+
         if (checkRequired) {
             const panes = document.querySelectorAll('#main-staff-form [data-step-pane]');
             panes.forEach(function (pane) {
@@ -269,6 +571,7 @@
 
                 pane.querySelectorAll('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)').forEach(function (ctrl) {
                     if (ctrl.type === 'hidden') return;
+                    if (ctrl.dataset.clientInvalid === '1') return;
                     if (ctrl.id === 'employee_number_input' && staffType !== 'hourly' && ctrl.value.trim() === '') {
                         markFieldError(fieldErrors, paneKey, ctrl, 'الرقم الوظيفي إلزامي للكوادر الدائمة.');
                         return;
@@ -369,12 +672,8 @@
             const adminPanel = document.getElementById('panel-administrative');
             if (adminPanel && !adminPanel.classList.contains('hidden')) {
                 document.querySelectorAll('#grade-histories-list .repeater-row').forEach(function (row) {
-                    const gradeSel = row.querySelector('select[name*="[job_grade_id]"]');
                     const startEl = row.querySelector('.grade-start-date');
-                    const endEl = row.querySelector('.grade-end-date');
-
                     const startParsed = parseStrictDateInput(startEl, 1950);
-                    const endParsed = parseStrictDateInput(endEl, 1950);
 
                     if (startParsed.state === 'malformed') {
                         markFieldError(fieldErrors, 'specialty', startEl, 'تاريخ استحقاق الدرجة الوظيفية مكتوب بشكل غير صحيح أو ناقص.');
@@ -383,20 +682,6 @@
                             markFieldError(fieldErrors, 'specialty', startEl, 'تاريخ استحقاق الدرجة الوظيفية لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
                         } else if (exactAgeYears(dobValidDate, startParsed.date) < minLegalAge) {
                             markFieldError(fieldErrors, 'specialty', startEl, 'العمر عند استحقاق الدرجة الوظيفية أقل من الحد الأدنى (' + minLegalAge + ' سنة).');
-                        }
-                    }
-
-                    if (endParsed.state === 'malformed') {
-                        markFieldError(fieldErrors, 'specialty', endEl, 'تاريخ انتهاء الدرجة الوظيفية مكتوب بشكل غير صحيح أو ناقص.');
-                    } else if (startParsed.state === 'valid' && endParsed.state === 'valid' && endParsed.date < startParsed.date) {
-                        markFieldError(fieldErrors, 'specialty', endEl, 'تاريخ انتهاء الدرجة الوظيفية لا يمكن أن يكون قبل تاريخ استحقاقها.');
-                    }
-
-                    const hasGradeData = Boolean((gradeSel && gradeSel.value) || startParsed.state === 'valid');
-                    if (hasGradeData && endParsed.state === 'empty') {
-                        openGradeCount += 1;
-                        if (openGradeCount > 1) {
-                            markFieldError(fieldErrors, 'specialty', endEl || gradeSel, 'لا يمكن ترك أكثر من درجة وظيفية واحدة بدون تاريخ انتهاء (درجة حالية واحدة فقط).');
                         }
                     }
                 });
@@ -417,7 +702,6 @@
         if (includesTab('qualifications')) {
             document.querySelectorAll('#qualifications-list .repeater-row').forEach(function (row) {
                 const gradEl = row.querySelector('.qual-grad-date');
-                const levelSel = row.querySelector('.qual-level-select');
                 const parsed = parseStrictDateInput(gradEl, 1950);
                 if (parsed.state === 'malformed') {
                     markFieldError(fieldErrors, 'qualifications', gradEl, 'تاريخ التخرج مكتوب بشكل غير صحيح أو ناقص (يجب أن يبدأ من سنة 1950 فصاعداً).');
@@ -427,20 +711,12 @@
 
                 if (parsed.date <= dobValidDate) {
                     markFieldError(fieldErrors, 'qualifications', gradEl, 'تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
-                } else {
-                    const opt = (levelSel && levelSel.selectedIndex > 0) ? levelSel.options[levelSel.selectedIndex] : null;
-                    const minGradAge = opt ? parseInt(opt.getAttribute('data-min-grad-age') || '16', 10) : 16;
-                    const ageAtGrad = exactAgeYears(dobValidDate, parsed.date);
-                    if (ageAtGrad < minGradAge) {
-                        markFieldError(fieldErrors, 'qualifications', gradEl, 'العمر عند التخرج (' + ageAtGrad + ' سنة) أقل من الحد الأدنى المنطقي لهذا المؤهل (' + minGradAge + ' سنة).');
-                    }
                 }
             });
         }
 
         // 4. فحص التوافق بين الرتبة العلمية والمؤهل العلمي للأكاديمي
         if ((staffType === 'academic' || staffType === 'dual') && (includesTab('specialty') || includesTab('qualifications'))) {
-            let qualCode = '';
             let qualOrder = 0;
             let qualName = '';
             let qualSourceTab = 'personal';
@@ -449,7 +725,6 @@
             const appQualSel = document.getElementById('appointment_qual_level_id');
             if (appQualSel && appQualSel.selectedIndex > 0) {
                 const opt = appQualSel.options[appQualSel.selectedIndex];
-                qualCode = (opt.getAttribute('data-level-code') || '').toUpperCase();
                 qualOrder = parseInt(opt.getAttribute('data-level-order') || '0', 10);
                 qualName = opt.text.trim();
             }
@@ -461,7 +736,6 @@
                         const opt = qSel.options[qSel.selectedIndex];
                         const oOrder = parseInt(opt.getAttribute('data-level-order') || '0', 10);
                         if (oOrder > qualOrder) {
-                            qualCode = (opt.getAttribute('data-level-code') || '').toUpperCase();
                             qualOrder = oOrder;
                             qualName = opt.text.trim();
                             qualSourceTab = 'qualifications';
@@ -471,13 +745,13 @@
                 });
             }
 
-            let rankCode = '';
+            let rankOrder = 0;
             let rankName = '';
             let firstRankEl = null;
             document.querySelectorAll('#rank-histories-list .rank-select').forEach(function (rSel) {
-                if (!rankCode && rSel.selectedIndex > 0) {
+                if (!rankOrder && rSel.selectedIndex > 0) {
                     const opt = rSel.options[rSel.selectedIndex];
-                    rankCode = (opt.getAttribute('data-rank-code') || '').toUpperCase();
+                    rankOrder = parseInt(opt.getAttribute('data-rank-order') || '0', 10);
                     rankName = opt.text.trim();
                     firstRankEl = rSel;
                 }
@@ -486,27 +760,25 @@
             let compatError = null;
             if (qualOrder > 0 && qualOrder < 6) {
                 compatError = 'لا يمكن تسجيل كادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل الحالي: ' + qualName + ').';
-            } else if (qualCode && rankCode) {
-                const isDoctorate = ['DOCTORATE', 'PROF_DOCTORATE', 'BOARD', 'PHD'].includes(qualCode) || qualOrder >= 9;
-                const isMaster = qualCode === 'MASTER' || qualOrder === 8;
-                const isBachelor = qualCode === 'BACHELOR' || qualOrder === 6;
+            } else if (qualOrder > 0 && rankOrder > 0) {
+                const isDoctorate = qualOrder >= 9;
+                const isMaster = qualOrder === 8;
+                const isBachelor = qualOrder === 6 || qualOrder === 7;
 
                 if (isDoctorate) {
-                    if (rankCode === 'TEACHING_ASST') {
+                    if (rankOrder === 1) {
                         compatError = 'تضارب غير منطقي: لا يمكن تعيين حامل مؤهل (' + qualName + ') برتبة (معيد)؛ رتبة معيد مخصصة لحملة البكالوريوس، والرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.';
-                    } else if (rankCode === 'LECTURER') {
+                    } else if (rankOrder === 2) {
                         compatError = 'تضارب في المؤهل والرتبة: حامل مؤهل (' + qualName + ') يستحق رتبة (أستاذ مساعد) فما فوق وليس (مدرس).';
                     }
                 } else if (isBachelor) {
-                    if (['PROF', 'ASSOC_PROF', 'ASST_PROF'].includes(rankCode)) {
+                    if (rankOrder >= 3) {
                         compatError = 'تضارب في المؤهل والرتبة: لا يمكن منح رتبة (' + rankName + ') لحامل مؤهل البكالوريوس؛ هذه الرتب تشترط الحصول على درجة الدكتوراه والتدرج العلمي.';
-                    } else if (rankCode === 'LECTURER') {
+                    } else if (rankOrder === 2) {
                         compatError = 'تضارب في المؤهل والرتبة: رتبة (مدرس) تشترط الحصول على درجة الماجستير على الأقل.';
                     }
-                } else if (isMaster) {
-                    if (['PROF', 'ASSOC_PROF', 'ASST_PROF'].includes(rankCode)) {
-                        compatError = 'تضارب في المؤهل والرتبة: لا يمكن منح رتبة (' + rankName + ') لحامل مؤهل الماجستير؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه.';
-                    }
+                } else if (isMaster && rankOrder >= 3) {
+                    compatError = 'تضارب في المؤهل والرتبة: لا يمكن منح رتبة (' + rankName + ') لحامل مؤهل الماجستير؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه.';
                 }
             }
 
@@ -517,32 +789,114 @@
             }
         }
 
-        renderGlobalValidationAlert(fieldErrors);
+        removeFloatingValidationToast();
         syncCreateTabErrorIndicators();
 
         return fieldErrors;
     }
 
-    function renderGlobalValidationAlert(fieldErrors) {
-        const alertBox = document.getElementById('global-validation-alert');
-        const listEl = document.getElementById('global-validation-errors-list');
+    let lastToastSignature = '';
+    let dismissedToastSignature = '';
 
-        if (!alertBox || !listEl) return;
-
-        listEl.textContent = '';
-        if (fieldErrors.length > 0) {
-            const seen = new Set();
-            fieldErrors.forEach(function (err) {
-                if (seen.has(err.msg)) return;
-                seen.add(err.msg);
-                const li = document.createElement('li');
-                li.textContent = err.msg;
-                listEl.appendChild(li);
-            });
-            alertBox.classList.remove('hidden');
-        } else {
-            alertBox.classList.add('hidden');
+    function removeFloatingValidationToast() {
+        const existing = document.querySelector('#uas-toast-container [data-create-validation-toast="1"]');
+        if (existing) {
+            existing.remove();
         }
+        const container = document.getElementById('uas-toast-container');
+        if (container && container.children.length === 0) {
+            container.remove();
+        }
+    }
+
+    function renderFloatingValidationToast(messages, options) {
+        const uniqueMsgs = [];
+        const seen = new Set();
+        (messages || []).forEach(function (msg) {
+            const text = String(msg || '').trim();
+            if (!text || seen.has(text)) return;
+            seen.add(text);
+            uniqueMsgs.push(text);
+        });
+
+        if (uniqueMsgs.length === 0) {
+            lastToastSignature = '';
+            dismissedToastSignature = '';
+            removeFloatingValidationToast();
+            return;
+        }
+
+        const signature = uniqueMsgs.join('|');
+        const forceShow = Boolean(options && options.forceShow);
+        if (!forceShow && dismissedToastSignature === signature) {
+            return;
+        }
+        if (forceShow) {
+            dismissedToastSignature = '';
+        }
+        lastToastSignature = signature;
+
+        let container = document.getElementById('uas-toast-container');
+        if (!container) {
+            container = document.createElement('div');
+            container.id = 'uas-toast-container';
+            container.className = 'fixed top-14 left-3 sm:left-4 z-[9995] flex flex-col gap-2 w-[calc(100vw-1.5rem)] max-w-sm pointer-events-none print:hidden';
+            container.setAttribute('role', 'status');
+            container.setAttribute('aria-live', 'polite');
+            document.body.appendChild(container);
+        }
+
+        let toast = container.querySelector('[data-create-validation-toast="1"]');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.setAttribute('data-create-validation-toast', '1');
+            toast.className = 'pointer-events-auto bg-white border border-rose-200 border-r-4 border-r-rose-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs flex items-start justify-between gap-2.5 transition-[opacity,transform] duration-75';
+            container.appendChild(toast);
+        }
+
+        toast.textContent = '';
+
+        const body = document.createElement('div');
+        body.className = 'flex items-start gap-2 min-w-0';
+
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-triangle-exclamation text-rose-600 text-sm mt-0.5 shrink-0';
+        body.appendChild(icon);
+
+        const content = document.createElement('div');
+        content.className = 'min-w-0 space-y-0.5';
+
+        if (uniqueMsgs.length === 1) {
+            const msgEl = document.createElement('span');
+            msgEl.className = 'font-bold leading-snug break-words block';
+            msgEl.textContent = uniqueMsgs[0];
+            content.appendChild(msgEl);
+        } else {
+            const titleEl = document.createElement('div');
+            titleEl.className = 'font-extrabold text-rose-700 leading-snug';
+            titleEl.textContent = 'يرجى تصحيح ' + uniqueMsgs.length + ' حقول محددة:';
+            content.appendChild(titleEl);
+
+            const firstEl = document.createElement('div');
+            firstEl.className = 'font-medium text-slate-700 leading-snug break-words';
+            firstEl.textContent = uniqueMsgs[0] + (uniqueMsgs.length > 1 ? ' (+ ' + (uniqueMsgs.length - 1) + ' تنبيهات أخرى)' : '');
+            content.appendChild(firstEl);
+        }
+
+        body.appendChild(content);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'text-slate-400 hover:text-slate-700 text-xs px-1 shrink-0 cursor-pointer';
+        closeBtn.setAttribute('aria-label', 'إغلاق');
+        closeBtn.textContent = '✕';
+        closeBtn.addEventListener('click', function () {
+            dismissedToastSignature = lastToastSignature;
+            removeFloatingValidationToast();
+        });
+
+        toast.appendChild(body);
+        toast.appendChild(closeBtn);
     }
 
     window.validateCreateTab = function (tabKey, options) {
@@ -607,12 +961,15 @@
 
         const currentIdx = keys.indexOf(window.__activeCreateTabKey);
         const targetIdx = keys.indexOf(tabKey);
-        const skipValidation = Boolean(options && options.skipValidation);
+        const mainForm = document.getElementById('main-staff-form');
+        const isEditMode = Boolean(mainForm && mainForm.dataset && mainForm.dataset.isEdit === '1');
+        const skipValidation = Boolean((options && options.skipValidation) || isEditMode);
 
         if (!skipValidation && currentIdx >= 0 && targetIdx > currentIdx) {
             const tabsToCheck = keys.slice(currentIdx, targetIdx);
             const issues = collectCreateValidationIssues({
                 checkRequired: true,
+                forceToast: true,
                 tabs: tabsToCheck,
             });
             if (issues.length > 0) {
@@ -631,9 +988,11 @@
             const active = btn.getAttribute('data-step-tab') === tabKey;
             btn.classList.toggle('bg-primary', active);
             btn.classList.toggle('text-white', active);
+            btn.classList.toggle('border-primary', active);
             btn.classList.toggle('shadow-2xs', active);
             btn.classList.toggle('bg-slate-100/80', !active);
             btn.classList.toggle('text-slate-600', !active);
+            btn.classList.toggle('border-slate-200', !active);
             btn.classList.toggle('hover:bg-slate-200/70', !active);
         });
 
@@ -647,6 +1006,7 @@
         if (mainContainer) mainContainer.scrollTop = 0;
 
         window.updateCreateStepControls();
+        saveCreateDraft();
         return true;
     };
 
@@ -667,7 +1027,7 @@
     };
 
     function scrollToFirstInvalidField(explicitTarget) {
-        const firstInvalid = explicitTarget || document.querySelector('.border-rose-500:not(#main-staff-form):not(#global-validation-alert)');
+        const firstInvalid = explicitTarget || document.querySelector('.border-rose-500:not(#main-staff-form)');
         if (firstInvalid) {
             const pane = firstInvalid.closest('[data-step-pane]');
             if (pane) {
@@ -676,10 +1036,6 @@
             firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
             try { firstInvalid.focus(); } catch (_) {}
             return true;
-        }
-        const alertBox = document.getElementById('global-validation-alert');
-        if (alertBox && !alertBox.classList.contains('hidden')) {
-            alertBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
         return false;
     }
@@ -690,9 +1046,13 @@
         mainForm.dataset.uasInit = '1';
         mainForm.noValidate = true;
 
-        window.switchCreateTab('personal', { skipValidation: true });
+        const initialTab = window.__pendingCreateTabKey || 'personal';
+        window.__pendingCreateTabKey = null;
+        window.switchCreateTab(initialTab, { skipValidation: true });
         const checked = document.querySelector('input[name="staff_type"]:checked');
         window.handleStaffTypeChange(checked ? checked.value : 'academic');
+
+        restoreCreateDraft();
 
         const facultySel = document.getElementById('create_faculty_select');
         const deptSel = document.getElementById('create_dept_select');
@@ -710,14 +1070,86 @@
                 checkRequired: false,
                 tabs: getVisibleCreateTabKeys(),
             });
+            saveCreateDraft();
         };
 
+        mainForm.querySelectorAll('input[type="date"]').forEach(function (dateEl) {
+            dateEl.classList.add('cursor-pointer', 'select-none');
+        });
+
+        mainForm.addEventListener('click', function (e) {
+            const dateInput = e.target && e.target.closest ? e.target.closest('input[type="date"]') : null;
+            if (!dateInput || dateInput.disabled || dateInput.readOnly) return;
+            if (typeof dateInput.showPicker === 'function') {
+                try {
+                    dateInput.showPicker();
+                } catch (_) {}
+            }
+        });
+
+        mainForm.addEventListener('keydown', function (e) {
+            const dateInput = e.target && e.target.closest ? e.target.closest('input[type="date"]') : null;
+            if (!dateInput || dateInput.disabled || dateInput.readOnly) return;
+            if (e.key === 'Tab' || e.key === 'Escape') return;
+            if (e.key === 'Backspace' || e.key === 'Delete') {
+                e.preventDefault();
+                if (dateInput.value !== '') {
+                    dateInput.value = '';
+                    dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                return;
+            }
+            e.preventDefault();
+            if ((e.key === 'Enter' || e.key === ' ') && typeof dateInput.showPicker === 'function') {
+                try {
+                    dateInput.showPicker();
+                } catch (_) {}
+            }
+        });
+
+        mainForm.addEventListener('paste', function (e) {
+            if (e.target && e.target.matches && e.target.matches('input[type="date"]')) {
+                e.preventDefault();
+            }
+        });
+
         mainForm.addEventListener('change', liveValidate);
-        mainForm.addEventListener('input', liveValidate);
+        mainForm.addEventListener('input', function (e) {
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                e.target.dataset.uasTouched = '1';
+            }
+            liveValidate();
+        });
+        mainForm.addEventListener('focusin', function (e) {
+            const ctrl = e.target && e.target.closest ? e.target.closest('[data-client-invalid="1"]') : null;
+            const errEl = ctrl?.parentElement?.querySelector('[data-live-client-error]');
+            if (errEl) errEl.classList.remove('hidden');
+        });
+        mainForm.addEventListener('focusout', function (e) {
+            const prevErr = e.target?.parentElement?.querySelector('[data-live-client-error]');
+            if (prevErr) prevErr.classList.add('hidden');
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) {
+                e.target.dataset.uasTouched = '1';
+                liveValidate();
+            }
+        });
+        mainForm.addEventListener('mouseover', function (e) {
+            const ctrl = e.target && e.target.closest ? e.target.closest('[data-client-invalid="1"]') : null;
+            const errEl = ctrl?.parentElement?.querySelector('[data-live-client-error]');
+            if (errEl) errEl.classList.remove('hidden');
+        });
+        mainForm.addEventListener('mouseout', function (e) {
+            const ctrl = e.target && e.target.closest ? e.target.closest('[data-client-invalid="1"]') : null;
+            if (ctrl && document.activeElement !== ctrl) {
+                const errEl = ctrl.parentElement?.querySelector('[data-live-client-error]');
+                if (errEl) errEl.classList.add('hidden');
+            }
+        });
 
         mainForm.addEventListener('submit', function (e) {
             const issues = collectCreateValidationIssues({
                 checkRequired: true,
+                forceToast: true,
                 tabs: getVisibleCreateTabKeys(),
             });
             if (issues.length > 0) {
@@ -725,22 +1157,42 @@
                 scrollToFirstInvalidField(issues[0].el);
                 return false;
             }
+            clearCreateDraft();
         });
 
         if (mainForm.dataset?.hasValidationErrors === '1') {
+            removeFloatingValidationToast();
             setTimeout(() => scrollToFirstInvalidField(), 150);
         }
 
         document.querySelectorAll('#qualifications-list .qual-level-select').forEach(window.toggleBachelorGpaField);
         document.querySelectorAll('#qualifications-list .qual-univ-select').forEach(window.syncQualRowCountry);
+
+        initStaffOcr(mainForm);
     }
 
     if (!window.__uasEmpCreateBound) {
         window.__uasEmpCreateBound = true;
-        document.addEventListener('uas:page-load', initCreateEmployeePage);
-        document.addEventListener('uas:rt:reference-data', () => {
+        document.addEventListener('uas:page-load', () => {
+            if (!document.getElementById('main-staff-form')) {
+                removeFloatingValidationToast();
+                clearCreateDraft();
+                return;
+            }
+            initCreateEmployeePage();
+        });
+        document.addEventListener('click', (e) => {
             if (!document.getElementById('main-staff-form')) return;
-            window.showUasToast?.('تم تحديث البيانات المرجعية في النظام بواسطة مستخدم آخر.', 'info', 3000);
+            const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+            const href = link.getAttribute('href') || '';
+            if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+            try {
+                const targetUrl = new URL(link.href, window.location.origin);
+                if (targetUrl.origin === window.location.origin && targetUrl.pathname !== window.location.pathname) {
+                    clearCreateDraft();
+                }
+            } catch (_) {}
         });
     }
 

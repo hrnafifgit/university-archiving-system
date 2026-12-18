@@ -342,7 +342,7 @@ class AiExtendedAnalyticsService
         foreach ($employees as $emp) {
             $rankAssign = $emp->academicStaff?->currentRankAssignment;
             $gradeAssign = $emp->administrativeStaff?->currentGradeAssignment;
-            if ($rankAssign && $rankAssign->start_date && strtoupper((string) $rankAssign->academicRank?->rank_code) !== 'PROF') {
+            if ($rankAssign && $rankAssign->start_date && (int) ($rankAssign->academicRank?->rank_order ?? 99) !== 1) {
                 $years = $rankAssign->start_date->diffInYears(now());
                 if ($years >= $minYears) {
                     $byTrack['أكاديمي']++;
@@ -519,7 +519,7 @@ class AiExtendedAnalyticsService
                 'date' => $rh->start_date?->format('Y-m-d') ?? 'غير مؤرخ',
                 'kind' => 'رتبة',
                 'title' => 'رتبة علمية: '.($rh->academicRank?->rank_name_ar ?? '-'),
-                'detail' => $rh->is_current ? 'الرتبة الحالية' : 'رتبة سابقة',
+                'detail' => 'رتبة أكاديمية مسجلة',
             ];
         }
 
@@ -528,7 +528,7 @@ class AiExtendedAnalyticsService
                 'date' => $gh->start_date?->format('Y-m-d') ?? 'غير مؤرخ',
                 'kind' => 'درجة',
                 'title' => 'درجة إدارية: '.($gh->jobGrade?->grade_name_ar ?? '-'),
-                'detail' => $gh->is_current ? 'الدرجة الحالية' : 'درجة سابقة',
+                'detail' => 'درجة إدارية مسجلة',
             ];
         }
 
@@ -678,9 +678,16 @@ class AiExtendedAnalyticsService
 
             $rank = $emp->current_academic_rank;
             $grade = $emp->current_job_grade;
-            $rankCode = strtoupper((string) ($rank?->rank_code ?? ''));
-            if ($rankCode !== '') {
-                $score += $rankScoreMap[$rankCode] ?? 5;
+            $rankOrder = $rank?->rank_order !== null ? (int) $rank->rank_order : null;
+            if ($rankOrder !== null) {
+                $score += match ($rankOrder) {
+                    1 => 18,
+                    2 => 14,
+                    3 => 10,
+                    4 => 6,
+                    5 => 4,
+                    default => 5,
+                };
             } elseif ($grade) {
                 $score += 8;
             }

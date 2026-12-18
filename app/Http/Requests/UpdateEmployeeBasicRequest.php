@@ -6,7 +6,6 @@ use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use App\Models\Employee;
 use App\Rules\ValidFileSignature;
 use App\Services\CareerProgressionService;
-use App\Services\EncryptionAtRestService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateEmployeeBasicRequest extends FormRequest
@@ -57,12 +56,6 @@ class UpdateEmployeeBasicRequest extends FormRequest
                 'nullable',
                 'string',
                 'max:50',
-                function (string $attribute, mixed $value, \Closure $fail) use ($employeeId) {
-                    $hash = EncryptionAtRestService::blindIndex((string) $value, 'pii');
-                    if ($hash && Employee::where('national_id_hash', $hash)->where('employee_id', '!=', $employeeId)->exists()) {
-                        $fail('الرقم الوطني مسجل مسبقاً لكادر آخر.');
-                    }
-                },
             ],
             'gender' => 'required|in:male,female,M,F,ذكر,أنثى',
             'phone_number' => 'nullable|string|max:40',
@@ -74,7 +67,6 @@ class UpdateEmployeeBasicRequest extends FormRequest
             'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
             'exact_specialization_id' => 'nullable|exists:specializations,specialization_id',
             'appointment_qual_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
-            'notes' => 'nullable|string|max:2000',
             'photo_file' => ['nullable', 'image', 'max:10240', new ValidFileSignature(['jpg', 'jpeg', 'png'])],
         ];
     }

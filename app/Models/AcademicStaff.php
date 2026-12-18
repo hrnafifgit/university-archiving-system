@@ -20,6 +20,8 @@ class AcademicStaff extends Model
 
     protected $keyType = 'string';
 
+    public $timestamps = false;
+
     protected $fillable = [
         'employee_id',
         'academic_appointment_date',
@@ -62,14 +64,12 @@ class AcademicStaff extends Model
     public function rankHistories(): HasMany
     {
         return $this->hasMany(AcademicRankHistory::class, 'employee_id', 'employee_id')
-            ->orderByRaw('(end_date IS NULL) DESC')
             ->orderByDesc('start_date');
     }
 
     public function currentRankAssignment(): HasOne
     {
         return $this->hasOne(AcademicRankHistory::class, 'employee_id', 'employee_id')
-            ->whereNull('end_date')
             ->latest('start_date');
     }
 

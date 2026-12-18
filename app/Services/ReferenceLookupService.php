@@ -12,7 +12,6 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
-use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
 use App\Models\UnitType;
@@ -92,11 +91,9 @@ class ReferenceLookupService
 
         $unit = OrganizationalUnit::create([
             'unit_name_ar' => trim((string) $validated['unit_name_ar']),
-            'unit_name_en' => $validated['unit_name_en'] ?? null,
             'unit_type_id' => $unitTypeId,
             'parent_unit_id' => $validated['parent_unit_id'] ?? null,
             'is_active' => $isActive,
-            'created_at' => now(),
         ]);
 
         if ($isQuickAdd) {
@@ -109,7 +106,7 @@ class ReferenceLookupService
         return $unit;
     }
 
-    public function createUnitType(array $validated, bool $isActive = true): UnitType
+    public function createUnitType(array $validated): UnitType
     {
         $scopeLevel = strtolower(trim((string) ($validated['scope_level'] ?? '')));
         if (! in_array($scopeLevel, ['university', 'faculty', 'department', 'unit'], true)) {
@@ -118,14 +115,8 @@ class ReferenceLookupService
 
         $unitType = UnitType::create([
             'type_name_ar' => trim((string) $validated['type_name_ar']),
-            'type_name_en' => $validated['type_name_en'] ?? null,
             'is_top_branch' => (bool) ($validated['is_top_branch'] ?? false),
-            'is_scope_enabled' => array_key_exists('is_scope_enabled', $validated)
-                ? (bool) $validated['is_scope_enabled']
-                : in_array($scopeLevel, ['university', 'faculty'], true),
             'scope_level' => $scopeLevel,
-            'sort_order' => (int) ($validated['sort_order'] ?? ((int) UnitType::max('sort_order') + 1)),
-            'is_active' => $isActive,
         ]);
 
         AuditLogService::log('UNIT_TYPE_CREATE', 'unit_types', null, null, array_merge($validated, ['id' => $unitType->unit_type_id]));
@@ -138,8 +129,6 @@ class ReferenceLookupService
     {
         $rank = AcademicRank::create([
             'rank_name_ar' => trim((string) $validated['rank_name_ar']),
-            'rank_name_en' => $validated['rank_name_en'] ?? null,
-            'rank_code' => $this->resolveCode($validated['rank_code'] ?? null, 'RNK'),
             'rank_order' => $validated['rank_order'] ?? ((int) AcademicRank::max('rank_order') + 1),
         ]);
 
@@ -157,9 +146,7 @@ class ReferenceLookupService
     {
         $grade = JobGrade::create([
             'grade_name_ar' => trim((string) $validated['grade_name_ar']),
-            'grade_name_en' => $validated['grade_name_en'] ?? null,
             'grade_code' => $this->resolveCode($validated['grade_code'] ?? null, 'GRD'),
-            'description' => $validated['description'] ?? null,
         ]);
 
         if ($isQuickAdd) {
@@ -172,13 +159,10 @@ class ReferenceLookupService
         return $grade;
     }
 
-    public function createStatus(array $validated, bool $isQuickAdd = false, bool $isActiveStatus = true): EmploymentStatus
+    public function createStatus(array $validated, bool $isQuickAdd = false): EmploymentStatus
     {
         $status = EmploymentStatus::create([
             'status_name_ar' => trim((string) $validated['status_name_ar']),
-            'status_name_en' => $validated['status_name_en'] ?? null,
-            'status_code' => $this->resolveCode($validated['status_code'] ?? null, 'STS'),
-            'is_active_status' => $isActiveStatus,
         ]);
 
         if ($isQuickAdd) {
@@ -191,13 +175,10 @@ class ReferenceLookupService
         return $status;
     }
 
-    public function createJobPosition(array $validated, bool $isQuickAdd = false, bool $isActive = true): JobPosition
+    public function createJobPosition(array $validated, bool $isQuickAdd = false): JobPosition
     {
         $pos = JobPosition::create([
             'position_name_ar' => trim((string) $validated['position_name_ar']),
-            'position_name_en' => $validated['position_name_en'] ?? null,
-            'position_code' => $this->resolveCode($validated['position_code'] ?? null, 'POS'),
-            'is_active' => $isActive,
         ]);
 
         if ($isQuickAdd) {
@@ -210,38 +191,15 @@ class ReferenceLookupService
         return $pos;
     }
 
-    public function createPayrollStatus(array $validated, bool $isQuickAdd = false, bool $isActive = true): PayrollStatus
-    {
-        $ps = PayrollStatus::create([
-            'status_name_ar' => trim((string) $validated['status_name_ar']),
-            'status_code' => $this->resolveCode($validated['status_code'] ?? null, 'PAY'),
-            'scope' => $validated['scope'] ?? 'all',
-            'is_active' => $isActive,
-        ]);
-
-        if ($isQuickAdd) {
-            AuditLogService::log('QUICK_ADD_PAYROLL_STATUS', 'payroll_statuses', null, null, $ps->toArray());
-        } else {
-            AuditLogService::log('PAYROLL_STATUS_CREATE', 'payroll_statuses', null, null, array_merge($validated, ['id' => $ps->payroll_status_id]));
-            StaffConstants::clearStatsCache();
-        }
-
-        return $ps;
-    }
-
     public function createDocType(
         array $validated,
         bool $isQuickAdd = false,
-        bool $isRequiredByDefault = false,
-        bool $isActive = true
+        bool $isRequiredByDefault = false
     ): DocumentType {
         $dt = DocumentType::create([
             'type_name_ar' => trim((string) $validated['type_name_ar']),
-            'type_name_en' => $validated['type_name_en'] ?? null,
-            'type_code' => $this->resolveCode($validated['type_code'] ?? null, 'DOC'),
             'applies_to' => $validated['applies_to'] ?? 'employee',
             'is_required_by_default' => $isRequiredByDefault,
-            'is_active' => $isActive,
         ]);
 
         AuditLogService::log(
@@ -259,8 +217,6 @@ class ReferenceLookupService
     {
         $ql = QualificationLevel::create([
             'level_name_ar' => trim((string) $validated['level_name_ar']),
-            'level_name_en' => $validated['level_name_en'] ?? null,
-            'level_code' => $this->resolveCode($validated['level_code'] ?? null, 'QL'),
             'level_order' => $validated['level_order'] ?? ((int) QualificationLevel::max('level_order') + 1),
         ]);
 
@@ -273,19 +229,13 @@ class ReferenceLookupService
         return $ql;
     }
 
-    public function createSpecialization(array $validated, bool $isQuickAdd = false, bool $isActive = true): Specialization
+    public function createSpecialization(array $validated, bool $isQuickAdd = false): Specialization
     {
         if ($isQuickAdd) {
-            $spec = Specialization::firstOrCreate(
-                [
-                    'specialization_name_ar' => trim((string) $validated['specialization_name_ar']),
-                    'specialization_type' => $validated['specialization_type'] ?? 'sub',
-                ],
-                [
-                    'parent_specialization_id' => $validated['parent_specialization_id'] ?? null,
-                    'is_active' => true,
-                ]
-            );
+            $spec = Specialization::firstOrCreate([
+                'specialization_name_ar' => trim((string) $validated['specialization_name_ar']),
+                'specialization_type' => $validated['specialization_type'] ?? 'sub',
+            ]);
             AuditLogService::log('QUICK_ADD_SPEC', 'specializations', $spec->specialization_id, null, $spec->toArray());
 
             return $spec;
@@ -293,22 +243,17 @@ class ReferenceLookupService
 
         $spec = Specialization::create([
             'specialization_name_ar' => trim((string) $validated['specialization_name_ar']),
-            'specialization_name_en' => $validated['specialization_name_en'] ?? null,
             'specialization_type' => $validated['specialization_type'],
-            'parent_specialization_id' => $validated['parent_specialization_id'] ?? null,
-            'is_active' => $isActive,
         ]);
         AuditLogService::log('SPEC_CREATE', 'specializations', $spec->specialization_id, null, $validated);
 
         return $spec;
     }
 
-    public function createJobTitle(array $validated, bool $isQuickAdd = false, bool $isActive = true): JobTitle
+    public function createJobTitle(array $validated, bool $isQuickAdd = false): JobTitle
     {
         $jt = JobTitle::create([
             'title_name_ar' => trim((string) $validated['title_name_ar']),
-            'title_name_en' => $validated['title_name_en'] ?? null,
-            'is_active' => $isActive,
         ]);
 
         if ($isQuickAdd) {
@@ -324,13 +269,10 @@ class ReferenceLookupService
     public function createUniversity(array $validated, bool $isQuickAdd = false): University
     {
         if ($isQuickAdd) {
-            $u = University::firstOrCreate(
-                [
-                    'university_name_ar' => trim((string) $validated['university_name_ar']),
-                    'country_id' => $validated['country_id'] ?? null,
-                ],
-                ['is_active' => true]
-            );
+            $u = University::firstOrCreate([
+                'university_name_ar' => trim((string) $validated['university_name_ar']),
+                'country_id' => $validated['country_id'] ?? null,
+            ]);
             AuditLogService::log('QUICK_ADD_UNIV', 'universities', $u->university_id, null, $u->toArray());
 
             return $u;
@@ -339,7 +281,6 @@ class ReferenceLookupService
         $u = University::create([
             'university_name_ar' => trim((string) $validated['university_name_ar']),
             'country_id' => $validated['country_id'] ?? null,
-            'is_active' => true,
         ]);
         AuditLogService::log('UNIVERSITY_CREATE', 'universities', $u->university_id, null, $validated);
 
@@ -348,16 +289,10 @@ class ReferenceLookupService
 
     public function createDecisionType(
         array $validated,
-        bool $isQuickAdd = false,
-        bool $requiresEndDate = false,
-        bool $isActive = true
+        bool $isQuickAdd = false
     ): DecisionType {
         $dt = DecisionType::create([
             'type_name_ar' => trim((string) $validated['type_name_ar']),
-            'type_name_en' => $validated['type_name_en'] ?? null,
-            'type_code' => $this->resolveCode($validated['type_code'] ?? null, 'DEC'),
-            'requires_end_date' => $requiresEndDate,
-            'is_active' => $isActive,
         ]);
 
         if ($isQuickAdd) {
@@ -373,8 +308,6 @@ class ReferenceLookupService
     {
         $country = Country::create([
             'country_name_ar' => trim((string) $validated['country_name_ar']),
-            'country_name_en' => $validated['country_name_en'] ?? null,
-            'iso_code' => ! empty($validated['iso_code']) ? strtoupper((string) $validated['iso_code']) : null,
         ]);
 
         AuditLogService::log('COUNTRY_CREATE', 'countries', null, null, array_merge($validated, ['id' => $country->country_id]));
@@ -382,11 +315,10 @@ class ReferenceLookupService
         return $country;
     }
 
-    public function createAppointingAuthority(array $validated, bool $isQuickAdd = false, bool $isActive = true): AppointingAuthority
+    public function createAppointingAuthority(array $validated, bool $isQuickAdd = false): AppointingAuthority
     {
         $authority = AppointingAuthority::create([
             'name_ar' => trim((string) $validated['name_ar']),
-            'is_active' => $isActive,
         ]);
 
         if ($isQuickAdd) {
@@ -413,7 +345,6 @@ class ReferenceLookupService
                 ?? University::create([
                     'university_name_ar' => trim($universityName),
                     'country_id' => $countryId ?: null,
-                    'is_active' => true,
                 ]);
             $resolvedUnivId = (string) $univ->university_id;
         }

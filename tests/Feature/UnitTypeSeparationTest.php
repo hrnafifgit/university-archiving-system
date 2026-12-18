@@ -20,7 +20,6 @@ class UnitTypeSeparationTest extends TestCase
         $this->assertTrue(Schema::hasColumns('unit_types', [
             'unit_type_id',
             'type_name_ar',
-            'type_name_en',
             'is_top_branch',
             'scope_level',
             'sort_order',
@@ -41,12 +40,10 @@ class UnitTypeSeparationTest extends TestCase
         $this->actingAsSuperAdmin();
 
         $suffix = Str::lower(Str::random(4));
-        $customEn = 'test_deanery_'.$suffix;
 
         // 1. إنشاء نوع وحدة جديد من الواجهة (جهة عليا)
         $this->post(route('master_data.unit_types.store'), [
             'type_name_ar' => 'عمادة اختبارية '.$suffix,
-            'type_name_en' => $customEn,
             'scope_level' => 'faculty',
             'is_top_branch' => '1',
             'sort_order' => 12,
@@ -54,7 +51,7 @@ class UnitTypeSeparationTest extends TestCase
         ])->assertRedirect(route('master_data.index', ['tab' => 'unit_types']))
             ->assertSessionHas('success');
 
-        $unitType = UnitType::where('type_name_en', $customEn)->firstOrFail();
+        $unitType = UnitType::where('type_name_ar', 'عمادة اختبارية '.$suffix)->firstOrFail();
         $this->assertTrue($unitType->is_top_branch);
 
         // 2. التحقق من ظهوره في شاشة أنواع الوحدات وخدمة عقد الشجرة المرجعية
@@ -67,14 +64,11 @@ class UnitTypeSeparationTest extends TestCase
             ->assertJsonPath('ok', true)
             ->assertJsonFragment([
                 'name' => 'عمادة اختبارية '.$suffix,
-                'name_en' => $customEn,
             ]);
 
         // 3. تعديل اسم نوع الوحدة
-        $updatedEn = 'updated_deanery_'.$suffix;
         $this->put(route('master_data.unit_types.update', $unitType->unit_type_id), [
             'type_name_ar' => 'عمادة محدثة '.$suffix,
-            'type_name_en' => $updatedEn,
             'scope_level' => 'faculty',
             'is_top_branch' => '1',
             'sort_order' => 13,
@@ -92,7 +86,7 @@ class UnitTypeSeparationTest extends TestCase
 
         $unit = OrganizationalUnit::with('unitType')->where('unit_name_ar', $unitNameAr)->firstOrFail();
         $this->assertSame((int) $unitType->unit_type_id, (int) $unit->unit_type_id);
-        $this->assertSame($updatedEn, $unit->unit_type);
+        $this->assertSame('faculty', $unit->unit_type);
         $this->assertSame('عمادة محدثة '.$suffix, $unit->unit_type_name);
         $this->assertTrue($unit->is_top_branch);
 
@@ -112,7 +106,6 @@ class UnitTypeSeparationTest extends TestCase
 
         $unusedType = UnitType::create([
             'type_name_ar' => 'نوع غير مستخدم '.$suffix,
-            'type_name_en' => 'unused_'.$suffix,
             'scope_level' => 'unit',
             'is_top_branch' => false,
             'sort_order' => 50,

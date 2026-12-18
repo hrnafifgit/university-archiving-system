@@ -93,9 +93,7 @@ class ReportController extends Controller
         $ranks = collect();
         $statuses = collect();
         $positions = collect();
-        $payrollStatuses = collect();
         $distinctAppointmentBases = collect();
-        $distinctPayrollStatuses = collect();
 
         if ($needsFilterLookups) {
             $faculties = OrganizationalUnit::accessibleTopBranches($scopeUnitIds);
@@ -127,10 +125,8 @@ class ReportController extends Controller
                 $ranks = ReferenceCacheService::academicRanks();
                 $statuses = ReferenceCacheService::employmentStatuses();
                 $positions = ReferenceCacheService::jobPositions();
-                $payrollStatuses = ReferenceCacheService::payrollStatuses();
 
                 $distinctAppointmentBases = $positions->pluck('position_name_ar')->filter()->unique()->values();
-                $distinctPayrollStatuses = $payrollStatuses->pluck('status_name_ar')->filter()->unique()->values();
             }
         }
 
@@ -237,9 +233,6 @@ class ReportController extends Controller
                 'الموقف الوظيفي' => $request->input('appointment_basis') ?: ($request->filled('position_id')
                     ? ($positions->firstWhere('job_position_id', $request->input('position_id'))?->position_name_ar ?? 'الكل')
                     : 'الكل'),
-                'الحالة بكشف الراتب' => $request->input('payroll_status') ?: ($request->filled('payroll_status_id')
-                    ? ($payrollStatuses->firstWhere('payroll_status_id', $request->input('payroll_status_id'))?->status_name_ar ?? 'الكل')
-                    : 'الكل'),
                 'الوضع الحالي' => $request->filled('status_id')
                     ? ($statuses->firstWhere('employment_status_id', $request->input('status_id'))?->status_name_ar ?? 'الكل')
                     : 'الكل',
@@ -326,9 +319,7 @@ class ReportController extends Controller
             'ranks',
             'statuses',
             'positions',
-            'payrollStatuses',
             'distinctAppointmentBases',
-            'distinctPayrollStatuses',
             'employeeList',
             'sidebarHasMore',
             'sidebarTotal',
@@ -411,7 +402,6 @@ class ReportController extends Controller
             $facultyIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id'));
             $query->whereHas('unitAssignments', function (Builder $u) use ($facultyIds) {
                 $u->where('is_primary_unit', true)
-                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
                     ->whereIn('organizational_unit_id', $facultyIds);
             });
         }
@@ -420,7 +410,6 @@ class ReportController extends Controller
             $deptId = $request->input('department_id');
             $query->whereHas('unitAssignments', function (Builder $u) use ($deptId) {
                 $u->where('is_primary_unit', true)
-                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
                     ->where('organizational_unit_id', $deptId);
             });
         }
@@ -428,7 +417,7 @@ class ReportController extends Controller
         if ($request->filled('rank_id')) {
             $rankId = $request->input('rank_id');
             $query->whereHas('academicStaff.rankHistories', function (Builder $r) use ($rankId) {
-                $r->whereNull('end_date')->where('academic_rank_id', $rankId);
+                $r->where('academic_rank_id', $rankId);
             });
         }
 
@@ -446,14 +435,6 @@ class ReportController extends Controller
                     ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentEmployment'))
                     ->whereHas('jobPosition', fn (Builder $p) => $p->where('position_name_ar', $basis));
             });
-        }
-
-        if ($request->filled('payroll_status_id')) {
-            $psId = $request->input('payroll_status_id');
-            $query->whereHas('latestPayroll', fn (Builder $p) => $p->where('payroll_status_id', $psId));
-        } elseif ($request->filled('payroll_status')) {
-            $psName = trim((string) $request->input('payroll_status'));
-            $query->whereHas('latestPayroll.payrollStatus', fn (Builder $p) => $p->where('status_name_ar', $psName));
         }
 
         if ($request->filled('status_id')) {
@@ -530,9 +511,6 @@ class ReportController extends Controller
             'latestEmployment.employmentStatus',
             'latestEmployment.jobPosition',
             'latestEmployment.jobTitle',
-            'latestPayroll.payrollStatus',
-            'latestPayroll.jobTitle',
-            'latestPayroll.jobGrade',
             'exactSpecialization',
             'appointmentQualLevel',
             'appointingAuthority',
@@ -552,14 +530,13 @@ class ReportController extends Controller
         $phd = null;
 
         foreach ($emp->qualifications as $q) {
-            $lvlCode = strtolower((string) ($q->level?->level_code ?? ''));
             $lvlName = (string) ($q->level?->level_name_ar ?? '');
 
-            if ($lvlCode === 'phd' || str_contains($lvlName, 'دكتوراه')) {
+            if (str_contains($lvlName, 'دكتوراه')) {
                 $phd = $q;
-            } elseif ($lvlCode === 'master' || str_contains($lvlName, 'ماجستير')) {
+            } elseif (str_contains($lvlName, 'ماجستير')) {
                 $master = $q;
-            } elseif ($lvlCode === 'bachelor' || str_contains($lvlName, 'بكالوريوس') || str_contains($lvlName, 'ليسانس')) {
+            } elseif (str_contains($lvlName, 'بكالوريوس') || str_contains($lvlName, 'ليسانس')) {
                 $bachelor = $q;
             }
         }
@@ -583,9 +560,6 @@ class ReportController extends Controller
             'place_of_birth' => 'مكان الميلاد',
             'phone_number' => 'رقم الجوال',
             'appointment_basis' => 'الموقف الوظيفي',
-            'payroll_status' => 'الحالة بكشف الراتب',
-            'payroll_job_title' => 'الوظيفة بكشف الراتب',
-            'payroll_job_grade' => 'الدرجة بكشف الراتب',
             'first_appointment_date' => 'تاريخ التعيين أول مرة',
             'appointing_authority' => 'الجهة المعين بها',
             'academic_appointment_date' => 'تاريخ التعيين الأكاديمي',
@@ -631,7 +605,6 @@ class ReportController extends Controller
             'full_name_ar',
             'gender',
             'appointment_basis',
-            'payroll_status',
             'faculty',
             'dept',
             'academic_rank',
@@ -654,7 +627,6 @@ class ReportController extends Controller
         $earliestRankHistory = $emp->academicStaff?->rankHistories->sortBy('start_date')->first();
         $lastDecision = $emp->decisions->sortByDesc('issue_date')->first();
         $firstDoc = $emp->documents->first();
-        $payroll = $emp->latestPayroll;
         $hourly = $emp->hourlyContractor;
         $latestContract = $hourly?->latestContract;
 
@@ -680,9 +652,6 @@ class ReportController extends Controller
                 ? ($emp->phone_number ?? '—')
                 : (EncryptionAtRestService::maskIdentifier($emp->phone_number) ?? '—'),
             'appointment_basis' => $empRec?->jobPosition?->position_name_ar ?? 'غير محدد',
-            'payroll_status' => $payroll?->payrollStatus?->status_name_ar ?? 'غير محدد',
-            'payroll_job_title' => $payroll?->jobTitle?->title_name_ar ?? $empRec?->jobTitle?->title_name_ar ?? 'غير محدد',
-            'payroll_job_grade' => $payroll?->jobGrade?->grade_name_ar ?? $emp->current_job_grade?->grade_name_ar ?? 'غير محدد',
             'first_appointment_date' => $emp->first_appointment_date
                 ? $emp->first_appointment_date->format('Y-m-d')
                 : ($empRec?->start_date ? $empRec->start_date->format('Y-m-d') : '—'),
@@ -703,8 +672,8 @@ class ReportController extends Controller
             'decision_number' => $lastDecision?->decision_number ?? '—',
             'decision_date' => $lastDecision?->issue_date ? $lastDecision->issue_date->format('Y-m-d') : '—',
             'decision_status' => $lastDecision ? ($lastDecision->is_valid ? 'سارٍ' : 'غير سارٍ') : '—',
-            'doc_name' => $firstDoc?->auto_link_number ?? $firstDoc?->document_title ?? '',
-            'doc_link' => $firstDoc?->auto_link_number ?? $firstDoc?->document_title ?? '—',
+            'doc_name' => $firstDoc?->document_title ?? '',
+            'doc_link' => $firstDoc?->document_title ?? '—',
             'staff_type' => $emp->staff_type_label,
             'contractor_classification' => $hourly ? $hourly->classification_label : '—',
             'first_contract_date' => $hourly?->first_contract_date?->format('Y-m-d') ?? '—',

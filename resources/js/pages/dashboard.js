@@ -172,25 +172,106 @@ async function refreshDashboardLive() {
     initDashboardCharts();
 }
 
+function renderAuditProgressList(container, rows) {
+    container.innerHTML = '';
+    if (!Array.isArray(rows) || rows.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'text-center text-[10px] text-slate-400';
+        empty.textContent = 'لا توجد أحداث مسجلة';
+        container.appendChild(empty);
+        return;
+    }
+
+    const rowMax = Math.max(1, ...rows.map((r) => Number(r?.count || 0)));
+    rows.forEach((row) => {
+        const count = Number(row?.count || 0);
+        const name = String(row?.name || 'غير محدد');
+        const width = Math.round((count / rowMax) * 1000) / 10;
+
+        const item = document.createElement('div');
+
+        const header = document.createElement('div');
+        header.className = 'mb-1 flex items-center justify-between gap-2 text-[9px]';
+
+        const labelEl = document.createElement('span');
+        labelEl.className = 'truncate text-slate-600';
+        labelEl.title = name;
+        labelEl.textContent = name;
+
+        const countEl = document.createElement('strong');
+        countEl.className = 'shrink-0 font-mono text-slate-800';
+        countEl.textContent = count.toLocaleString('en-US');
+
+        header.appendChild(labelEl);
+        header.appendChild(countEl);
+
+        const track = document.createElement('div');
+        track.className = 'h-1.5 overflow-hidden rounded-full bg-slate-100';
+
+        const fill = document.createElement('div');
+        fill.className = 'h-full rounded-full bg-primary';
+        fill.style.width = `${width}%`;
+
+        track.appendChild(fill);
+        item.appendChild(header);
+        item.appendChild(track);
+        container.appendChild(item);
+    });
+}
+
+async function refreshDashboardAuditLive() {
+    const root = document.getElementById('dashboard-live-root');
+    const liveAuditUrl = root?.getAttribute('data-live-audit-url');
+    if (!root || !liveAuditUrl || !window.UasRealtime) return;
+
+    const hasAuditSurface = Boolean(
+        root.querySelector('[data-module-key="audit_logs"], [data-dashboard-panel="audit_logs"], #star1-container-audit_logs')
+    );
+    if (!hasAuditSurface) return;
+
+    const isNonExecutiveWithAuditCharts = Boolean(
+        root.querySelector('[data-dashboard-balanced-root] [data-dashboard-panel="audit_logs"], [data-dashboard-density="detailed"] #star1-container-audit_logs')
+    );
+    if (isNonExecutiveWithAuditCharts) {
+        await refreshDashboardLive();
+        return;
+    }
+
+    const u = new URL(liveAuditUrl, window.location.origin);
+    const currentParams = new URLSearchParams(window.location.search);
+    if (currentParams.has('college_id')) {
+        u.searchParams.set('college_id', currentParams.get('college_id'));
+    }
+
+    const data = await window.UasRealtime.fetchJson('dashboard:audit-live', u.toString());
+    if (!data || !data.ok || !data.enabled) return;
+
+    const cards = data.cards || {};
+    root.querySelectorAll('[data-module-key="audit_logs"][data-stat-key]').forEach((cardEl) => {
+        const key = cardEl.getAttribute('data-stat-key');
+        if (!key || cards[key] === undefined) return;
+        const valEl = cardEl.querySelector('[data-stat-value]');
+        if (valEl) {
+            valEl.textContent = String(cards[key]);
+        }
+    });
+
+    const panelTotalEl = root.querySelector('[data-panel-total="audit_logs"]');
+    if (panelTotalEl && data.total_formatted !== undefined) {
+        panelTotalEl.textContent = String(data.total_formatted);
+    }
+
+    const progressList = root.querySelector('[data-dashboard-panel="audit_logs"] [data-audit-progress-list]');
+    if (progressList && Array.isArray(data.top_actions)) {
+        renderAuditProgressList(progressList, data.top_actions);
+    }
+}
+
 if (!window.__dashboardChartsBound) {
     window.__dashboardChartsBound = true;
     document.addEventListener('uas:page-load', () => {
         dashboardChartAttempts = 0;
         initDashboardCharts();
-    });
-    document.addEventListener('uas:rt:dashboard', () => {
-        if (!document.getElementById('dashboard-live-root')) return;
-        window.UasRealtime?.scheduleRefresh('dashboard-live', 750, refreshDashboardLive, {
-            deferWhileHidden: true,
-            deferWhileModal: true,
-        });
-    });
-    document.addEventListener('uas:rt:change-requests', () => {
-        if (!document.getElementById('dashboard-live-root')) return;
-        window.UasRealtime?.scheduleRefresh('dashboard-live', 900, refreshDashboardLive, {
-            deferWhileHidden: true,
-            deferWhileModal: true,
-        });
     });
 }
 

@@ -33,12 +33,12 @@
 
             @if($canDeleteArchiveTab)
                 <x-slot:delete>
-                    <form id="archive-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف الوثيقة وكافة إصداراتها من الأرشيف؟" data-live-form="archive" class="inline-flex shrink-0 m-0">
+                    <form id="archive-hdr-delete-form" method="POST" action="" data-confirm="تأكيد تغيير حالة تفعيل الوثيقة في الأرشيف؟" data-live-form="archive" class="inline-flex shrink-0 m-0">
                         @csrf
                         @method('DELETE')
                         <input type="hidden" name="return_to" value="{{ route('archive.index', request()->query()) }}">
                         <x-subnav-action type="submit" id="archive-hdr-delete" variant="danger" :disabled="true"
-                                         icon="fa-solid fa-trash-can" label="حذف" title="حذف الوثيقة" />
+                                         icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل الوثيقة" />
                     </form>
                 </x-slot:delete>
             @endif

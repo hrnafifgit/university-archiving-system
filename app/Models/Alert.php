@@ -46,11 +46,9 @@ class Alert extends Model
 
     protected $fillable = [
         'employee_id',
-        'handled_by_user_id',
         'alert_type',
         'source_key',
         'title',
-        'summary',
         'due_date',
         'status',
         'created_at',
@@ -66,11 +64,6 @@ class Alert extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'employee_id', 'employee_id');
-    }
-
-    public function handledBy(): BelongsTo
-    {
-        return $this->belongsTo(AppUser::class, 'handled_by_user_id', 'user_id');
     }
 
     public function scopeOpen(Builder $query): Builder

@@ -9,7 +9,6 @@ use App\Services\Concerns\BuildsScopedEmployeeQueries;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class StatisticsService
 {
@@ -94,7 +93,7 @@ class StatisticsService
             default => null,
         };
 
-        // 1. المحور الأول: الكادر البشري والأكاديمي وفق علاقة يعمل_في والتدرج العلمي
+        // 1. ط§ظ„ظ…ط­ظˆط± ط§ظ„ط£ظˆظ„: ط§ظ„ظƒط§ط¯ط± ط§ظ„ط¨ط´ط±ظٹ ظˆط§ظ„ط£ظƒط§ط¯ظٹظ…ظٹ ظˆظپظ‚ ط¹ظ„ط§ظ‚ط© ظٹط¹ظ…ظ„_ظپظٹ ظˆط§ظ„طھط¯ط±ط¬ ط§ظ„ط¹ظ„ظ…ظٹ
         $selfEmployeeId = ! empty($filters['employee_id']) ? (string) $filters['employee_id'] : null;
         $empQuery = $this->buildScopedEmployeeQuery($unitIds, $allowedStaffTypes, $dataDomain, $rankId, true, $selfEmployeeId);
         $canAcademic = in_array('all', $allowedStaffTypes, true) || in_array('academic', $allowedStaffTypes, true);
@@ -127,10 +126,10 @@ class StatisticsService
         );
 
         $genderCounts = (clone $empQuery)->selectRaw("
-            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ذكر') THEN e.employee_id END) as male_count,
-            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'أنثى', 'انثى') THEN e.employee_id END) as female_count,
+            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ط°ظƒط±') THEN e.employee_id END) as male_count,
+            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'ط£ظ†ط«ظ‰', 'ط§ظ†ط«ظ‰') THEN e.employee_id END) as female_count,
             COUNT(DISTINCT CASE
-                WHEN COALESCE(LOWER(TRIM(e.gender)), '') NOT IN ('m', 'male', 'ذكر', 'f', 'female', 'أنثى', 'انثى')
+                WHEN COALESCE(LOWER(TRIM(e.gender)), '') NOT IN ('m', 'male', 'ط°ظƒط±', 'f', 'female', 'ط£ظ†ط«ظ‰', 'ط§ظ†ط«ظ‰')
                 THEN e.employee_id END
             ) as unspecified_gender_count
         ")->first();
@@ -140,11 +139,11 @@ class StatisticsService
 
         $scopedEmpIdsSub = (clone $empQuery)->select('e.employee_id');
 
-        // توزيع الرتب العلمية عبر يتدرج_برتبة (مقيد بالنطاق المكاني والنوعي)
+        // طھظˆط²ظٹط¹ ط§ظ„ط±طھط¨ ط§ظ„ط¹ظ„ظ…ظٹط© ط¹ط¨ط± ظٹطھط¯ط±ط¬_ط¨ط±طھط¨ط© (ظ…ظ‚ظٹط¯ ط¨ط§ظ„ظ†ط·ط§ظ‚ ط§ظ„ظ…ظƒط§ظ†ظٹ ظˆط§ظ„ظ†ظˆط¹ظٹ)
         $ranksDistribution = DB::table('academic_ranks as ar')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
-                    ->whereNull('arh.end_date');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
             })
             ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'arh.employee_id', '=', 'se.employee_id')
             ->select(
@@ -157,7 +156,7 @@ class StatisticsService
             ->orderBy('ar.rank_order')
             ->get();
 
-        // توزيع المؤهلات العلمية (مقيد بالنطاق المكاني والنوعي)
+        // طھظˆط²ظٹط¹ ط§ظ„ظ…ط¤ظ‡ظ„ط§طھ ط§ظ„ط¹ظ„ظ…ظٹط© (ظ…ظ‚ظٹط¯ ط¨ط§ظ„ظ†ط·ط§ظ‚ ط§ظ„ظ…ظƒط§ظ†ظٹ ظˆط§ظ„ظ†ظˆط¹ظٹ)
         $qualificationsDistribution = DB::table('qualification_levels as ql')
             ->leftJoin('employee_qualifications as eq', 'ql.qualification_level_id', '=', 'eq.qualification_level_id')
             ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'eq.employee_id', '=', 'se.employee_id')
@@ -171,7 +170,7 @@ class StatisticsService
             ->orderBy('ql.level_order')
             ->get();
 
-        // 2. المحور الثاني: الأرشيف والمستودع الرقمي
+        // 2. ط§ظ„ظ…ط­ظˆط± ط§ظ„ط«ط§ظ†ظٹ: ط§ظ„ط£ط±ط´ظٹظپ ظˆط§ظ„ظ…ط³طھظˆط¯ط¹ ط§ظ„ط±ظ‚ظ…ظٹ
         $hasCategoryRestriction = $this->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
         $docQuery = DB::table('documents as d')
@@ -226,8 +225,8 @@ class StatisticsService
 
         $storageByMime = collect($mimeBuckets)->map(function ($count, $mime) {
             $label = str_contains($mime, 'pdf')
-                ? 'ملفات PDF'
-                : (str_contains($mime, 'image') ? 'صور رقمية' : 'مستندات أخرى');
+                ? 'ظ…ظ„ظپط§طھ PDF'
+                : (str_contains($mime, 'image') ? 'طµظˆط± ط±ظ‚ظ…ظٹط©' : 'ظ…ط³طھظ†ط¯ط§طھ ط£ط®ط±ظ‰');
 
             return (object) [
                 'mime' => $mime,
@@ -239,13 +238,6 @@ class StatisticsService
         })->values();
 
         $expiredDocumentsCount = 0;
-        if (Schema::hasColumn('documents', 'expiry_date')) {
-            $expiredDocumentsQuery = DB::table('documents as d')
-                ->whereNotNull('d.expiry_date')
-                ->whereDate('d.expiry_date', '<', now()->toDateString())
-                ->whereIn('d.employee_id', clone $scopedEmpIdsSub);
-            $expiredDocumentsCount = $expiredDocumentsQuery->count();
-        }
 
         $documentsWithoutFilesQuery = DB::table('documents as d')
             ->leftJoin('document_versions as dv', 'd.document_id', '=', 'dv.document_id')
@@ -266,7 +258,7 @@ class StatisticsService
             ? round(($employeesWithDocsCount / $totalEmployees) * 100, 1)
             : 0;
 
-        // 3. المحور الثالث: جودة البيانات واكتمال السجلات
+        // 3. ط§ظ„ظ…ط­ظˆط± ط§ظ„ط«ط§ظ„ط«: ط¬ظˆط¯ط© ط§ظ„ط¨ظٹط§ظ†ط§طھ ظˆط§ظƒطھظ…ط§ظ„ ط§ظ„ط³ط¬ظ„ط§طھ
         $employeesWithoutDocsCount = max(0, $totalEmployees - $employeesWithDocsCount);
 
         $employeesWithoutQualCount = (clone $empQuery)
@@ -306,19 +298,12 @@ class StatisticsService
             ->leftJoin('employee_organizational_units as eou', function ($j) {
                 $j->on('e.employee_id', '=', 'eou.employee_id')
                     ->where('eou.is_primary_unit', true)
-                    ->whereRaw('eou.unit_assignment_id = (
-                        SELECT eou_latest.unit_assignment_id
-                        FROM employee_organizational_units eou_latest
-                        WHERE eou_latest.employee_id = e.employee_id
-                            AND eou_latest.is_primary_unit = true
-                        ORDER BY eou_latest.start_date DESC, eou_latest.created_at DESC, eou_latest.unit_assignment_id DESC
-                        LIMIT 1
-                    )');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_latest WHERE eou_latest.employee_id = e.employee_id AND eou_latest.is_primary_unit = true AND eou_latest.start_date > eou.start_date)');
             })
             ->leftJoin('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('e.employee_id', '=', 'arh.employee_id')
-                    ->whereNull('arh.end_date');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
             })
             ->leftJoin('academic_ranks as ar', 'arh.academic_rank_id', '=', 'ar.academic_rank_id')
             ->whereIn('e.employee_id', clone $scopedEmpIdsSub)
@@ -352,12 +337,11 @@ class StatisticsService
                 return $row;
             });
 
-        // 4. المحور الرابع: الكليات وسعة الهيكل التنظيمي (دعم كافة مستويات العمق ومنع تكرار التنسيب المغلق)
+        // 4. ط§ظ„ظ…ط­ظˆط± ط§ظ„ط±ط§ط¨ط¹: ط§ظ„ظƒظ„ظٹط§طھ ظˆط³ط¹ط© ط§ظ„ظ‡ظٹظƒظ„ ط§ظ„طھظ†ط¸ظٹظ…ظٹ (ط¯ط¹ظ… ظƒط§ظپط© ظ…ط³طھظˆظٹط§طھ ط§ظ„ط¹ظ…ظ‚ ظˆظ…ظ†ط¹ طھظƒط±ط§ط± ط§ظ„طھظ†ط³ظٹط¨ ط§ظ„ظ…ط؛ظ„ظ‚)
         $latestPrimaryUnits = DB::table('employee_organizational_units as eou')
             ->joinSub(clone $scopedEmpIdsSub, 'se', 'eou.employee_id', '=', 'se.employee_id')
             ->where('eou.is_primary_unit', true)
             ->orderBy('eou.employee_id')
-            ->orderByRaw('CASE WHEN eou.end_date IS NULL THEN 0 ELSE 1 END ASC')
             ->orderByDesc('eou.start_date');
 
         if (DB::getDriverName() === 'pgsql') {
@@ -366,7 +350,6 @@ class StatisticsService
                 ->where('eou.is_primary_unit', true)
                 ->selectRaw('DISTINCT ON (eou.employee_id) eou.employee_id, eou.organizational_unit_id')
                 ->orderBy('eou.employee_id')
-                ->orderByRaw('CASE WHEN eou.end_date IS NULL THEN 0 ELSE 1 END ASC')
                 ->orderByDesc('eou.start_date')
                 ->get();
         } else {
@@ -406,7 +389,7 @@ class StatisticsService
             ->sortByDesc('staff_count')
             ->values();
 
-        // 5. المحور الخامس: القرارات الإدارية (حالة ساري 0/1)
+        // 5. ط§ظ„ظ…ط­ظˆط± ط§ظ„ط®ط§ظ…ط³: ط§ظ„ظ‚ط±ط§ط±ط§طھ ط§ظ„ط¥ط¯ط§ط±ظٹط© (ط­ط§ظ„ط© ط³ط§ط±ظٹ 0/1)
         $decisionScopeQuery = DB::table('employee_decisions as ed');
         $applyDecisionPopulation = function ($query) use ($scopedEmpIdsSub): void {
             $query->whereExists(function ($sub) use ($scopedEmpIdsSub) {
@@ -426,7 +409,7 @@ class StatisticsService
 
         $decisionsByStatus = (clone $decisionScopeQuery)
             ->select(
-                DB::raw("CASE WHEN ed.is_valid THEN 'سارٍ ونافذ' ELSE 'غير سارٍ / منتهٍ' END as status_name_ar"),
+                DB::raw("CASE WHEN ed.is_valid THEN 'ط³ط§ط±ظچ ظˆظ†ط§ظپط°' ELSE 'ط؛ظٹط± ط³ط§ط±ظچ / ظ…ظ†طھظ‡ظچ' END as status_name_ar"),
                 DB::raw('COUNT(*) as total')
             )
             ->groupBy('ed.is_valid')
@@ -448,7 +431,7 @@ class StatisticsService
             ->limit(6)
             ->get();
 
-        // 6. المحور السادس: سجل الأنشطة والرقابة (معطل افتراضياً عن كاش اللوحة الإحصائية لعدم كشف حركات وعناوين IP لغير المخولين)
+        // 6. ط§ظ„ظ…ط­ظˆط± ط§ظ„ط³ط§ط¯ط³: ط³ط¬ظ„ ط§ظ„ط£ظ†ط´ط·ط© ظˆط§ظ„ط±ظ‚ط§ط¨ط© (ظ…ط¹ط·ظ„ ط§ظپطھط±ط§ط¶ظٹط§ظ‹ ط¹ظ† ظƒط§ط´ ط§ظ„ظ„ظˆط­ط© ط§ظ„ط¥ط­طµط§ط¦ظٹط© ظ„ط¹ط¯ظ… ظƒط´ظپ ط­ط±ظƒط§طھ ظˆط¹ظ†ط§ظˆظٹظ† IP ظ„ط؛ظٹط± ط§ظ„ظ…ط®ظˆظ„ظٹظ†)
         $includeAuditSummary = (bool) ($filters['include_audit_summary'] ?? false);
         $totalAuditLogs = 0;
         $successfulLogins = 0;
@@ -477,24 +460,24 @@ class StatisticsService
                     'al.occurred_at',
                     'al.ip_address',
                     'u.username',
-                    DB::raw("COALESCE(e.full_name_ar, u.username, 'مستخدم النظام') as user_full_name")
+                    DB::raw("COALESCE(e.full_name_ar, u.username, 'ظ…ط³طھط®ط¯ظ… ط§ظ„ظ†ط¸ط§ظ…') as user_full_name")
                 )
                 ->orderByDesc('al.occurred_at')
                 ->limit(10)
                 ->get()
                 ->map(function ($log) {
                     $log->action_label = match ($log->action_code) {
-                        'DOCUMENT_UPLOAD' => 'رفع وثيقة جديدة',
-                        'DOCUMENT_DELETE' => 'حذف وثيقة',
-                        'DOCUMENT_VERSION_UPGRADE' => 'تحديث إصدار وثيقة',
-                        'LOGIN' => 'تسجيل دخول ناجح',
-                        'LOGIN_FAILED' => 'محاولة دخول فاشلة',
-                        'EMPLOYEE_CREATE' => 'إدراج كادر جديد',
-                        'EMPLOYEE_UPDATE' => 'تحديث بيانات كادر',
-                        'DECISION_CREATE' => 'إصدار قرار إداري',
-                        'DB_INSERT' => 'إدراج سجل (Trigger)',
-                        'DB_UPDATE' => 'تعديل سجل (Trigger)',
-                        'DB_DELETE' => 'حذف سجل (Trigger)',
+                        'DOCUMENT_UPLOAD' => 'ط±ظپط¹ ظˆط«ظٹظ‚ط© ط¬ط¯ظٹط¯ط©',
+                        'DOCUMENT_DELETE' => 'ط­ط°ظپ ظˆط«ظٹظ‚ط©',
+                        'DOCUMENT_VERSION_UPGRADE' => 'طھط­ط¯ظٹط« ط¥طµط¯ط§ط± ظˆط«ظٹظ‚ط©',
+                        'LOGIN' => 'طھط³ط¬ظٹظ„ ط¯ط®ظˆظ„ ظ†ط§ط¬ط­',
+                        'LOGIN_FAILED' => 'ظ…ط­ط§ظˆظ„ط© ط¯ط®ظˆظ„ ظپط§ط´ظ„ط©',
+                        'EMPLOYEE_CREATE' => 'ط¥ط¯ط±ط§ط¬ ظƒط§ط¯ط± ط¬ط¯ظٹط¯',
+                        'EMPLOYEE_UPDATE' => 'طھط­ط¯ظٹط« ط¨ظٹط§ظ†ط§طھ ظƒط§ط¯ط±',
+                        'DECISION_CREATE' => 'ط¥طµط¯ط§ط± ظ‚ط±ط§ط± ط¥ط¯ط§ط±ظٹ',
+                        'DB_INSERT' => 'ط¥ط¯ط±ط§ط¬ ط³ط¬ظ„ (Trigger)',
+                        'DB_UPDATE' => 'طھط¹ط¯ظٹظ„ ط³ط¬ظ„ (Trigger)',
+                        'DB_DELETE' => 'ط­ط°ظپ ط³ط¬ظ„ (Trigger)',
                         default => $log->action_code,
                     };
 
@@ -502,7 +485,7 @@ class StatisticsService
                 })->toArray();
         }
 
-        // 7. أحدث السجلات المضافة ضمن النطاق المكاني والنوعي
+        // 7. ط£ط­ط¯ط« ط§ظ„ط³ط¬ظ„ط§طھ ط§ظ„ظ…ط¶ط§ظپط© ط¶ظ…ظ† ط§ظ„ظ†ط·ط§ظ‚ ط§ظ„ظ…ظƒط§ظ†ظٹ ظˆط§ظ„ظ†ظˆط¹ظٹ
         $recentEmployeesQuery = Employee::with([
             'currentUnitAssignment.organizationalUnit',
             'academicStaff.currentRankAssignment.academicRank',
@@ -511,7 +494,7 @@ class StatisticsService
         ])
             ->approvedOnly()
             ->ofStaffCategories($allowedStaffTypes)
-            ->latest('created_at')
+            ->orderByDesc('first_appointment_date')
             ->limit(8);
 
         if ($unitIds !== null) {
@@ -520,19 +503,13 @@ class StatisticsService
             } else {
                 $recentEmployeesQuery->whereHas('unitAssignments', function ($rec) use ($unitIds) {
                     $rec->whereIn('organizational_unit_id', $unitIds)
-                        ->where(function ($activeOrFinal) {
-                            $activeOrFinal->whereNull('end_date')
-                                ->orWhere(function ($finalPrimary) {
-                                    $finalPrimary->where('is_primary_unit', true)
-                                        ->whereDoesntHave('employee.unitAssignments', fn ($open) => $open->whereNull('end_date'));
-                                });
-                        });
+                        ->where('is_primary_unit', true);
                 });
             }
         }
         $recentEmployees = $recentEmployeesQuery->get();
 
-        // 8. المصفوفات الإحصائية الستة (مقيدة بالنطاق المكاني والنوعي)
+        // 8. ط§ظ„ظ…طµظپظˆظپط§طھ ط§ظ„ط¥ط­طµط§ط¦ظٹط© ط§ظ„ط³طھط© (ظ…ظ‚ظٹط¯ط© ط¨ط§ظ„ظ†ط·ط§ظ‚ ط§ظ„ظ…ظƒط§ظ†ظٹ ظˆط§ظ„ظ†ظˆط¹ظٹ)
         $excelMatrices = $this->computeOfficialMatrices($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain);
 
         $allCollegesQuery = OrganizationalUnit::whereHas('unitType', function ($q) {
@@ -621,13 +598,13 @@ class StatisticsService
         $baseQuery = $this->buildScopedEmployeeQuery($unitIds, $normalizedTypes, $dataDomain, null, true, $employeeId);
         $scopedEmpIdsSub = (clone $baseQuery)->select('e.employee_id');
 
-        // 1. الجنس
+        // 1. ط§ظ„ط¬ظ†ط³
         $genderRows = (clone $baseQuery)
             ->select(
                 DB::raw("CASE
-                    WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ذكر') THEN 'ذكر'
-                    WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'أنثى', 'انثى') THEN 'أنثى'
-                    ELSE 'غير محدد'
+                    WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ط°ظƒط±') THEN 'ط°ظƒط±'
+                    WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'ط£ظ†ط«ظ‰', 'ط§ظ†ط«ظ‰') THEN 'ط£ظ†ط«ظ‰'
+                    ELSE 'ط؛ظٹط± ظ…ط­ط¯ط¯'
                 END as name"),
                 DB::raw('COUNT(DISTINCT e.employee_id) as count')
             )
@@ -638,9 +615,9 @@ class StatisticsService
             ->toArray();
 
         $matrixGender = [
-            'chart_title' => 'احصائية عدد الذكور والاناث',
-            'col_label' => 'الجنس',
-            'header_label' => 'الجنس',
+            'chart_title' => 'ط§ط­طµط§ط¦ظٹط© ط¹ط¯ط¯ ط§ظ„ط°ظƒظˆط± ظˆط§ظ„ط§ظ†ط§ط«',
+            'col_label' => 'ط§ظ„ط¬ظ†ط³',
+            'header_label' => 'ط§ظ„ط¬ظ†ط³',
             'header_bg' => 'bg-[#244c6b]',
             'chart_id' => 'chartGender',
             'rows' => $genderRows,
@@ -650,11 +627,11 @@ class StatisticsService
             'colors' => ['#4682b4', '#d9534f', '#a0aec0'],
         ];
 
-        // 2. الرتبة العلمية الحالية عبر يتدرج_برتبة — ديناميكي من جدول academic_ranks ومقيد بالنطاق
+        // 2. ط§ظ„ط±طھط¨ط© ط§ظ„ط¹ظ„ظ…ظٹط© ط§ظ„ط­ط§ظ„ظٹط© ط¹ط¨ط± ظٹطھط¯ط±ط¬_ط¨ط±طھط¨ط© â€” ط¯ظٹظ†ط§ظ…ظٹظƒظٹ ظ…ظ† ط¬ط¯ظˆظ„ academic_ranks ظˆظ…ظ‚ظٹط¯ ط¨ط§ظ„ظ†ط·ط§ظ‚
         $rankQuery = DB::table('academic_ranks as ar')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
-                    ->whereNull('arh.end_date');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
             })
             ->leftJoin('academic_staff as acs', 'arh.employee_id', '=', 'acs.employee_id')
             ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'acs.employee_id', '=', 'se.employee_id')
@@ -672,18 +649,18 @@ class StatisticsService
             ->joinSub(clone $scopedEmpIdsSub, 'se', 'acs.employee_id', '=', 'se.employee_id')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('acs.employee_id', '=', 'arh.employee_id')
-                    ->whereNull('arh.end_date');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
             })
             ->whereNull('arh.academic_rank_id')
             ->count(DB::raw('DISTINCT acs.employee_id'));
         if ($unrankedAcademicCount > 0) {
-            $rankQuery[] = ['name' => 'غير محدد', 'count' => (int) $unrankedAcademicCount];
+            $rankQuery[] = ['name' => 'ط؛ظٹط± ظ…ط­ط¯ط¯', 'count' => (int) $unrankedAcademicCount];
         }
 
         $matrixRanks = [
-            'chart_title' => 'إحصائية بحسب الرتبة العلمية',
-            'col_label' => 'الرتبة العلمية',
-            'header_label' => 'الرتبة العلمية',
+            'chart_title' => 'ط¥ط­طµط§ط¦ظٹط© ط¨ط­ط³ط¨ ط§ظ„ط±طھط¨ط© ط§ظ„ط¹ظ„ظ…ظٹط©',
+            'col_label' => 'ط§ظ„ط±طھط¨ط© ط§ظ„ط¹ظ„ظ…ظٹط©',
+            'header_label' => 'ط§ظ„ط±طھط¨ط© ط§ظ„ط¹ظ„ظ…ظٹط©',
             'header_bg' => 'bg-[#1c6b82]',
             'chart_id' => 'chartRanks',
             'rows' => $rankQuery,
@@ -693,7 +670,7 @@ class StatisticsService
             'color' => '#d0533f',
         ];
 
-        // 3. الموقف الوظيفي — ديناميكي من جدول job_positions
+        // 3. ط§ظ„ظ…ظˆظ‚ظپ ط§ظ„ظˆط¸ظٹظپظٹ â€” ط¯ظٹظ†ط§ظ…ظٹظƒظٹ ظ…ظ† ط¬ط¯ظˆظ„ job_positions
         $posQuery = DB::table('job_positions as jp')
             ->leftJoin('employment_records as er', function ($j) {
                 $j->on('jp.job_position_id', '=', 'er.job_position_id')
@@ -716,13 +693,13 @@ class StatisticsService
             ->whereNull('jp.job_position_id')
             ->count(DB::raw('DISTINCT e.employee_id'));
         if ($unassignedPosCount > 0) {
-            $posQuery[] = ['name' => 'غير محدد', 'count' => (int) $unassignedPosCount];
+            $posQuery[] = ['name' => 'ط؛ظٹط± ظ…ط­ط¯ط¯', 'count' => (int) $unassignedPosCount];
         }
 
         $matrixPosition = [
-            'chart_title' => 'احصائية بحسب الموقف الوظيفي',
-            'col_label' => 'الموقف الوظيفي',
-            'header_label' => 'الموقف الوظيفي',
+            'chart_title' => 'ط§ط­طµط§ط¦ظٹط© ط¨ط­ط³ط¨ ط§ظ„ظ…ظˆظ‚ظپ ط§ظ„ظˆط¸ظٹظپظٹ',
+            'col_label' => 'ط§ظ„ظ…ظˆظ‚ظپ ط§ظ„ظˆط¸ظٹظپظٹ',
+            'header_label' => 'ط§ظ„ظ…ظˆظ‚ظپ ط§ظ„ظˆط¸ظٹظپظٹ',
             'header_bg' => 'bg-[#5c467d]',
             'chart_id' => 'chartPosition',
             'rows' => $posQuery,
@@ -732,39 +709,37 @@ class StatisticsService
             'color' => '#8770a9',
         ];
 
-        // 4. الحالة بكشف الراتب — ديناميكي من جدول payroll_statuses
-        $latestPayrollSub = DB::table('payroll_records')
-            ->selectRaw('DISTINCT ON (employee_id) employee_id, payroll_status_id')
-            ->orderBy('employee_id')
-            ->orderByDesc('payroll_month')
-            ->orderByDesc('created_at');
+        // 4. ط§ظ„ط¯ط±ط¬ط© ط§ظ„ط¥ط¯ط§ط±ظٹط© ط§ظ„ط­ط§ظ„ظٹط© â€” ط¯ظٹظ†ط§ظ…ظٹظƒظٹ ظ…ظ† ط¬ط¯ظˆظ„ job_grades
+        $latestGradeSub = DB::table('administrative_grade_histories as agh')
+            ->whereRaw('NOT EXISTS (SELECT 1 FROM administrative_grade_histories agh_n WHERE agh_n.employee_id = agh.employee_id AND agh_n.start_date > agh.start_date)')
+            ->select('agh.employee_id', 'agh.job_grade_id');
 
-        $payQuery = DB::table('payroll_statuses as ps')
-            ->leftJoinSub($latestPayrollSub, 'lp', 'ps.payroll_status_id', '=', 'lp.payroll_status_id')
-            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'lp.employee_id', '=', 'se.employee_id')
+        $payQuery = DB::table('job_grades as jg')
+            ->leftJoinSub($latestGradeSub, 'lg', 'jg.job_grade_id', '=', 'lg.job_grade_id')
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'lg.employee_id', '=', 'se.employee_id')
             ->select(
-                'ps.status_name_ar as name',
+                'jg.grade_name_ar as name',
                 DB::raw('COUNT(DISTINCT se.employee_id) as count')
             )
-            ->groupBy('ps.payroll_status_id', 'ps.status_name_ar')
+            ->groupBy('jg.job_grade_id', 'jg.grade_name_ar')
             ->orderByDesc('count')
-            ->orderBy('ps.status_name_ar')
+            ->orderBy('jg.grade_name_ar')
             ->get()
             ->map(fn ($p) => ['name' => $p->name, 'count' => (int) $p->count])
             ->toArray();
 
         $unassignedPayCount = (clone $baseQuery)
-            ->leftJoinSub($latestPayrollSub, 'lp', 'e.employee_id', '=', 'lp.employee_id')
-            ->whereNull('lp.payroll_status_id')
+            ->leftJoinSub($latestGradeSub, 'lg', 'e.employee_id', '=', 'lg.employee_id')
+            ->whereNull('lg.job_grade_id')
             ->count(DB::raw('DISTINCT e.employee_id'));
         if ($unassignedPayCount > 0) {
-            $payQuery[] = ['name' => 'غير محدد', 'count' => (int) $unassignedPayCount];
+            $payQuery[] = ['name' => 'ط؛ظٹط± ظ…ط­ط¯ط¯', 'count' => (int) $unassignedPayCount];
         }
 
         $matrixPayroll = [
-            'chart_title' => 'احصائية بحسب الحالة ك راتب',
-            'col_label' => 'الحالة بكشف الراتب',
-            'header_label' => 'الحالة بكشف الراتب',
+            'chart_title' => 'ط¥ط­طµط§ط¦ظٹط© ط¨ط­ط³ط¨ ط§ظ„ط¯ط±ط¬ط© ط§ظ„ظˆط¸ظٹظپظٹط©',
+            'col_label' => 'ط§ظ„ط¯ط±ط¬ط© ط§ظ„ظˆط¸ظٹظپظٹط©',
+            'header_label' => 'ط§ظ„ط¯ط±ط¬ط© ط§ظ„ظˆط¸ظٹظپظٹط©',
             'header_bg' => 'bg-[#4d6637]',
             'chart_id' => 'chartPayroll',
             'rows' => $payQuery,
@@ -774,14 +749,13 @@ class StatisticsService
             'color' => '#cc4c39',
         ];
 
-        // 5. المؤهل العلمي (مقيد بالنطاق المكاني والنوعي)
+        // 5. ط§ظ„ظ…ط¤ظ‡ظ„ ط§ظ„ط¹ظ„ظ…ظٹ (ظ…ظ‚ظٹط¯ ط¨ط§ظ„ظ†ط·ط§ظ‚ ط§ظ„ظ…ظƒط§ظ†ظٹ ظˆط§ظ„ظ†ظˆط¹ظٹ)
         $highestQualifications = DB::table('employee_qualifications as eq')
             ->join('qualification_levels as ql_h', 'ql_h.qualification_level_id', '=', 'eq.qualification_level_id')
             ->selectRaw('DISTINCT ON (eq.employee_id) eq.employee_id, eq.qualification_level_id')
             ->orderBy('eq.employee_id')
             ->orderByDesc('ql_h.level_order')
-            ->orderByDesc('eq.graduation_date')
-            ->orderByDesc('eq.created_at');
+            ->orderByDesc('eq.graduation_date');
 
         $qualQuery = DB::table('qualification_levels as ql')
             ->leftJoinSub($highestQualifications, 'highest_qual', 'ql.qualification_level_id', '=', 'highest_qual.qualification_level_id')
@@ -797,9 +771,9 @@ class StatisticsService
             ->toArray();
 
         $matrixQualifications = [
-            'chart_title' => 'احصائية بحسب المؤهل العلمي',
-            'col_label' => 'المؤهل العلمي',
-            'header_label' => 'المؤهل العلمي',
+            'chart_title' => 'ط§ط­طµط§ط¦ظٹط© ط¨ط­ط³ط¨ ط§ظ„ظ…ط¤ظ‡ظ„ ط§ظ„ط¹ظ„ظ…ظٹ',
+            'col_label' => 'ط§ظ„ظ…ط¤ظ‡ظ„ ط§ظ„ط¹ظ„ظ…ظٹ',
+            'header_label' => 'ط§ظ„ظ…ط¤ظ‡ظ„ ط§ظ„ط¹ظ„ظ…ظٹ',
             'header_bg' => 'bg-[#6b582b]',
             'chart_id' => 'chartQualifications',
             'rows' => $qualQuery,
@@ -809,7 +783,7 @@ class StatisticsService
             'color' => '#b82e24',
         ];
 
-        // 6. الحالة الوظيفية — ديناميكي من جدول employment_statuses
+        // 6. ط§ظ„ط­ط§ظ„ط© ط§ظ„ظˆط¸ظٹظپظٹط© â€” ط¯ظٹظ†ط§ظ…ظٹظƒظٹ ظ…ظ† ط¬ط¯ظˆظ„ employment_statuses
         $acadQuery = DB::table('employment_statuses as es')
             ->leftJoin('employment_records as er', function ($j) {
                 $j->on('es.employment_status_id', '=', 'er.employment_status_id')
@@ -832,13 +806,13 @@ class StatisticsService
             ->whereNull('es.employment_status_id')
             ->count(DB::raw('DISTINCT e.employee_id'));
         if ($unassignedStatusCount > 0) {
-            $acadQuery[] = ['name' => 'غير محدد', 'count' => (int) $unassignedStatusCount];
+            $acadQuery[] = ['name' => 'ط؛ظٹط± ظ…ط­ط¯ط¯', 'count' => (int) $unassignedStatusCount];
         }
 
         $matrixAcademicStatus = [
-            'chart_title' => 'إحصائية الكادر حسب الحالة الوظيفية',
-            'col_label' => 'الحالة الوظيفية',
-            'header_label' => 'الحالة الوظيفية',
+            'chart_title' => 'ط¥ط­طµط§ط¦ظٹط© ط§ظ„ظƒط§ط¯ط± ط­ط³ط¨ ط§ظ„ط­ط§ظ„ط© ط§ظ„ظˆط¸ظٹظپظٹط©',
+            'col_label' => 'ط§ظ„ط­ط§ظ„ط© ط§ظ„ظˆط¸ظٹظپظٹط©',
+            'header_label' => 'ط§ظ„ط­ط§ظ„ط© ط§ظ„ظˆط¸ظٹظپظٹط©',
             'header_bg' => 'bg-[#783636]',
             'chart_id' => 'chartAcademicStatus',
             'rows' => $acadQuery,

@@ -53,17 +53,16 @@ class DocumentStorageService
         $docTypeId = $data['document_type_id']
             ?? DocumentType::first()?->document_type_id
             ?? DocumentType::firstOrCreate(
-                ['type_code' => 'OTHER'],
-                ['type_name_ar' => 'وثيقة رسمية عامة', 'applies_to' => 'employee', 'is_active' => true]
+                ['type_name_ar' => 'وثيقة رسمية عامة'],
+                ['applies_to' => 'employee']
             )->document_type_id;
 
         $docTitle = $data['document_title'] ?? 'وثيقة رسمية مؤرشفة';
-        $autoLink = $data['auto_link_number'] ?? ($data['document_number'] ?? null);
 
         EncryptionAtRestService::encryptUploadedFileToDisk($file, 'local', $storageKey, 'document');
 
         try {
-            $document = DB::transaction(function () use ($employee, $docTypeId, $data, $docTitle, $autoLink, $storageKey, $file, $sha256) {
+            $document = DB::transaction(function () use ($employee, $docTypeId, $data, $docTitle, $storageKey, $file, $sha256) {
                 $document = Document::create([
                     'employee_id' => $employee->employee_id,
                     'document_type_id' => $docTypeId,
@@ -71,7 +70,6 @@ class DocumentStorageService
                     'decision_id' => $data['decision_id'] ?? null,
                     'contract_id' => $data['contract_id'] ?? null,
                     'document_title' => $docTitle,
-                    'auto_link_number' => $autoLink,
                     'document_date' => $data['document_date'] ?? now()->toDateString(),
                     'is_confidential' => ! empty($data['is_confidential']),
                 ]);
@@ -94,7 +92,6 @@ class DocumentStorageService
 
         AuditLogService::log('DOCUMENT_UPLOAD', 'documents', $document->document_id, null, [
             'document_title' => $document->document_title,
-            'auto_link_number' => $document->auto_link_number,
             'employee_id' => $employee->employee_id,
         ]);
 
@@ -109,8 +106,8 @@ class DocumentStorageService
         $canonicalMime = FileSignatureValidator::assertValidOrFail($photo, ['jpg', 'jpeg', 'png'], 'photo_file');
 
         $photoDocType = DocumentType::firstOrCreate(
-            ['type_code' => 'PHOTO'],
-            ['type_name_ar' => 'الصورة الشخصية الرسمية', 'applies_to' => 'employee', 'is_active' => true]
+            ['type_name_ar' => 'الصورة الشخصية الرسمية'],
+            ['applies_to' => 'employee']
         );
 
         $pUuid = (string) Str::uuid();
@@ -128,7 +125,6 @@ class DocumentStorageService
                     'employee_id' => $employee->employee_id,
                     'document_type_id' => $photoDocType->document_type_id,
                     'document_title' => 'الصورة الشخصية الرسمية',
-                    'auto_link_number' => $employee->employee_number,
                     'document_date' => now()->toDateString(),
                     'is_confidential' => false,
                 ]);
@@ -158,8 +154,8 @@ class DocumentStorageService
         $canonicalMime = FileSignatureValidator::assertValidOrFail($file, ['pdf', 'jpg', 'jpeg', 'png'], 'decision_file');
 
         $docType = DocumentType::firstOrCreate(
-            ['type_code' => 'DECISION_DOC'],
-            ['type_name_ar' => 'قرار إداري رسمي', 'applies_to' => 'decision', 'is_active' => true]
+            ['type_name_ar' => 'قرار إداري رسمي'],
+            ['applies_to' => 'decision']
         );
 
         $uuid = (string) Str::uuid();
@@ -179,7 +175,6 @@ class DocumentStorageService
                     'document_type_id' => $docType->document_type_id,
                     'decision_id' => $decision->decision_id,
                     'document_title' => 'وثيقة قرار إداري: '.$decision->decision_number,
-                    'auto_link_number' => $decision->decision_number,
                     'document_date' => $decision->issue_date,
                     'is_confidential' => true,
                 ]);
@@ -522,8 +517,8 @@ class DocumentStorageService
         $docTypeId = $docFields['document_type_id']
             ?? DocumentType::first()?->document_type_id
             ?? DocumentType::firstOrCreate(
-                ['type_code' => 'OTHER'],
-                ['type_name_ar' => 'وثيقة رسمية عامة', 'applies_to' => 'employee', 'is_active' => true]
+                ['type_name_ar' => 'وثيقة رسمية عامة'],
+                ['applies_to' => 'employee']
             )->document_type_id;
 
         Storage::disk('local')->move($stagedKey, $targetKey);
@@ -537,7 +532,6 @@ class DocumentStorageService
                     'decision_id' => ! empty($docFields['decision_id']) ? $docFields['decision_id'] : null,
                     'contract_id' => ! empty($docFields['contract_id']) ? $docFields['contract_id'] : null,
                     'document_title' => $docFields['document_title'] ?? 'وثيقة رسمية مؤرشفة',
-                    'auto_link_number' => $docFields['auto_link_number'] ?? null,
                     'document_date' => $docFields['document_date'] ?? now()->toDateString(),
                     'is_confidential' => ! empty($docFields['is_confidential']),
                 ]);
@@ -560,7 +554,6 @@ class DocumentStorageService
 
         AuditLogService::log('DOCUMENT_UPLOAD', 'documents', $document->document_id, null, [
             'document_title' => $document->document_title,
-            'auto_link_number' => $document->auto_link_number,
             'employee_id' => $employee->employee_id,
         ]);
 
@@ -578,8 +571,8 @@ class DocumentStorageService
         $targetKey = 'photos/'.self::resolveEmployeeFolderSegment($employee).'/'.Str::uuid().'.'.$ext;
 
         $photoDocType = DocumentType::firstOrCreate(
-            ['type_code' => 'PHOTO'],
-            ['type_name_ar' => 'الصورة الشخصية الرسمية', 'applies_to' => 'employee', 'is_active' => true]
+            ['type_name_ar' => 'الصورة الشخصية الرسمية'],
+            ['applies_to' => 'employee']
         );
 
         Storage::disk('local')->move($stagedKey, $targetKey);
@@ -590,7 +583,6 @@ class DocumentStorageService
                     'employee_id' => $employee->employee_id,
                     'document_type_id' => $photoDocType->document_type_id,
                     'document_title' => 'الصورة الشخصية الرسمية',
-                    'auto_link_number' => $employee->employee_number,
                     'document_date' => now()->toDateString(),
                     'is_confidential' => false,
                 ]);

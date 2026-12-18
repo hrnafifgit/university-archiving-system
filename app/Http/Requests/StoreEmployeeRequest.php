@@ -7,7 +7,6 @@ use App\Models\Employee;
 use App\Models\QualificationLevel;
 use App\Rules\ValidFileSignature;
 use App\Services\CareerProgressionService;
-use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
@@ -21,6 +20,11 @@ class StoreEmployeeRequest extends FormRequest
         return $this->authorizeEmployeeRequest('employees.create', checkEmployeeScope: false);
     }
 
+    protected function currentRouteEmployeeId(): ?string
+    {
+        return null;
+    }
+
     protected function prepareForValidation(): void
     {
         $staffType = $this->input('staff_type');
@@ -32,15 +36,14 @@ class StoreEmployeeRequest extends FormRequest
         $adminFields = ['admin_appointment_date', 'job_grade_id', 'grade_histories'];
         $hourlyFields = [
             'first_contract_date', 'job_classification', 'contract_number',
-            'weekly_hours', 'contract_start_date', 'contract_end_date', 'contract_notes',
+            'weekly_hours', 'contract_start_date', 'contract_end_date',
         ];
-        $payrollFields = ['payroll_month', 'payroll_status_id', 'payroll_job_title_id', 'payroll_job_grade_id', 'payroll_notes'];
 
         $fieldsToClear = match ($staffType) {
             'academic' => array_merge($adminFields, $hourlyFields),
             'administrative' => array_merge($academicFields, $hourlyFields),
             'dual' => array_merge($adminFields, $hourlyFields),
-            'hourly' => array_merge($academicFields, $adminFields, $payrollFields),
+            'hourly' => array_merge($academicFields, $adminFields),
             default => [],
         };
 
@@ -68,7 +71,8 @@ class StoreEmployeeRequest extends FormRequest
                 'regex:/^[A-Za-z0-9_-]+$/',
                 function (string $attribute, mixed $value, \Closure $fail) {
                     $normalized = mb_strtolower(trim((string) $value));
-                    if ($normalized !== '' && Employee::whereRaw('LOWER(TRIM(employee_number)) = ?', [$normalized])->exists()) {
+                    $ignoreId = $this->currentRouteEmployeeId();
+                    if ($normalized !== '' && Employee::whereRaw('LOWER(TRIM(employee_number)) = ?', [$normalized])->when($ignoreId, fn ($q) => $q->where('employee_id', '!=', $ignoreId))->exists()) {
                         $fail('الرقم الوظيفي مسجل مسبقاً لكادر آخر.');
                     }
                 },
@@ -77,25 +81,17 @@ class StoreEmployeeRequest extends FormRequest
                 'nullable',
                 'string',
                 'max:50',
-                function (string $attribute, mixed $value, \Closure $fail) {
-                    $hash = EncryptionAtRestService::blindIndex((string) $value, 'pii');
-                    if ($hash && Employee::where('national_id_hash', $hash)->exists()) {
-                        $fail('الرقم الوطني مسجل مسبقاً لكادر آخر.');
-                    }
-                },
             ],
             'gender' => 'required|in:male,female,M,F,ذكر,أنثى',
             'phone_number' => 'nullable|string|max:40',
             'address' => 'nullable|string|max:255',
-            'email' => 'nullable|email|max:180',
+            'email' => ['nullable', 'string', 'max:180', 'email:filter', 'regex:/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/'],
             'date_of_birth' => 'nullable|date_format:Y-m-d|after_or_equal:1925-01-01|before:today',
             'place_of_birth' => 'nullable|string|max:180',
             'first_appointment_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
             'exact_specialization_id' => 'nullable|exists:specializations,specialization_id',
             'appointment_qual_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
-            'notes' => 'nullable|string|max:2000',
-            'contract_notes' => 'nullable|string|max:1000',
             'staff_type' => 'required|in:academic,administrative,hourly,dual',
             'is_dual_role' => 'nullable|boolean',
 
@@ -117,14 +113,12 @@ class StoreEmployeeRequest extends FormRequest
             'rank_histories' => 'nullable|array',
             'rank_histories.*.academic_rank_id' => 'nullable|exists:academic_ranks,academic_rank_id',
             'rank_histories.*.start_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
-            'rank_histories.*.end_date' => 'nullable|date_format:Y-m-d|after_or_equal:rank_histories.*.start_date',
 
             // بيانات المسار الإداري (administrative_staff)
             'admin_appointment_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'grade_histories' => 'nullable|array',
             'grade_histories.*.job_grade_id' => 'nullable|exists:job_grades,job_grade_id',
             'grade_histories.*.start_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
-            'grade_histories.*.end_date' => 'nullable|date_format:Y-m-d|after_or_equal:grade_histories.*.start_date',
 
             // بيانات المتعاقد (hourly_contractors + عقد متعاقد contractor_contracts)
             'first_contract_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
@@ -139,7 +133,7 @@ class StoreEmployeeRequest extends FormRequest
             'qualifications.*.qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
             'qualifications.*.specialization_id' => 'nullable|exists:specializations,specialization_id',
             'qualifications.*.university_id' => 'nullable|exists:universities,university_id',
-            'qualifications.*.grade_or_gpa' => 'nullable|string|max:100',
+            'qualifications.*.qualification_grade_id' => 'nullable|integer|exists:qualification_grades,qualification_grade_id',
             'qualifications.*.graduation_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
             'qual_specialization_id' => 'nullable|exists:specializations,specialization_id',
@@ -147,18 +141,16 @@ class StoreEmployeeRequest extends FormRequest
             'graduation_year' => 'nullable|integer|min:1940|max:2100',
             'university_id' => 'nullable|exists:universities,university_id',
             'university_name' => 'nullable|string|max:200',
-            'grade_or_gpa' => 'nullable|string|max:100',
+            'qualification_grade_id' => 'nullable|integer|exists:qualification_grades,qualification_grade_id',
 
             // المرفقات والصور (documents)
             'photo_file' => ['nullable', 'image', 'max:10240', new ValidFileSignature(['jpg', 'jpeg', 'png'])],
             'document_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
             'document_type_id' => 'nullable|exists:document_types,document_type_id',
             'document_title' => 'nullable|string|max:250',
-            'auto_link_number' => 'nullable|string|max:100',
             'documents' => 'nullable|array',
             'documents.*.document_type_id' => 'nullable|exists:document_types,document_type_id',
             'documents.*.document_title' => 'nullable|string|max:250',
-            'documents.*.auto_link_number' => 'nullable|string|max:100',
             'documents.*.document_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
         ];
     }
@@ -244,7 +236,9 @@ class StoreEmployeeRequest extends FormRequest
 
                     // التحقق من تواريخ التخرج للمؤهلات مقابل تاريخ الميلاد والحد الأدنى لعمر المؤهل
                     if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
-                        $levelMinAges = QualificationLevel::pluck('min_graduation_age', 'qualification_level_id');
+                        $levelMinAges = QualificationLevel::all()->mapWithKeys(
+                            fn (QualificationLevel $lvl) => [$lvl->qualification_level_id => $lvl->minimumGraduationAge()]
+                        );
                         foreach ($data['qualifications'] as $qIdx => $qual) {
                             if (! empty($qual['graduation_date'])) {
                                 $gradDate = Carbon::createFromFormat('Y-m-d', trim((string) $qual['graduation_date']));
@@ -264,15 +258,6 @@ class StoreEmployeeRequest extends FormRequest
                     }
                 } catch (\Throwable) {
                     // Handled by base date rules
-                }
-            }
-
-            // 1.5 منع تكرار أكثر من سجل مفتوح (end_date فارغ) للرتب أو الدرجات
-            foreach (['rank_histories' => 'الرتب العلمية', 'grade_histories' => 'الدرجات الوظيفية'] as $histKey => $histLabel) {
-                $rows = collect($data[$histKey] ?? [])
-                    ->filter(fn ($r) => is_array($r) && (! empty($r['academic_rank_id']) || ! empty($r['job_grade_id'])));
-                if ($rows->filter(fn ($r) => empty($r['end_date']))->count() > 1) {
-                    $validator->errors()->add($histKey, "لا يمكن تسجيل أكثر من سجل حالي مفتوح (بدون تاريخ انتهاء) في {$histLabel}.");
                 }
             }
 
@@ -299,8 +284,7 @@ class StoreEmployeeRequest extends FormRequest
                 $rankId = $data['academic_rank_id'] ?? null;
                 if (! $rankId && ! empty($data['rank_histories']) && is_array($data['rank_histories'])) {
                     $rankRows = collect($data['rank_histories'])->filter(fn ($r) => is_array($r) && ! empty($r['academic_rank_id']));
-                    $currentRankRow = $rankRows->first(fn ($r) => empty($r['end_date']))
-                        ?? $rankRows->last();
+                    $currentRankRow = $rankRows->sortByDesc(fn ($r) => (string) ($r['start_date'] ?? ''))->first();
                     $rankId = $currentRankRow['academic_rank_id'] ?? null;
                 }
 
@@ -327,17 +311,16 @@ class StoreEmployeeRequest extends FormRequest
                 }
             }
 
-            // 4. قصر حقل التقدير/المعدل (grade_or_gpa) على مستوى البكالوريوس فقط
+            // 4. قصر حقل التقدير على مستوى البكالوريوس فقط
             if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
-                $bachelorIds = QualificationLevel::whereRaw("UPPER(COALESCE(level_code, '')) = 'BACHELOR'")
-                    ->orWhere('level_name_ar', 'like', '%بكالوريوس%')
+                $bachelorIds = QualificationLevel::where('level_name_ar', 'like', '%بكالوريوس%')
                     ->pluck('qualification_level_id')
                     ->map(fn ($id) => (int) $id)
                     ->all();
                 foreach ($data['qualifications'] as $qIdx => $qual) {
-                    if (! empty($qual['grade_or_gpa']) && ! empty($qual['qualification_level_id'])
+                    if (! empty($qual['qualification_grade_id']) && ! empty($qual['qualification_level_id'])
                         && ! in_array((int) $qual['qualification_level_id'], $bachelorIds, true)) {
-                        $validator->errors()->add("qualifications.{$qIdx}.grade_or_gpa", 'حقل التقدير / المعدل مخصص لمؤهل البكالوريوس فقط.');
+                        $validator->errors()->add("qualifications.{$qIdx}.qualification_grade_id", 'حقل التقدير مخصص لمؤهل البكالوريوس فقط.');
                     }
                 }
             }

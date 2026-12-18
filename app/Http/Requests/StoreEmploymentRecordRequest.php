@@ -29,7 +29,6 @@ class StoreEmploymentRecordRequest extends FormRequest
             'issue_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'decision_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
             'existing_document_id' => 'nullable|uuid|exists:documents,document_id',
-            'notes' => 'nullable|string|max:2000',
         ];
     }
 

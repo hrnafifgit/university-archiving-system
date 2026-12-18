@@ -25,7 +25,7 @@
 <{{ $tag }} @if($href) href="{{ $href }}" @endif {{ $attributes->merge(['class' => $baseCls]) }}>
     @if($variant === 'detailed')
         <div class="text-xs text-slate-500 font-semibold truncate">{{ $label }}</div>
-        <div class="mt-1 text-xl font-extrabold font-mono text-slate-900">{{ $value }}</div>
+        <div class="mt-1 text-xl font-extrabold font-mono text-slate-900" data-stat-value>{{ $value }}</div>
         @if($progress !== null)
             <div class="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
                 <div class="h-full bg-primary rounded-full" style="width: {{ min(100, max(0, (int) $progress)) }}%"></div>
@@ -33,6 +33,6 @@
         @endif
     @else
         <div class="text-[11px] font-semibold text-slate-500 truncate" title="{{ $label }}">{{ $label }}</div>
-        <div class="{{ $compact ? 'text-lg' : 'text-2xl' }} font-extrabold font-mono leading-tight text-slate-900 truncate">{{ $value }}</div>
+        <div class="{{ $compact ? 'text-lg' : 'text-2xl' }} font-extrabold font-mono leading-tight text-slate-900 truncate" data-stat-value>{{ $value }}</div>
     @endif
 </{{ $tag }}>

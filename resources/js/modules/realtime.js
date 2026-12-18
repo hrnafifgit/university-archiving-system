@@ -27,7 +27,7 @@ if (!window.__uasRealtimeInitialized) {
         try {
             const parsed = JSON.parse(el.textContent || '{}');
             if (parsed && parsed.userId) {
-                currentUserId = Number(parsed.userId);
+                currentUserId = String(parsed.userId);
             }
             return parsed;
         } catch (_) {
@@ -36,9 +36,89 @@ if (!window.__uasRealtimeInitialized) {
     }
 
     function isSelfEvent(detail) {
-        if (!detail || detail.actor_id === undefined || detail.actor_id === null) return false;
-        const uid = currentUserId || Number(readConfig()?.userId || 0);
-        return uid > 0 && Number(detail.actor_id) === uid;
+        if (!detail) return false;
+        const actor = detail.actor_user_id ?? detail.actor_id ?? null;
+        if (actor === null || actor === undefined || actor === '') return false;
+        const uid = currentUserId || String(readConfig()?.userId || '');
+        return uid !== '' && String(actor) === uid;
+    }
+
+    const TAB_TO_SIDEBAR_KEY = {
+        dashboard: 'dashboard',
+        employees: 'employees',
+        decisions: 'decisions',
+        archive: 'archive',
+        master_data: 'master_data',
+        change_requests: 'change_requests',
+        reports: 'reports',
+        users: 'tools',
+        audit_logs: 'tools',
+        maintenance: 'tools',
+    };
+
+    function dirtyStorageKey() {
+        const uid = currentUserId || String(readConfig()?.userId || 'anon');
+        return `uas_dirty_tabs_${uid}`;
+    }
+
+    function readDirtyTabs() {
+        try {
+            const raw = sessionStorage.getItem(dirtyStorageKey());
+            const arr = raw ? JSON.parse(raw) : [];
+            return new Set(Array.isArray(arr) ? arr : []);
+        } catch (_) {
+            return new Set();
+        }
+    }
+
+    function saveDirtyTabs(set) {
+        try {
+            sessionStorage.setItem(dirtyStorageKey(), JSON.stringify(Array.from(set)));
+        } catch (_) {}
+    }
+
+    function renderDirtyDots() {
+        const dirty = readDirtyTabs();
+        document.querySelectorAll('[data-nav-dot]').forEach((dot) => {
+            const key = dot.getAttribute('data-nav-dot') || '';
+            dot.classList.toggle('hidden', !dirty.has(key));
+        });
+    }
+
+    function clearDirtyTab(navKey) {
+        if (!navKey) return;
+        const dirty = readDirtyTabs();
+        if (dirty.delete(navKey)) {
+            saveDirtyTabs(dirty);
+            renderDirtyDots();
+        }
+    }
+
+    function markDirtyTab(rawTab) {
+        const navKey = TAB_TO_SIDEBAR_KEY[String(rawTab || '')] || '';
+        if (!navKey) return;
+        const activeLink = document.querySelector(`[data-nav-tab="${navKey}"][data-nav-active="1"]`);
+        if (activeLink) {
+            return;
+        }
+        const dirty = readDirtyTabs();
+        dirty.add(navKey);
+        saveDirtyTabs(dirty);
+        renderDirtyDots();
+    }
+
+    function syncSidebarDirtyDots() {
+        document.querySelectorAll('[data-nav-tab][data-nav-active="1"]').forEach((link) => {
+            clearDirtyTab(link.getAttribute('data-nav-tab'));
+        });
+        renderDirtyDots();
+        document.querySelectorAll('[data-nav-tab]').forEach((link) => {
+            if (link.dataset.dirtyBound === '1') return;
+            link.dataset.dirtyBound = '1';
+            link.addEventListener('click', () => {
+                clearDirtyTab(link.getAttribute('data-nav-tab'));
+            });
+        });
     }
 
     function updateStatusIndicator(state) {
@@ -100,42 +180,23 @@ if (!window.__uasRealtimeInitialized) {
     }
 
     function bindChannelListeners(channel, channelName) {
+        // الإشعارات والتنبيهات فقط هي التي تُحدَّث لحظياً بالكامل
         channel.listen('.alerts.updated', (payload) => {
             dispatchRtEvent('uas:rt:alerts', { channel: channelName, ...payload });
         });
-        channel.listen('.change_request.changed', (payload) => {
-            dispatchRtEvent('uas:rt:change-requests', { channel: channelName, ...payload });
-        });
-        channel.listen('.employee.changed', (payload) => {
-            dispatchRtEvent('uas:rt:employees', { channel: channelName, ...payload });
-        });
-        channel.listen('.decision.changed', (payload) => {
-            dispatchRtEvent('uas:rt:decisions', { channel: channelName, ...payload });
-        });
-        channel.listen('.archive.changed', (payload) => {
-            dispatchRtEvent('uas:rt:archive', { channel: channelName, ...payload });
-        });
-        channel.listen('.audit_log.recorded', (payload) => {
-            dispatchRtEvent('uas:rt:audit-logs', { channel: channelName, ...payload });
-        });
-        channel.listen('.dashboard.invalidated', (payload) => {
-            dispatchRtEvent('uas:rt:dashboard', { channel: channelName, ...payload });
-        });
-        channel.listen('.reference_data.updated', (payload) => {
-            dispatchRtEvent('uas:rt:reference-data', { channel: channelName, ...payload });
-        });
+        // بث تقدم مهام المساعد الذكي للمستخدم صاحب المهمة فقط
         channel.listen('.ai.task.updated', (payload) => {
             dispatchRtEvent('uas:rt:ai-task', { channel: channelName, ...payload });
         });
+        // إشارات الأمان الحرجة (استبدال الجلسة / تعطيل أو قفل الحساب)
         channel.listen('.user.security', (payload) => {
             dispatchRtEvent('uas:rt:security', { channel: channelName, ...payload });
             handleSecuritySignal(payload);
         });
-        channel.listen('.user_directory.changed', (payload) => {
-            dispatchRtEvent('uas:rt:users', { channel: channelName, ...payload });
-        });
-        channel.listen('.maintenance.updated', (payload) => {
-            dispatchRtEvent('uas:rt:maintenance', { channel: channelName, ...payload });
+        // أي تحديث في بقية التبويبات يضع نقطة حمراء خفيفة على أيقونة الواجهة فقط دون إعادة جلب الجداول
+        channel.listen('.sidebar.tab_updated', (payload) => {
+            if (isSelfEvent(payload)) return;
+            markDirtyTab(payload?.tab);
         });
     }
 
@@ -153,6 +214,7 @@ if (!window.__uasRealtimeInitialized) {
     }
 
     function initEcho() {
+        syncSidebarDirtyDots();
         const cfg = readConfig();
         if (!cfg || !cfg.enabled || !cfg.key) {
             updateStatusIndicator('offline');

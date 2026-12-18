@@ -2,13 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\UserDirectoryChanged;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Events\Realtime\UserSecurityStateChanged;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
-use App\Models\ChangeRequest;
-use App\Models\ChangeRequestApproval;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
 use App\Services\ArabicSearchService;
@@ -93,7 +91,7 @@ class UserController extends Controller
                 $query->where('is_active', $request->status === 'active');
             }
 
-            $pagedUsers = BrowseLimitService::paginate($query->latest('created_at'), $request, 20);
+            $pagedUsers = BrowseLimitService::paginate($query->orderBy('username'), $request, 20);
             $users = $pagedUsers['paginator'];
             $usersActualTotal = $pagedUsers['actualTotal'];
             $usersCapReached = $pagedUsers['capReached'];
@@ -105,7 +103,7 @@ class UserController extends Controller
         }
         $roles = $rolesQuery->get();
         $permissions = $activeTab === 'matrix'
-            ? AppPermission::orderBy('sort_order')->orderBy('screen_name')->orderBy('operation_name')->get()
+            ? AppPermission::orderBy('permission_code')->orderBy('screen_name')->orderBy('operation_name')->get()
             : collect();
 
         $selectedRoleId = $request->get('role_id');
@@ -140,17 +138,11 @@ class UserController extends Controller
 
         $units = $activeTab === 'users' || $activeTab === 'matrix'
             ? OrganizationalUnit::query()
-                ->where(function ($q) use ($existingUnitIds) {
-                    $q->whereHas('unitType', fn ($ut) => $ut->where('is_scope_enabled', true));
-                    if ($existingUnitIds->isNotEmpty()) {
-                        $q->orWhereIn('organizational_unit_id', $existingUnitIds->unique()->all());
-                    }
-                })
                 ->when(
                     $actingUser && ! $actingUser->isSuperAdmin() && $actingUser->accessibleUnitIds() !== null,
                     fn ($q) => $q->whereIn('organizational_unit_id', $actingUser->accessibleUnitIds())
                 )
-                ->with(['unitType:unit_type_id,type_name_ar,type_name_en,is_scope_enabled,scope_level', 'activeManager:user_id,username,scope_unit_id'])
+                ->with(['unitType:unit_type_id,type_name_ar,scope_level'])
                 ->orderByRaw('CASE WHEN parent_unit_id IS NULL THEN 0 ELSE 1 END ASC')
                 ->orderBy('unit_name_ar')
                 ->get()
@@ -173,6 +165,22 @@ class UserController extends Controller
                 'system_admins' => AppUser::whereHas('roles', fn ($rq) => $rq->where('role_code', 'SUPER_ADMIN'))->count(),
                 'total_roles' => AppRole::count(),
             ];
+        }
+
+        if ($activeTab === 'users'
+            && $users
+            && $request->header('X-Pjax-Partial') !== '1'
+            && ($request->ajax() || $request->get('ajax') == '1')
+            && $request->integer('page', 1) > 1) {
+            $isEmptyAppendPage = $users->isEmpty();
+            $html = $isEmptyAppendPage ? '' : view('users.partials._rows', compact('users'))->render();
+            $mobileHtml = $isEmptyAppendPage ? '' : view('users.partials._mobile_cards', compact('users'))->render();
+
+            return response()->json(array_merge([
+                'html' => $html,
+                'mobile_html' => $mobileHtml,
+                'total' => (int) $users->total(),
+            ], BrowseLimitService::jsonPaginationMeta($pagedUsers)));
         }
 
         if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
@@ -281,7 +289,10 @@ class UserController extends Controller
             $request->merge(['scope_level' => 'university']);
         }
 
-        $allowedScopeKeys = array_keys(StaffConstants::assignableScopeLevels(false));
+        $allowedScopeKeys = array_values(array_unique(array_merge(
+            array_keys(StaffConstants::assignableScopeLevels(false)),
+            ['unit', 'self']
+        )));
 
         $validated = $request->validate([
             'username' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/', 'unique:app_users,username'],
@@ -291,16 +302,12 @@ class UserController extends Controller
             'role_ids.*' => 'exists:app_roles,role_id',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'is_unit_manager' => 'nullable|boolean',
             'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative',
             'employee_id' => 'nullable|exists:employees,employee_id|unique:app_users,employee_id',
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
             'is_active' => 'nullable|boolean',
             'force_password_change' => 'nullable|boolean',
-            'session_timeout_minutes' => 'nullable|integer|min:1|max:1440',
         ], [
             'username.regex' => 'يجب أن يحتوي اسم المستخدم على أحرف إنجليزية وأرقام ونقاط أو شرطات فقط بدون مسافات أو علامات خاصة.',
         ]);
@@ -392,12 +399,9 @@ class UserController extends Controller
                 'password_hash' => Hash::make($validated['password']),
                 'password_changed_at' => now(),
                 'force_password_change' => $request->boolean('force_password_change'),
-                'session_timeout_minutes' => $validated['session_timeout_minutes'] ?? null,
                 'scope_level' => $scopeLevel,
                 'scope_unit_id' => $scopeUnitId,
-                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $dataDomain,
-                'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'is_active' => $isActive,
             ]);
@@ -408,7 +412,6 @@ class UserController extends Controller
             AuditLogService::log('CREATE_APP_USER', 'app_users', $user->user_id, null, [
                 'username' => $user->username,
                 'scope_level' => $user->scope_level,
-                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $user->data_domain,
                 'roles' => $roleIds,
                 'direct_permissions' => $directPermissionIds,
@@ -416,10 +419,8 @@ class UserController extends Controller
 
             DB::commit();
 
-            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-                'created',
-                (string) $user->user_id,
-                null,
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'users',
                 $actingUser?->user_id ? (string) $actingUser->user_id : null
             ));
 
@@ -473,16 +474,12 @@ class UserController extends Controller
             'role_ids.*' => 'exists:app_roles,role_id',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'is_unit_manager' => 'nullable|boolean',
             'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative',
             'employee_id' => "nullable|exists:employees,employee_id|unique:app_users,employee_id,{$user->user_id},user_id",
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
             'is_active' => 'nullable|boolean',
             'force_password_change' => 'nullable|boolean',
-            'session_timeout_minutes' => 'nullable|integer|min:1|max:1440',
         ], [
             'username.regex' => 'يجب أن يحتوي اسم المستخدم على أحرف إنجليزية وأرقام ونقاط أو شرطات فقط بدون مسافات أو علامات خاصة.',
         ]);
@@ -601,7 +598,6 @@ class UserController extends Controller
                 || $oldRoleIds !== $newRoleIdsSorted
                 || (string) $user->scope_level !== (string) $scopeLevel
                 || (string) $user->scope_unit_id !== (string) $scopeUnitId
-                || (bool) $user->is_unit_manager !== (bool) $isUnitManager
                 || (string) ($user->data_domain ?? 'all') !== (string) $dataDomain
                 || $oldStaffTypesSorted !== $newStaffTypesSorted;
 
@@ -609,13 +605,10 @@ class UserController extends Controller
                 'username' => $newUsername,
                 'scope_level' => $scopeLevel,
                 'scope_unit_id' => $scopeUnitId,
-                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $dataDomain,
-                'allowed_staff_types' => $allowedStaffTypes,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'is_active' => $isActive,
                 'force_password_change' => $request->boolean('force_password_change'),
-                'session_timeout_minutes' => $validated['session_timeout_minutes'] ?? null,
             ];
 
             if ($passwordChanged) {
@@ -628,7 +621,7 @@ class UserController extends Controller
                 Cache::put("user_session_invalid_before:{$user->user_id}", $nowMs, now()->addDays(30));
 
                 $newSessionToken = bin2hex(random_bytes(32));
-                $data['active_session_id'] = hash('sha256', $newSessionToken);
+                Cache::put("user_active_session:{$user->user_id}", hash('sha256', $newSessionToken), now()->addHours(12));
                 if ((string) $user->user_id === (string) Session::get('logged_user_id') && $isActive) {
                     Session::put('logged_session_token', $newSessionToken);
                     Session::put('logged_session_issued_at', $nowMs + 1);
@@ -660,7 +653,7 @@ class UserController extends Controller
 
             if ($directPermissionsChanged && ! $securityChanged) {
                 $newSessionToken = bin2hex(random_bytes(32));
-                $user->forceFill(['active_session_id' => hash('sha256', $newSessionToken)])->save();
+                Cache::put("user_active_session:{$user->user_id}", hash('sha256', $newSessionToken), now()->addHours(12));
                 if ((string) $user->user_id === (string) Session::get('logged_user_id') && $isActive) {
                     Session::put('logged_session_token', $newSessionToken);
                 }
@@ -670,7 +663,6 @@ class UserController extends Controller
             AuditLogService::log('UPDATE_APP_USER', 'app_users', $user->user_id, null, [
                 'username' => $user->username,
                 'scope_level' => $user->scope_level,
-                'is_unit_manager' => $isUnitManager,
                 'data_domain' => $user->data_domain,
                 'roles' => $roleIds,
             ]);
@@ -678,10 +670,8 @@ class UserController extends Controller
             DB::commit();
             AppUser::forgetAuthCache((string) $user->user_id);
 
-            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-                'updated',
-                (string) $user->user_id,
-                null,
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'users',
                 $actingUser?->user_id ? (string) $actingUser->user_id : null
             ));
 
@@ -732,9 +722,7 @@ class UserController extends Controller
             'default_expires_at' => 'nullable|date',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'is_unit_manager' => 'nullable|boolean',
-            'allowed_staff_types' => 'nullable|array',
-            'allowed_staff_types.*' => 'in:all,academic,administrative',
+            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
         ]);
 
         if ($request->boolean('scope_configured')) {
@@ -759,23 +747,12 @@ class UserController extends Controller
                 }
             }
 
-            $newIsUnitManager = $this->resolveUnitManagerFlag($request, $user, $newScope, $newUnit);
-            if ($unitError = $this->policy->validateUnitScopeAndSingleManager($newScope, $newUnit, $newIsUnitManager, (bool) $user->is_active, (string) $user->user_id, $user->scope_unit_id)) {
-                return $this->liveErrorResponse($request, $unitError);
-            }
+            $newIsUnitManager = false;
 
-            $existingStaffTypes = $user->effectiveStaffTypes();
-            $requestedStaffTypes = $request->has('allowed_staff_types')
-                ? ($validated['allowed_staff_types'] ?? [])
-                : ($existingStaffTypes !== [] ? $existingStaffTypes : ['all']);
-            if ($newScope !== 'self' && empty($requestedStaffTypes)) {
-                $requestedStaffTypes = $existingStaffTypes !== [] ? $existingStaffTypes : ['all'];
-            }
-
+            $newDomain = $validated['data_domain'] ?? ($newScope === 'self' ? 'self' : ($user->data_domain ?? 'all'));
             $staffTypes = $newScope === 'self'
                 ? []
-                : StaffConstants::normalizeStaffTypes($requestedStaffTypes);
-            $newDomain = $this->policy->deriveLegacyDomain($newScope, $staffTypes);
+                : StaffConstants::normalizeStaffTypes(null, $newDomain);
 
             if (! $actingUser->isSuperAdmin()) {
                 $this->policy->assertActorCanManageTargetScope(
@@ -791,8 +768,6 @@ class UserController extends Controller
             $user->update([
                 'scope_level' => $newScope,
                 'scope_unit_id' => $newUnit,
-                'is_unit_manager' => $newIsUnitManager,
-                'allowed_staff_types' => $staffTypes,
                 'data_domain' => $newDomain,
             ]);
         }
@@ -854,10 +829,8 @@ class UserController extends Controller
             'تم تحديث صلاحيات أو نطاق حسابك من قبل مدير النظام.'
         ));
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-            'permissions_updated',
-            (string) $user->user_id,
-            null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'users',
             $actingUser?->user_id ? (string) $actingUser->user_id : null
         ));
 
@@ -905,15 +878,10 @@ class UserController extends Controller
         }
 
         $targetActive = ! $user->is_active;
-        if ($targetActive && $user->is_unit_manager && $user->scope_unit_id) {
-            if ($unitError = $this->policy->validateUnitScopeAndSingleManager($user->scope_level, $user->scope_unit_id, true, true, (string) $user->user_id, $user->scope_unit_id)) {
-                return $this->liveErrorResponse(request(), $unitError);
-            }
-        }
 
         $user->is_active = $targetActive;
         if (! $user->is_active) {
-            $user->active_session_id = hash('sha256', bin2hex(random_bytes(32)));
+            Cache::forget("user_active_session:{$user->user_id}");
         }
         $user->save();
         AppUser::forgetAuthCache((string) $user->user_id);
@@ -928,10 +896,8 @@ class UserController extends Controller
             ));
         }
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-            'status_toggled',
-            (string) $user->user_id,
-            null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'users',
             $actingUser?->user_id ? (string) $actingUser->user_id : null
         ));
 
@@ -955,7 +921,7 @@ class UserController extends Controller
             'username' => $user->username,
         ]);
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged('unlocked', (string) $user->user_id));
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
 
         return $this->liveSuccessResponse(request(), "تم فك قفل حساب المستخدم [{$user->username}] وتصفير محاولات الدخول الفاشلة.", [
             'user_id' => (string) $user->user_id,
@@ -975,8 +941,8 @@ class UserController extends Controller
 
         $user->forceFill([
             'locked_until' => $lockedUntil,
-            'active_session_id' => null,
         ])->save();
+        Cache::forget("user_active_session:{$user->user_id}");
 
         Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(30));
 
@@ -991,7 +957,7 @@ class UserController extends Controller
             "تم قفل حسابك مؤقتاً لمدة {$minutes} دقيقة من قبل مدير النظام."
         ));
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged('locked', (string) $user->user_id));
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
 
         return $this->liveSuccessResponse($request, "تم قفل حساب المستخدم [{$user->username}] لمدة {$minutes} دقيقة.", [
             'user_id' => (string) $user->user_id,
@@ -1014,7 +980,7 @@ class UserController extends Controller
             'مطلوب تغيير كلمة المرور الحالية قبل متابعة استخدام النظام.'
         ));
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged('force_password_change', (string) $user->user_id));
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
 
         return $this->liveSuccessResponse(request(), "سيتم إلزام المستخدم [{$user->username}] بتغيير كلمة المرور عند الدخول التالي.", [
             'user_id' => (string) $user->user_id,
@@ -1033,7 +999,7 @@ class UserController extends Controller
             'username' => $user->username,
         ]);
 
-        RealtimeDispatcher::dispatch(new UserDirectoryChanged('reset_2fa', (string) $user->user_id));
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
 
         return $this->liveSuccessResponse(request(), "تمت إعادة تعيين المصادقة الثنائية للمستخدم [{$user->username}].", [
             'user_id' => (string) $user->user_id,
@@ -1074,46 +1040,46 @@ class UserController extends Controller
         }
 
         if (strtolower((string) $user->username) === 'admin') {
-            return $this->liveErrorResponse(request(), 'لا يمكن حذف حساب المدير العام الأساسي للنظام.');
+            return $this->liveErrorResponse(request(), 'لا يمكن تعطيل حساب المدير العام الأساسي للنظام.');
         }
 
         if ($user->user_id === Session::get('logged_user_id')) {
-            return $this->liveErrorResponse(request(), 'لا يمكنك حذف حسابك الحالي أثناء تسجيل الدخول به.');
-        }
-
-        if (
-            ChangeRequest::where('requested_by_user_id', $id)->exists()
-            || ChangeRequestApproval::where('approver_user_id', $id)->exists()
-        ) {
-            return $this->liveErrorResponse(request(), 'لا يمكن حذف هذا المستخدم لارتباطه بطلبات تعديل أو موافقات مسجلة في سجل سير العمل؛ يمكنك تعطيل الحساب بدلاً من الحذف.');
+            return $this->liveErrorResponse(request(), 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
         }
 
         DB::beginTransaction();
         try {
-            $username = $user->username;
-            $user->roles()->detach();
-            $user->directPermissions()->detach();
-            $user->delete();
+            $oldActive = (bool) $user->is_active;
+            $user->forceFill([
+                'is_active' => false,
+            ])->save();
+            Cache::forget("user_active_session:{$user->user_id}");
+            AppUser::forgetAuthCache((string) $user->user_id);
 
-            AuditLogService::log('DELETE_APP_USER', 'app_users', $id, null, ['deleted_username' => $username]);
+            AuditLogService::log('DISABLE_APP_USER', 'app_users', $id, ['is_active' => $oldActive], ['is_active' => false]);
 
             DB::commit();
 
-            RealtimeDispatcher::dispatch(new UserDirectoryChanged(
-                'deleted',
-                (string) $id,
-                null,
+            RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+                (string) $user->user_id,
+                'account_disabled',
+                'تم تعطيل هذا الحساب من قبل مدير النظام.'
+            ));
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'users',
                 $actingUser?->user_id ? (string) $actingUser->user_id : null
             ));
 
-            return $this->liveSuccessResponse(request(), "تم حذف حساب المستخدم [{$username}] بنجاح.", [
+            return $this->liveSuccessResponse(request(), "تم تعطيل حساب المستخدم [{$user->username}] (نشط = 0) بنجاح.", [
                 'user_id' => (string) $id,
+                'is_active' => false,
             ]);
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Failed to delete app user', ['user_id' => $id, 'exception' => $e->getMessage()]);
+            Log::error('Failed to disable app user', ['user_id' => $id, 'exception' => $e->getMessage()]);
 
-            return $this->liveErrorResponse(request(), 'تعذر حذف الحساب لارتباطه بسجلات نظامية أخرى.');
+            return $this->liveErrorResponse(request(), 'تعذر تعطيل الحساب.');
         }
     }
 
@@ -1169,13 +1135,32 @@ class UserController extends Controller
             $validated['scope_level'] ?? null,
             $validated['data_domain'] ?? null,
             $validated['scope_unit_id'] ?? null,
-            $request->has('allowed_staff_types') ? ($validated['allowed_staff_types'] ?? []) : null,
+            null,
             $request->boolean('role_driven')
         );
 
+        if ($scopeLevel === 'self' && ! empty($validated['scope_unit_id'])) {
+            return [$scopeLevel, 'self', null, [], false, [
+                'scope_unit_id' => 'لا يمكن إسناد وحدة تنظيمية أو نطاق لمستخدم على مستوى الملف الشخصي.',
+            ]];
+        }
+        if ($scopeLevel === 'self') {
+            $scopeUnitId = null;
+            $dataDomain = 'self';
+            $allowedStaffTypes = [];
+        } elseif (! empty($scopeUnitId)) {
+            $selectedUnit = OrganizationalUnit::with('unitType')->find($scopeUnitId);
+            if ($selectedUnit) {
+                $scopeLevel = $selectedUnit->effectiveScopeLevel();
+            }
+            $dataDomain = StaffConstants::normalizeUiDataDomain($dataDomain);
+        } else {
+            $dataDomain = StaffConstants::normalizeUiDataDomain($dataDomain);
+        }
+
         $isActive = $request->boolean('is_active', true);
         $isUnitScoped = in_array($scopeLevel, StaffConstants::UNIT_SCOPED_LEVELS, true);
-        $isUnitManager = $isUnitScoped && $request->boolean('is_unit_manager', false);
+        $isUnitManager = false;
 
         if ($isUnitScoped && empty($scopeUnitId)) {
             return [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, false, [
@@ -1218,16 +1203,6 @@ class UserController extends Controller
 
     private function resolveUnitManagerFlag(Request $request, AppUser $user, string $scopeLevel, ?string $scopeUnitId): bool
     {
-        if (! in_array($scopeLevel, StaffConstants::UNIT_SCOPED_LEVELS, true)) {
-            return false;
-        }
-        if ($request->has('is_unit_manager')) {
-            return $request->boolean('is_unit_manager');
-        }
-        if ((string) $scopeUnitId !== (string) $user->scope_unit_id) {
-            return false;
-        }
-
-        return (bool) $user->is_unit_manager;
+        return false;
     }
 }

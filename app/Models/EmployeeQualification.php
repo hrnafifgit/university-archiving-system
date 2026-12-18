@@ -20,17 +20,14 @@ class EmployeeQualification extends Model
 
     protected $keyType = 'string';
 
-    const CREATED_AT = 'created_at';
-
-    const UPDATED_AT = 'updated_at';
+    public $timestamps = false;
 
     protected $fillable = [
         'employee_id',
         'qualification_level_id',
         'specialization_id',
         'university_id',
-        'grade_or_gpa',
-        'dispatch_decision_id',
+        'qualification_grade_id',
         'graduation_date',
     ];
 
@@ -58,6 +55,11 @@ class EmployeeQualification extends Model
         return $this->belongsTo(University::class, 'university_id', 'university_id');
     }
 
+    public function grade(): BelongsTo
+    {
+        return $this->belongsTo(QualificationGrade::class, 'qualification_grade_id', 'qualification_grade_id');
+    }
+
     public function getCountryAttribute(): ?Country
     {
         return $this->university?->country;
@@ -80,11 +82,6 @@ class EmployeeQualification extends Model
             ->max('qualification_levels.level_order');
 
         return $maxOrder > 0 && $myOrder >= $maxOrder;
-    }
-
-    public function dispatchDecision(): BelongsTo
-    {
-        return $this->belongsTo(EmployeeDecision::class, 'dispatch_decision_id', 'decision_id');
     }
 
     public function documents(): HasMany

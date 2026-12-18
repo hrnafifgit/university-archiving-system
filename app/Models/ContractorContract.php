@@ -21,13 +21,14 @@ class ContractorContract extends Model
 
     protected $keyType = 'string';
 
+    public $timestamps = false;
+
     protected $fillable = [
         'employee_id',
         'contract_number',
         'weekly_hours',
         'contract_start_date',
         'contract_end_date',
-        'notes',
     ];
 
     protected $casts = [

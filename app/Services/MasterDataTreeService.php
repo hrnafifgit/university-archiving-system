@@ -14,7 +14,6 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
-use App\Models\PayrollStatus;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
 use App\Models\UnitType;
@@ -37,7 +36,6 @@ class MasterDataTreeService
         'grades' => ['master_data.grades.update', 'master_data.grades.destroy'],
         'statuses' => ['master_data.statuses.update', 'master_data.statuses.destroy'],
         'job_positions' => ['master_data.positions.update', 'master_data.positions.destroy'],
-        'payroll_statuses' => ['master_data.payroll_statuses.update', 'master_data.payroll_statuses.destroy'],
         'doc_types' => ['master_data.doctypes.update', 'master_data.doctypes.destroy'],
         'job_titles' => ['master_data.jobtitles.update', 'master_data.jobtitles.destroy'],
         'decision_types' => ['master_data.decisiontypes.update', 'master_data.decisiontypes.destroy'],
@@ -73,8 +71,14 @@ class MasterDataTreeService
             ->respectingConfidentiality($currentUser)
             ->join('employee_organizational_units as eua', function ($join) {
                 $join->on('documents.employee_id', '=', 'eua.employee_id')
-                    ->where('eua.is_primary_unit', true)
-                    ->whereNull('eua.end_date');
+                    ->where('eua.is_primary_unit', true);
+            })
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('employee_organizational_units as eua_newer')
+                    ->whereColumn('eua_newer.employee_id', 'eua.employee_id')
+                    ->where('eua_newer.is_primary_unit', true)
+                    ->whereColumn('eua_newer.start_date', '>', 'eua.start_date');
             })
             ->whereIn('documents.employee_id', $scopedEmployeeIds)
             ->selectRaw('eua.organizational_unit_id, COUNT(DISTINCT documents.document_id) as docs_count')
@@ -88,14 +92,20 @@ class MasterDataTreeService
             ->leftJoin('hourly_contractors as hc', 'hc.employee_id', '=', 'e.employee_id')
             ->whereIn('e.employee_id', $scopedEmployeeIds)
             ->where('eua.is_primary_unit', true)
-            ->whereNull('eua.end_date')
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('employee_organizational_units as eua_newer')
+                    ->whereColumn('eua_newer.employee_id', 'eua.employee_id')
+                    ->where('eua_newer.is_primary_unit', true)
+                    ->whereColumn('eua_newer.start_date', '>', 'eua.start_date');
+            })
             ->whereExists(function ($q) {
                 $q->select(DB::raw(1))
                     ->from('employment_records as er_act')
                     ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
                     ->whereColumn('er_act.employee_id', 'e.employee_id')
                     ->whereNull('er_act.end_date')
-                    ->where('es_act.is_active_status', true);
+                    ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
             })
             ->selectRaw("
                 eua.organizational_unit_id,
@@ -189,7 +199,7 @@ class MasterDataTreeService
         foreach ($faculties as $faculty) {
             $searchParts = [];
             $appendSearchParts = function (OrganizationalUnit $unit) use (&$appendSearchParts, &$searchParts, $orgUnitsByParent): void {
-                array_push($searchParts, $unit->unit_name_ar, $unit->unit_name_en);
+                array_push($searchParts, $unit->unit_name_ar);
                 foreach ($orgUnitsByParent->get($unit->organizational_unit_id, collect()) as $child) {
                     $appendSearchParts($child);
                 }
@@ -227,7 +237,7 @@ class MasterDataTreeService
 
         $supportedTabs = [
             'unit_types', 'ranks', 'grades', 'statuses', 'job_positions',
-            'payroll_statuses', 'doc_types', 'job_titles', 'decision_types',
+            'doc_types', 'job_titles', 'decision_types',
             'specializations', 'qualification_levels', 'countries',
         ];
         if (! in_array($tab, $supportedTabs, true)) {
@@ -266,16 +276,15 @@ class MasterDataTreeService
 
         $genericConfigs = [
             'unit_types' => [UnitType::class, 'unit_type_id', 'type_name_ar', null, 'fa-tags'],
-            'ranks' => [AcademicRank::class, 'academic_rank_id', 'rank_name_ar', 'rank_code', 'fa-award'],
+            'ranks' => [AcademicRank::class, 'academic_rank_id', 'rank_name_ar', null, 'fa-award'],
             'grades' => [JobGrade::class, 'job_grade_id', 'grade_name_ar', 'grade_code', 'fa-briefcase'],
-            'statuses' => [EmploymentStatus::class, 'employment_status_id', 'status_name_ar', 'status_code', 'fa-user-check'],
-            'job_positions' => [JobPosition::class, 'job_position_id', 'position_name_ar', 'position_code', 'fa-user-tie'],
-            'payroll_statuses' => [PayrollStatus::class, 'payroll_status_id', 'status_name_ar', 'status_code', 'fa-money-bill-wave'],
-            'doc_types' => [DocumentType::class, 'document_type_id', 'type_name_ar', 'type_code', 'fa-file-lines'],
+            'statuses' => [EmploymentStatus::class, 'employment_status_id', 'status_name_ar', null, 'fa-user-check'],
+            'job_positions' => [JobPosition::class, 'job_position_id', 'position_name_ar', null, 'fa-user-tie'],
+            'doc_types' => [DocumentType::class, 'document_type_id', 'type_name_ar', null, 'fa-file-lines'],
             'job_titles' => [JobTitle::class, 'job_title_id', 'title_name_ar', null, 'fa-id-badge'],
-            'decision_types' => [DecisionType::class, 'decision_type_id', 'type_name_ar', 'type_code', 'fa-gavel'],
+            'decision_types' => [DecisionType::class, 'decision_type_id', 'type_name_ar', null, 'fa-gavel'],
             'specializations' => [Specialization::class, 'specialization_id', 'specialization_name_ar', null, 'fa-flask'],
-            'qualification_levels' => [QualificationLevel::class, 'qualification_level_id', 'level_name_ar', 'level_code', 'fa-graduation-cap'],
+            'qualification_levels' => [QualificationLevel::class, 'qualification_level_id', 'level_name_ar', null, 'fa-graduation-cap'],
         ];
         [$modelClass, $idColumn, $nameColumn, $codeColumn, $icon] = $genericConfigs[$tab];
         $query = $modelClass::query();
@@ -302,7 +311,7 @@ class MasterDataTreeService
                 'id' => (string) $id,
                 'entity_type' => $tab,
                 'name' => (string) $row->{$nameColumn},
-                'name_en' => $row->getAttribute(str_replace('_ar', '_en', $nameColumn)),
+                'name_en' => null,
                 'code' => $codeColumn ? $row->{$codeColumn} : null,
                 'icon' => $icon,
                 'children_count' => (int) ($referenceTree['root_count_by_reference'][$id] ?? 0),
@@ -317,7 +326,7 @@ class MasterDataTreeService
                     'value_label' => $usageLabel,
                     'total_label' => 'أعلى عدد في التصنيف',
                 ],
-                'is_active' => $row->getAttribute('is_active') ?? $row->getAttribute('is_active_status') ?? true,
+                'is_active' => $row->getAttribute('is_active') ?? true,
                 'can_manage' => true,
                 'can_delete' => ! ($tab === 'unit_types' && $row->effectiveScopeLevel() === 'university'),
                 'update_url' => route(self::TREE_ROUTES[$tab][0], $id),
@@ -349,11 +358,7 @@ class MasterDataTreeService
         if ($level === 'root') {
             $query = Country::query();
             if ($search !== '') {
-                $query->where(function ($q) use ($searchPattern) {
-                    $q->where('country_name_ar', 'ILIKE', $searchPattern)
-                        ->orWhere('country_name_en', 'ILIKE', $searchPattern)
-                        ->orWhere('iso_code', 'ILIKE', $searchPattern);
-                });
+                $query->where('country_name_ar', 'ILIKE', $searchPattern);
             }
             $total = (clone $query)->count();
             $countries = $query->orderBy('country_name_ar')->get();
@@ -362,7 +367,7 @@ class MasterDataTreeService
                 ? DB::table('universities')->whereIn('country_id', $countryIds)
                     ->select('country_id')
                     ->selectRaw('COUNT(*) AS total')
-                    ->selectRaw('COUNT(*) FILTER (WHERE is_active = TRUE) AS active_total')
+                    ->selectRaw('COUNT(*) AS active_total')
                     ->groupBy('country_id')->get()->keyBy('country_id')
                 : collect();
             $memberCounts = $countryIds
@@ -396,8 +401,8 @@ class MasterDataTreeService
                     'id' => (string) $country->country_id,
                     'entity_type' => 'country',
                     'name' => $country->country_name_ar,
-                    'name_en' => $country->country_name_en,
-                    'code' => $country->iso_code,
+                    'name_en' => null,
+                    'code' => null,
                     'icon' => 'fa-earth-americas',
                     'children_count' => (int) ($universities->total ?? 0),
                     'members_count' => (int) ($memberCounts[$country->country_id] ?? 0),
@@ -420,10 +425,7 @@ class MasterDataTreeService
 
             $unassignedUniversities = University::query()->whereNull('country_id');
             if ($search !== '') {
-                $unassignedUniversities->where(function ($q) use ($searchPattern) {
-                    $q->where('university_name_ar', 'ILIKE', $searchPattern)
-                        ->orWhere('university_name_en', 'ILIKE', $searchPattern);
-                });
+                $unassignedUniversities->where('university_name_ar', 'ILIKE', $searchPattern);
             }
             $unassignedUniversityCount = (clone $unassignedUniversities)->count();
             if ($unassignedUniversityCount > 0) {
@@ -432,10 +434,7 @@ class MasterDataTreeService
                     ->whereNull('u.country_id')
                     ->whereIn('eq.employee_id', $visibleEmployeeIdsSub);
                 if ($search !== '') {
-                    $unassignedMembers->where(function ($q) use ($searchPattern) {
-                        $q->where('u.university_name_ar', 'ILIKE', $searchPattern)
-                            ->orWhere('u.university_name_en', 'ILIKE', $searchPattern);
-                    });
+                    $unassignedMembers->where('u.university_name_ar', 'ILIKE', $searchPattern);
                 }
                 $items->push([
                     'id' => 'unassigned-universities',
@@ -497,10 +496,7 @@ class MasterDataTreeService
                 $query->whereRaw('1 = 0');
             }
             if ($search !== '') {
-                $query->where(function ($q) use ($searchPattern) {
-                    $q->where('university_name_ar', 'ILIKE', $searchPattern)
-                        ->orWhere('university_name_en', 'ILIKE', $searchPattern);
-                });
+                $query->where('university_name_ar', 'ILIKE', $searchPattern);
             }
             $total = (clone $query)->count();
             $bounds = BrowseLimitService::clampOffsetLimit($offset, $limit);
@@ -553,7 +549,7 @@ class MasterDataTreeService
                     'id' => (string) $university->university_id,
                     'entity_type' => 'university',
                     'name' => $university->university_name_ar,
-                    'name_en' => $university->university_name_en,
+                    'name_en' => null,
                     'code' => null,
                     'icon' => 'fa-building-columns',
                     'children_count' => (int) ($qualificationLevelCounts[$university->university_id] ?? 0),
@@ -565,7 +561,6 @@ class MasterDataTreeService
                         ['label' => 'المؤهلات الأعلى', 'value' => $highestCount],
                         ['label' => 'مستويات المؤهلات', 'value' => (int) ($qualificationLevelCounts[$university->university_id] ?? 0)],
                         ['label' => 'الموظفون المرتبطون', 'value' => (int) ($employeeCounts[$university->university_id] ?? 0)],
-                        ['label' => 'حالة الجامعة', 'value' => $university->is_active ? 'نشطة' : 'غير نشطة'],
                     ],
                     'chart' => [
                         'title' => 'المؤهلات الأعلى من إجمالي مؤهلات الجامعة',
@@ -602,30 +597,20 @@ class MasterDataTreeService
                 ->whereIn('e.employee_id', $visibleEmployeeIdsSub)
                 ->select(
                     'ql.qualification_level_id',
-                    'ql.level_code',
                     'ql.level_name_ar',
-                    'ql.level_name_en',
                     'ql.level_order',
-                    'ql.prerequisite_level_id',
-                    'ql.min_graduation_age'
+                    'ql.prerequisite_level_id'
                 )
                 ->selectRaw('COUNT(DISTINCT e.employee_id) AS total')
                 ->selectRaw('COUNT(*) AS qualification_records')
                 ->groupBy(
                     'ql.qualification_level_id',
-                    'ql.level_code',
                     'ql.level_name_ar',
-                    'ql.level_name_en',
                     'ql.level_order',
-                    'ql.prerequisite_level_id',
-                    'ql.min_graduation_age'
+                    'ql.prerequisite_level_id'
                 );
             if ($search !== '') {
-                $qualificationQuery->where(function ($q) use ($searchPattern) {
-                    $q->where('ql.level_name_ar', 'ILIKE', $searchPattern)
-                        ->orWhere('ql.level_name_en', 'ILIKE', $searchPattern)
-                        ->orWhere('ql.level_code', 'ILIKE', $searchPattern);
-                });
+                $qualificationQuery->where('ql.level_name_ar', 'ILIKE', $searchPattern);
             }
             $total = DB::query()->fromSub(clone $qualificationQuery, 'qualification_entries')->count();
             $bounds = BrowseLimitService::clampOffsetLimit($offset, $limit);
@@ -653,8 +638,8 @@ class MasterDataTreeService
                         'id' => (string) $qualification->qualification_level_id,
                         'entity_type' => 'qualification_level',
                         'name' => $qualification->level_name_ar,
-                        'name_en' => $qualification->level_name_en,
-                        'code' => $qualification->level_code,
+                        'name_en' => null,
+                        'code' => null,
                         'icon' => 'fa-graduation-cap',
                         'children_count' => (int) $qualification->total,
                         'members_count' => (int) $qualification->total,
@@ -678,12 +663,9 @@ class MasterDataTreeService
                         'update_url' => route(self::TREE_ROUTES['qualification_levels'][0], $qualification->qualification_level_id),
                         'destroy_url' => route(self::TREE_ROUTES['qualification_levels'][1], $qualification->qualification_level_id),
                         'payload' => [
-                            'level_code' => $qualification->level_code,
                             'level_name_ar' => $qualification->level_name_ar,
-                            'level_name_en' => $qualification->level_name_en,
                             'level_order' => $qualification->level_order,
                             'prerequisite_level_id' => $qualification->prerequisite_level_id,
-                            'min_graduation_age' => $qualification->min_graduation_age,
                         ],
                     ];
                 }),
@@ -751,7 +733,6 @@ class MasterDataTreeService
         if ($search !== '') {
             $query->where(function ($q) use ($searchPattern) {
                 $q->where('employees.full_name_ar', 'ILIKE', $searchPattern)
-                    ->orWhere('employees.full_name_en', 'ILIKE', $searchPattern)
                     ->orWhere('employees.employee_number', 'ILIKE', $searchPattern);
             });
         }
@@ -783,7 +764,7 @@ class MasterDataTreeService
                 'id' => (string) $employee->employee_id,
                 'entity_type' => 'employee',
                 'name' => (string) $employee->full_name_ar,
-                'name_en' => $employee->full_name_en,
+                'name_en' => null,
                 'code' => $employee->employee_number,
                 'icon' => 'fa-user-tie',
                 'children_count' => 0,
@@ -825,14 +806,13 @@ class MasterDataTreeService
             'grades' => JobGrade::class,
             'statuses' => EmploymentStatus::class,
             'job_positions' => JobPosition::class,
-            'payroll_statuses' => PayrollStatus::class,
             'doc_types' => DocumentType::class,
             'job_titles' => JobTitle::class,
             'decision_types' => DecisionType::class,
             'specializations' => Specialization::class,
             'qualification_levels' => QualificationLevel::class,
         ];
-        $numericReferenceTabs = ['unit_types', 'statuses', 'job_positions', 'payroll_statuses', 'decision_types', 'qualification_levels'];
+        $numericReferenceTabs = ['unit_types', 'statuses', 'job_positions', 'decision_types', 'qualification_levels'];
         $modelClass = $models[$tab] ?? null;
 
         if (
@@ -884,7 +864,7 @@ class MasterDataTreeService
                 'id' => $unitId,
                 'entity_type' => 'organizational_unit',
                 'name' => $unit->unit_name_ar,
-                'name_en' => $unit->unit_name_en,
+                'name_en' => null,
                 'code' => null,
                 'unit_type' => $unit->unit_type,
                 'icon' => $this->organizationalUnitTreeIcon($unit->unit_type),
@@ -956,13 +936,12 @@ class MasterDataTreeService
     private function referenceUnitTreeData(string $tab, ?AppUser $currentUser, ?string $referenceId = null): array
     {
         $units = OrganizationalUnit::query()
-            ->with('unitType:unit_type_id,type_name_ar,type_name_en,scope_level,is_top_branch')
+            ->with('unitType:unit_type_id,type_name_ar,scope_level,is_top_branch')
             ->orderBy('unit_name_ar')
             ->get([
                 'organizational_unit_id',
                 'parent_unit_id',
                 'unit_name_ar',
-                'unit_name_en',
                 'unit_type_id',
                 'is_active',
             ]);
@@ -987,8 +966,14 @@ class MasterDataTreeService
                 ->fromSub($referenceUsageRows, 'reference_usage')
                 ->join('employee_organizational_units as eua', function ($join) {
                     $join->on('reference_usage.employee_id', '=', 'eua.employee_id')
-                        ->where('eua.is_primary_unit', true)
-                        ->whereNull('eua.end_date');
+                        ->where('eua.is_primary_unit', true);
+                })
+                ->whereNotExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('employee_organizational_units as eua_newer')
+                        ->whereColumn('eua_newer.employee_id', 'eua.employee_id')
+                        ->where('eua_newer.is_primary_unit', true)
+                        ->whereColumn('eua_newer.start_date', '>', 'eua.start_date');
                 })
                 ->whereIn('reference_usage.employee_id', $visibleEmployeeIds)
                 ->when($referenceId !== null, fn ($query) => $query->where('reference_usage.reference_id', $referenceId))
@@ -1059,46 +1044,38 @@ class MasterDataTreeService
         return match ($tab) {
             'ranks' => DB::table('academic_rank_histories as source')
                 ->join('employees as e', 'e.employee_id', '=', 'source.employee_id')
-                ->whereNull('source.end_date')
+                ->whereNotExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('academic_rank_histories as newer_rank')
+                        ->whereColumn('newer_rank.employee_id', 'source.employee_id')
+                        ->whereColumn('newer_rank.start_date', '>', 'source.start_date');
+                })
                 ->whereExists(function ($q) {
                     $q->select(DB::raw(1))
                         ->from('employment_records as er_act')
                         ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
                         ->whereColumn('er_act.employee_id', 'e.employee_id')
                         ->whereNull('er_act.end_date')
-                        ->where('es_act.is_active_status', true);
+                        ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
                 })
                 ->select('source.academic_rank_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employee_id as usage_id'),
             'grades' => DB::table('administrative_grade_histories as source')
                 ->select('source.job_grade_id as reference_id', 'source.employee_id')
-                ->selectRaw('source.employee_id as usage_id')
-                ->union(
-                    DB::table('payroll_records as extra')
-                        ->select('extra.job_grade_id as reference_id', 'extra.employee_id')
-                        ->selectRaw('extra.employee_id as usage_id')
-                ),
+                ->selectRaw('source.employee_id as usage_id'),
             'statuses' => DB::table('employment_records as source')
                 ->select('source.employment_status_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employment_record_id as usage_id'),
             'job_positions' => DB::table('employment_records as source')
                 ->select('source.job_position_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employment_record_id as usage_id'),
-            'payroll_statuses' => DB::table('payroll_records as source')
-                ->select('source.payroll_status_id as reference_id', 'source.employee_id')
-                ->selectRaw('source.payroll_id as usage_id'),
             'doc_types' => DB::table('documents as source')
                 ->when(! ($currentUser?->canViewConfidentialDocuments() ?? false), fn ($query) => $query->where('source.is_confidential', false))
                 ->select('source.document_type_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.document_id as usage_id'),
             'job_titles' => DB::table('employment_records as source')
                 ->select('source.job_title_id as reference_id', 'source.employee_id')
-                ->selectRaw('source.employment_record_id as usage_id')
-                ->union(
-                    DB::table('payroll_records as extra')
-                        ->select('extra.job_title_id as reference_id', 'extra.employee_id')
-                        ->selectRaw('extra.employee_id as usage_id')
-                ),
+                ->selectRaw('source.employment_record_id as usage_id'),
             'decision_types' => DB::table('employee_decisions as source')
                 ->join('employee_decision_members as members', 'members.decision_id', '=', 'source.decision_id')
                 ->select('source.decision_type_id as reference_id', 'members.employee_id')
@@ -1131,7 +1108,6 @@ class MasterDataTreeService
             'ranks' => 'موظف يشغل الرتبة',
             'grades' => 'موظف مرتبط بالدرجة',
             'statuses', 'job_positions' => 'سجل وظيفي',
-            'payroll_statuses' => 'سجل راتب',
             'job_titles' => 'ارتباط بالمسمى',
             'decision_types' => 'قرار مرتبط',
             'specializations' => 'موظف مرتبط بالتخصص',
@@ -1172,25 +1148,17 @@ class MasterDataTreeService
                 ->whereIn('er.job_title_id', $ids)
                 ->select('er.job_title_id as reference_id')
                 ->selectRaw('COUNT(*) AS employment_records')
-                ->selectRaw('COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN er.employee_id END) AS current_employees')
+                ->selectRaw("COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN er.employee_id END) AS current_employees")
                 ->groupBy('er.job_title_id')
                 ->get()
                 ->keyBy('reference_id');
-            $payrollStats = DB::table('payroll_records as pr')
-                ->whereIn('pr.employee_id', $visibleEmployeeIds())
-                ->whereIn('pr.job_title_id', $ids)
-                ->select('pr.job_title_id as reference_id')
-                ->selectRaw('COUNT(*) AS payroll_records')
-                ->groupBy('pr.job_title_id')
-                ->pluck('payroll_records', 'reference_id');
 
-            return collect($ids)->mapWithKeys(function ($id) use ($employmentStats, $payrollStats): array {
+            return collect($ids)->mapWithKeys(function ($id) use ($employmentStats): array {
                 $employment = $employmentStats->get($id);
 
                 return [$id => [
                     ['label' => 'السجلات الوظيفية', 'value' => (int) ($employment->employment_records ?? 0)],
                     ['label' => 'الموظفون النشطون في مسمى حالي', 'value' => (int) ($employment->current_employees ?? 0)],
-                    ['label' => 'سجلات الرواتب', 'value' => (int) ($payrollStats[$id] ?? 0)],
                 ]];
             });
         }
@@ -1249,7 +1217,7 @@ class MasterDataTreeService
                 ->whereIn('arh.academic_rank_id', $ids)
                 ->select('arh.academic_rank_id as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
-                ->selectRaw('COUNT(DISTINCT CASE WHEN arh.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN arh.employee_id END) AS current_employees')
+                ->selectRaw("COUNT(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date) AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN arh.employee_id END) AS current_employees")
                 ->groupBy('arh.academic_rank_id'),
             'grades' => DB::table('administrative_grade_histories as agh')
                 ->join('employees as e', 'e.employee_id', '=', 'agh.employee_id')
@@ -1257,7 +1225,7 @@ class MasterDataTreeService
                 ->whereIn('agh.job_grade_id', $ids)
                 ->select('agh.job_grade_id as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
-                ->selectRaw('COUNT(DISTINCT CASE WHEN agh.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN agh.employee_id END) AS current_employees')
+                ->selectRaw("COUNT(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM administrative_grade_histories agh_n WHERE agh_n.employee_id = agh.employee_id AND agh_n.start_date > agh.start_date) AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN agh.employee_id END) AS current_employees")
                 ->groupBy('agh.job_grade_id'),
             'statuses', 'job_positions' => DB::table('employment_records as er')
                 ->join('employees as e', 'e.employee_id', '=', 'er.employee_id')
@@ -1266,21 +1234,19 @@ class MasterDataTreeService
                 ->select(($tab === 'statuses' ? 'er.employment_status_id' : 'er.job_position_id').' as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
                 ->selectRaw('COUNT(*) FILTER (WHERE er.is_primary = TRUE AND er.end_date IS NULL) AS current_records')
-                ->selectRaw('COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.is_active_status = TRUE) THEN er.employee_id END) AS current_employees')
+                ->selectRaw("COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN er.employee_id END) AS current_employees")
                 ->groupBy($tab === 'statuses' ? 'er.employment_status_id' : 'er.job_position_id'),
-            'payroll_statuses' => DB::table('payroll_records')
-                ->whereIn('employee_id', $visibleEmployeeIds())
-                ->whereIn('payroll_status_id', $ids)
-                ->select('payroll_status_id as reference_id')
-                ->selectRaw('COUNT(*) AS payroll_records')
-                ->selectRaw('COUNT(DISTINCT employee_id) AS employees')
-                ->selectRaw('COUNT(DISTINCT payroll_month) AS payroll_months')
-                ->groupBy('payroll_status_id'),
             'doc_types' => DB::table('documents')
                 ->join('employee_organizational_units as eua', function ($join) {
                     $join->on('documents.employee_id', '=', 'eua.employee_id')
-                        ->where('eua.is_primary_unit', true)
-                        ->whereNull('eua.end_date');
+                        ->where('eua.is_primary_unit', true);
+                })
+                ->whereNotExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('employee_organizational_units as eua_newer')
+                        ->whereColumn('eua_newer.employee_id', 'eua.employee_id')
+                        ->where('eua_newer.is_primary_unit', true)
+                        ->whereColumn('eua_newer.start_date', '>', 'eua.start_date');
                 })
                 ->whereIn('documents.employee_id', Employee::visibleTo($currentUser)
                     ->approvedOnly()
@@ -1327,22 +1293,9 @@ class MasterDataTreeService
                 ->groupBy('appointment_qual_level_id')
                 ->pluck('employees', 'reference_id')
             : collect();
-        $gradePayrollStats = $tab === 'grades'
-            ? DB::table('payroll_records')
-                ->whereIn('employee_id', $visibleEmployeeIds())
-                ->whereIn('job_grade_id', $ids)
-                ->select('job_grade_id as reference_id')
-                ->selectRaw('COUNT(*) AS payroll_records')
-                ->selectRaw('COUNT(DISTINCT employee_id) AS payroll_employees')
-                ->groupBy('job_grade_id')
-                ->get()
-                ->keyBy('reference_id')
-            : collect();
-
         $statistics = collect();
         foreach ($ids as $id) {
             $row = $rows->get($id);
-            $gradePayroll = $gradePayrollStats->get($id);
             $values = match ($tab) {
                 'unit_types' => [
                     ['label' => 'الوحدات المرتبطة', 'value' => (int) ($row->total ?? 0)],
@@ -1355,8 +1308,6 @@ class MasterDataTreeService
                 'grades' => [
                     ['label' => 'حاملو الدرجة حاليًا', 'value' => (int) ($row->current_employees ?? 0)],
                     ['label' => 'سجلات منح الدرجة', 'value' => (int) ($row->history_total ?? 0)],
-                    ['label' => 'سجلات الرواتب بالدرجة', 'value' => (int) ($gradePayroll->payroll_records ?? 0)],
-                    ['label' => 'الموظفون في سجلات الرواتب', 'value' => (int) ($gradePayroll->payroll_employees ?? 0)],
                 ],
                 'statuses' => [
                     ['label' => 'السجلات الوظيفية', 'value' => (int) ($row->history_total ?? 0)],
@@ -1367,11 +1318,6 @@ class MasterDataTreeService
                     ['label' => 'السجلات الوظيفية', 'value' => (int) ($row->history_total ?? 0)],
                     ['label' => 'المواقف الحالية', 'value' => (int) ($row->current_records ?? 0)],
                     ['label' => 'الموظفون النشطون في موقف حالي', 'value' => (int) ($row->current_employees ?? 0)],
-                ],
-                'payroll_statuses' => [
-                    ['label' => 'سجلات الرواتب', 'value' => (int) ($row->payroll_records ?? 0)],
-                    ['label' => 'الموظفون المرتبطون', 'value' => (int) ($row->employees ?? 0)],
-                    ['label' => 'أشهر الرواتب المسجلة', 'value' => (int) ($row->payroll_months ?? 0)],
                 ],
                 'doc_types' => array_values(array_filter([
                     ['label' => 'الوثائق المسجلة', 'value' => (int) ($row->documents ?? 0)],

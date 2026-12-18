@@ -97,18 +97,13 @@
                 <p id="archive-upload-emp-error" class="hidden mt-1 text-compact text-rose-600 font-semibold">يرجى البحث واختيار الكادر المعني من القائمة.</p>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">تصنيف الوثيقة: <span class="text-rose-600">*</span></label>
-                    <select name="document_type_id" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
-                        @foreach($documentTypes as $dt)
-                            <option value="{{ $dt->document_type_id }}">{{ $dt->type_name_ar }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">رقم الربط الآلي / القيد:</label>
-                    <input type="text" name="auto_link_number" placeholder="رقم القيد أو القرار..." class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
-                </div>
+            <div>
+                <label class="block font-bold mb-1 text-slate-700">تصنيف الوثيقة: <span class="text-rose-600">*</span></label>
+                <select name="document_type_id" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
+                    @foreach($documentTypes as $dt)
+                        <option value="{{ $dt->document_type_id }}">{{ $dt->type_name_ar }}</option>
+                    @endforeach
+                </select>
             </div>
             <div>
                 <label class="block font-bold mb-1 text-slate-700">عنوان وموضوع الوثيقة: <span class="text-rose-600">*</span></label>
@@ -191,15 +186,9 @@
                 <label class="block font-bold mb-1 text-slate-700">عنوان الوثيقة: <span class="text-rose-600">*</span></label>
                 <input type="text" name="document_title" id="arch_meta_title" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs font-bold rounded-md">
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">رقم القيد / الربط الآلي:</label>
-                    <input type="text" name="auto_link_number" id="arch_meta_link_num" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs font-mono rounded-md">
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">تاريخ الوثيقة:</label>
-                    <input type="date" name="document_date" id="arch_meta_date" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs font-mono rounded-md">
-                </div>
+            <div>
+                <label class="block font-bold mb-1 text-slate-700">تاريخ الوثيقة:</label>
+                <input type="date" name="document_date" id="arch_meta_date" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs font-mono rounded-md">
             </div>
             @if($canManageConfidentialDocs)
                 <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">

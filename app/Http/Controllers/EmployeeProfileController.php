@@ -66,7 +66,6 @@ class EmployeeProfileController extends EmployeeOperationController
             'appointing_authority_id' => $validated['appointing_authority_id'] ?? null,
             'exact_specialization_id' => $validated['exact_specialization_id'] ?? null,
             'appointment_qual_level_id' => $validated['appointment_qual_level_id'] ?? null,
-            'notes' => $validated['notes'] ?? null,
         ];
 
         if ($this->shouldQueueWorkflow()) {
@@ -345,17 +344,14 @@ class EmployeeProfileController extends EmployeeOperationController
 
                 $currentGrade = $admin->currentGradeAssignment()->first();
                 if (! $currentGrade || (string) $currentGrade->job_grade_id !== (string) $validated['job_grade_id']) {
-                    AdministrativeGradeHistory::where('employee_id', $employee->employee_id)
-                        ->whereNull('end_date')
-                        ->update([
-                            'end_date' => $gradeStart,
-                        ]);
-
-                    AdministrativeGradeHistory::create([
-                        'employee_id' => $employee->employee_id,
-                        'job_grade_id' => $validated['job_grade_id'],
-                        'start_date' => $gradeStart,
-                    ]);
+                    AdministrativeGradeHistory::updateOrCreate(
+                        [
+                            'employee_id' => $employee->employee_id,
+                            'job_grade_id' => $validated['job_grade_id'],
+                            'start_date' => $gradeStart,
+                        ],
+                        []
+                    );
                 }
             }
 
@@ -418,7 +414,7 @@ class EmployeeProfileController extends EmployeeOperationController
                 $authority
             );
 
-            if (! empty($validated['contract_number']) || ! empty($validated['contract_end_date']) || isset($validated['notes'])) {
+            if (! empty($validated['contract_number']) || ! empty($validated['contract_end_date'])) {
                 $latestContract = $employee->hourlyContractor?->latestContract;
                 $contractNumber = ! empty($validated['contract_number'])
                     ? $validated['contract_number']
@@ -428,7 +424,6 @@ class EmployeeProfileController extends EmployeeOperationController
                     'weekly_hours' => $validated['weekly_hours'] ?? null,
                     'contract_start_date' => $startDate,
                     'contract_end_date' => $validated['contract_end_date'] ?? ($latestContract?->contract_end_date?->toDateString() ?? $startDate),
-                    'notes' => $validated['notes'] ?? null,
                 ];
                 $this->queueWorkflowMutation(
                     $employee,
@@ -485,7 +480,6 @@ class EmployeeProfileController extends EmployeeOperationController
                     'contract_start_date' => $startDate,
                     'contract_end_date' => $contractEndDate,
                     'weekly_hours' => $validated['weekly_hours'] ?? null,
-                    'notes' => $validated['notes'] ?? null,
                 ]);
             }
 

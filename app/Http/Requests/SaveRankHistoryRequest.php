@@ -22,8 +22,6 @@ class SaveRankHistoryRequest extends FormRequest
             'academic_rank_id' => 'required|exists:academic_ranks,academic_rank_id',
             'decision_id' => 'nullable|uuid|exists:employee_decisions,decision_id',
             'start_date' => 'required|date',
-            'end_date' => 'nullable|date|after_or_equal:start_date',
-            'is_current' => 'nullable|boolean',
         ];
     }
 }

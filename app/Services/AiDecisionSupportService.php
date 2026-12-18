@@ -85,7 +85,7 @@ class AiDecisionSupportService
 
             $rank = $emp->current_academic_rank;
             $grade = $emp->current_job_grade;
-            $rankScore = $this->rankScore($rank?->rank_code, $grade !== null);
+            $rankScore = $this->rankScore($rank?->rank_order !== null ? (int) $rank->rank_order : null, $grade !== null);
             $score += $rankScore;
 
             $serviceYears = $emp->first_appointment_date ? max(0, (int) $emp->first_appointment_date->diffInYears(now())) : 0;
@@ -250,7 +250,7 @@ class AiDecisionSupportService
             ->leftJoin('employee_organizational_units as eou', function ($join) {
                 $join->on('eou.employee_id', '=', 'e.employee_id')
                     ->where('eou.is_primary_unit', '=', true)
-                    ->whereNull('eou.end_date');
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_n WHERE eou_n.employee_id = e.employee_id AND eou_n.is_primary_unit = true AND eou_n.start_date > eou.start_date)');
             })
             ->leftJoin('organizational_units as ou', 'ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
             ->leftJoin('academic_staff as ac', 'ac.employee_id', '=', 'e.employee_id')
@@ -660,7 +660,7 @@ class AiDecisionSupportService
         } elseif (str_contains($qualName, 'ماجستير')) {
             $qualAndRankPts += 5;
         }
-        $qualAndRankPts += min(9, (int) round($this->rankScore($rank?->rank_code, $grade !== null) / 2));
+        $qualAndRankPts += min(9, (int) round($this->rankScore($rank?->rank_order, $grade !== null) / 2));
 
         $serviceYears = $emp->first_appointment_date ? max(0, (int) $emp->first_appointment_date->diffInYears(now())) : 0;
         $servicePts = min(20, $serviceYears * 2);
@@ -744,7 +744,6 @@ class AiDecisionSupportService
                 'administrativeStaff.latestGradeAssignment.jobGrade',
                 'hourlyContractor',
                 'employmentRecords.employmentStatus',
-                'payrollRecords.payrollStatus',
             ]);
 
         if ($unitName !== '') {
@@ -791,14 +790,14 @@ class AiDecisionSupportService
             ?? $emp->appointmentQualLevel;
     }
 
-    private function rankScore(?string $rankCode, bool $hasGrade): int
+    private function rankScore(?int $rankOrder, bool $hasGrade): int
     {
-        return match (strtoupper((string) $rankCode)) {
-            'PROF' => 18,
-            'ASSOC_PROF' => 14,
-            'ASST_PROF' => 10,
-            'LECTURER' => 6,
-            'TA' => 4,
+        return match ($rankOrder) {
+            1 => 18,
+            2 => 14,
+            3 => 10,
+            4 => 6,
+            5 => 4,
             default => $hasGrade ? 8 : 2,
         };
     }
@@ -806,7 +805,7 @@ class AiDecisionSupportService
     private function isEligibleForPromotion(Employee $emp, int $minYears): bool
     {
         $rankAssign = $emp->academicStaff?->currentRankAssignment;
-        if ($rankAssign && $rankAssign->start_date && strtoupper((string) $rankAssign->academicRank?->rank_code) !== 'PROF') {
+        if ($rankAssign && $rankAssign->start_date && (int) ($rankAssign->academicRank?->rank_order ?? 99) !== 1) {
             if ($rankAssign->start_date->diffInYears(now()) >= $minYears) {
                 return true;
             }

@@ -27,34 +27,28 @@ class Employee extends Model
 
     protected $keyType = 'string';
 
-    const CREATED_AT = 'created_at';
-
-    const UPDATED_AT = 'updated_at';
+    public $timestamps = false;
 
     protected $fillable = [
         'employee_number',
         'national_id',
-        'national_id_hash',
         'full_name_ar',
         'gender',
         'date_of_birth',
         'place_of_birth',
         'phone_number',
-        'phone_number_hash',
         'address',
         'email',
         'first_appointment_date',
         'appointing_authority_id',
         'exact_specialization_id',
         'appointment_qual_level_id',
-        'notes',
+        'is_active',
     ];
 
     protected $hidden = [
         'national_id',
         'phone_number',
-        'national_id_hash',
-        'phone_number_hash',
     ];
 
     public function getNationalIdAttribute($value): ?string
@@ -68,7 +62,6 @@ class Employee extends Model
         $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
         $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
         $this->attributes['national_id'] = EncryptionAtRestService::encryptString($plain, 'pii');
-        $this->attributes['national_id_hash'] = EncryptionAtRestService::blindIndex($plain, 'pii');
     }
 
     public function getPhoneNumberAttribute($value): ?string
@@ -82,16 +75,20 @@ class Employee extends Model
         $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
         $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
         $this->attributes['phone_number'] = EncryptionAtRestService::encryptString($plain, 'pii');
-        $this->attributes['phone_number_hash'] = EncryptionAtRestService::blindIndex($plain, 'pii');
     }
 
     protected $casts = [
         'date_of_birth' => 'date',
         'first_appointment_date' => 'date',
+        'is_active' => 'boolean',
     ];
 
     public function getIsActiveRecordAttribute(): bool
     {
+        if (array_key_exists('is_active', $this->attributes) && $this->attributes['is_active'] !== null && ! (bool) $this->attributes['is_active']) {
+            return false;
+        }
+
         if (array_key_exists('is_active_record', $this->attributes) && $this->attributes['is_active_record'] !== null) {
             return (bool) $this->attributes['is_active_record'];
         }
@@ -109,7 +106,11 @@ class Employee extends Model
             ? $this->currentEmployment
             : $this->currentEmployment()->with('employmentStatus')->first();
 
-        return (bool) ($curr?->employmentStatus?->is_active_status ?? false) && $curr?->end_date === null;
+        $statusName = (string) ($curr?->employmentStatus?->status_name_ar ?? '');
+
+        return $statusName !== ''
+            && ! in_array($statusName, ['بلغ أجل التقاعد', 'منقول من الجامعة', 'منقطع'], true)
+            && $curr?->end_date === null;
     }
 
     public function getRetirementDateAttribute(): ?Carbon
@@ -158,7 +159,6 @@ class Employee extends Model
     {
         return $this->hasOne(EmployeeUnitAssignment::class, 'employee_id', 'employee_id')
             ->where('is_primary_unit', true)
-            ->whereNull('end_date')
             ->latest('start_date');
     }
 
@@ -219,23 +219,6 @@ class Employee extends Model
     }
 
     /**
-     * كشوف الراتب الخاصة بالكادر (كيان ضعيف مستقل)
-     */
-    public function payrollRecords(): HasMany
-    {
-        return $this->hasMany(PayrollRecord::class, 'employee_id', 'employee_id')
-            ->orderByDesc('payroll_month')
-            ->orderByDesc('created_at');
-    }
-
-    public function latestPayroll(): HasOne
-    {
-        return $this->hasOne(PayrollRecord::class, 'employee_id', 'employee_id')
-            ->orderByDesc('payroll_month')
-            ->orderByDesc('created_at');
-    }
-
-    /**
      * المؤهلات الأكاديمية التراكمية
      */
     public function qualifications(): HasMany
@@ -270,9 +253,9 @@ class Employee extends Model
     public function photoDocument(): HasOne
     {
         return $this->hasOne(Document::class, 'employee_id', 'employee_id')
-            ->whereHas('documentType', fn (Builder $q) => $q->where('type_code', 'PHOTO'))
+            ->whereHas('documentType', fn (Builder $q) => $q->where('type_name_ar', 'الصورة الشخصية الرسمية'))
             ->whereHas('currentVersion')
-            ->latest('created_at');
+            ->latest('document_date');
     }
 
     public function userAccount(): HasOne
@@ -397,22 +380,28 @@ class Employee extends Model
         return StaffConstants::approvalStatusLabel('approved');
     }
 
+    public function scopeEnabled(Builder $query): Builder
+    {
+        return $query->where('employees.is_active', true);
+    }
+
     /**
-     * قصر الاستعلام على الكوادر ذوي الحالة الوظيفية النشطة (مشتق من employment_statuses.is_active_status).
+     * قصر الاستعلام على الكوادر ذوي الحالة الوظيفية النشطة.
      */
     public function scopeActive(Builder $query): Builder
     {
-        return $query->where(function (Builder $activeQ): void {
-            $activeQ->where(function (Builder $nonHourly): void {
-                $nonHourly->whereDoesntHave('hourlyContractor')
-                    ->whereHas('currentEmployment.employmentStatus', fn (Builder $q) => $q->where('is_active_status', true));
-            })->orWhere(function (Builder $hourly): void {
-                $hourly->whereHas('hourlyContractor.contracts', function (Builder $c): void {
-                    $c->where(fn ($s) => $s->whereNull('contract_start_date')->orWhereDate('contract_start_date', '<=', now()->toDateString()))
-                        ->where(fn ($e) => $e->whereNull('contract_end_date')->orWhereDate('contract_end_date', '>=', now()->toDateString()));
+        return $query->where('employees.is_active', true)
+            ->where(function (Builder $activeQ): void {
+                $activeQ->where(function (Builder $nonHourly): void {
+                    $nonHourly->whereDoesntHave('hourlyContractor')
+                        ->whereHas('currentEmployment.employmentStatus', fn (Builder $q) => $q->whereIn('status_name_ar', EmploymentStatus::ACTIVE_STATUS_NAMES));
+                })->orWhere(function (Builder $hourly): void {
+                    $hourly->whereHas('hourlyContractor.contracts', function (Builder $c): void {
+                        $c->where(fn ($s) => $s->whereNull('contract_start_date')->orWhereDate('contract_start_date', '<=', now()->toDateString()))
+                            ->where(fn ($e) => $e->whereNull('contract_end_date')->orWhereDate('contract_end_date', '>=', now()->toDateString()));
+                    });
                 });
             });
-        });
     }
 
     /**
@@ -474,12 +463,11 @@ class Employee extends Model
 
             $sub->orWhereHas('unitAssignments', function (Builder $rec) use ($unitIds) {
                 $rec->whereIn('organizational_unit_id', $unitIds)
-                    ->where(function (Builder $activeOrFinal) {
-                        $activeOrFinal->whereNull('end_date')
-                            ->orWhere(function (Builder $finalPrimary) {
-                                $finalPrimary->where('is_primary_unit', true)
-                                    ->whereDoesntHave('employee.unitAssignments', fn (Builder $open) => $open->whereNull('end_date'));
-                            });
+                    ->where(function (Builder $activeOrFallback) {
+                        $activeOrFallback->where(function (Builder $primary) {
+                            $primary->where('is_primary_unit', true)
+                                ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_o WHERE eou_o.employee_id = employee_organizational_units.employee_id AND eou_o.is_primary_unit = true AND eou_o.start_date > employee_organizational_units.start_date)');
+                        })->orWhereDoesntHave('employee.unitAssignments', fn (Builder $p) => $p->where('is_primary_unit', true));
                     });
             });
         });
@@ -544,20 +532,12 @@ class Employee extends Model
 
     public function isRetired(): bool
     {
-        $hasRetiredEmployment = $this->relationLoaded('employmentRecords')
-            ? $this->employmentRecords->contains(fn ($r) => $r->employmentStatus?->status_code === 'RETIRED')
+        $retiredNames = ['بلغ أجل التقاعد', 'متقاعد'];
+
+        return $this->relationLoaded('employmentRecords')
+            ? $this->employmentRecords->contains(fn ($r) => in_array($r->employmentStatus?->status_name_ar, $retiredNames, true))
             : $this->employmentRecords()
-                ->whereHas('employmentStatus', fn (Builder $q) => $q->where('status_code', 'RETIRED'))
-                ->exists();
-
-        if ($hasRetiredEmployment) {
-            return true;
-        }
-
-        return $this->relationLoaded('payrollRecords')
-            ? $this->payrollRecords->contains(fn ($r) => $r->payrollStatus?->status_code === 'RETIREMENT_TERM')
-            : $this->payrollRecords()
-                ->whereHas('payrollStatus', fn (Builder $q) => $q->where('status_code', 'RETIREMENT_TERM'))
+                ->whereHas('employmentStatus', fn (Builder $q) => $q->whereIn('status_name_ar', $retiredNames))
                 ->exists();
     }
 
@@ -602,8 +582,7 @@ class Employee extends Model
             ? $this->qualifications
             : $this->qualifications()->with('level')->get();
 
-        return $quals->contains(fn ($q) => in_array($q->level?->level_code, ['DOCTORATE', 'PROF_DOCTORATE', 'PHD'], true)
-            || str_contains((string) $q->level?->level_name_ar, 'دكتوراه'));
+        return $quals->contains(fn ($q) => str_contains((string) $q->level?->level_name_ar, 'دكتوراه'));
     }
 
     public function getDualRoleConflictNoteAttribute(): ?string
@@ -632,7 +611,7 @@ class Employee extends Model
         $cleanRaw = ArabicSearchService::stripPersonTitle($raw);
         $cleanRaw = $cleanRaw !== '' ? $cleanRaw : $raw;
 
-        return $query->where(function (Builder $sub) use ($raw, $cleanRaw, $includePhone) {
+        return $query->where(function (Builder $sub) use ($raw, $cleanRaw) {
             $sub->where(function (Builder $nameMatch) use ($cleanRaw) {
                 ArabicSearchService::whereNormalizedMatch(
                     $nameMatch,
@@ -643,14 +622,6 @@ class Employee extends Model
                 );
             });
             ArabicSearchService::whereIdentifierMatch($sub, 'employees.employee_number', $raw, 'or');
-
-            $blindHashes = EncryptionAtRestService::blindIndexCandidates($raw, 'pii');
-            if (! empty($blindHashes)) {
-                $sub->orWhereIn('employees.national_id_hash', $blindHashes);
-                if ($includePhone) {
-                    $sub->orWhereIn('employees.phone_number_hash', $blindHashes);
-                }
-            }
         });
     }
 

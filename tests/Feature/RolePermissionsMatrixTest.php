@@ -88,7 +88,6 @@ class RolePermissionsMatrixTest extends TestCase
         $createRes = $this->post(route('users.roles.store'), [
             'role_name' => 'مدقق التقارير التجريبي',
             'role_code' => 'test_report_auditor',
-            'description' => 'دور تجريبي لمصفوفة الصلاحيات',
         ]);
         $createRes->assertRedirect();
 
@@ -114,7 +113,6 @@ class RolePermissionsMatrixTest extends TestCase
         $updateRes = $this->put(route('users.roles.update', $role->role_id), [
             'role_name' => 'مدقق التقارير المحدث',
             'role_code' => 'TEST_REPORT_AUDITOR_V2',
-            'description' => 'وصف محدث',
         ]);
         $updateRes->assertRedirect();
         $role->refresh();
@@ -135,11 +133,14 @@ class RolePermissionsMatrixTest extends TestCase
         $blockedDelete->assertRedirect();
         $this->assertDatabaseHas('app_roles', ['role_id' => $role->role_id]);
 
-        // 5. Detach user and delete role successfully
+        // 5. Detach user and soft-disable role successfully (is_active = false, record preserved)
         $user->roles()->detach($role->role_id);
         $deleteRes = $this->delete(route('users.roles.destroy', $role->role_id));
-        $deleteRes->assertRedirect(route('users.index', ['tab' => 'matrix', 'mode' => 'roles']));
-        $this->assertDatabaseMissing('app_roles', ['role_id' => $role->role_id]);
+        $deleteRes->assertRedirect(route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id]));
+        $this->assertDatabaseHas('app_roles', [
+            'role_id' => $role->role_id,
+            'is_active' => false,
+        ]);
     }
 
     public function test_super_admin_role_cannot_be_deleted_or_renamed_code(): void
@@ -206,7 +207,6 @@ class RolePermissionsMatrixTest extends TestCase
         $customRole = AppRole::create([
             'role_name' => 'دور اختبار شاشة الصلاحيات',
             'role_code' => 'TEST_ROLES_SCREEN',
-            'description' => 'اختبار عدم منح صلاحيات شاشة الصلاحيات لدور آخر',
         ]);
         $this->post(route('users.role_permissions.update'), [
             'role_id' => $customRole->role_id,
@@ -284,7 +284,6 @@ class RolePermissionsMatrixTest extends TestCase
         $role = AppRole::create([
             'role_code' => 'VIEW_ONLY_DECISIONS_'.uniqid(),
             'role_name' => 'مطلع على القرارات فقط',
-            'description' => 'يملك عرض القرارات فقط دون إضافة أو تعديل أو حذف',
         ]);
         $viewDecisions = AppPermission::where('permission_code', 'decisions.view')->firstOrFail();
         $role->permissions()->sync([$viewDecisions->permission_id]);

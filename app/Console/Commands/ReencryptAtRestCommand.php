@@ -36,13 +36,13 @@ class ReencryptAtRestCommand extends Command
     {
         $updated = 0;
         DB::table('employees')
-            ->select(['employee_id', 'national_id', 'phone_number', 'national_id_hash', 'phone_number_hash'])
+            ->select(['employee_id', 'national_id', 'phone_number'])
             ->orderBy('employee_id')
             ->chunkById(200, function ($rows) use ($dryRun, $rotate, &$updated): void {
                 foreach ($rows as $row) {
                     $changes = [];
 
-                    foreach (['national_id' => 'national_id_hash', 'phone_number' => 'phone_number_hash'] as $col => $hashCol) {
+                    foreach (['national_id', 'phone_number'] as $col) {
                         $raw = $row->{$col};
                         if ($raw === null || $raw === '') {
                             continue;
@@ -62,7 +62,6 @@ class ReencryptAtRestCommand extends Command
                         $changes[$col] = EncryptionAtRestService::STRING_PREFIX.base64_encode(
                             EncryptionAtRestService::encryptBytes($plain, 'pii')
                         );
-                        $changes[$hashCol] = EncryptionAtRestService::blindIndex($plain, 'pii');
                     }
 
                     if ($changes !== []) {

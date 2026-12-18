@@ -1,6 +1,5 @@
-import { PALETTE, escapeHtml, formatText } from '../modules/ai-chat/formatters';
+import { escapeHtml, formatText } from '../modules/ai-chat/formatters';
 import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/renderers';
-import { renderPrintDocument } from '../modules/ai-chat/print';
 
 (function () {
     const container = document.getElementById('ai-chat-container');
@@ -12,6 +11,7 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
     const stopBtn = document.getElementById('ai-page-stop');
     const modelSelect = document.getElementById('ai-page-model');
     const newChatBtn = document.getElementById('ai-new-chat-btn');
+    const headerNewBtn = document.getElementById('ai-header-new-btn');
     const mobileNewBtn = document.getElementById('ai-mobile-new-btn');
     const historyList = document.getElementById('ai-history-list');
     const sidebarSearch = document.getElementById('ai-sidebar-search');
@@ -24,9 +24,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
     const imageThumb = document.getElementById('ai-image-thumb');
     const imageNameEl = document.getElementById('ai-image-name');
     const imageClearBtn = document.getElementById('ai-image-clear');
-
-    const exportChatBtn = document.getElementById('ai-export-chat-btn');
-    const printRoot = document.getElementById('ai-print-root');
 
     const sidebar = document.getElementById('ai-sidebar');
     const sidebarToggle = document.getElementById('ai-sidebar-toggle');
@@ -41,8 +38,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
     const tasksUrl = shellEl?.dataset?.tasksUrl || '/ai-assistant/tasks';
     const taskStatusBaseUrl = shellEl?.dataset?.taskStatusBaseUrl || '/ai-assistant/tasks';
     const cancelUrl = shellEl?.dataset?.cancelUrl || '/ai-assistant/cancel';
-    const STORAGE_KEY = 'uas_ai_sessions_v1';
-    const ACTIVE_SESSION_KEY = 'uas_ai_active_session_v1';
 
     let sessions = [];
     let activeSessionId = null;
@@ -62,12 +57,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                     messages: [],
                     loaded: false,
                 }));
-                if (activeSessionId && sessions.some((s) => s.id === activeSessionId)) {
-                    await loadServerSessionMessages(activeSessionId);
-                } else if (sessions.length > 0 && activeSessionId) {
-                    activeSessionId = null;
-                    saveActiveSessionId(null);
-                }
                 renderSidebarHistory();
             }
         } catch {}
@@ -82,29 +71,19 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
             });
             const data = await res.json();
             if (data && data.ok && data.session && Array.isArray(data.session.messages)) {
-                target.messages = data.session.messages.map((m) => ({
-                    role: m.role,
-                    content: m.content,
-                    ...(m.metadata || {}),
-                }));
+                let lastUserQuestion = '';
+                target.messages = data.session.messages.map((m) => {
+                    if (m.role === 'user') lastUserQuestion = String(m.content || '');
+                    return {
+                        role: m.role,
+                        question: m.role === 'assistant' ? lastUserQuestion : '',
+                        content: m.content,
+                        ...(m.metadata || {}),
+                    };
+                });
                 target.loaded = true;
             }
         } catch {}
-    }
-
-    try {
-        activeSessionId = localStorage.getItem(ACTIVE_SESSION_KEY) || null;
-    } catch { activeSessionId = null; }
-
-    function saveActiveSessionId(id) {
-        try {
-            if (id) localStorage.setItem(ACTIVE_SESSION_KEY, String(id));
-            else localStorage.removeItem(ACTIVE_SESSION_KEY);
-        } catch {}
-    }
-
-    function saveSessions() {
-        // Sessions are persisted on the server via /ai-assistant/sessions
     }
 
     function activeModel() {
@@ -112,49 +91,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
         return val === 'qwen3:1.7b' ? val : 'qwen3:1.7b';
     }
 
-    const modelDropdown = document.getElementById('ai-model-dropdown');
-    const modelTrigger = document.getElementById('ai-model-trigger');
-    const modelTriggerLabel = document.getElementById('ai-model-trigger-label');
-    const modelMenu = document.getElementById('ai-model-menu');
-    const modelOptions = document.querySelectorAll('.ai-model-option');
-
-    modelTrigger?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const isHidden = modelMenu?.classList.toggle('hidden');
-        modelTrigger.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
-    });
-
-    modelOptions.forEach((opt) => {
-        opt.addEventListener('click', (e) => {
-            if (opt.disabled || opt.getAttribute('data-locked') === 'true') {
-                e.preventDefault();
-                e.stopPropagation();
-                return;
-            }
-            const val = opt.getAttribute('data-model') || 'qwen3:1.7b';
-            const lbl = opt.getAttribute('data-label') || 'مندب 1';
-            if (modelSelect) modelSelect.value = val;
-            if (modelTriggerLabel) modelTriggerLabel.textContent = lbl;
-            modelOptions.forEach((o) => {
-                const isSelected = o === opt;
-                o.classList.toggle('bg-[#343434]', isSelected);
-                o.classList.toggle('text-white', isSelected);
-                o.classList.toggle('text-[#d4d4d4]', !isSelected && o.getAttribute('data-locked') !== 'true');
-                o.querySelector('.ai-model-check')?.classList.toggle('hidden', !isSelected);
-            });
-            modelMenu?.classList.add('hidden');
-            modelTrigger?.setAttribute('aria-expanded', 'false');
-        });
-    });
-
-    document.addEventListener('click', (e) => {
-        if (modelDropdown && !modelDropdown.contains(e.target)) {
-            modelMenu?.classList.add('hidden');
-            modelTrigger?.setAttribute('aria-expanded', 'false');
-        }
-    });
-
-    /* التحكم الدقيق في القائمة الجانبية على سطح المكتب والجوال */
     function isMobile() {
         return window.innerWidth < 768;
     }
@@ -213,12 +149,23 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
         }
     }
 
+    function rerunSessionFromIndex(msgIdx, newContent) {
+        if (busy) return;
+        const session = sessions.find((s) => String(s.id) === String(activeSessionId));
+        if (!session) return;
+        session.messages = (session.messages || []).slice(0, msgIdx);
+        container.innerHTML = '';
+        if (emptyState) container.appendChild(emptyState);
+        session.messages.forEach((m) => renderMessageNode(m));
+        submitQuestion(newContent, false);
+    }
+
     function renderMessageNode(msg) {
         if (emptyState) emptyState.classList.add('hidden');
         const row = document.createElement('div');
 
         if (msg.role === 'user') {
-            row.className = 'flex justify-start';
+            row.className = 'gpt-user-row';
             const bubble = document.createElement('div');
             bubble.className = 'gpt-user-bubble';
             if (msg.image_name) {
@@ -233,11 +180,99 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                 bubble.textContent = msg.content || '';
             }
             row.appendChild(bubble);
+
+            // أزرار التعديل وإعادة الإرسال والنسخ على رسالة المستخدم
+            const actions = document.createElement('div');
+            actions.className = 'gpt-user-actions';
+
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'gpt-user-action-btn';
+            editBtn.innerHTML = '<i class="fa-regular fa-pen-to-square"></i><span>تعديل</span>';
+
+            const resendBtn = document.createElement('button');
+            resendBtn.type = 'button';
+            resendBtn.className = 'gpt-user-action-btn';
+            resendBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i><span>إعادة إرسال</span>';
+
+            const copyUserBtn = document.createElement('button');
+            copyUserBtn.type = 'button';
+            copyUserBtn.className = 'gpt-user-action-btn';
+            copyUserBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>نسخ</span>';
+
+            copyUserBtn.addEventListener('click', () => {
+                navigator.clipboard?.writeText(msg.content || '');
+                copyUserBtn.innerHTML = '<i class="fa-solid fa-check text-emerald-400"></i><span>تم النسخ</span>';
+                setTimeout(() => {
+                    copyUserBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>نسخ</span>';
+                }, 1400);
+            });
+
+            resendBtn.addEventListener('click', () => {
+                if (busy) return;
+                const session = sessions.find((s) => String(s.id) === String(activeSessionId));
+                const idx = session ? session.messages.indexOf(msg) : -1;
+                if (idx >= 0) {
+                    rerunSessionFromIndex(idx, msg.content || '');
+                } else {
+                    submitQuestion(msg.content || '', true);
+                }
+            });
+
+            editBtn.addEventListener('click', () => {
+                if (busy) return;
+                const editWrap = document.createElement('div');
+                editWrap.className = 'w-full max-w-[85%] rounded-2xl border border-[#4a4a4a] bg-[#2a2a2a] p-3';
+                const ta = document.createElement('textarea');
+                ta.rows = 3;
+                ta.value = msg.content || '';
+                ta.className = 'w-full resize-y bg-transparent text-sm text-white focus:outline-none';
+                const btnRow = document.createElement('div');
+                btnRow.className = 'mt-2 flex items-center justify-end gap-2';
+                const cancelEdit = document.createElement('button');
+                cancelEdit.type = 'button';
+                cancelEdit.className = 'rounded-lg px-3 py-1 text-xs text-[#a3a3a3] hover:text-white cursor-pointer';
+                cancelEdit.textContent = 'إلغاء';
+                const saveEdit = document.createElement('button');
+                saveEdit.type = 'button';
+                saveEdit.className = 'rounded-lg bg-white px-3 py-1 text-xs font-bold text-[#171717] hover:opacity-90 cursor-pointer';
+                saveEdit.textContent = 'حفظ وإرسال';
+
+                btnRow.appendChild(cancelEdit);
+                btnRow.appendChild(saveEdit);
+                editWrap.appendChild(ta);
+                editWrap.appendChild(btnRow);
+
+                bubble.replaceWith(editWrap);
+                actions.classList.add('hidden');
+                ta.focus();
+
+                cancelEdit.addEventListener('click', () => {
+                    editWrap.replaceWith(bubble);
+                    actions.classList.remove('hidden');
+                });
+                saveEdit.addEventListener('click', () => {
+                    const updated = ta.value.trim();
+                    if (!updated) return;
+                    const session = sessions.find((s) => String(s.id) === String(activeSessionId));
+                    const idx = session ? session.messages.indexOf(msg) : -1;
+                    if (idx >= 0) {
+                        rerunSessionFromIndex(idx, updated);
+                    } else {
+                        submitQuestion(updated, false);
+                    }
+                });
+            });
+
+            actions.appendChild(editBtn);
+            actions.appendChild(resendBtn);
+            actions.appendChild(copyUserBtn);
+            row.appendChild(actions);
         } else {
-            row.className = 'flex items-start gap-3.5';
+            row.className = 'gpt-assistant-row';
 
             const avatar = document.createElement('div');
-            avatar.className = 'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#383838] bg-[#2a2a2a] text-[#ececec]';
+            avatar.className = 'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#383838] bg-[#2a2a2a] text-emerald-400';
             avatar.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>`;
             row.appendChild(avatar);
 
@@ -258,7 +293,7 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                     bodyWrap.appendChild(tb.card);
                 }
                 const textDiv = document.createElement('div');
-                textDiv.className = 'gpt-markdown whitespace-pre-wrap leading-7';
+                textDiv.className = 'gpt-markdown';
                 textDiv.innerHTML = formatText(msg.content || '');
                 bodyWrap.appendChild(textDiv);
                 appendMessageExtras(bodyWrap, msg, msg.content || '');
@@ -310,13 +345,15 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
     function deleteSession(id, e) {
         e.stopPropagation();
         sessions = sessions.filter((s) => String(s.id) !== String(id));
-        fetch(`/ai-assistant/sessions/${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-            headers: {
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': csrfToken,
-            },
-        }).catch(() => {});
+        if (!String(id).startsWith('s_')) {
+            fetch(`/ai-assistant/sessions/${encodeURIComponent(id)}`, {
+                method: 'DELETE',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+            }).catch(() => {});
+        }
         if (String(activeSessionId) === String(id)) {
             startNewChat();
         } else {
@@ -350,7 +387,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
             const renameBtn = document.createElement('button');
             renameBtn.type = 'button';
             renameBtn.title = 'إعادة تسمية';
-            renameBtn.setAttribute('aria-label', 'إعادة تسمية الجلسة');
             renameBtn.className = 'text-[#9b9b9b] hover:text-white hover:bg-[#383838] p-1 rounded transition cursor-pointer';
             renameBtn.innerHTML = '<i class="fa-solid fa-pen text-2xs"></i>';
             renameBtn.addEventListener('click', (e) => renameSession(s.id, titleSpan, e));
@@ -358,7 +394,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.title = 'حذف';
-            delBtn.setAttribute('aria-label', 'حذف الجلسة');
             delBtn.className = 'text-[#9b9b9b] hover:text-rose-400 hover:bg-[#383838] p-1 rounded transition cursor-pointer';
             delBtn.innerHTML = '<i class="fa-solid fa-trash-can text-compact"></i>';
             delBtn.addEventListener('click', (e) => deleteSession(s.id, e));
@@ -378,7 +413,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
 
     async function loadSession(id) {
         activeSessionId = id;
-        saveActiveSessionId(id);
         renderSidebarHistory();
         const session = sessions.find((s) => String(s.id) === String(id));
         if (session && !session.loaded) {
@@ -415,7 +449,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
 
     function startNewChat() {
         activeSessionId = null;
-        saveActiveSessionId(null);
         container.innerHTML = '';
         if (emptyState) {
             emptyState.classList.remove('hidden');
@@ -460,32 +493,37 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
         } catch {}
     }
 
-    function renderRetryNode(question) {
+    function renderRetryNode(question, errorMsg = '') {
         if (emptyState) {
             emptyState.classList.add('hidden');
             emptyState.style.display = 'none';
         }
         const row = document.createElement('div');
-        row.className = 'flex items-center gap-3.5';
+        row.className = 'gpt-assistant-row items-center';
 
         const avatar = document.createElement('div');
-        avatar.className = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#383838] bg-[#2a2a2a] text-[#ececec]';
-        avatar.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>`;
+        avatar.className = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-rose-500/35 bg-[#2a1f22] text-rose-400';
+        avatar.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-xs"></i>';
         row.appendChild(avatar);
+
+        const wrap = document.createElement('div');
+        wrap.className = 'flex flex-wrap items-center gap-3 text-xs text-[#d4d4d4]';
+        const txt = document.createElement('span');
+        txt.textContent = errorMsg || 'تعذر الاتصال بخدمة الذكاء الاصطناعي حالياً. تأكد من تشغيل الخدمة ثم أعد المحاولة.';
+        wrap.appendChild(txt);
 
         const retryBtn = document.createElement('button');
         retryBtn.type = 'button';
-        retryBtn.className = 'gpt-icon-btn border border-[#383838] bg-[#2a2a2a] text-[#ececec] hover:bg-[#383838]';
-        retryBtn.title = 'إعادة المحاولة';
-        retryBtn.setAttribute('aria-label', 'إعادة المحاولة');
-        retryBtn.innerHTML = '<i class="fa-solid fa-rotate-right text-xs"></i>';
+        retryBtn.className = 'inline-flex items-center gap-1.5 rounded-lg border border-[#3c3c3c] bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#383838] cursor-pointer';
+        retryBtn.innerHTML = '<i class="fa-solid fa-rotate-right text-xs"></i><span>إعادة المحاولة</span>';
         retryBtn.addEventListener('click', () => {
             if (busy) return;
             row.remove();
             submitQuestion(question, true);
         });
 
-        row.appendChild(retryBtn);
+        wrap.appendChild(retryBtn);
+        row.appendChild(wrap);
         container.appendChild(row);
         scrollBox.scrollTop = scrollBox.scrollHeight;
         return row;
@@ -519,7 +557,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
             activeSessionId = 's_' + Date.now();
             sessions.unshift({ id: activeSessionId, title: question.slice(0, 42), messages: [], loaded: true });
         }
-        saveActiveSessionId(activeSessionId);
         const session = sessions.find((s) => String(s.id) === String(activeSessionId));
 
         const sourceMsgs = isRetry ? (session.messages || []).slice(0, -1) : (session.messages || []);
@@ -531,23 +568,24 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                 content: String(m.content).slice(0, 3900),
             }));
 
-        if (!isRetry) {
+        const lastLocalMsg = session.messages[session.messages.length - 1];
+        const duplicateLocalUser = isRetry && lastLocalMsg && lastLocalMsg.role === 'user' && lastLocalMsg.content === question;
+        if (!isRetry && !duplicateLocalUser) {
             const userMsg = {
                 role: 'user',
                 content: question,
                 ...(imageFile ? { image_name: imageFile.name } : {}),
             };
             session.messages.push(userMsg);
-            saveSessions();
             renderSidebarHistory();
             renderMessageNode(userMsg);
         }
 
         const liveRow = document.createElement('div');
-        liveRow.className = 'flex items-start gap-3.5';
+        liveRow.className = 'gpt-assistant-row';
 
         const liveAvatar = document.createElement('div');
-        liveAvatar.className = 'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#383838] bg-[#2a2a2a] text-[#ececec]';
+        liveAvatar.className = 'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#383838] bg-[#2a2a2a] text-emerald-400';
         liveAvatar.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>`;
         liveRow.appendChild(liveAvatar);
 
@@ -567,7 +605,7 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
         thinkingBlock.card.classList.add('hidden');
 
         const liveTextDiv = document.createElement('div');
-        liveTextDiv.className = 'gpt-markdown whitespace-pre-wrap leading-7 hidden';
+        liveTextDiv.className = 'gpt-markdown hidden';
 
         liveBody.appendChild(stageRow);
         liveBody.appendChild(thinkingBlock.card);
@@ -591,13 +629,14 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
         };
         scrollBox.addEventListener('scroll', onLiveScroll, { passive: true });
 
+        // تدفق سلس بسرعة قراءة ثابتة دون قفز مفاجئ أو مؤشر كتابة مزعج
         const drainTimer = setInterval(() => {
             let updated = false;
             if (shownThinkingLen < targetThinking.length) {
                 thinkingBlock.card.classList.remove('hidden');
-                const backlog = targetThinking.length - shownThinkingLen;
-                const step = Math.max(2, Math.ceil(backlog / 5));
-                shownThinkingLen = Math.min(targetThinking.length, shownThinkingLen + step);
+                const backlogT = targetThinking.length - shownThinkingLen;
+                const stepT = Math.min(28, Math.max(4, Math.ceil(backlogT / 10)));
+                shownThinkingLen = Math.min(targetThinking.length, shownThinkingLen + stepT);
                 thinkingBlock.setText(targetThinking.slice(0, shownThinkingLen));
                 updated = true;
             }
@@ -610,16 +649,16 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                 }
                 stageRow.classList.add('hidden');
                 liveTextDiv.classList.remove('hidden');
-                const backlog = targetReply.length - shownReplyLen;
-                const step = Math.max(2, Math.ceil(backlog / 5));
-                shownReplyLen = Math.min(targetReply.length, shownReplyLen + step);
-                liveTextDiv.innerHTML = formatText(targetReply.slice(0, shownReplyLen)) + '<span class="gpt-cursor"></span>';
+                const backlogR = targetReply.length - shownReplyLen;
+                const stepR = Math.min(48, Math.max(14, Math.ceil(backlogR / 18)));
+                shownReplyLen = Math.min(targetReply.length, shownReplyLen + stepR);
+                liveTextDiv.innerHTML = formatText(targetReply.slice(0, shownReplyLen));
                 updated = true;
             }
             if (updated && autoScroll) {
                 scrollBox.scrollTop = scrollBox.scrollHeight;
             }
-        }, 18);
+        }, 24);
 
         const stopLiveDrain = () => {
             clearInterval(drainTimer);
@@ -641,11 +680,13 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
 
         try {
             let fetchOpts;
+            const threadPayloadId = String(session.id).startsWith('s_') ? '' : String(session.id);
             if (imageFile) {
                 const fd = new FormData();
                 fd.append('message', question);
                 fd.append('model', activeModel());
-                fd.append('thread_id', String(session.id));
+                if (threadPayloadId) fd.append('session_id', threadPayloadId);
+                if (isRetry) fd.append('is_retry', '1');
                 historyPayload.forEach((h, idx) => {
                     fd.append(`history[${idx}][role]`, h.role);
                     fd.append(`history[${idx}][content]`, h.content);
@@ -672,28 +713,28 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                     body: JSON.stringify({
                         message: question,
                         history: historyPayload,
-                        thread_id: String(session.id),
+                        ...(threadPayloadId ? { session_id: threadPayloadId } : {}),
+                        is_retry: isRetry,
                         model: activeModel(),
                     }),
                 };
             }
 
             const startRes = await fetch(tasksUrl, fetchOpts);
-
-            const startData = await startRes.json();
-            if (!startRes.ok || !startData.ok || !startData.task_id) {
-                stopLiveDrain();
-                liveRow.remove();
-                renderRetryNode(question);
-                return;
-            }
+            const startData = await startRes.json().catch(() => ({}));
 
             if (startData.session_id && session && String(session.id) !== String(startData.session_id)) {
                 session.id = startData.session_id;
                 session.loaded = true;
                 activeSessionId = startData.session_id;
-                saveActiveSessionId(activeSessionId);
                 renderSidebarHistory();
+            }
+
+            if (!startRes.ok || !startData.ok || !startData.task_id) {
+                stopLiveDrain();
+                liveRow.remove();
+                renderRetryNode(question, startData.error || '');
+                return;
             }
 
             const taskId = startData.task_id;
@@ -790,7 +831,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                         return;
                     }
 
-                    // Fallback poll only when WebSocket hasn't pushed recent frames
                     if (rtConnected && lastRtPushAt > 0 && Date.now() - lastRtPushAt < 1200) {
                         continue;
                     }
@@ -825,9 +865,10 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                     ? Math.max(1, Math.round(((thinkEndAt || performance.now()) - thinkStartAt) / 1000))
                     : null;
 
-                // Drain remaining trailing characters smoothly (briefly, capped so response finishes promptly)
-                const drainDeadline = performance.now() + 280;
+                // انتظار العرض التدريجي السلس (دون ظهور مفاجئ لنتائج الأدوات)
+                const drainDeadline = performance.now() + 2600;
                 while ((shownThinkingLen < targetThinking.length || shownReplyLen < targetReply.length) && performance.now() < drainDeadline) {
+                    if (activeAbortController?.signal?.aborted) break;
                     await new Promise((resolve) => setTimeout(resolve, 25));
                 }
 
@@ -855,6 +896,7 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                     confidence: data.confidence,
                     verification_status: data.verification_status || '',
                     citations: data.citations || [],
+                    images: data.images || [],
                     correlation_id: data.correlation_id || '',
                     kpis: data.kpis || [],
                     timelines: data.timelines || [],
@@ -862,12 +904,10 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                     charts: data.charts || [],
                     tools_used: data.tools_used || [],
                     attachments: data.attachments || [],
-                    suggestions: data.suggestions || [],
                     duration_ms: data.duration_ms || 0,
                     model_used: data.model_used || '',
                 };
                 session.messages.push(aiMsg);
-                saveSessions();
                 renderSidebarHistory();
                 appendMessageExtras(liveBody, aiMsg, finalReply);
                 if (autoScroll) {
@@ -925,45 +965,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
         renderSidebarHistory();
     });
 
-    const PRINT_PALETTE = ['#0f766e', '#2563eb', '#7c3aed', '#d97706', '#059669', '#64748b'];
-    const DEFAULT_DOC_TITLE = document.title || 'المساعد الذكي';
-    let manualPrintPrepared = false;
-
-    function triggerPrintOrPdf(title, messages) {
-        if (!Array.isArray(messages) || !messages.length) {
-            alert('لا توجد رسائل في المحادثة الحالية للطباعة أو التصدير.');
-            return;
-        }
-        manualPrintPrepared = true;
-        renderPrintDocument(printRoot, title, messages);
-        const safeTitle = String(title || 'محادثة_المساعد_الذكي').replace(/[^\w\u0600-\u06FF\s-]+/g, '').trim() || 'محادثة_المساعد_الذكي';
-        document.title = safeTitle;
-        window.print();
-    }
-
-    window.addEventListener('beforeprint', () => {
-        if (!manualPrintPrepared) {
-            const session = sessions.find((s) => String(s.id) === String(activeSessionId));
-            if (session && Array.isArray(session.messages) && session.messages.length) {
-                renderPrintDocument(printRoot, session.title || 'محادثة المساعد الذكي', session.messages);
-            }
-        }
-    });
-
-    window.addEventListener('afterprint', () => {
-        manualPrintPrepared = false;
-        document.title = DEFAULT_DOC_TITLE;
-    });
-
-    exportChatBtn?.addEventListener('click', () => {
-        const session = sessions.find((s) => String(s.id) === String(activeSessionId));
-        if (!session || !Array.isArray(session.messages) || !session.messages.length) {
-            alert('لا توجد رسائل في المحادثة الحالية لتنزيلها كملف PDF.');
-            return;
-        }
-        triggerPrintOrPdf(session.title || 'محادثة المساعد الذكي', session.messages);
-    });
-
     form.addEventListener('submit', (e) => {
         e.preventDefault();
         submitQuestion(input.value);
@@ -988,11 +989,6 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
             submitQuestion(card.getAttribute('data-q') || '');
             return;
         }
-        const chip = e.target.closest('.gpt-followup-chip');
-        if (chip) {
-            submitQuestion(chip.getAttribute('data-q') || '');
-            return;
-        }
         const copyBtn = e.target.closest('.gpt-copy-code-btn');
         if (copyBtn) {
             try {
@@ -1004,8 +1000,8 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
         }
         const svgBtn = e.target.closest('.gpt-download-svg-btn');
         if (svgBtn) {
-            const card = svgBtn.closest('.gpt-dark-surface');
-            const svg = card?.querySelector('svg');
+            const cardEl = svgBtn.closest('.gpt-dark-surface');
+            const svg = cardEl?.querySelector('svg');
             if (svg) {
                 const xml = new XMLSerializer().serializeToString(svg);
                 const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
@@ -1016,39 +1012,16 @@ import { renderPrintDocument } from '../modules/ai-chat/print';
                 a.click();
                 URL.revokeObjectURL(url);
             }
-            return;
-        }
-        const printBtn = e.target.closest('.gpt-print-msg-btn');
-        if (printBtn) {
-            const session = sessions.find((s) => String(s.id) === String(activeSessionId));
-            const bodyWrap = printBtn.closest('.min-w-0.flex-1');
-            const msgObj = bodyWrap?._aiMsg || null;
-            if (session && Array.isArray(session.messages) && msgObj) {
-                const idx = session.messages.indexOf(msgObj);
-                const subset = [];
-                if (idx > 0 && session.messages[idx - 1]?.role === 'user') {
-                    subset.push(session.messages[idx - 1]);
-                }
-                subset.push(msgObj);
-                triggerPrintOrPdf(session.title || 'محادثة المساعد الذكي', subset);
-            } else if (session && Array.isArray(session.messages) && session.messages.length) {
-                triggerPrintOrPdf(session.title || 'محادثة المساعد الذكي', session.messages);
-            }
         }
     });
 
     newChatBtn?.addEventListener('click', startNewChat);
+    headerNewBtn?.addEventListener('click', startNewChat);
     mobileNewBtn?.addEventListener('click', startNewChat);
 
+    // دائماً افتح الواجهة على شاشة محادثة جديدة مع بقاء الجلسات السابقة في القائمة الجانبية
     updateSendState();
-    loadServerSessions().then(() => {
-        if (activeSessionId && sessions.some((s) => String(s.id) === String(activeSessionId))) {
-            loadSession(activeSessionId);
-        } else {
-            activeSessionId = null;
-            saveActiveSessionId(null);
-            renderSidebarHistory();
-        }
-    });
+    startNewChat();
+    loadServerSessions();
     checkStatus();
 })();

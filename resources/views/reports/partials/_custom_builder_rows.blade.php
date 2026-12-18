@@ -3,7 +3,7 @@
         @foreach($selectedColumns as $cKey)
             @php
                 $isNumericOrCode = in_array($cKey, ['serial', 'employee_number', 'national_id', 'date_of_birth', 'bachelor_date', 'master_date', 'phd_date', 'phone_number', 'first_appointment_date', 'academic_appointment_date', 'decision_date']);
-                $isCentered = $isNumericOrCode || in_array($cKey, ['gender', 'appointment_basis', 'payroll_status', 'payroll_job_grade', 'initial_rank', 'academic_rank', 'academic_status', 'decision_status']);
+                $isCentered = $isNumericOrCode || in_array($cKey, ['gender', 'appointment_basis', 'initial_rank', 'academic_rank', 'academic_status', 'decision_status']);
             @endphp
             <td class="py-1 px-2 {{ $isCentered ? 'text-center' : 'text-right' }} {{ $isNumericOrCode ? 'font-mono text-slate-700' : '' }} {{ $cKey === 'serial' ? 'font-mono font-bold text-muted w-10 text-center' : '' }} {{ $cKey === 'full_name_ar' ? 'font-bold text-primary' : '' }}">
                 @if($cKey === 'doc_link' && !empty($row['doc_name']))

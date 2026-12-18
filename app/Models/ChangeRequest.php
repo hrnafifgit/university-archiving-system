@@ -33,15 +33,12 @@ class ChangeRequest extends Model
         'request_type',
         'target_table',
         'target_record_id',
-        'old_values',
         'requested_values',
         'status', // pending, in_review, approved, rejected, applied
-        'notes',
         'submitted_at',
     ];
 
     protected $casts = [
-        'old_values' => 'array',
         'requested_values' => 'array',
         'submitted_at' => 'datetime',
     ];
@@ -302,7 +299,6 @@ class ChangeRequest extends Model
                 return $qRow ? trim(($qRow->level?->level_name_ar ? $qRow->level->level_name_ar.' — ' : '').($qRow->degree_title ?? '')) : $strVal;
 
             case 'decision_id':
-            case 'dispatch_decision_id':
                 $decRow = EmployeeDecision::with('type')->find($strVal);
 
                 return $decRow ? trim($decRow->decision_number.($decRow->type?->type_name_ar ? ' — '.$decRow->type->type_name_ar : '')) : $strVal;
@@ -357,12 +353,6 @@ class ChangeRequest extends Model
 
                 return $grade ? ($grade->grade_name_ar ?: $grade->grade_code) : $strVal;
 
-            case 'payroll_status_id':
-                $pStatus = ReferenceCacheService::payrollStatuses()->firstWhere('payroll_status_id', $strVal)
-                    ?? PayrollStatus::find($strVal);
-
-                return $pStatus?->status_name_ar ?: $strVal;
-
             case 'university_id':
                 $univ = ReferenceCacheService::universities()->firstWhere('university_id', $strVal)
                     ?? University::find($strVal);
@@ -374,6 +364,11 @@ class ChangeRequest extends Model
                     ?? Country::find($strVal);
 
                 return $country?->country_name_ar ?: $strVal;
+
+            case 'qualification_grade_id':
+                $qualGrade = QualificationGrade::find($strVal);
+
+                return $qualGrade?->grade_name_ar ?: $strVal;
 
             case 'appointing_authority_id':
                 $authority = ReferenceCacheService::appointingAuthorities()->firstWhere('appointing_authority_id', (int) $strVal)

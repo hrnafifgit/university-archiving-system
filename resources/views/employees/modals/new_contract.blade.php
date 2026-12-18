@@ -7,7 +7,6 @@
                 <x-form.input type="number" min="1" max="168" name="weekly_hours" id="contract_weekly_hours_field" label="الساعات الأسبوعية" placeholder="6" class="font-mono" />
                 <x-form.input type="date" name="contract_start_date" id="contract_start_date_field" label="تاريخ بدء العقد" required :value="date('Y-m-d')" class="font-mono" />
                 <x-form.input type="date" name="contract_end_date" id="contract_end_date_field" label="تاريخ انتهاء العقد" required :value="date('Y-m-d', strtotime('+6 months'))" class="font-mono" />
-                <x-form.textarea name="notes" id="contract_notes_field" label="ملاحظات العقد" rows="2" wrapperClass="sm:col-span-2" class="px-2.5 py-1.5" />
             </div>
 
             <x-modal-footer closeId="modal-contract" submitLabel="حفظ العقد" submitClass="bg-amber-800 hover:bg-amber-900 text-white" submitIcon="" />

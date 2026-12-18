@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\SystemMaintenanceUpdated;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Services\AuditLogService;
 use App\Services\BackupIntegrityService;
 use App\Services\OperationalAlertService;
@@ -148,10 +148,8 @@ class SystemHealthController extends Controller
 
         AuditLogService::log('SYSTEM_MAINTENANCE_RUN', 'system', null, null, ['task' => $task]);
         $user = $this->currentUser();
-        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
-            'system',
-            'task_run',
-            $task,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
             $user?->user_id ? (string) $user->user_id : null
         ));
 
@@ -195,10 +193,8 @@ class SystemHealthController extends Controller
         Artisan::call('queue:retry', ['id' => [$job->uuid ?: (string) $job->id]]);
         AuditLogService::log('FAILED_JOB_RETRY', 'failed_jobs', (string) $job->id);
 
-        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
-            'system',
-            'failed_job_retried',
-            (string) $job->id,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
             $user?->user_id ? (string) $user->user_id : null
         ));
 
@@ -216,10 +212,8 @@ class SystemHealthController extends Controller
         Artisan::call('queue:flush');
         AuditLogService::log('FAILED_JOBS_FLUSH', 'failed_jobs', null);
 
-        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
-            'system',
-            'failed_jobs_flushed',
-            null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
             $user?->user_id ? (string) $user->user_id : null
         ));
 

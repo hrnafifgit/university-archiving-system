@@ -4,15 +4,16 @@
         ['key' => 'unit_types',           'label' => 'أنواع الوحدات', 'icon' => 'fa-tags',            'count' => $lookupCounts['unit_types'] ?? 0],
         ['key' => 'ranks',                'label' => 'الرتب الأكاديمية', 'icon' => 'fa-award',           'count' => $lookupCounts['ranks'] ?? 0],
         ['key' => 'grades',               'label' => 'الدرجات الوظيفية', 'icon' => 'fa-briefcase',       'count' => $lookupCounts['grades'] ?? 0],
-        ['key' => 'statuses',             'label' => 'الحالات الوظيفية', 'icon' => 'fa-user-check',      'count' => $lookupCounts['statuses'] ?? 0],
+        ['key' => 'statuses',             'label' => 'الوضع الحالي', 'icon' => 'fa-user-check',      'count' => $lookupCounts['statuses'] ?? 0],
         ['key' => 'job_positions',        'label' => 'المواقف الوظيفية', 'icon' => 'fa-user-tie',        'count' => $lookupCounts['job_positions'] ?? 0],
         ['key' => 'doc_types',            'label' => 'أنواع الوثائق', 'icon' => 'fa-file-lines',      'count' => $lookupCounts['doc_types'] ?? 0],
         ['key' => 'job_titles',           'label' => 'المسميات الوظيفية', 'icon' => 'fa-id-badge',        'count' => $lookupCounts['job_titles'] ?? 0],
         ['key' => 'decision_types',       'label' => 'أنواع القرارات', 'icon' => 'fa-gavel',           'count' => $lookupCounts['decision_types'] ?? 0],
         ['key' => 'specializations',      'label' => 'التخصصات العلمية', 'icon' => 'fa-flask',           'count' => $lookupCounts['specializations'] ?? 0],
         ['key' => 'qualification_levels', 'label' => 'المستويات العلمية', 'icon' => 'fa-graduation-cap',  'count' => $lookupCounts['qualification_levels'] ?? 0],
-        ['key' => 'countries',            'label' => 'الجامعات والدول المانحة', 'icon' => 'fa-earth-americas', 'count' => ($lookupCounts['universities'] ?? 0) + ($lookupCounts['countries'] ?? 0)],
-        ['key' => 'appointing_authorities', 'label' => 'جهات التعيين', 'icon' => 'fa-building-user', 'count' => $lookupCounts['appointing_authorities'] ?? 0],
+        ['key' => 'qualification_grades', 'label' => 'التقديرات العلمية', 'icon' => 'fa-star-half-stroke', 'count' => $lookupCounts['qualification_grades'] ?? 0],
+        ['key' => 'countries',            'label' => 'الجامعات والدول', 'icon' => 'fa-earth-americas', 'count' => ($lookupCounts['universities'] ?? 0) + ($lookupCounts['countries'] ?? 0)],
+        ['key' => 'appointing_authorities', 'label' => 'الجهات المعين بها', 'icon' => 'fa-building-user', 'count' => $lookupCounts['appointing_authorities'] ?? 0],
     ];
 @endphp
 

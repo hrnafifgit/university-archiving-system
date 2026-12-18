@@ -10,10 +10,7 @@
                 @endforeach
             </x-form.select>
             <x-form.input name="document_title" id="edit_doc_meta_title" label="عنوان الوثيقة" required class="font-bold" />
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <x-form.input name="auto_link_number" id="edit_doc_meta_link_num" label="رقم الربط الآلي / القيد" class="font-mono" />
-                <x-form.input type="date" name="document_date" id="edit_doc_meta_date" label="تاريخ الوثيقة" class="font-mono" />
-            </div>
+            <x-form.input type="date" name="document_date" id="edit_doc_meta_date" label="تاريخ الوثيقة" class="font-mono" />
             @if($employee->qualifications->count() > 0 || $employee->decisions->count() > 0 || ($employee->hourlyContractor?->contracts?->count() ?? 0) > 0)
             <div class="space-y-2 border border-slate-200 rounded-lg p-2.5 bg-slate-50/60">
                 <p class="text-2xs-plus font-bold text-slate-600">تثبت الوثيقة كياناً واحداً فقط على الأكثر:</p>
@@ -27,7 +24,7 @@
                 @if($employee->decisions->count() > 0)
                 <x-form.select name="decision_id" id="edit_doc_meta_dec_id" label="قرار إداري" placeholder="-- غير مرتبط بقرار --" class="doc-meta-exclusive">
                     @foreach($employee->decisions as $d)
-                        <option value="{{ $d->decision_id }}">{{ $d->decision_number ?: ($d->annual_number.'/'.$d->decision_year) }} — {{ $d->type?->type_name_ar ?? 'قرار' }}</option>
+                        <option value="{{ $d->decision_id }}">{{ $d->decision_number ?: 'بدون رقم' }} — {{ $d->type?->type_name_ar ?? 'قرار' }}</option>
                     @endforeach
                 </x-form.select>
                 @endif

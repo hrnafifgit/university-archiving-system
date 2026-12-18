@@ -17,8 +17,6 @@
                     @endforeach
                 </x-form.select>
                 <x-form.input name="decision_number" id="emp_dec_number" label="رقم القرار الرسمي" required placeholder="مثال: ق/ر/{{ date('Y') }}/105" class="font-mono font-bold" />
-                <x-form.input name="annual_number" id="emp_dec_annual_number" label="الرقم السنوي" placeholder="مثال: 105" class="font-mono" />
-                <x-form.input type="number" name="decision_year" id="emp_dec_year" label="السنة" min="1950" max="2100" :value="date('Y')" class="font-mono" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -34,14 +32,12 @@
                 </x-form.select>
                 <x-form.select name="existing_document_id" id="emp_dec_existing_doc_id" label="أو ربط بوثيقة غير مرتبطة بكيان آخر" placeholder="-- بدون ربط بوثيقة قائمة --">
                     @foreach($employee->documents->filter(fn ($d) => $d->qualification_id === null && $d->contract_id === null && $d->decision_id === null) as $empDoc)
-                        <option value="{{ $empDoc->document_id }}">{{ $empDoc->document_title }} ({{ $empDoc->auto_link_number ?: 'بدون قيد' }})</option>
+                        <option value="{{ $empDoc->document_id }}">{{ $empDoc->document_title }} ({{ $empDoc->document_date?->format('Y-m-d') ?? 'بدون تاريخ' }})</option>
                     @endforeach
                 </x-form.select>
             </div>
 
             <x-form.textarea name="statement" id="emp_dec_statement" label="بيان القرار الرسمي" rows="2" placeholder="البيان الرسمي المختصر..." />
-
-            <x-form.textarea name="notes" id="emp_dec_notes" label="ملاحظات ومضمون القرار" rows="2" placeholder="تفاصيل ومضمون القرار الإداري..." />
 
             <x-form.input type="file" name="decision_file" id="emp_dec_file" label="ملف القرار الموقّع (PDF/صورة — إلزامي ما لم تختر وثيقة أعلاه)" accept="application/pdf,image/*" class="file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded file:text-xs" />
 

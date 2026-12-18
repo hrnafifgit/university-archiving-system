@@ -194,25 +194,7 @@ class ReportMatrixService
             ->leftJoin('organizational_units as grandparent', 'parent.parent_unit_id', '=', 'grandparent.organizational_unit_id')
             ->whereIn('e.employee_id', $population)
             ->where('eou.is_primary_unit', true)
-            ->where(function ($activeOrFinal) {
-                $activeOrFinal->whereNull('eou.end_date')
-                    ->orWhere(function ($closed) {
-                        $closed->whereNotExists(function ($open) {
-                            $open->select(DB::raw(1))
-                                ->from('employee_organizational_units as eou_o')
-                                ->whereColumn('eou_o.employee_id', 'e.employee_id')
-                                ->where('eou_o.is_primary_unit', true)
-                                ->whereNull('eou_o.end_date');
-                        })->whereRaw('eou.unit_assignment_id = (
-                            SELECT eou_last.unit_assignment_id
-                            FROM employee_organizational_units eou_last
-                            WHERE eou_last.employee_id = e.employee_id
-                              AND eou_last.is_primary_unit = true
-                            ORDER BY eou_last.start_date DESC
-                            LIMIT 1
-                        )');
-                    });
-            });
+            ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_n WHERE eou_n.employee_id = e.employee_id AND eou_n.is_primary_unit = true AND eou_n.start_date > eou.start_date)');
 
         if ($scopeUnitIds !== null) {
             if (empty($scopeUnitIds)) {
@@ -276,22 +258,25 @@ class ReportMatrixService
             $faculties = $this->getFaculties($scopeUnitIds);
 
             $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
-                ->leftJoin(DB::raw('(SELECT DISTINCT ON (employee_id) employee_id, payroll_status_id FROM payroll_records ORDER BY employee_id, payroll_month DESC NULLS LAST, created_at DESC) lp'), 'e.employee_id', '=', 'lp.employee_id')
-                ->leftJoin('payroll_statuses as ps', 'lp.payroll_status_id', '=', 'ps.payroll_status_id')
+                ->leftJoin('employment_records as er_p', function ($j) {
+                    $j->on('e.employee_id', '=', 'er_p.employee_id')
+                        ->where('er_p.is_primary', true)
+                        ->whereNull('er_p.end_date');
+                })
+                ->leftJoin('job_positions as jp', 'er_p.job_position_id', '=', 'jp.job_position_id')
                 ->select([
                     DB::raw($this->facultyNameSql()),
-                    DB::raw("COALESCE(NULLIF(ps.status_name_ar, ''), 'غير محدد') as col_val"),
+                    DB::raw("COALESCE(NULLIF(jp.position_name_ar, ''), 'غير محدد') as col_val"),
                     DB::raw('COUNT(DISTINCT e.employee_id) as total'),
                 ])
                 ->groupBy('raw_faculty_name', 'col_val')
                 ->get();
 
             $columns = [
-                'منقطع', 'ايفاد', 'تفرغ علمي', 'اجازه بدون راتب',
-                'بالغي احد الاجلين', 'متوفي', 'اختلالات 2017', 'غير محدد',
+                'مثبت', 'متعاقد', 'منتدب', 'غير محدد',
             ];
 
-            return $this->formatMatrix('eh2', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الحالة بكشف الراتب', 'الحالة بكشف الراتب', $records, $faculties, $columns, 'col_val');
+            return $this->formatMatrix('eh2', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الموقف الوظيفي', 'الموقف الوظيفي', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);
     }
 
@@ -332,8 +317,11 @@ class ReportMatrixService
             $faculties = $this->getFaculties($scopeUnitIds);
 
             $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
-                ->leftJoin(DB::raw('(SELECT DISTINCT ON (employee_id) employee_id, job_grade_id FROM payroll_records ORDER BY employee_id, payroll_month DESC NULLS LAST, created_at DESC) lp'), 'e.employee_id', '=', 'lp.employee_id')
-                ->leftJoin('job_grades as jg', 'lp.job_grade_id', '=', 'jg.job_grade_id')
+                ->leftJoin('administrative_grade_histories as agh', function ($j) {
+                    $j->on('e.employee_id', '=', 'agh.employee_id')
+                        ->whereRaw('NOT EXISTS (SELECT 1 FROM administrative_grade_histories agh_n WHERE agh_n.employee_id = agh.employee_id AND agh_n.start_date > agh.start_date)');
+                })
+                ->leftJoin('job_grades as jg', 'agh.job_grade_id', '=', 'jg.job_grade_id')
                 ->select([
                     DB::raw($this->facultyNameSql()),
                     DB::raw("COALESCE(NULLIF(jg.grade_name_ar, ''), 'غير محدد') as col_val"),
@@ -344,7 +332,7 @@ class ReportMatrixService
 
             $columns = ['نائب وزير', 'استاذ', 'استاذ مشارك', 'استاذ مساعد', 'مدرس', 'معيد', 'باحث', 'غير محدد'];
 
-            return $this->formatMatrix('eh4', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الدرجة بكشف الراتب', 'الدرجة بكشف الراتب', $records, $faculties, $columns, 'col_val');
+            return $this->formatMatrix('eh4', 'احصائية بعدد الكوادر في الكليات والمراكز بحسب الدرجة الوظيفية', 'الدرجة الوظيفية', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);
     }
 
@@ -356,8 +344,7 @@ class ReportMatrixService
             $records = $this->baseMatrixQuery($scopeUnitIds, $allowedStaffTypes, $dataDomain)
                 ->leftJoin('academic_rank_histories as arh', function ($j) {
                     $j->on('e.employee_id', '=', 'arh.employee_id')
-                        ->whereNull('arh.end_date')
-                        ->whereNull('arh.end_date');
+                        ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
                 })
                 ->leftJoin('academic_ranks as ar', 'arh.academic_rank_id', '=', 'ar.academic_rank_id')
                 ->select([
@@ -550,18 +537,11 @@ class ReportMatrixService
             $isRestricted = $unitIds !== null || $hasCategoryRestriction;
             $applyScope = function ($query, string $alias = 'ed') use ($isRestricted, $scopedEmpIds) {
                 if ($isRestricted) {
-                    $query->where(function ($sub) use ($alias, $scopedEmpIds) {
-                        $sub->whereExists(function ($q) use ($alias, $scopedEmpIds) {
-                            $q->select(DB::raw(1))
-                                ->from('employee_decision_members as edm')
-                                ->whereColumn('edm.decision_id', "{$alias}.decision_id")
-                                ->whereIn('edm.employee_id', clone $scopedEmpIds);
-                        })->orWhereExists(function ($q) use ($alias, $scopedEmpIds) {
-                            $q->select(DB::raw(1))
-                                ->from('employee_qualifications as eqd')
-                                ->whereColumn('eqd.dispatch_decision_id', "{$alias}.decision_id")
-                                ->whereIn('eqd.employee_id', clone $scopedEmpIds);
-                        });
+                    $query->whereExists(function ($q) use ($alias, $scopedEmpIds) {
+                        $q->select(DB::raw(1))
+                            ->from('employee_decision_members as edm')
+                            ->whereColumn('edm.decision_id', "{$alias}.decision_id")
+                            ->whereIn('edm.employee_id', clone $scopedEmpIds);
                     });
                 }
 
@@ -585,18 +565,11 @@ class ReportMatrixService
                 ->leftJoin('employee_decisions as ed', function ($j) use ($isRestricted, $scopedEmpIds) {
                     $j->on('dt.decision_type_id', '=', 'ed.decision_type_id');
                     if ($isRestricted) {
-                        $j->where(function ($sub) use ($scopedEmpIds) {
-                            $sub->whereExists(function ($q) use ($scopedEmpIds) {
-                                $q->select(DB::raw(1))
-                                    ->from('employee_decision_members as edm')
-                                    ->whereColumn('edm.decision_id', 'ed.decision_id')
-                                    ->whereIn('edm.employee_id', clone $scopedEmpIds);
-                            })->orWhereExists(function ($q) use ($scopedEmpIds) {
-                                $q->select(DB::raw(1))
-                                    ->from('employee_qualifications as eqd')
-                                    ->whereColumn('eqd.dispatch_decision_id', 'ed.decision_id')
-                                    ->whereIn('eqd.employee_id', clone $scopedEmpIds);
-                            });
+                        $j->whereExists(function ($q) use ($scopedEmpIds) {
+                            $q->select(DB::raw(1))
+                                ->from('employee_decision_members as edm')
+                                ->whereColumn('edm.decision_id', 'ed.decision_id')
+                                ->whereIn('edm.employee_id', clone $scopedEmpIds);
                         });
                     }
                 })
@@ -781,10 +754,10 @@ class ReportMatrixService
             // 4. سنوات الأرشفة (بديل الحالة بكشف الراتب)
             $yearItems = (clone $scopedDocQuery)
                 ->select(
-                    DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM d.created_at) AS TEXT), 'غير محدد') as name"),
+                    DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM d.document_date) AS TEXT), 'غير محدد') as name"),
                     DB::raw('COUNT(*) as total')
                 )
-                ->groupBy(DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM d.created_at) AS TEXT), 'غير محدد')"))
+                ->groupBy(DB::raw("COALESCE(CAST(EXTRACT(YEAR FROM d.document_date) AS TEXT), 'غير محدد')"))
                 ->orderByDesc('name')
                 ->limit(8)
                 ->get();

@@ -28,19 +28,14 @@ class EmployeeDecision extends Model
     protected $fillable = [
         'decision_type_id',
         'decision_number',
-        'annual_number',
-        'decision_year',
         'issue_date',
         'effective_start_date',
         'effective_end_date',
         'is_valid',
-        'notes',
         'statement',
-        'created_at',
     ];
 
     protected $casts = [
-        'decision_year' => 'integer',
         'issue_date' => 'date',
         'effective_start_date' => 'date',
         'effective_end_date' => 'date',
@@ -67,11 +62,6 @@ class EmployeeDecision extends Model
         return $this->hasMany(Document::class, 'decision_id', 'decision_id');
     }
 
-    public function dispatchedQualifications(): HasMany
-    {
-        return $this->hasMany(EmployeeQualification::class, 'dispatch_decision_id', 'decision_id');
-    }
-
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
         if (! $user) {
@@ -82,10 +72,7 @@ class EmployeeDecision extends Model
             return $query;
         }
 
-        return $query->where(function (Builder $q) use ($user) {
-            $q->whereHas('employees', fn (Builder $eq) => $eq->visibleTo($user))
-                ->orWhereHas('dispatchedQualifications.employee', fn (Builder $eq) => $eq->visibleTo($user));
-        });
+        return $query->whereHas('employees', fn (Builder $eq) => $eq->visibleTo($user));
     }
 
     /**
@@ -102,15 +89,14 @@ class EmployeeDecision extends Model
                 DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ["employee_decision_number_{$targetYear}"]);
             }
 
-            $numbers = self::where('decision_year', $targetYear)
-                ->whereNotNull('annual_number')
+            $numbers = self::where('decision_number', 'like', "{$targetYear}-%")
                 ->lockForUpdate()
-                ->pluck('annual_number');
+                ->pluck('decision_number');
 
             $max = 0;
             foreach ($numbers as $num) {
-                if (preg_match('/^\d+$/', trim((string) $num))) {
-                    $max = max($max, (int) $num);
+                if (preg_match('/^'.$targetYear.'-(\d+)$/', trim((string) $num), $m)) {
+                    $max = max($max, (int) $m[1]);
                 }
             }
 
@@ -162,33 +148,27 @@ class EmployeeDecision extends Model
         $decType = ! empty($attributes['decision_type_id'])
             ? DecisionType::find($attributes['decision_type_id'])
             : null;
-        $decType ??= DecisionType::where('type_code', 'APPOINTMENT')->first()
+        $decType ??= DecisionType::where('type_name_ar', 'قرار تعيين رسمي')->first()
             ?? DecisionType::first()
             ?? DecisionType::create([
-                'type_code' => 'APPOINTMENT',
                 'type_name_ar' => 'قرار تعيين / تكليف',
-                'is_active' => true,
             ]);
 
         $issueDate = $attributes['issue_date'] ?? ($attributes['effective_start_date'] ?? now()->toDateString());
         $generated = self::resolveNumbering(
             $decisionNumber,
-            $attributes['annual_number'] ?? null,
-            isset($attributes['decision_year']) ? (int) $attributes['decision_year'] : null,
+            null,
+            null,
             $issueDate
         );
         $decision = self::create([
             'decision_type_id' => $decType->decision_type_id,
             'decision_number' => $generated['decision_number'],
-            'annual_number' => $generated['annual_number'],
-            'decision_year' => $generated['decision_year'],
             'issue_date' => $issueDate,
             'effective_start_date' => $attributes['effective_start_date'] ?? now()->toDateString(),
             'effective_end_date' => $attributes['effective_end_date'] ?? null,
             'is_valid' => $attributes['is_valid'] ?? true,
-            'notes' => $attributes['notes'] ?? 'قرار تعيين / تكليف وظيفي رسمي',
             'statement' => $attributes['statement'] ?? null,
-            'created_at' => now(),
         ]);
 
         $decision->employees()->syncWithoutDetaching([$employee->employee_id]);

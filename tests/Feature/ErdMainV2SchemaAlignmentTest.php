@@ -9,6 +9,7 @@ use App\Models\Employee;
 use App\Models\EmployeeDecision;
 use App\Models\EmployeeQualification;
 use App\Models\JobGrade;
+use App\Models\QualificationGrade;
 use App\Models\QualificationLevel;
 use App\Models\University;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -147,8 +148,7 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
         $this->assertSame($grade2->grade_name_ar, $viewRow->grade_name_ar);
 
         // 5. إنشاء كادر مع عدة مؤهلات (1:N) واختيار الجامعة من الكيان المرتبط بالدولة
-        $country = Country::where('iso_code', 'YE')->first()
-            ?? Country::firstOrCreate(['country_name_ar' => 'اليمن'], ['iso_code' => 'YE']);
+        $country = Country::firstOrCreate(['country_name_ar' => 'اليمن']);
         $univ = University::create([
             'university_name_ar' => 'جامعة إب - اختبار '.Str::random(4),
             'country_id' => $country->country_id,
@@ -170,7 +170,7 @@ class ErdMainV2SchemaAlignmentTest extends TestCase
                     'specialization_id' => $lookups['spec']->specialization_id,
                     'university_id' => $univ->university_id,
                     'graduation_date' => '2018-06-01',
-                    'grade_or_gpa' => '88.5',
+                    'qualification_grade_id' => QualificationGrade::value('qualification_grade_id'),
                 ],
                 [
                     'qualification_level_id' => $masterLevel->qualification_level_id,

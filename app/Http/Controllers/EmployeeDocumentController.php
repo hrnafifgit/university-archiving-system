@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\ArchiveChanged;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Http\Requests\StoreEmployeeDocumentRequest;
 use App\Models\Document;
 use App\Models\Employee;
@@ -30,7 +30,6 @@ class EmployeeDocumentController extends EmployeeOperationController
         $storedDoc = DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), [
             'document_type_id' => $validated['document_type_id'] ?? null,
             'document_title' => $validated['document_title'],
-            'auto_link_number' => $validated['auto_link_number'] ?? ($validated['document_number'] ?? null),
             'document_date' => $validated['document_date'] ?? now()->toDateString(),
             'is_confidential' => ($user && $user->isSuperAdmin()) && $request->boolean('is_confidential'),
             'qualification_id' => $validated['qualification_id'] ?? null,
@@ -39,12 +38,10 @@ class EmployeeDocumentController extends EmployeeOperationController
         ]);
 
         StaffConstants::clearStatsCache();
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $storedDoc->document_id,
-            'created',
-            (string) $employee->employee_id,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
         ));
 
         return $this->respondEmployeeMutation($request, $employee, 'تم أرشفة الوثيقة وربطها بالملف الرقمي بنجاح.');
@@ -70,12 +67,10 @@ class EmployeeDocumentController extends EmployeeOperationController
 
         DocumentStorageService::deleteDocument($document);
         StaffConstants::clearStatsCache();
-        RealtimeDispatcher::dispatch(new ArchiveChanged(
-            (string) $docId,
-            'deleted',
-            (string) $employee->employee_id,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
-            $user?->user_id ? (string) $user->user_id : null
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'archive',
+            $user?->user_id ? (string) $user->user_id : null,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
         ));
 
         return $this->respondEmployeeMutation(request(), $employee, 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.');

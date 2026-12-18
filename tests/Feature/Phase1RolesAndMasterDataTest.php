@@ -38,7 +38,7 @@ class Phase1RolesAndMasterDataTest extends TestCase
         $this->assertLessThan($g15Pos, $g10Pos);
 
         $g3 = JobGrade::where('grade_code', 'G3')->firstOrFail();
-        $this->assertStringContainsString('المدراء العموم', (string) $g3->description);
+        $this->assertSame('الدرجة الثالثة', $g3->grade_name_ar);
 
         $levels = QualificationLevel::orderBy('level_order')->pluck('level_code')->all();
         foreach (['NONE', 'LITERATE', 'POST_PREP_DIPLOMA', 'HIGH_SCHOOL', 'POST_SEC_DIPLOMA', 'BACHELOR', 'MASTER', 'DOCTORATE'] as $expected) {

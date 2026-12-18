@@ -128,35 +128,4 @@ if (!window.__uasAuditLogsPageBound) {
             document.getElementById('payloadModal')?.classList.add('hidden');
         }
     };
-
-    document.addEventListener('uas:rt:audit-logs', () => {
-        const tbody = document.getElementById('audit-logs-tbody');
-        if (!tbody || !window.UasRealtime) return;
-        window.UasRealtime.scheduleRefresh(
-            'audit-logs-live',
-            800,
-            () => {
-                window.UasRealtime.refreshTable({
-                    key: 'audit-logs',
-                    url: window.location.href,
-                    tbodyId: 'audit-logs-tbody',
-                    mobileListId: 'audit-logs-mobile-list',
-                    onDone: (data) => {
-                        const stats = data?.audit_stats;
-                        if (!stats || typeof stats !== 'object') return;
-                        ['total', 'today', 'mutations', 'critical'].forEach((metric) => {
-                            const el = document.querySelector(`[data-audit-stat="${metric}"]`);
-                            if (el && stats[metric] !== undefined) {
-                                el.textContent = Number(stats[metric]).toLocaleString('en-US');
-                            }
-                        });
-                    },
-                });
-            },
-            {
-                deferWhileHidden: true,
-                deferWhileModal: true,
-            }
-        );
-    });
 }

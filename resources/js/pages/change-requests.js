@@ -441,20 +441,11 @@ if (!window.__uasChangeRequestsBound) {
     document.addEventListener('uas:rt:change-requests', (e) => {
         if (!document.getElementById('cr-live-workspace')) return;
         const detail = e?.detail || {};
-        if (detail.local) {
-            lastLocalCrMutationAt = Date.now();
-            window.UasRealtime?.scheduleRefresh('cr-live', 120, refreshChangeRequestsLive, {
-                deferWhileHidden: false,
-                deferWhileModal: false,
-            });
-            return;
-        }
-        if (window.UasRealtime?.isSelfEvent?.(detail) && Date.now() - lastLocalCrMutationAt < 2500) {
-            return;
-        }
-        window.UasRealtime?.scheduleRefresh('cr-live', 350, refreshChangeRequestsLive, {
-            deferWhileHidden: true,
-            deferWhileModal: true,
+        if (!detail.local) return;
+        lastLocalCrMutationAt = Date.now();
+        window.UasRealtime?.scheduleRefresh('cr-live', 120, refreshChangeRequestsLive, {
+            deferWhileHidden: false,
+            deferWhileModal: false,
         });
     });
     document.addEventListener('uas:page-load', initChangeRequestsPage);

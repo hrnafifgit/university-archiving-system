@@ -2,8 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\ChangeRequestChanged;
-use App\Events\Realtime\EmployeeDirectoryChanged;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Http\Requests\ProcessChangeRequestRequest;
 use App\Http\Requests\StoreChangeRequestRequest;
 use App\Models\AppUser;
@@ -505,7 +504,6 @@ class ChangeRequestController extends Controller
             'employee_organizational_units' => 'unit_data',
             'academic_rank_histories' => 'rank_data',
             'employment_records' => 'employment_data',
-            'payroll_records' => 'payroll_data',
             'employee_qualifications' => 'qualification',
             'documents' => 'document_upload',
             default => 'personal_data',
@@ -596,14 +594,10 @@ class ChangeRequestController extends Controller
             $resolvedChannel
         );
 
-        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
-            (string) $createdRequest->request_id,
-            'submitted',
-            (string) $createdRequest->status,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'change_requests',
             (string) $user->user_id,
-            $employee?->employee_id ? (string) $employee->employee_id : null,
-            $employee?->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
-            (string) $user->user_id
+            $employee?->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
         ));
 
         $successMsg = 'تم تقديم الطلب وتوجيهه تلقائياً حسب السلم الإداري والاختصاص بنجاح.';
@@ -674,24 +668,17 @@ class ChangeRequestController extends Controller
         $unitId = $changeRequest->employee?->active_unit_assignment?->organizational_unit_id
             ?? ($changeRequest->requested_values['organizational_unit_id'] ?? null);
 
-        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
-            (string) $changeRequest->request_id,
-            $action,
-            (string) ($freshRequest?->status ?? $action),
-            $changeRequest->requested_by_user_id ? (string) $changeRequest->requested_by_user_id : null,
-            $changeRequest->employee_id ? (string) $changeRequest->employee_id : null,
-            $unitId ? (string) $unitId : null,
-            (string) $user->user_id
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'change_requests',
+            (string) $user->user_id,
+            $unitId ? (string) $unitId : null
         ));
 
         if ($level === 'system' && $action === 'approved' && $changeRequest->employee_id) {
-            RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
-                'updated',
-                (string) $changeRequest->employee_id,
-                $unitId ? (string) $unitId : null,
-                null,
-                null,
-                (string) $user->user_id
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'employees',
+                (string) $user->user_id,
+                $unitId ? (string) $unitId : null
             ));
         }
 
@@ -801,14 +788,10 @@ class ChangeRequestController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
-            (string) $changeRequest->request_id,
-            'resubmitted',
-            (string) ($changeRequest->fresh()?->status ?? 'pending'),
-            $changeRequest->requested_by_user_id ? (string) $changeRequest->requested_by_user_id : null,
-            $changeRequest->employee_id ? (string) $changeRequest->employee_id : null,
-            $changeRequest->employee?->current_unit?->organizational_unit_id ? (string) $changeRequest->employee->current_unit->organizational_unit_id : null,
-            (string) $user->user_id
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'change_requests',
+            (string) $user->user_id,
+            $changeRequest->employee?->current_unit?->organizational_unit_id ? (string) $changeRequest->employee->current_unit->organizational_unit_id : null
         ));
 
         $resubmitMsg = 'تم تعديل الطلب وإعادة إرساله لدورة المراجعة والاعتماد.';
@@ -924,18 +907,13 @@ class ChangeRequestController extends Controller
                 : back()->with('error', $errMsg);
         }
 
-        RealtimeDispatcher::dispatch(new ChangeRequestChanged(
-            (string) ($items->first()?->request_id ?? ''),
-            'bulk_'.$validated['action'],
-            (string) $validated['action'],
-            null,
-            null,
-            null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'change_requests',
             (string) $user->user_id
         ));
 
         if ($level === 'system' && $validated['action'] === 'approved') {
-            RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged('bulk_updated', null, null, null, null, (string) $user->user_id, $processedCount));
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated('employees', (string) $user->user_id));
         }
 
         $verb = $validated['action'] === 'approved'

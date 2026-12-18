@@ -2,9 +2,7 @@
 
 namespace App\Services;
 
-use App\Events\Realtime\ChangeRequestChanged;
-use App\Events\Realtime\DashboardMetricsInvalidated;
-use App\Events\Realtime\EmployeeDirectoryChanged;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AcademicRank;
 use App\Models\AcademicRankHistory;
 use App\Models\AcademicStaff;
@@ -22,8 +20,6 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
-use App\Models\PayrollRecord;
-use App\Models\PayrollStatus;
 use App\Models\Specialization;
 use App\Models\UnitType;
 use App\Support\Realtime\RealtimeDispatcher;
@@ -78,7 +74,6 @@ class EmployeeImportService
         'first_appointment_date' => ['تاريخ التعيين', 'تاريخ التعيين بالوظيفة لاول مرة', 'first_appointment_date'],
         'phone_number' => ['رقم الهاتف', 'رقم التليفون', 'رقم الجوال', 'phone_number'],
         'specialization' => ['التخصص الدقيق', 'التخصص', 'specialization'],
-        'payroll_status' => ['الحالة بكشف الراتب', 'حالة الراتب الأخيرة', 'payroll_status'],
         'job_classification' => ['تصنيف الوظيفة', 'تصنيف وظيفة المتعاقد', 'job_classification'],
         'first_contract_date' => ['تاريخ التعاقد الأول', 'تاريخ أول تعاقد', 'first_contract_date'],
         'contract_number' => ['رقم العقد', 'contract_number'],
@@ -139,7 +134,6 @@ class EmployeeImportService
             'administrativeStaff',
             'hourlyContractor',
             'employmentRecords.employmentStatus',
-            'payrollRecords.payrollStatus',
             'qualifications',
         ];
 
@@ -150,16 +144,10 @@ class EmployeeImportService
                 ->get(['employee_id', 'employee_number'])
                 ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->employee_number)));
 
-        $existingByNatHash = empty($rawNatHashes)
-            ? collect()
-            : Employee::with($employeeRelations)
-                ->whereIn('national_id_hash', array_keys($rawNatHashes))
-                ->get(['employee_id', 'national_id_hash'])
-                ->keyBy('national_id_hash');
+        $existingByNatHash = collect();
 
         $legacyByNatId = Employee::with($employeeRelations)
             ->whereNotNull('national_id')
-            ->whereNull('national_id_hash')
             ->get(['employee_id', 'national_id'])
             ->keyBy(fn ($e) => mb_strtolower(trim((string) $e->national_id)));
 
@@ -197,7 +185,6 @@ class EmployeeImportService
             $dateRaw = $this->cleanPlaceholder($extract('first_appointment_date'));
             $phone = $this->cleanPlaceholder($extract('phone_number'));
             $specName = $this->cleanPlaceholder($extract('specialization'));
-            $payrollStatusName = $this->cleanPlaceholder($extract('payroll_status'));
             $jobClassification = $this->cleanPlaceholder($extract('job_classification'));
             $firstContractDateRaw = $this->cleanPlaceholder($extract('first_contract_date'));
             $contractNumber = $this->cleanPlaceholder($extract('contract_number'));
@@ -348,7 +335,6 @@ class EmployeeImportService
                     'first_appointment_date' => $appointmentDate,
                     'phone_number' => $phone !== '' ? $phone : null,
                     'specialization' => $specName,
-                    'payroll_status' => $payrollStatusName,
                     'job_classification' => $jobClassification !== '' ? $jobClassification : null,
                     'first_contract_date' => $firstContractDate,
                     'contract_number' => $contractNumber !== '' ? $contractNumber : null,
@@ -456,9 +442,8 @@ class EmployeeImportService
                     $titleMemo = [];
                     /** @var array<string, ?JobGrade> $gradeMemo */
                     $gradeMemo = [];
-                    /** @var array<string, PayrollStatus> $payrollStatusMemo */
-                    $payrollStatusMemo = [];
-                    $defaultPosition = JobPosition::where('position_code', 'PERMANENT')->first();
+                    $defaultPosition = JobPosition::where('position_name_ar', 'مثبت')->first()
+                        ?? JobPosition::first();
 
                     $resolveSpecId = static function (string $name) use (&$specMemo, $canCreateMasterData): ?string {
                         if ($name === '') {
@@ -468,7 +453,7 @@ class EmployeeImportService
                             $existingSpec = Specialization::where('specialization_name_ar', $name)->first();
                             $specMemo[$name] = $existingSpec
                                 ?? ($canCreateMasterData
-                                    ? Specialization::create(['specialization_name_ar' => $name, 'specialization_type' => 'sub', 'is_active' => true])
+                                    ? Specialization::create(['specialization_name_ar' => $name, 'specialization_type' => 'sub'])
                                     : null);
                         }
 
@@ -569,13 +554,7 @@ class EmployeeImportService
                                 continue;
                             }
 
-                            $updatedNotes = ! empty($p['is_dual_role'])
-                                ? Employee::appendDualNoteText($employee->notes)
-                                : $employee->notes;
-
-                            $employee->update(array_merge($candidateValues, [
-                                'notes' => $updatedNotes,
-                            ]));
+                            $employee->update($candidateValues);
 
                             $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
                             $updated++;
@@ -622,16 +601,6 @@ class EmployeeImportService
                                 }
                             }
 
-                            $rawNatId = trim((string) ($p['national_id'] ?? ''));
-                            if ($rawNatId !== '') {
-                                $natHash = EncryptionAtRestService::blindIndex($rawNatId, 'pii');
-                                if ($natHash && Employee::where('national_id_hash', $natHash)->exists()) {
-                                    $skipped++;
-
-                                    continue;
-                                }
-                            }
-
                             $specId = $resolveSpecId((string) ($p['specialization'] ?? ''));
 
                             $statusObj = $resolveStatusMemo((string) ($p['employment_status'] ?? ''));
@@ -641,7 +610,7 @@ class EmployeeImportService
 
                             $authorityName = trim((string) ($p['faculty'] !== '' ? $p['faculty'] : $rootUnit->unit_name_ar));
                             $authorityId = $authorityName !== ''
-                                ? AppointingAuthority::firstOrCreate(['name_ar' => $authorityName], ['is_active' => true])->appointing_authority_id
+                                ? AppointingAuthority::firstOrCreate(['name_ar' => $authorityName])->appointing_authority_id
                                 : null;
 
                             $startDate = $p['first_appointment_date'] ?? now()->toDateString();
@@ -659,7 +628,6 @@ class EmployeeImportService
                                     'first_appointment_date' => $startDate,
                                     'appointing_authority_id' => $authorityId,
                                     'exact_specialization_id' => $specId,
-                                    'notes' => ! empty($p['is_dual_role']) ? Employee::appendDualNoteText(null) : null,
                                     'staff_type' => $primarySubtype,
                                     'organizational_unit_id' => $unitId,
                                     'employment_status_id' => $statusObj?->employment_status_id,
@@ -700,7 +668,6 @@ class EmployeeImportService
                                 'first_appointment_date' => $startDate,
                                 'appointing_authority_id' => $authorityId,
                                 'exact_specialization_id' => $specId,
-                                'notes' => ! empty($p['is_dual_role']) ? Employee::appendDualNoteText(null) : null,
                             ]);
 
                             $this->syncSubtypes($employee, $p['subtypes'], $p['first_appointment_date'], $p);
@@ -709,7 +676,6 @@ class EmployeeImportService
                                 'employee_id' => $employee->employee_id,
                                 'organizational_unit_id' => $unitId,
                                 'start_date' => $startDate,
-                                'end_date' => null,
                                 'is_primary_unit' => true,
                             ]);
 
@@ -735,7 +701,7 @@ class EmployeeImportService
                                     $existingPos = JobPosition::where('position_name_ar', $posKey)->first();
                                     $positionMemo[$posKey] = $existingPos
                                         ?? ($canCreateMasterData
-                                            ? JobPosition::create(['position_name_ar' => $posKey, 'position_code' => 'POS_'.Str::upper(Str::substr(md5($posKey), 0, 8)), 'is_active' => true])
+                                            ? JobPosition::create(['position_name_ar' => $posKey])
                                             : null);
                                 }
                                 $positionObj = $positionMemo[$posKey] ?? $defaultPosition;
@@ -749,7 +715,7 @@ class EmployeeImportService
                                     $existingTitle = JobTitle::where('title_name_ar', $titleKey)->first();
                                     $titleMemo[$titleKey] = $existingTitle
                                         ?? ($canCreateMasterData
-                                            ? JobTitle::create(['title_name_ar' => $titleKey, 'is_active' => true])
+                                            ? JobTitle::create(['title_name_ar' => $titleKey])
                                             : null);
                                 }
                                 $titleObj = $titleMemo[$titleKey];
@@ -779,7 +745,6 @@ class EmployeeImportService
                                     'job_title_id' => $titleObj?->job_title_id,
                                     'start_date' => $startDate,
                                     'is_primary' => true,
-                                    'notes' => 'تم الاستيراد عبر بوابة Excel التفاعلية',
                                 ]);
                             }
 
@@ -789,29 +754,6 @@ class EmployeeImportService
                                     'job_grade_id' => $gradeObj->job_grade_id,
                                     'start_date' => $startDate,
                                 ]);
-                            }
-
-                            if ($p['payroll_status'] !== '') {
-                                $psKey = (string) $p['payroll_status'];
-                                if (! array_key_exists($psKey, $payrollStatusMemo)) {
-                                    $existingPs = PayrollStatus::where('status_name_ar', $psKey)->first();
-                                    $payrollStatusMemo[$psKey] = $existingPs
-                                        ?? ($canCreateMasterData
-                                            ? PayrollStatus::create(['status_name_ar' => $psKey, 'status_code' => 'PS_'.Str::upper(Str::substr(md5($psKey), 0, 8)), 'scope' => 'all', 'is_active' => true])
-                                            : null);
-                                }
-                                $psObj = $payrollStatusMemo[$psKey];
-
-                                if ($psObj !== null) {
-                                    PayrollRecord::create([
-                                        'employee_id' => $employee->employee_id,
-                                        'payroll_month' => now()->format('Y-m'),
-                                        'payroll_status_id' => $psObj->payroll_status_id,
-                                        'job_title_id' => $titleObj?->job_title_id,
-                                        'job_grade_id' => $gradeObj?->job_grade_id,
-                                        'notes' => 'كشف راتب ابتدائي من استيراد Excel',
-                                    ]);
-                                }
                             }
 
                             $created++;
@@ -837,27 +779,11 @@ class EmployeeImportService
 
         if (($created + $updated) > 0) {
             if ($user->isSuperAdmin()) {
-                RealtimeDispatcher::dispatch(new EmployeeDirectoryChanged(
-                    'batch_import',
-                    null,
-                    null,
-                    null,
-                    null,
-                    (string) $user->user_id,
-                    $created + $updated
-                ));
+                RealtimeDispatcher::dispatch(new SidebarTabUpdated('employees', (string) $user->user_id));
             } else {
-                RealtimeDispatcher::dispatch(new ChangeRequestChanged(
-                    '',
-                    'batch_import',
-                    'pending',
-                    (string) $user->user_id,
-                    null,
-                    null,
-                    (string) $user->user_id
-                ));
+                RealtimeDispatcher::dispatch(new SidebarTabUpdated('change_requests', (string) $user->user_id));
             }
-            RealtimeDispatcher::dispatch(new DashboardMetricsInvalidated(['employees', 'change_requests']));
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated('dashboard', (string) $user->user_id));
         }
 
         return [
@@ -1069,14 +995,10 @@ class EmployeeImportService
     private function resolveStatus(string $statusRaw): ?EmploymentStatus
     {
         if ($statusRaw === '') {
-            return EmploymentStatus::where('status_code', 'ACTIVE')->first();
+            return EmploymentStatus::defaultActive();
         }
 
-        return EmploymentStatus::where('status_name_ar', $statusRaw)->first()
-            ?? EmploymentStatus::firstOrCreate(
-                ['status_name_ar' => $statusRaw],
-                ['status_code' => 'ST_'.Str::upper(Str::substr(md5($statusRaw), 0, 8)), 'is_active_status' => true]
-            );
+        return EmploymentStatus::firstOrCreate(['status_name_ar' => $statusRaw]);
     }
 
     private function resolveAcademicRank(string $rankRaw): ?AcademicRank
@@ -1091,19 +1013,19 @@ class EmployeeImportService
         }
 
         if (str_contains($rankRaw, 'مشارك')) {
-            return AcademicRank::where('rank_code', 'ASSOC_PROF')->first();
+            return AcademicRank::where('rank_name_ar', 'أستاذ مشارك')->first();
         }
         if (str_contains($rankRaw, 'مساعد')) {
-            return AcademicRank::where('rank_code', 'ASST_PROF')->first();
+            return AcademicRank::where('rank_name_ar', 'أستاذ مساعد')->first();
         }
         if (str_contains($rankRaw, 'استاذ') || str_contains($rankRaw, 'أستاذ')) {
-            return AcademicRank::where('rank_code', 'PROF')->first();
+            return AcademicRank::where('rank_name_ar', 'أستاذ')->first();
         }
         if (str_contains($rankRaw, 'مدرس')) {
-            return AcademicRank::where('rank_code', 'LECTURER')->first();
+            return AcademicRank::where('rank_name_ar', 'مدرس')->first();
         }
         if (str_contains($rankRaw, 'معيد')) {
-            return AcademicRank::where('rank_code', 'TEACHING_ASST')->first();
+            return AcademicRank::where('rank_name_ar', 'معيد')->first();
         }
 
         return AcademicRank::first();

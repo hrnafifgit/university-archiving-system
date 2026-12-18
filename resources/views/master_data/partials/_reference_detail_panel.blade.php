@@ -65,7 +65,7 @@
             <button id="rd-edit-trigger-university" type="button" class="hidden"
                     onclick="openEditModalFromBtn(this, 'form-edit-university', 'modal-edit-university', { university_name_ar: 'edit_university_name_ar', country_id: 'edit_university_country_id' })"></button>
             <button id="rd-edit-trigger-qualification_level" type="button" class="hidden"
-                    onclick="openEditModalFromBtn(this, 'form-edit-quallevel', 'modal-edit-quallevel', { level_code: 'edit_quallevel_code', level_name_ar: 'edit_quallevel_name_ar', level_name_en: 'edit_quallevel_name_en', level_order: 'edit_quallevel_order', prerequisite_level_id: 'edit_quallevel_prereq', min_graduation_age: 'edit_quallevel_min_age' })"></button>
+                    onclick="openEditModalFromBtn(this, 'form-edit-quallevel', 'modal-edit-quallevel', { level_name_ar: 'edit_quallevel_name_ar', level_order: 'edit_quallevel_order', prerequisite_level_id: 'edit_quallevel_prereq' })"></button>
         @endif
     @endif
 
@@ -85,8 +85,8 @@
                     <x-button type="button" onclick="deleteReferenceSelection()"
                               variant="danger-outline" size="icon-md"
                               class="rounded-md border-slate-200 hover:border-rose-400 text-slate-500 hover:text-rose-600"
-                              icon="fa-regular fa-trash-can text-sm"
-                              title="حذف السجل" aria-label="حذف السجل" />
+                              icon="fa-solid fa-ban text-sm"
+                              title="تعطيل أو تفعيل السجل (نشط 0/1)" aria-label="تعطيل أو تفعيل السجل" />
                 </form>
             @endif
         </div>

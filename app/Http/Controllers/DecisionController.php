@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\DecisionChanged;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
-use App\Models\DecisionType;
 use App\Models\Document;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
@@ -14,10 +13,12 @@ use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
+use App\Services\DocumentOcrClient;
 use App\Services\DocumentStorageService;
 use App\Services\ReferenceCacheService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,7 @@ class DecisionController extends Controller
         }
 
         if ($request->filled('decision_year') && is_numeric($request->input('decision_year'))) {
-            $decisionsQuery->where('decision_year', (int) $request->input('decision_year'));
+            $decisionsQuery->whereYear('issue_date', (int) $request->input('decision_year'));
         }
 
         if ($request->filled('is_valid') && in_array($request->input('is_valid'), ['0', '1'], true)) {
@@ -108,13 +109,245 @@ class DecisionController extends Controller
      */
     public function create(Request $request)
     {
+        $user = AppUser::current($request);
         $decisionTypes = ReferenceCacheService::decisionTypes();
         $suggestedAnnualNumber = EmployeeDecision::generateNextNumber((int) date('Y'))['decision_number'];
+        $redirectTo = $request->query('redirect_to');
 
-        return view('decisions.create', compact(
-            'decisionTypes',
-            'suggestedAnnualNumber'
-        ));
+        $initialIds = collect((array) old('employee_ids', []))
+            ->when($request->filled('employee_id'), fn ($c) => $c->push((string) $request->query('employee_id')))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $preselectedEmployees = [];
+        if ($initialIds !== []) {
+            $preselectedEmployees = Employee::visibleTo($user)
+                ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
+                ->whereIn('employee_id', $initialIds)
+                ->get()
+                ->map(static fn (Employee $emp): array => [
+                    'employee_id' => (string) $emp->employee_id,
+                    'full_name_ar' => (string) $emp->full_name_ar,
+                    'employee_number' => (string) ($emp->employee_number ?? ''),
+                    'unit_name' => (string) ($emp->current_unit?->unit_name_ar ?? ''),
+                ])
+                ->values()
+                ->all();
+        }
+
+        return view('decisions.create', [
+            'isEdit' => false,
+            'editDecision' => null,
+            'editDefaults' => [],
+            'preselectedEmployees' => $preselectedEmployees,
+            'existingDocuments' => collect(),
+            'decisionTypes' => $decisionTypes,
+            'suggestedAnnualNumber' => $suggestedAnnualNumber,
+            'redirectTo' => $redirectTo,
+        ]);
+    }
+
+    /**
+     * فتح واجهة القرار الموحدة في وضع التعديل بنفس آلية واجهة الإضافة مع حفظ كافة الصلاحيات والنطاق.
+     */
+    public function edit(Request $request, string $id)
+    {
+        $user = AppUser::current($request);
+        $decision = EmployeeDecision::with([
+            'employees.currentUnitAssignment.organizationalUnit',
+            'employees.latestUnitAssignment.organizationalUnit',
+            'type',
+            'documents' => fn ($q) => $q->respectingConfidentiality($user)->with(['documentType', 'currentVersion']),
+        ])->findOrFail($id);
+
+        $existingMembers = $decision->employees;
+        if ($existingMembers->isEmpty()) {
+            if (! $user || ! $user->hasGlobalUnrestrictedAccess()) {
+                abort(403, 'غير مصرح لك بتعديل قرار غير مرتبط بكادر ضمن نطاقك.');
+            }
+        } else {
+            foreach ($existingMembers as $member) {
+                $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بتعديل قرار يخص كادراً خارج نطاق وحدتك الإدارية.');
+            }
+        }
+
+        $decisionTypes = ReferenceCacheService::decisionTypes();
+        if ($decision->type && ! $decisionTypes->contains('decision_type_id', $decision->type->decision_type_id)) {
+            $decisionTypes = $decisionTypes->push($decision->type)->values();
+        }
+
+        $editDefaults = [
+            'decision_type_id' => $decision->decision_type_id,
+            'decision_number' => $decision->decision_number,
+            'issue_date' => $decision->issue_date?->format('Y-m-d') ?? '',
+            'effective_start_date' => $decision->effective_start_date?->format('Y-m-d') ?? '',
+            'effective_end_date' => $decision->effective_end_date?->format('Y-m-d') ?? '',
+            'is_valid' => $decision->is_valid ? '1' : '0',
+            'statement' => $decision->statement ?? '',
+        ];
+
+        $oldEmpIds = array_values(array_filter((array) old('employee_ids', [])));
+        $membersForView = $oldEmpIds !== []
+            ? Employee::visibleTo($user)
+                ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
+                ->whereIn('employee_id', $oldEmpIds)
+                ->get()
+            : $existingMembers;
+
+        $preselectedEmployees = $membersForView->map(static fn (Employee $emp): array => [
+            'employee_id' => (string) $emp->employee_id,
+            'full_name_ar' => (string) $emp->full_name_ar,
+            'employee_number' => (string) ($emp->employee_number ?? ''),
+            'unit_name' => (string) ($emp->current_unit?->unit_name_ar ?? ''),
+        ])->values()->all();
+
+        return view('decisions.create', [
+            'isEdit' => true,
+            'editDecision' => $decision,
+            'editDefaults' => $editDefaults,
+            'preselectedEmployees' => $preselectedEmployees,
+            'existingDocuments' => $decision->documents,
+            'decisionTypes' => $decisionTypes,
+            'suggestedAnnualNumber' => $decision->decision_number ?: '',
+            'redirectTo' => $request->query('redirect_to'),
+        ]);
+    }
+
+    /**
+     * تحليل وثيقة قرار إداري عبر نموذج OCR واستخراج بياناتها ومطابقة الكوادر المعنية.
+     */
+    public function extractFromDocument(Request $request, DocumentOcrClient $ocrClient): JsonResponse
+    {
+        if (! app()->runningUnitTests()) {
+            @set_time_limit(300);
+        }
+
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['ok' => false, 'error' => 'انتهت الجلسة.'], 401);
+        }
+
+        $request->validate([
+            'document' => ['required', 'file', 'max:20480'],
+        ]);
+
+        $file = $request->file('document');
+        if (! $file || ! $file->isValid()) {
+            return response()->json(['ok' => false, 'error' => 'تعذر قراءة الملف المرفوع.'], 422);
+        }
+
+        $rawBytes = @file_get_contents($file->getRealPath());
+        if ($rawBytes === false || $rawBytes === '') {
+            return response()->json(['ok' => false, 'error' => 'الملف المرفوع فارغ أو غير صالح.'], 422);
+        }
+
+        $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($rawBytes) ?: '';
+        if ($detectedMime !== 'application/pdf' && ! str_starts_with($detectedMime, 'image/')) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'صيغة الملف غير مدعومة؛ يرجى رفع صورة صالحة أو ملف PDF.',
+            ], 422);
+        }
+
+        $result = $ocrClient->extractDecisionDocument($user, base64_encode($rawBytes));
+        if (! ($result['ok'] ?? false)) {
+            return response()->json([
+                'ok' => false,
+                'error' => $result['error'] ?? 'تعذر تحليل وثيقة القرار عبر نموذج OCR.',
+            ], (int) ($result['status'] ?? 502));
+        }
+
+        $rawFields = is_array($result['fields'] ?? null) ? $result['fields'] : [];
+        $fields = [];
+
+        foreach (['issue_date', 'effective_start_date', 'effective_end_date', 'statement'] as $key) {
+            $val = trim((string) ($rawFields[$key] ?? ''));
+            if ($val !== '') {
+                $fields[$key] = $val;
+            }
+        }
+        if (! empty($rawFields['decision_number'])) {
+            $fields['decision_number'] = (string) $rawFields['decision_number'];
+        }
+
+        // مطابقة نوع القرار
+        $typeName = trim((string) ($rawFields['decision_type_name'] ?? ''));
+        if ($typeName !== '') {
+            $normType = ArabicSearchService::normalize($typeName);
+            $matchedType = ReferenceCacheService::decisionTypes()->first(function ($dt) use ($normType) {
+                $cand = ArabicSearchService::normalize((string) $dt->type_name_ar);
+
+                return $cand !== '' && ($cand === $normType || str_contains($normType, $cand) || str_contains($cand, $normType));
+            });
+            if ($matchedType) {
+                $fields['decision_type_id'] = (string) $matchedType->decision_type_id;
+            }
+        }
+
+        // مطابقة الكوادر المعنية من الأسماء أو الأرقام الوظيفية المستخرجة
+        $matchedEmployees = [];
+        $seenEmpIds = [];
+        $empNumbers = array_values(array_filter(array_map('strval', (array) ($result['employee_numbers'] ?? []))));
+        $empNames = array_values(array_filter(array_map('strval', (array) ($result['employee_names'] ?? []))));
+
+        if ($empNumbers !== []) {
+            $byNumber = Employee::visibleTo($user)
+                ->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit'])
+                ->whereIn('employee_number', $empNumbers)
+                ->limit(10)
+                ->get();
+            foreach ($byNumber as $emp) {
+                $eid = (string) $emp->employee_id;
+                if (! isset($seenEmpIds[$eid])) {
+                    $seenEmpIds[$eid] = true;
+                    $matchedEmployees[] = [
+                        'employee_id' => $eid,
+                        'full_name_ar' => (string) $emp->full_name_ar,
+                        'employee_number' => (string) ($emp->employee_number ?? ''),
+                        'unit_name' => (string) ($emp->current_unit?->unit_name_ar ?? ''),
+                    ];
+                }
+            }
+        }
+
+        foreach (array_slice($empNames, 0, 5) as $name) {
+            $tokens = ArabicSearchService::tokens($name);
+            if ($tokens === []) {
+                continue;
+            }
+            $query = Employee::visibleTo($user)->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit']);
+            ArabicSearchService::applyArabicTokenFilter($query, 'full_name_ar', $name);
+            $found = $query->limit(3)->get();
+            if ($found->count() === 1) {
+                $emp = $found->first();
+                $eid = (string) $emp->employee_id;
+                if (! isset($seenEmpIds[$eid])) {
+                    $seenEmpIds[$eid] = true;
+                    $matchedEmployees[] = [
+                        'employee_id' => $eid,
+                        'full_name_ar' => (string) $emp->full_name_ar,
+                        'employee_number' => (string) ($emp->employee_number ?? ''),
+                        'unit_name' => (string) ($emp->current_unit?->unit_name_ar ?? ''),
+                    ];
+                }
+            }
+        }
+
+        AuditLogService::log('DECISION_OCR_EXTRACT', 'employee_decisions', null, null, [
+            'file_name' => mb_substr((string) $file->getClientOriginalName(), 0, 180),
+            'matched_employees' => count($matchedEmployees),
+            'matched_fields' => array_keys($fields),
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'detected_mime' => $detectedMime,
+            'fields' => $fields,
+            'employees' => $matchedEmployees,
+            'ocr_text' => (string) ($result['ocr_text'] ?? ''),
+        ]);
     }
 
     public function store(Request $request)
@@ -125,13 +358,10 @@ class DecisionController extends Controller
             'employee_ids.*' => 'uuid|exists:employees,employee_id',
             'decision_type_id' => 'required|exists:decision_types,decision_type_id',
             'decision_number' => 'nullable|string|max:100',
-            'annual_number' => 'nullable|string|max:60',
-            'decision_year' => 'nullable|integer|min:1950|max:2100',
             'issue_date' => 'required|date',
             'effective_start_date' => 'required|date',
             'effective_end_date' => 'nullable|date|after_or_equal:effective_start_date',
             'is_valid' => 'nullable|boolean',
-            'notes' => 'nullable|string|max:2000',
             'statement' => 'nullable|string|max:5000',
             'existing_document_id' => 'nullable|exists:documents,document_id',
             'decision_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
@@ -163,50 +393,22 @@ class DecisionController extends Controller
             return $redirectResp;
         }
 
-        $decType = DecisionType::find($validated['decision_type_id']);
-        if ($decType && $decType->requires_end_date && empty($validated['effective_end_date'])) {
-            $err = 'هذا النوع من القرارات الإدارية يتطلب تحديد تاريخ انتهاء.';
-            if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['effective_end_date' => [$err]]], 422);
-            }
-
-            return back()->withInput()->withErrors(['effective_end_date' => $err]);
-        }
-
         $generated = EmployeeDecision::resolveNumbering(
             $validated['decision_number'] ?? null,
-            $validated['annual_number'] ?? null,
-            isset($validated['decision_year']) ? (int) $validated['decision_year'] : null,
+            null,
+            null,
             $validated['issue_date'] ?? null
         );
-
-        if (! empty($generated['annual_number']) && ! empty($generated['decision_year'])) {
-            $duplicateAnnual = EmployeeDecision::where('decision_year', (int) $generated['decision_year'])
-                ->where('annual_number', (string) $generated['annual_number'])
-                ->exists();
-            if ($duplicateAnnual) {
-                $err = 'الرقم السنوي للقرار مستخدم مسبقاً في نفس السنة ('.$generated['decision_year'].').';
-                if ($request->expectsJson()) {
-                    return response()->json(['ok' => false, 'message' => $err, 'errors' => ['annual_number' => [$err]]], 422);
-                }
-
-                return back()->withInput()->withErrors(['annual_number' => $err]);
-            }
-        }
 
         $decision = DB::transaction(function () use ($employee, $validated, $request, $memberIds, $generated) {
             $decision = EmployeeDecision::create([
                 'decision_type_id' => $validated['decision_type_id'],
                 'decision_number' => $generated['decision_number'],
-                'annual_number' => $generated['annual_number'],
-                'decision_year' => $generated['decision_year'],
                 'issue_date' => $validated['issue_date'],
                 'effective_start_date' => $validated['effective_start_date'],
                 'effective_end_date' => $validated['effective_end_date'] ?? null,
                 'is_valid' => $request->has('is_valid') ? $request->boolean('is_valid') : true,
-                'notes' => $validated['notes'] ?? null,
                 'statement' => $validated['statement'] ?? null,
-                'created_at' => now(),
             ]);
 
             $syncData = [];
@@ -220,7 +422,6 @@ class DecisionController extends Controller
                     ->whereIn('employee_id', $memberIds)
                     ->update([
                         'decision_id' => $decision->decision_id,
-                        'auto_link_number' => $decision->decision_number,
                     ]);
             }
 
@@ -239,10 +440,8 @@ class DecisionController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new DecisionChanged(
-            (string) $decision->decision_id,
-            'created',
-            $memberIds[0] ?? null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'decisions',
             $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
         ));
 
@@ -282,25 +481,12 @@ class DecisionController extends Controller
             'effective_start_date' => 'required|date',
             'effective_end_date' => 'nullable|date|after_or_equal:effective_start_date',
             'is_valid' => 'nullable|boolean',
-            'notes' => 'nullable|string|max:2000',
             'statement' => 'nullable|string|max:5000',
             'employee_ids' => 'nullable|array',
             'employee_ids.*' => 'uuid|exists:employees,employee_id',
             'existing_document_id' => 'nullable|exists:documents,document_id',
             'decision_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
         ]);
-
-        $decType = DecisionType::find($validated['decision_type_id']);
-        if ($decType && $decType->requires_end_date && empty($validated['effective_end_date'])) {
-            $err = 'هذا النوع من القرارات الإدارية يتطلب تحديد تاريخ انتهاء.';
-            if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['effective_end_date' => [$err]]], 422);
-            }
-
-            return back()->withInput()->withErrors([
-                'effective_end_date' => $err,
-            ]);
-        }
 
         $memberIds = $existingMembers->pluck('employee_id')->all();
         if (! empty($validated['employee_ids'])) {
@@ -322,7 +508,6 @@ class DecisionController extends Controller
                 'effective_start_date' => $validated['effective_start_date'],
                 'effective_end_date' => $validated['effective_end_date'] ?? null,
                 'is_valid' => $request->boolean('is_valid', false),
-                'notes' => $validated['notes'] ?? null,
                 'statement' => $validated['statement'] ?? null,
             ];
 
@@ -341,7 +526,6 @@ class DecisionController extends Controller
                     ->whereIn('employee_id', $memberIds)
                     ->update([
                         'decision_id' => $decision->decision_id,
-                        'auto_link_number' => $decision->decision_number,
                     ]);
             }
 
@@ -357,10 +541,8 @@ class DecisionController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new DecisionChanged(
-            (string) $decision->decision_id,
-            'updated',
-            $memberIds[0] ?? null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'decisions',
             $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
         ));
 
@@ -396,25 +578,26 @@ class DecisionController extends Controller
         }
 
         $empId = $members->first()?->employee_id;
+        $oldValid = (bool) $decision->is_valid;
+        $targetValid = ! $oldValid;
 
-        AuditLogService::log('DECISION_DELETE', 'employee_decisions', $decision->decision_id, [
+        $decision->forceFill(['is_valid' => $targetValid])->save();
+
+        AuditLogService::log('DECISION_STATUS_TOGGLE', 'employee_decisions', $decision->decision_id, [
             'decision_number' => $decision->decision_number,
             'employee_id' => $empId,
-        ], null);
-
-        $decision->delete();
+            'is_valid' => $oldValid,
+        ], ['is_valid' => $targetValid]);
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new DecisionChanged(
-            (string) $id,
-            'deleted',
-            $empId ? (string) $empId : null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'decisions',
             $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
         ));
 
-        $msg = 'تم حذف القرار الإداري بنجاح.';
+        $msg = $targetValid ? 'تم تفعيل سريان القرار الإداري بنجاح.' : 'تم إيقاف سريان القرار الإداري مع الاحتفاظ بسجله.';
         if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $msg]);
+            return response()->json(['ok' => true, 'is_valid' => $targetValid, 'message' => $msg]);
         }
 
         if ($request->input('redirect_to') === 'employee' && $empId) {
@@ -444,7 +627,7 @@ class DecisionController extends Controller
         }
 
         if ($request->filled('decision_year') && is_numeric($request->input('decision_year'))) {
-            $query->where('decision_year', (int) $request->input('decision_year'));
+            $query->whereYear('issue_date', (int) $request->input('decision_year'));
         }
 
         if ($request->filled('type_id')) {
@@ -468,9 +651,9 @@ class DecisionController extends Controller
 
         // ملخص إحصائي: عدد القرارات لكل سنة
         $byYear = EmployeeDecision::visibleTo($user)
-            ->selectRaw('decision_year, COUNT(*) as cnt')
-            ->whereNotNull('decision_year')
-            ->groupBy('decision_year')
+            ->selectRaw('EXTRACT(YEAR FROM issue_date)::int as decision_year, COUNT(*) as cnt')
+            ->whereNotNull('issue_date')
+            ->groupByRaw('EXTRACT(YEAR FROM issue_date)::int')
             ->orderByDesc('decision_year')
             ->get();
 
@@ -482,11 +665,7 @@ class DecisionController extends Controller
             ->get();
 
         $decisionTypes = ReferenceCacheService::decisionTypes();
-        $availableYears = EmployeeDecision::visibleTo($user)
-            ->whereNotNull('decision_year')
-            ->distinct()
-            ->orderByDesc('decision_year')
-            ->pluck('decision_year');
+        $availableYears = $byYear->pluck('decision_year')->values();
 
         return view('decisions.report', compact(
             'decisions',
@@ -520,7 +699,7 @@ class DecisionController extends Controller
             $facultyIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id'));
             $query->whereHas('employee.unitAssignments', function ($u) use ($facultyIds) {
                 $u->where('is_primary_unit', true)
-                    ->where(fn ($c) => $c->whereNull('end_date')->orWhereDoesntHave('employee.currentUnitAssignment'))
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_o WHERE eou_o.employee_id = employee_organizational_units.employee_id AND eou_o.is_primary_unit = true AND eou_o.start_date > employee_organizational_units.start_date)')
                     ->whereIn('organizational_unit_id', $facultyIds);
             });
         }
@@ -673,9 +852,7 @@ class DecisionController extends Controller
 
         $query->where(function ($q) use ($s, $user) {
             ArabicSearchService::whereIdentifierMatch($q, 'decision_number', $s, 'where');
-            ArabicSearchService::whereIdentifierMatch($q, 'annual_number', $s, 'or');
             ArabicSearchService::whereNormalizedMatch($q, 'statement', $s, true, 'or');
-            ArabicSearchService::whereNormalizedMatch($q, 'notes', $s, true, 'or');
             $q->orWhereHas('employees', fn ($eq) => $eq->visibleTo($user)->search($s, false));
         });
     }

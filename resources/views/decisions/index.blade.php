@@ -40,11 +40,11 @@
 
         @if($canDeleteDecisions)
             <x-slot:delete>
-                <form id="dec-hdr-delete-form" method="POST" action="" data-confirm="تأكيد حذف هذا القرار؟" data-live-form="decisions" class="inline-flex shrink-0 m-0">
+                <form id="dec-hdr-delete-form" method="POST" action="" data-confirm="تأكيد تغيير حالة تفعيل هذا القرار؟" data-live-form="decisions" class="inline-flex shrink-0 m-0">
                     @csrf
                     @method('DELETE')
                     <x-subnav-action type="submit" id="dec-hdr-delete" variant="danger" :disabled="true"
-                                     icon="fa-solid fa-trash-can" label="حذف" title="حذف القرار" />
+                                     icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل القرار" />
                 </form>
             </x-slot:delete>
         @endif
@@ -112,52 +112,4 @@
         @include('decisions._rows', ['decisions' => $decisions, 'startIndex' => 0, 'canUpdateDecisions' => $canUpdateDecisions, 'canManageDecisions' => $canManageDecisions, 'canDeleteDecisions' => $canDeleteDecisions])
     </x-data-table>
 </div>
-
-@if($canUpdateDecisions)
-<x-modal id="editDecisionModal" title="تعديل بيانات القرار الإداري" icon="fa-solid fa-pen-to-square" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-2xl">
-        <form id="form-edit-decision" method="POST" action="" enctype="multipart/form-data" data-live-form="decisions" data-live-modal="editDecisionModal" class="p-3.5 sm:p-5 text-xs space-y-4">
-            @csrf
-            @method('PUT')
-            <section class="space-y-3">
-                <h4 class="font-bold text-slate-800 border-b border-slate-100 pb-1.5">بيانات القرار</h4>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <x-form.select name="decision_type_id" id="edit_dec_type_id" label="نوع القرار:" required class="p-2 font-medium rounded-md">
-                        @foreach($decisionTypes as $dt)
-                            <option value="{{ $dt->decision_type_id }}">{{ $dt->type_name_ar }}</option>
-                        @endforeach
-                    </x-form.select>
-                    <x-form.input id="edit_dec_number" label="رقم القرار الرسمي (غير قابل للتعديل):" disabled class="bg-slate-100 p-2 text-slate-500 cursor-not-allowed font-mono font-medium rounded-md" />
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                    <x-form.input id="edit_dec_annual_number" label="الرقم السنوي:" disabled class="bg-slate-100 p-2 text-slate-500 cursor-not-allowed font-mono rounded-md" />
-                    <x-form.input type="number" id="edit_dec_year" label="سنة القرار:" disabled class="bg-slate-100 p-2 text-slate-500 cursor-not-allowed font-mono rounded-md" />
-                </div>
-            </section>
-
-            <section class="space-y-3 border-t border-slate-100 pt-3">
-                <h4 class="font-bold text-slate-800">تواريخ القرار</h4>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <x-form.input type="date" name="issue_date" id="edit_dec_issue_date" label="تاريخ الإصدار:" required class="p-2 font-mono rounded-md" />
-                    <x-form.input type="date" name="effective_start_date" id="edit_dec_effective_start_date" label="تاريخ النفاذ:" required class="p-2 font-mono rounded-md" />
-                    <x-form.input type="date" name="effective_end_date" id="edit_dec_effective_end_date" label="تاريخ الانتهاء (إن وجد):" class="p-2 font-mono rounded-md" />
-                    <x-form.select name="is_valid" id="edit_dec_is_valid" label="حالة السريان:" required class="p-2 font-medium rounded-md">
-                        <option value="1">سارٍ</option>
-                        <option value="0">غير سارٍ</option>
-                    </x-form.select>
-                </div>
-            </section>
-
-            <section class="space-y-3 border-t border-slate-100 pt-3">
-                <h4 class="font-bold text-slate-800">التفاصيل والمرفق</h4>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <x-form.textarea name="statement" id="edit_dec_statement" label="بيان القرار:" rows="3" placeholder="البيان الرسمي للقرار..." class="rounded-md" />
-                    <x-form.textarea name="notes" id="edit_dec_notes" label="ملاحظات ومضمون القرار:" rows="3" class="rounded-md" />
-                </div>
-                <x-form.input type="file" name="decision_file" label="إرفاق وثيقة القرار PDF/صورة (اختياري):" accept="application/pdf,image/*" class="p-1 file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded-md file:text-xs" />
-            </section>
-
-            <x-modal-footer closeId="editDecisionModal" submitLabel="حفظ التعديل" class="sticky bottom-0 z-10 bg-white pt-3" />
-        </form>
-</x-modal>
-@endif
 @endsection

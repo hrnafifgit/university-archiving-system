@@ -310,7 +310,7 @@ class BrowseCapEnforcementTest extends TestCase
         $org = $this->createOrgHierarchy();
         $empIds = $this->seedBulkApprovedEmployees($org['deptA1']->organizational_unit_id, 105, 'شجرة سقف');
 
-        $country = Country::first() ?? Country::create(['country_name_ar' => 'اليمن', 'iso_code' => 'YE']);
+        $country = Country::first() ?? Country::create(['country_name_ar' => 'اليمن']);
         $university = University::create([
             'university_name_ar' => 'جامعة اختبار السقف '.Str::random(4),
             'country_id' => $country->country_id,

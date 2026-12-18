@@ -4,7 +4,6 @@
         'hourly_contract' => ['label' => 'عقود المتعاقدين', 'icon' => 'fa-file-contract'],
         'decision_expiry' => ['label' => 'القرارات الإدارية', 'icon' => 'fa-gavel'],
         'change_request' => ['label' => 'طلبات الاعتماد', 'icon' => 'fa-code-pull-request'],
-        'payroll' => ['label' => 'كشوف الراتب', 'icon' => 'fa-money-check-dollar'],
         'backup' => ['label' => 'النسخ الاحتياطي', 'icon' => 'fa-database'],
         'integrity' => ['label' => 'سلامة الأرشيف', 'icon' => 'fa-shield-halved'],
     ];

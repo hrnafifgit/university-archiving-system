@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\Realtime\SystemMaintenanceUpdated;
+use App\Events\Realtime\SidebarTabUpdated;
 use App\Services\BackupIntegrityService;
 use App\Services\EncryptionAtRestService;
 use App\Support\Realtime\RealtimeDispatcher;
@@ -38,10 +38,8 @@ class BackupMaintenanceController extends Controller
         $meta = $this->backupService->createBackup($includeArchives, $user->username ?? 'admin');
         $this->backupService->pruneOldBackups(14);
 
-        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
-            'backups',
-            'backup_created',
-            $meta['filename'] ?? null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
             $user?->user_id ? (string) $user->user_id : null
         ));
 
@@ -83,10 +81,8 @@ class BackupMaintenanceController extends Controller
         $user = $this->authorizeSystemOwner();
         $result = $this->backupService->verifyBackupChecksum($filename);
 
-        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
-            'backups',
-            'backup_verified',
-            $filename,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
             $user?->user_id ? (string) $user->user_id : null
         ));
 
@@ -112,10 +108,8 @@ class BackupMaintenanceController extends Controller
         $user = $this->authorizeSystemOwner();
         $this->backupService->deleteBackup($filename);
 
-        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
-            'backups',
-            'backup_deleted',
-            $filename,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
             $user?->user_id ? (string) $user->user_id : null
         ));
 
@@ -133,10 +127,8 @@ class BackupMaintenanceController extends Controller
         $user = $this->authorizeSystemOwner();
         $report = $this->backupService->verifyArchiveIntegrity();
 
-        RealtimeDispatcher::dispatch(new SystemMaintenanceUpdated(
-            'backups',
-            'archive_verified',
-            null,
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
             $user?->user_id ? (string) $user->user_id : null
         ));
 

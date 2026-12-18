@@ -43,19 +43,6 @@ class EnsureDesktopAuthenticated
             );
         }
 
-        $timeoutMinutes = $user->session_timeout_minutes ? (int) $user->session_timeout_minutes : null;
-        $lastActivityAt = Session::get('logged_last_activity_at');
-        if ($timeoutMinutes !== null && $timeoutMinutes > 0 && $lastActivityAt !== null) {
-            if ((now()->timestamp - (int) $lastActivityAt) > ($timeoutMinutes * 60)) {
-                $this->setPostgresAuditUser(null);
-                AppUser::clearSessionState();
-                $request->session()->invalidate();
-                $request->session()->regenerateToken();
-
-                return $this->unauthenticated($request, "انتهت مهلة الجلسة بعد {$timeoutMinutes} دقيقة من عدم النشاط، يرجى إعادة تسجيل الدخول.");
-            }
-        }
-
         $invalidBefore = Cache::get("user_session_invalid_before:{$user->user_id}");
         if ($invalidBefore !== null && (int) Session::get('logged_session_issued_at', 0) < (int) $invalidBefore) {
             $this->setPostgresAuditUser(null);
@@ -70,8 +57,9 @@ class EnsureDesktopAuthenticated
         if ($user->enforcesSingleActiveSession()) {
             $sessionTokenHash = $sessionToken ? hash('sha256', (string) $sessionToken) : '';
             $sessionWasIssued = is_string($sessionToken) && $sessionToken !== '';
-            $sessionMismatch = $user->active_session_id
-                ? ($sessionTokenHash === '' || ! hash_equals((string) $user->active_session_id, $sessionTokenHash))
+            $activeSessionHash = Cache::get("user_active_session:{$user->user_id}");
+            $sessionMismatch = is_string($activeSessionHash) && $activeSessionHash !== ''
+                ? ($sessionTokenHash === '' || ! hash_equals($activeSessionHash, $sessionTokenHash))
                 : $sessionWasIssued;
 
             if ($sessionMismatch) {
@@ -83,10 +71,10 @@ class EnsureDesktopAuthenticated
                 return $this->unauthenticated($request, 'تم تسجيل الدخول إلى هذا الحساب من جهاز أو متصفح آخر، فتم إنهاء هذه الجلسة تلقائياً.');
             }
 
-            if (! $user->active_session_id && ! $sessionWasIssued) {
+            if (empty($activeSessionHash) && ! $sessionWasIssued) {
                 $newToken = bin2hex(random_bytes(32));
                 Session::put('logged_session_token', $newToken);
-                $user->forceFill(['active_session_id' => hash('sha256', $newToken)])->save();
+                Cache::put("user_active_session:{$user->user_id}", hash('sha256', $newToken), now()->addHours(12));
             }
         }
 

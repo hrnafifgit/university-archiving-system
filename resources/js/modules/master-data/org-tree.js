@@ -96,7 +96,6 @@ function populateOrgDetailPanel(d) {
         editBtn.dataset.updateUrl = d.update_url;
         editBtn.dataset.payload = JSON.stringify({
             unit_name_ar: d.unit_name_ar,
-            unit_name_en: d.unit_name_en,
             unit_type_id: d.unit_type_id,
             unit_type: d.unit_type,
             parent_unit_id: d.parent_unit_id,

@@ -69,7 +69,7 @@ class AiBridgeService
                     'correlation_id' => (string) ($feedback['correlation_id'] ?? ''),
                     'domain' => (string) ($feedback['domain'] ?? ''),
                     'question' => mb_substr((string) ($feedback['question'] ?? ''), 0, 2000),
-                    'reply_excerpt' => mb_substr((string) ($feedback['reply_excerpt'] ?? ''), 0, 1000),
+                    'reply_excerpt' => mb_substr((string) ($feedback['reply_excerpt'] ?? ''), 0, 4000),
                     'tools_used' => array_values((array) ($feedback['tools_used'] ?? [])),
                     'note' => mb_substr((string) ($feedback['note'] ?? ''), 0, 1000),
                 ]);

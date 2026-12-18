@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Services\ArabicSearchService;
+use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -27,10 +28,6 @@ class AuditLogController extends Controller
 
         if ($request->filled('entity_name')) {
             $query->where('entity_name', $request->entity_name);
-        }
-
-        if ($request->filled('action_result')) {
-            $query->where('action_result', (string) $request->action_result);
         }
 
         if ($request->filled('search')) {
@@ -88,22 +85,14 @@ class AuditLogController extends Controller
             return $log->redactPayloads();
         });
 
-        $auditStats = Cache::remember('audit_logs_summary_stats', 60, static function (): array {
-            $todayStart = now()->startOfDay();
-            $summary = DB::table('audit_logs')
-                ->selectRaw("
-                    COUNT(*) as total_logs,
-                    SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today_logs,
-                    SUM(CASE WHEN UPPER(action_code) LIKE '%CREATE%' OR UPPER(action_code) LIKE '%INSERT%' OR UPPER(action_code) LIKE '%STORE%' OR UPPER(action_code) LIKE '%UPDATE%' OR UPPER(action_code) LIKE '%UPLOAD%' OR UPPER(action_code) LIKE '%APPROVE%' THEN 1 ELSE 0 END) as mutation_logs,
-                    SUM(CASE WHEN UPPER(action_code) LIKE '%DELETE%' OR UPPER(action_code) LIKE '%DESTROY%' OR UPPER(action_code) LIKE '%REVOKE%' OR UPPER(action_code) LIKE '%REJECT%' OR UPPER(action_code) LIKE '%FAILED%' OR action_result <> 'success' THEN 1 ELSE 0 END) as critical_logs
-                ", [$todayStart])
-                ->first();
+        $auditStats = Cache::remember(AuditLogService::SUMMARY_STATS_CACHE_KEY, 60, static function (): array {
+            $summary = AuditLogService::getGlobalSummaryStats();
 
             return [
-                'total' => (int) ($summary->total_logs ?? 0),
-                'today' => (int) ($summary->today_logs ?? 0),
-                'mutations' => (int) ($summary->mutation_logs ?? 0),
-                'critical' => (int) ($summary->critical_logs ?? 0),
+                'total' => $summary['total'],
+                'today' => $summary['today'],
+                'mutations' => $summary['mutations'],
+                'critical' => $summary['critical'],
             ];
         });
 
@@ -120,20 +109,30 @@ class AuditLogController extends Controller
         }
 
         $actionCodes = collect(Cache::remember('audit_logs_distinct_action_codes', 60, static function (): array {
-            return AuditLog::select('action_code')
-                ->distinct()
-                ->whereNotNull('action_code')
-                ->pluck('action_code')
+            $codes = AuditLogService::hasRollupTables()
+                ? AuditLogService::getDistinctDimensionKeys('action')
+                : AuditLog::select('action_code')
+                    ->distinct()
+                    ->whereNotNull('action_code')
+                    ->pluck('action_code')
+                    ->all();
+
+            return collect($codes)
                 ->sortBy(fn ($code) => AuditLog::actionLabelFor($code), SORT_NATURAL | SORT_FLAG_CASE)
                 ->values()
                 ->all();
         }));
 
         $entityNames = collect(Cache::remember('audit_logs_distinct_entity_names', 60, static function (): array {
-            return AuditLog::select('entity_name')
-                ->distinct()
-                ->whereNotNull('entity_name')
-                ->pluck('entity_name')
+            $entities = AuditLogService::hasRollupTables()
+                ? AuditLogService::getDistinctDimensionKeys('entity')
+                : AuditLog::select('entity_name')
+                    ->distinct()
+                    ->whereNotNull('entity_name')
+                    ->pluck('entity_name')
+                    ->all();
+
+            return collect($entities)
                 ->sortBy(fn ($entity) => AuditLog::entityLabelFor($entity), SORT_NATURAL | SORT_FLAG_CASE)
                 ->values()
                 ->all();

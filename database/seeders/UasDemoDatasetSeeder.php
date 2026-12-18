@@ -189,46 +189,46 @@ class UasDemoDatasetSeeder extends Seeder
      */
     private function resolveLookups(): array
     {
-        $ye = Country::where('iso_code', 'YE')->firstOrFail();
-        $eg = Country::where('iso_code', 'EG')->first() ?? $ye;
-        $my = Country::where('iso_code', 'MY')->first() ?? $ye;
+        $ye = Country::where('country_name_ar', 'الجمهورية اليمنية')->firstOrFail();
+        $eg = Country::where('country_name_ar', 'جمهورية مصر العربية')->first() ?? $ye;
+        $my = Country::where('country_name_ar', 'ماليزيا')->first() ?? $ye;
 
         $ibbUniv = University::firstOrCreate(
             ['university_name_ar' => 'جامعة إب', 'country_id' => $ye->country_id],
-            ['university_name_en' => 'Ibb University', 'is_active' => true]
+            ['is_active' => true]
         );
         $cairoUniv = University::firstOrCreate(
             ['university_name_ar' => 'جامعة القاهرة', 'country_id' => $eg->country_id],
-            ['university_name_en' => 'Cairo University', 'is_active' => true]
+            ['is_active' => true]
         );
         $utmUniv = University::firstOrCreate(
             ['university_name_ar' => 'الجامعة التكنولوجية الماليزية (UTM)', 'country_id' => $my->country_id],
-            ['university_name_en' => 'Universiti Teknologi Malaysia', 'is_active' => true]
+            ['is_active' => true]
         );
 
         $specGeneralCs = Specialization::firstOrCreate(
             ['specialization_name_ar' => 'علوم الحاسوب وتكنولوجيا المعلومات', 'specialization_type' => 'general'],
-            ['specialization_name_en' => 'Computer Science & IT', 'is_active' => true]
+            ['is_active' => true]
         );
         $specSe = Specialization::firstOrCreate(
             ['specialization_name_ar' => 'هندسة البرمجيات والنظم', 'specialization_type' => 'sub'],
-            ['parent_specialization_id' => $specGeneralCs->specialization_id, 'specialization_name_en' => 'Software Engineering', 'is_active' => true]
+            ['is_active' => true]
         );
         $specAi = Specialization::firstOrCreate(
             ['specialization_name_ar' => 'الذكاء الاصطناعي وعلوم البيانات', 'specialization_type' => 'sub'],
-            ['parent_specialization_id' => $specGeneralCs->specialization_id, 'specialization_name_en' => 'Artificial Intelligence', 'is_active' => true]
+            ['is_active' => true]
         );
         $specMed = Specialization::firstOrCreate(
             ['specialization_name_ar' => 'الطب البشري والجراحة', 'specialization_type' => 'general'],
-            ['specialization_name_en' => 'Medicine & Surgery', 'is_active' => true]
+            ['is_active' => true]
         );
         $specAdmin = Specialization::firstOrCreate(
             ['specialization_name_ar' => 'الإدارة العامة والمحاسبة', 'specialization_type' => 'general'],
-            ['specialization_name_en' => 'Public Administration & Accounting', 'is_active' => true]
+            ['is_active' => true]
         );
         $specEng = Specialization::firstOrCreate(
             ['specialization_name_ar' => 'اللغة الإنجليزية والترجمة', 'specialization_type' => 'general'],
-            ['specialization_name_en' => 'English Language & Translation', 'is_active' => true]
+            ['is_active' => true]
         );
 
         $unitsByName = OrganizationalUnit::all()->keyBy('unit_name_ar');
@@ -340,9 +340,10 @@ class UasDemoDatasetSeeder extends Seeder
         $emp1001TitleId = $pickUnitTitle($units['ENG_D1']->organizational_unit_id, 'رئيس قسم علمي', 'عضو هيئة تدريس');
         EmploymentRecord::create(['employee_id' => $emp1001->employee_id, 'employment_status_id' => $statuses['ACTIVE']->employment_status_id, 'job_position_id' => $positions['PERMANENT']->job_position_id, 'job_title_id' => $emp1001TitleId, 'start_date' => '2020-01-01', 'is_primary' => true]);
         PayrollRecord::create(['employee_id' => $emp1001->employee_id, 'payroll_month' => $currMonth, 'payroll_status_id' => $payrollStatuses['CONTINUOUS']->payroll_status_id, 'job_title_id' => $emp1001TitleId]);
-        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'grade_or_gpa' => 'ممتاز مع مرتبة الشرف', 'graduation_date' => '1999-07-01']);
-        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['ai']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'grade_or_gpa' => 'ممتاز', 'graduation_date' => '2007-06-15']);
-        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['ai']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'grade_or_gpa' => 'امتياز', 'graduation_date' => '2011-11-15']);
+        $qualGrades = DB::table('qualification_grades')->pluck('qualification_grade_id', 'grade_name_ar');
+        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['BACHELOR']->qualification_level_id, 'specialization_id' => $specs['cs']->specialization_id, 'university_id' => $universities['ibb']->university_id, 'qualification_grade_id' => $qualGrades['ممتاز مع مرتبة الشرف'] ?? null, 'graduation_date' => '1999-07-01']);
+        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['MASTER']->qualification_level_id, 'specialization_id' => $specs['ai']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'qualification_grade_id' => $qualGrades['ممتاز'] ?? null, 'graduation_date' => '2007-06-15']);
+        EmployeeQualification::create(['employee_id' => $emp1001->employee_id, 'qualification_level_id' => $qualLevels['DOCTORATE']->qualification_level_id, 'specialization_id' => $specs['ai']->specialization_id, 'university_id' => $universities['cairo']->university_id, 'qualification_grade_id' => $qualGrades['ممتاز'] ?? null, 'graduation_date' => '2011-11-15']);
         $employees['1001'] = $emp1001;
 
         // 2. د. أمل المقطري (أكاديمية موفدة بالخارج)

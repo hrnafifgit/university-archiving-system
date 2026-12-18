@@ -25,7 +25,7 @@ abstract class Controller
     {
         $user = $this->currentUser();
         if (! $user || ! $user->isSystemOwner()) {
-            abort(403, 'هذه العملية محصورة بمسؤول النظام الحساس المعتمد.');
+            abort(403, 'هذه العملية محصورة بمدير النظام الأعلى المعتمد.');
         }
 
         return $user;

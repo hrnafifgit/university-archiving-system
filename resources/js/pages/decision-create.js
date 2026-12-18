@@ -1,5 +1,7 @@
+import { initDecisionOcr } from '../modules/decision-ocr';
+
 /**
- * Decisions create form: debounced employee multi-picker.
+ * Decisions create & edit single-page form: employee multi-picker, validation, and OCR integration.
  */
 let decisionEmpTimer = null;
 let decisionEmpAbort = null;
@@ -9,20 +11,22 @@ function renderSelectedDecisionEmployees() {
     const container = document.getElementById('decision-selected-employees');
     const countEl = document.getElementById('decision-emp-count');
     const errEl = document.getElementById('decision-emp-error');
+    const emptyHint = document.getElementById('decision-emp-empty-hint');
     if (!container) return;
 
     container.innerHTML = '';
     selectedDecisionEmployees.forEach((emp, id) => {
         const chip = document.createElement('span');
-        chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 border border-primary/25 text-primary text-compact font-bold';
+        chip.className = 'inline-flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-primary/30 text-primary text-xs font-bold shadow-2xs';
 
         const label = document.createElement('span');
+        label.className = 'truncate';
         label.textContent = emp.full_name_ar + (emp.employee_number ? ' (' + emp.employee_number + ')' : '');
         chip.appendChild(label);
 
         const removeBtn = document.createElement('button');
         removeBtn.type = 'button';
-        removeBtn.className = 'text-primary/70 hover:text-rose-600 font-bold cursor-pointer leading-none';
+        removeBtn.className = 'text-primary/70 hover:text-rose-600 font-bold cursor-pointer leading-none px-1 shrink-0';
         removeBtn.innerHTML = '&times;';
         removeBtn.title = 'إزالة';
         removeBtn.addEventListener('click', () => {
@@ -41,7 +45,26 @@ function renderSelectedDecisionEmployees() {
     });
 
     if (countEl) countEl.textContent = selectedDecisionEmployees.size + ' محدد';
+    if (emptyHint) emptyHint.classList.toggle('hidden', selectedDecisionEmployees.size > 0);
     if (errEl && selectedDecisionEmployees.size > 0) errEl.classList.add('hidden');
+}
+
+function hydrateInitialDecisionEmployees() {
+    selectedDecisionEmployees.clear();
+    const initEl = document.getElementById('decision-initial-employees');
+    if (initEl) {
+        try {
+            const list = JSON.parse(initEl.textContent || '[]');
+            if (Array.isArray(list)) {
+                list.forEach((emp) => {
+                    if (emp && emp.employee_id) {
+                        selectedDecisionEmployees.set(String(emp.employee_id), emp);
+                    }
+                });
+            }
+        } catch (_) {}
+    }
+    renderSelectedDecisionEmployees();
 }
 
 function renderDecisionEmpResults(resultsEl, items) {
@@ -56,9 +79,11 @@ function renderDecisionEmpResults(resultsEl, items) {
     }
 
     items.forEach((emp) => {
-        const already = selectedDecisionEmployees.has(emp.employee_id);
+        const empId = String(emp.employee_id || '');
+        const already = selectedDecisionEmployees.has(empId);
         const btn = document.createElement('button');
-        btn.type = 'button';
+        btn.type =
+            'button';
         btn.className =
             'w-full text-right px-3 py-2 text-xs hover:bg-primary/5 transition flex items-center justify-between gap-2 cursor-pointer ' +
             (already ? 'bg-primary/5 text-primary' : '');
@@ -84,8 +109,8 @@ function renderDecisionEmpResults(resultsEl, items) {
         btn.appendChild(rightSpan);
 
         btn.addEventListener('click', () => {
-            if (emp && emp.employee_id && !selectedDecisionEmployees.has(emp.employee_id)) {
-                selectedDecisionEmployees.set(emp.employee_id, emp);
+            if (empId && !selectedDecisionEmployees.has(empId)) {
+                selectedDecisionEmployees.set(empId, emp);
                 renderSelectedDecisionEmployees();
             }
             const input = document.getElementById('decision-emp-search-input');
@@ -136,6 +161,84 @@ window.debouncedDecisionEmpSearch = function (input) {
     decisionEmpTimer = setTimeout(() => fetchDecisionEmpResults(input, q), 200);
 };
 
+function syncDecisionEndDateRequirement() {
+    const typeSel = document.getElementById('new_dec_type_select');
+    const endInput = document.getElementById('dec_effective_end_date');
+    const markEl = document.getElementById('dec-end-date-required-mark');
+    if (!typeSel || !endInput) return;
+
+    const opt = typeSel.selectedIndex >= 0 ? typeSel.options[typeSel.selectedIndex] : null;
+    const required = opt?.getAttribute('data-requires-end-date') === '1';
+    endInput.required = required;
+    if (markEl) markEl.classList.toggle('hidden', !required);
+}
+
+function clearDecisionClientErrors() {
+    const form = document.getElementById('form-new-decision');
+    if (!form) return;
+    form.querySelectorAll('.border-rose-500[data-client-invalid="1"]').forEach((el) => {
+        el.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+        el.removeAttribute('title');
+        delete el.dataset.clientInvalid;
+    });
+}
+
+function markDecisionError(issues, el, msg) {
+    issues.push({ el: el || null, msg });
+    if (el) {
+        el.dataset.clientInvalid = '1';
+        el.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
+        el.setAttribute('title', msg);
+    }
+}
+
+function validateDecisionForm() {
+    const form = document.getElementById('form-new-decision');
+    if (!form) return [];
+    const isEdit = form.dataset.isEdit === '1';
+    clearDecisionClientErrors();
+
+    const issues = [];
+
+    const errEl = document.getElementById('decision-emp-error');
+    if (selectedDecisionEmployees.size === 0) {
+        if (errEl) errEl.classList.remove('hidden');
+        markDecisionError(issues, document.getElementById('decision-emp-search-input'), 'يرجى اختيار كادر واحد على الأقل.');
+    } else if (errEl) {
+        errEl.classList.add('hidden');
+    }
+
+    const typeSel = document.getElementById('new_dec_type_select');
+    const issueEl = document.getElementById('dec_issue_date');
+    const startEl = document.getElementById('dec_effective_start_date');
+    const endEl = document.getElementById('dec_effective_end_date');
+
+    if (typeSel && !typeSel.value) {
+        markDecisionError(issues, typeSel, 'يرجى اختيار نوع القرار.');
+    }
+    if (issueEl && !issueEl.value) {
+        markDecisionError(issues, issueEl, 'تاريخ إصدار القرار مطلوب.');
+    }
+    if (startEl && !startEl.value) {
+        markDecisionError(issues, startEl, 'تاريخ النفاذ مطلوب.');
+    }
+    if (endEl && endEl.required && !endEl.value) {
+        markDecisionError(issues, endEl, 'هذا النوع من القرارات يتطلب تحديد تاريخ انتهاء.');
+    }
+    if (startEl?.value && endEl?.value && endEl.value < startEl.value) {
+        markDecisionError(issues, endEl, 'تاريخ الانتهاء لا يمكن أن يسبق تاريخ النفاذ.');
+    }
+
+    if (!isEdit) {
+        const fileEl = document.getElementById('dec_file_input');
+        if (fileEl && fileEl.required && (!fileEl.files || fileEl.files.length === 0)) {
+            markDecisionError(issues, fileEl, 'وثيقة القرار الموقّعة مطلوبة لإصدار القرار.');
+        }
+    }
+
+    return issues;
+}
+
 window.validateNewDecisionEmployees = function () {
     const errEl = document.getElementById('decision-emp-error');
     if (selectedDecisionEmployees.size === 0) {
@@ -145,6 +248,61 @@ window.validateNewDecisionEmployees = function () {
     }
     return true;
 };
+
+function addMatchedEmployees(emps) {
+    emps.forEach((emp) => {
+        const empId = emp?.employee_id ? String(emp.employee_id) : '';
+        if (empId && !selectedDecisionEmployees.has(empId)) {
+            selectedDecisionEmployees.set(empId, emp);
+        }
+    });
+    renderSelectedDecisionEmployees();
+}
+
+function initDecisionCreatePage() {
+    const form = document.getElementById('form-new-decision');
+    if (!form || form.dataset.uasDecisionInit === '1') return;
+    form.dataset.uasDecisionInit = '1';
+    form.noValidate = true;
+
+    hydrateInitialDecisionEmployees();
+    syncDecisionEndDateRequirement();
+
+    const searchInput = document.getElementById('decision-emp-search-input');
+    if (searchInput) {
+        searchInput.addEventListener('input', () => window.debouncedDecisionEmpSearch(searchInput));
+        searchInput.addEventListener('focus', () => {
+            if (searchInput.value.trim() !== '') {
+                window.debouncedDecisionEmpSearch(searchInput);
+            }
+        });
+    }
+
+    const typeSel = document.getElementById('new_dec_type_select');
+    if (typeSel) {
+        typeSel.addEventListener('change', syncDecisionEndDateRequirement);
+    }
+
+    form.addEventListener('submit', (e) => {
+        const issues = validateDecisionForm();
+        if (issues.length > 0) {
+            e.preventDefault();
+            const first = issues[0];
+            first.el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+            first.el?.focus?.();
+            window.showUasToast?.(first.msg, 'error', 4000);
+            return false;
+        }
+        return true;
+    });
+
+    if (form.dataset.hasValidationErrors === '1') {
+        const firstInvalid = form.querySelector('.border-rose-500');
+        firstInvalid?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }
+
+    initDecisionOcr(addMatchedEmployees);
+}
 
 if (!window.__uasDecisionCreateBound) {
     window.__uasDecisionCreateBound = true;
@@ -156,7 +314,13 @@ if (!window.__uasDecisionCreateBound) {
         }
     });
     document.addEventListener('uas:page-load', () => {
-        selectedDecisionEmployees.clear();
-        renderSelectedDecisionEmployees();
+        if (!document.getElementById('form-new-decision')) return;
+        initDecisionCreatePage();
     });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDecisionCreatePage, { once: true });
+} else {
+    initDecisionCreatePage();
 }
