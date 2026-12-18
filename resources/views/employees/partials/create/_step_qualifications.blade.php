@@ -57,8 +57,8 @@
                                     <input type="text" readonly value="—" class="{{ $inputCls }} bg-slate-100 text-slate-600 qual-country-readonly">
                                 </div>
                                 <div>
-                                    <label class="{{ $labelCls }}">تاريخ التخرج / الحصول</label>
-                                    <input type="date" name="qualifications[{{ $qIdx }}][graduation_date]" min="1950-01-01" value="{{ $qRow['graduation_date'] ?? '' }}" class="{{ $inputCls }} font-mono qual-grad-date" onchange="validateFormBusinessRules()">
+                                    <label class="{{ $labelCls }}">تاريخ التخرج / الحصول <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                                    <x-iso-date name="qualifications[{{ $qIdx }}][graduation_date]" min="1950-01-01" :value="$qRow['graduation_date'] ?? ''" :inputClass="$inputCls" class="qual-grad-date" onchange="validateFormBusinessRules()" />
                                 </div>
                                 <div>
                                     <label class="{{ $labelCls }}">التقدير</label>

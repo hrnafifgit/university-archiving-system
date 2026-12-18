@@ -516,12 +516,93 @@ def build_sector_svg(
     return "\n".join(out)
 
 
+def draw_activity_notifications_red_overlay(svg_text: str, mode: str) -> str:
+    """يرسم كيان إشعارات التحديث وعلاقاتها باللون الأحمر (#dc2626) فقط بينما يبقى باقي المخطط بالأسود (#000000)."""
+    RED = "#dc2626"
+    parts = []
+    if mode == "sec_gov":
+        # Expand height slightly to place cleanly below existing Governance sector with zero overlap
+        svg_text = svg_text.replace('viewBox="0 0 1260 845" width="1260" height="845"', 'viewBox="0 0 1260 1005" width="1260" height="1005"')
+        svg_text = svg_text.replace('<rect x="0" y="0" width="1260" height="845" fill="#ffffff"/>', '<rect x="0" y="0" width="1260" height="1005" fill="#ffffff"/>')
+
+        # Main new entity: إشعار تحديث (activity_notifications)
+        nx, ny, nw, nh = 260.0, 895.0, 118.0, 32.0
+        # Link to app_users (usr at 615,345 -> route neatly around left/bottom)
+        parts.append(f'<polyline points="615,361 615,400 470,400 470,845 319,845" fill="none" stroke="{RED}" stroke-width="1.3"/>')
+        # Relationship diamond: قرأ (activity_notification_reads M:N)
+        rx, ry, rw, rh = 470.0, 895.0, 74.0, 30.0
+        pts_read = f"{rx:.1f},{ry-rh/2:.1f} {rx+rw/2:.1f},{ry:.1f} {rx:.1f},{ry+rh/2:.1f} {rx-rw/2:.1f},{ry:.1f}"
+        parts.append(f'<line x1="{nx+nw/2:.1f}" y1="{ny:.1f}" x2="{rx-rw/2:.1f}" y2="{ry:.1f}" stroke="{RED}" stroke-width="1.3"/>')
+        parts.append(f'<line x1="{rx+rw/2:.1f}" y1="{ry:.1f}" x2="615" y2="895" stroke="{RED}" stroke-width="1.3"/>')
+        parts.append(f'<line x1="615" y1="895" x2="615" y2="780" stroke="{RED}" stroke-width="1.3" stroke-dasharray="4,3"/>')
+        parts.append(f'<polygon points="{pts_read}" fill="#ffffff" stroke="{RED}" stroke-width="1.4"/>')
+        parts.append(f'<text x="{rx:.1f}" y="{ry+3.5:.1f}" fill="{RED}" font-size="9.5" font-weight="bold" text-anchor="middle">قرأ (N:M)</text>')
+        parts.append(f'<text x="415" y="886" fill="{RED}" font-size="9" font-weight="bold" text-anchor="middle">N</text>')
+        parts.append(f'<text x="530" y="886" fill="{RED}" font-size="9" font-weight="bold" text-anchor="middle">M</text>')
+        # Relationship attribute for read_at
+        parts.append(f'<line x1="{rx:.1f}" y1="{ry+rh/2:.1f}" x2="{rx:.1f}" y2="{ry+42:.1f}" stroke="{RED}" stroke-width="1.1"/>')
+        parts.append(f'<ellipse cx="{rx:.1f}" cy="{ry+54:.1f}" rx="42" ry="11" fill="#ffffff" stroke="{RED}" stroke-width="1.1"/>')
+        parts.append(f'<text x="{rx:.1f}" y="{ry+57:.1f}" fill="{RED}" font-size="8.6" text-anchor="middle">تاريخ القراءة</text>')
+        parts.append(f'<text x="565" y="818" fill="{RED}" font-size="8.5" text-anchor="middle">مرتبط بمستخدم النظام</text>')
+
+        # Link to organizational_units (unit_id) dashed reference note
+        parts.append(f'<line x1="201" y1="895" x2="105" y2="895" stroke="{RED}" stroke-width="1.2"/>')
+        parts.append(f'<ellipse cx="64" cy="895" rx="44" ry="11" fill="#ffffff" stroke="{RED}" stroke-width="1.1"/>')
+        parts.append(f'<text x="64" y="898" fill="{RED}" font-size="8.5" text-anchor="middle">معرّف الوحدة</text>')
+
+        # Attributes around إشعار تحديث
+        attrs = [
+            (110, 845, "معرّف الإشعار", True),
+            (205, 840, "التبويب", False),
+            (315, 840, "نوع العملية", False),
+            (110, 948, "العنوان والملخص", False),
+            (215, 956, "الرابط", False),
+            (325, 956, "نوع الكادر", False),
+            (400, 948, "الصلاحية المطلوبة", False),
+            (260, 985, "تاريخ الإنشاء", False),
+        ]
+        for ax, ay, label, is_pk in attrs:
+            parts.append(f'<line x1="{nx:.1f}" y1="{ny:.1f}" x2="{ax:.1f}" y2="{ay:.1f}" stroke="{RED}" stroke-width="1.05"/>')
+            rx_a = max(36.0, len(label) * 4.4 + 10.0)
+            parts.append(f'<ellipse cx="{ax:.1f}" cy="{ay:.1f}" rx="{rx_a:.1f}" ry="11" fill="#ffffff" stroke="{RED}" stroke-width="1.1"/>')
+            fw = ' font-weight="bold" text-decoration="underline"' if is_pk else ""
+            parts.append(f'<text x="{ax:.1f}" y="{ay+3:.1f}" fill="{RED}" font-size="8.4"{fw} text-anchor="middle">{escape(label)}</text>')
+
+        # Entity rectangle on top
+        parts.append(f'<rect x="{nx-nw/2:.1f}" y="{ny-nh/2:.1f}" width="{nw:.1f}" height="{nh:.1f}" fill="#ffffff" stroke="{RED}" stroke-width="1.9"/>')
+        parts.append(f'<text x="{nx:.1f}" y="{ny+4:.1f}" fill="{RED}" font-size="10.5" font-weight="bold" text-anchor="middle">إشعار تحديث</text>')
+
+        # Legend note in red
+        parts.append(f'<rect x="770" y="875" width="445" height="62" rx="6" fill="#fff5f5" stroke="{RED}" stroke-width="1.2"/>')
+        parts.append(f'<text x="1200" y="897" fill="{RED}" font-size="10" font-weight="bold" text-anchor="end">إضافة جديدة (باللون الأحمر فقط):</text>')
+        parts.append(f'<text x="1200" y="914" fill="{RED}" font-size="9" text-anchor="end">activity_notifications (إشعار تحديث) + activity_notification_reads (قرأ N:M)</text>')
+        parts.append(f'<text x="1200" y="929" fill="{RED}" font-size="8.6" text-anchor="end">تم ربطها بـ app_users و organizational_units لتصفية الإشعارات حسب الصلاحية والنطاق ونوع الكادر.</text>')
+    else:
+        # Overview SVG: place cleanly in bottom-right empty band
+        svg_text = svg_text.replace('viewBox="0 0 1380 860" width="1380" height="860"', 'viewBox="0 0 1380 950" width="1380" height="950"')
+        svg_text = svg_text.replace('<rect x="0" y="0" width="1380" height="860" fill="#ffffff"/>', '<rect x="0" y="0" width="1380" height="950" fill="#ffffff"/>')
+        nx, ny, nw, nh = 1090.0, 900.0, 118.0, 30.0
+        rx, ry, rw, rh = 925.0, 900.0, 72.0, 28.0
+        pts_read = f"{rx:.1f},{ry-rh/2:.1f} {rx+rw/2:.1f},{ry:.1f} {rx:.1f},{ry+rh/2:.1f} {rx-rw/2:.1f},{ry:.1f}"
+        parts.append(f'<line x1="{nx-nw/2:.1f}" y1="{ny:.1f}" x2="{rx+rw/2:.1f}" y2="{ry:.1f}" stroke="{RED}" stroke-width="1.3"/>')
+        parts.append(f'<polygon points="{pts_read}" fill="#ffffff" stroke="{RED}" stroke-width="1.4"/>')
+        parts.append(f'<text x="{rx:.1f}" y="{ry+3.5:.1f}" fill="{RED}" font-size="9" font-weight="bold" text-anchor="middle">قرأ (N:M)</text>')
+        parts.append(f'<line x1="{rx-rw/2:.1f}" y1="{ry:.1f}" x2="800" y2="900" stroke="{RED}" stroke-width="1.2" stroke-dasharray="4,3"/>')
+        parts.append(f'<text x="792" y="903" fill="{RED}" font-size="9" font-weight="bold" text-anchor="end">مستخدم النظام (app_users)</text>')
+        parts.append(f'<rect x="{nx-nw/2:.1f}" y="{ny-nh/2:.1f}" width="{nw:.1f}" height="{nh:.1f}" fill="#ffffff" stroke="{RED}" stroke-width="1.8"/>')
+        parts.append(f'<text x="{nx:.1f}" y="{ny+4:.1f}" fill="{RED}" font-size="10" font-weight="bold" text-anchor="middle">إشعار تحديث</text>')
+        parts.append(f'<text x="1165" y="903" fill="{RED}" font-size="8.6" text-anchor="start">إضافة جديدة (بالأحمر): activity_notifications</text>')
+
+    return svg_text.replace("</svg>", "\n".join(parts) + "\n</svg>")
+
+
 def main():
     entities, rels = parse_erd_data()
     print(f"Parsed {len(entities)} entities and {len(rels)} relationships from {ERD_HTML.name}")
 
     # 1. Overview SVG
-    (THESIS_DIR / "erd_overview.svg").write_text(build_overview_svg(entities, rels), encoding="utf-8")
+    overview_svg = draw_activity_notifications_red_overlay(build_overview_svg(entities, rels), "overview")
+    (THESIS_DIR / "erd_overview.svg").write_text(overview_svg, encoding="utf-8")
 
     # 2. Sector 1: Staff, ISA, Employment Records, Payroll & Career Reference (1340 x 865)
     sec1_layout = {
@@ -618,12 +699,13 @@ def main():
         ("ai_sess", "ai_msg"): (800, 725),
     }
     entities["emp"]["attrs"] = []
-    (THESIS_DIR / "erd_sec_gov.svg").write_text(
+    sec_gov_svg = draw_activity_notifications_red_overlay(
         build_sector_svg(
             entities, rels, sec3_layout, recursive_ids=("org",), custom_mid=sec3_mid, width=1260, height=845
         ),
-        encoding="utf-8",
+        "sec_gov",
     )
+    (THESIS_DIR / "erd_sec_gov.svg").write_text(sec_gov_svg, encoding="utf-8")
     entities["emp"]["attrs"] = emp_attrs_backup
     print("Regenerated all 4 real Chen ERD SVGs cleanly.")
 

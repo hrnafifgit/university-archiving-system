@@ -37,9 +37,8 @@
                     </div>
 
                     <div>
-                        <label class="{{ $labelCls }}">تاريخ الميلاد</label>
-                        <input type="date" id="date_of_birth" name="date_of_birth" min="1925-01-01" max="{{ date('Y-m-d') }}" value="{{ $val('date_of_birth') }}"
-                               @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('date_of_birth')])>
+                        <label class="{{ $labelCls }}">تاريخ الميلاد <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                        <x-iso-date id="date_of_birth" name="date_of_birth" min="1925-01-01" :max="date('Y-m-d')" :value="$val('date_of_birth')" :inputClass="$inputCls" :hasError="$errors->has('date_of_birth')" />
                     </div>
 
                     <div>
@@ -67,9 +66,8 @@
                     </div>
 
                     <div>
-                        <label class="{{ $labelCls }}">تاريخ التعيين بالوظيفة لأول مرة</label>
-                        <input type="date" id="first_appointment_date" name="first_appointment_date" min="1950-01-01" value="{{ $val('first_appointment_date', $isEdit ? '' : date('Y-m-d')) }}"
-                               @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('first_appointment_date')])>
+                        <label class="{{ $labelCls }}">تاريخ التعيين بالوظيفة لأول مرة <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                        <x-iso-date id="first_appointment_date" name="first_appointment_date" min="1950-01-01" :value="$val('first_appointment_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('first_appointment_date')" />
                     </div>
 
                     <div>

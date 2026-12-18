@@ -677,7 +677,7 @@ class ReportController extends Controller
             'phd_date' => $phd?->graduation_date?->format('Y') ?? '—',
             'decision_number' => $lastDecision?->decision_number ?? '—',
             'decision_date' => $lastDecision?->issue_date ? $lastDecision->issue_date->format('Y-m-d') : '—',
-            'decision_status' => $lastDecision ? ($lastDecision->is_valid ? 'سارٍ' : 'غير سارٍ') : '—',
+            'decision_status' => $lastDecision ? $lastDecision->effective_status_label : '—',
             'doc_name' => $firstDoc?->document_title ?? '',
             'doc_link' => $firstDoc?->document_title ?? '—',
             'staff_type' => $emp->staff_type_label,

@@ -52,14 +52,14 @@
                 <span class="text-slate-300">—</span>
             @endif
         </td>
-        <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap font-normal">
+        <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap font-normal" dir="ltr">
             {{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}
         </td>
-        <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap font-normal">
+        <td class="py-2.5 px-3 text-center font-mono text-slate-600 whitespace-nowrap font-normal" dir="ltr">
             {{ $dec->effective_end_date ? $dec->effective_end_date->format('Y-m-d') : 'مفتوح' }}
         </td>
         <td class="py-2.5 px-3 text-center whitespace-nowrap">
-            <x-status-badge :label="$dec->is_valid ? 'سارٍ' : 'غير سارٍ'" :tone="$dec->is_valid ? 'success' : 'neutral'" />
+            <x-status-badge :label="$dec->effective_status_label" :tone="$dec->effective_status_tone" />
         </td>
         <td class="py-2.5 px-3 text-slate-700 max-w-0 truncate overflow-hidden" title="{{ $dec->statement ?? '' }}">
             {{ $dec->statement ?: '—' }}

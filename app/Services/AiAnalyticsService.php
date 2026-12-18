@@ -504,22 +504,7 @@ class AiAnalyticsService
      */
     public static function collectUnitAndDescendantIds(string $rootUnitId): array
     {
-        $childrenMap = ReferenceCacheService::orgChildrenMap();
-        $ids = [$rootUnitId];
-        $queue = [$rootUnitId];
-
-        while (! empty($queue)) {
-            $curr = array_shift($queue);
-            foreach ($childrenMap[$curr] ?? [] as $childId) {
-                $childStr = (string) $childId;
-                if (! in_array($childStr, $ids, true)) {
-                    $ids[] = $childStr;
-                    $queue[] = $childStr;
-                }
-            }
-        }
-
-        return $ids;
+        return OrganizationalUnit::selfAndDescendantIds($rootUnitId);
     }
 
     /**

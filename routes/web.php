@@ -3,6 +3,7 @@
 use App\Http\Controllers\AcademicReferenceController;
 use App\Http\Controllers\AccountSecurityController;
 use App\Http\Controllers\AiAssistantController;
+use App\Http\Controllers\ActivityNotificationController;
 use App\Http\Controllers\AlertController;
 use App\Http\Controllers\ArchiveController;
 use App\Http\Controllers\ArchiveReferenceController;
@@ -269,6 +270,11 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/alerts/dismiss', [AlertController::class, 'dismiss'])->name('alerts.dismiss');
     Route::post('/alerts/reset', [AlertController::class, 'reset'])->name('alerts.reset');
     Route::post('/alerts/{id}/status', [AlertController::class, 'updateStatus'])->name('alerts.status.update');
+
+    // إشعارات التحديثات المخصصة لكل مستخدم وتبويب (Activity Inbox)
+    Route::get('/activity-notifications/summary', [ActivityNotificationController::class, 'summary'])->name('activity_notifications.summary');
+    Route::get('/activity-notifications', [ActivityNotificationController::class, 'index'])->name('activity_notifications.index');
+    Route::post('/activity-notifications/mark-read', [ActivityNotificationController::class, 'markRead'])->name('activity_notifications.mark_read');
 
     // المساعد الذكي للموارد البشرية (Ollama + Qwen)
     Route::middleware([EnsureHasPermission::class.':ai_assistant.view'])->group(function () {

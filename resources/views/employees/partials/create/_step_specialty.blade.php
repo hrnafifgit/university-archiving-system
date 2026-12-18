@@ -21,9 +21,8 @@
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
                             <div>
-                                <label class="{{ $labelCls }}">تاريخ التعيين بالجامعة (أكاديمي)</label>
-                                <input type="date" id="academic_appointment_date" name="academic_appointment_date" min="1950-01-01" value="{{ $val('academic_appointment_date', $isEdit ? '' : date('Y-m-d')) }}"
-                                       @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('academic_appointment_date')])>
+                                <label class="{{ $labelCls }}">تاريخ التعيين بالجامعة (أكاديمي) <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                                <x-iso-date id="academic_appointment_date" name="academic_appointment_date" min="1950-01-01" :value="$val('academic_appointment_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('academic_appointment_date')" />
                             </div>
                             <div class="pb-1">
                                 <span class="text-2xs-plus text-slate-500">صفة رئيس القسم تُستنتج تلقائياً من المسمى الوظيفي القيادي.</span>
@@ -45,8 +44,8 @@
                                     </select>
                                 </div>
                                 <div>
-                                    <label class="{{ $labelCls }}">تاريخ الحصول عليها</label>
-                                    <input type="date" name="rank_histories[0][start_date]" value="{{ $singleRankRow['start_date'] ?? '' }}" class="{{ $inputCls }} font-mono rank-start-date" onchange="validateFormBusinessRules()">
+                                    <label class="{{ $labelCls }}">تاريخ الحصول عليها <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                                    <x-iso-date name="rank_histories[0][start_date]" :value="$singleRankRow['start_date'] ?? ''" :inputClass="$inputCls" class="rank-start-date" onchange="validateFormBusinessRules()" />
                                 </div>
                             </div>
                         </div>
@@ -77,9 +76,8 @@
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label class="{{ $labelCls }}">تاريخ التعيين بالجامعة (إداري)</label>
-                                <input type="date" id="admin_appointment_date" name="admin_appointment_date" min="1950-01-01" value="{{ $val('admin_appointment_date', $isEdit ? '' : date('Y-m-d')) }}"
-                                       @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('admin_appointment_date')])>
+                                <label class="{{ $labelCls }}">تاريخ التعيين بالجامعة (إداري) <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                                <x-iso-date id="admin_appointment_date" name="admin_appointment_date" min="1950-01-01" :value="$val('admin_appointment_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('admin_appointment_date')" />
                             </div>
                         </div>
 
@@ -96,8 +94,8 @@
                                         </select>
                                     </div>
                                     <div class="lg:col-span-5">
-                                        <label class="{{ $labelCls }}">تاريخ الاستحقاق</label>
-                                        <input type="date" name="grade_histories[{{ $gIdx }}][start_date]" value="{{ $gRow['start_date'] ?? '' }}" class="{{ $inputCls }} font-mono grade-start-date" onchange="validateFormBusinessRules()">
+                                        <label class="{{ $labelCls }}">تاريخ الاستحقاق <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                                        <x-iso-date name="grade_histories[{{ $gIdx }}][start_date]" :value="$gRow['start_date'] ?? ''" :inputClass="$inputCls" class="grade-start-date" onchange="validateFormBusinessRules()" />
                                     </div>
                                     <div class="lg:col-span-1 flex items-center justify-end pb-1">
                                         <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs" title="حذف السجل"><i class="fa-solid fa-trash-can"></i></x-button>
@@ -129,9 +127,8 @@
                                 <input type="hidden" name="contract_id" value="{{ $val('contract_id') }}">
                             @endif
                             <div>
-                                <label class="{{ $labelCls }}">تاريخ التعاقد الأول</label>
-                                <input type="date" id="first_contract_date" name="first_contract_date" min="1950-01-01" value="{{ $val('first_contract_date', $isEdit ? '' : date('Y-m-d')) }}"
-                                       @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('first_contract_date')])>
+                                <label class="{{ $labelCls }}">تاريخ التعاقد الأول <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                                <x-iso-date id="first_contract_date" name="first_contract_date" min="1950-01-01" :value="$val('first_contract_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('first_contract_date')" />
                             </div>
                             <div>
                                 @php
@@ -161,14 +158,12 @@
                                        @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('weekly_hours')])>
                             </div>
                             <div>
-                                <label class="{{ $labelCls }}">تاريخ بدء العقد</label>
-                                <input type="date" id="contract_start_date" name="contract_start_date" min="1950-01-01" value="{{ $val('contract_start_date', $isEdit ? '' : date('Y-m-d')) }}"
-                                       @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_start_date')])>
+                                <label class="{{ $labelCls }}">تاريخ بدء العقد <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                                <x-iso-date id="contract_start_date" name="contract_start_date" min="1950-01-01" :value="$val('contract_start_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('contract_start_date')" />
                             </div>
                             <div>
-                                <label class="{{ $labelCls }}">تاريخ انتهاء العقد <span class="text-rose-600">*</span></label>
-                                <input type="date" id="contract_end_date" name="contract_end_date" min="1950-01-01" value="{{ $val('contract_end_date') }}"
-                                       @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('contract_end_date')])>
+                                <label class="{{ $labelCls }}">تاريخ انتهاء العقد <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span> <span class="text-rose-600">*</span></label>
+                                <x-iso-date id="contract_end_date" name="contract_end_date" min="1950-01-01" :value="$val('contract_end_date')" :inputClass="$inputCls" :hasError="$errors->has('contract_end_date')" />
                             </div>
                         </div>
                         <div class="mt-3 pt-2 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">

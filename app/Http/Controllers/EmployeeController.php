@@ -225,30 +225,22 @@ class EmployeeController extends Controller
 
         $scope = (string) ($validated['scope'] ?? 'all');
         $file = $request->file('document');
-        if (! $file || ! $file->isValid()) {
-            return response()->json(['ok' => false, 'error' => 'تعذر قراءة الملف المرفوع.'], 422);
+        $ocrFile = $this->extractOcrDocumentBytes($file);
+        if (! $ocrFile['ok']) {
+            return $ocrFile['response'];
         }
-
-        $rawBytes = @file_get_contents($file->getRealPath());
-        if ($rawBytes === false || $rawBytes === '') {
-            return response()->json(['ok' => false, 'error' => 'الملف المرفوع فارغ أو غير صالح.'], 422);
-        }
-
-        $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($rawBytes) ?: '';
-        $isAllowedMime = $detectedMime === 'application/pdf' || str_starts_with($detectedMime, 'image/');
-        if (! $isAllowedMime) {
-            return response()->json([
-                'ok' => false,
-                'error' => 'صيغة الملف غير مدعومة؛ يرجى رفع صورة صالحة أو ملف PDF.',
-            ], 422);
-        }
+        $rawBytes = $ocrFile['bytes'];
+        $detectedMime = $ocrFile['mime'];
 
         $result = $ocrClient->extractStaffDocument($user, base64_encode($rawBytes), $scope);
         if (! ($result['ok'] ?? false)) {
+            $status = (int) ($result['status'] ?? 502);
+
             return response()->json([
                 'ok' => false,
+                'ai_unavailable' => ($result['available'] ?? null) === false || in_array($status, [502, 503, 504], true),
                 'error' => $result['error'] ?? 'تعذر تحليل الوثيقة عبر نموذج OCR.',
-            ], (int) ($result['status'] ?? 502));
+            ], $status);
         }
 
         $rawFields = is_array($result['fields'] ?? null) ? $result['fields'] : [];
@@ -399,11 +391,32 @@ class EmployeeController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
-            'employees',
-            $user?->user_id ? (string) $user->user_id : null,
-            $validated['organizational_unit_id'] ?? null
-        ));
+        $actorId = $user?->user_id ? (string) $user->user_id : null;
+        $unitId = $validated['organizational_unit_id'] ?? $employee->current_unit?->organizational_unit_id;
+        $staffType = $validated['staff_type'] ?? null;
+        $empName = $employee->full_name_ar;
+        $profileUrl = route('employees.show', $employee->employee_id, false);
+
+        \App\Services\ActivityNotificationService::recordAndBroadcast(
+            tab: 'employees',
+            actorUserId: $actorId,
+            unitId: $unitId ? (string) $unitId : null,
+            staffType: $staffType ? (string) $staffType : null,
+            title: 'إضافة كادر جديد',
+            summary: "تم فتح ملف كادر جديد ({$empName}).",
+            actionCode: 'EMPLOYEE_CREATED',
+            targetUrl: $profileUrl,
+        );
+        \App\Services\ActivityNotificationService::recordAndBroadcast(
+            tab: 'dashboard',
+            actorUserId: $actorId,
+            unitId: $unitId ? (string) $unitId : null,
+            staffType: $staffType ? (string) $staffType : null,
+            title: 'تحديث في الرئيسية',
+            summary: "تم تحديث مؤشرات الكادر إثر إضافة ({$empName}).",
+            actionCode: 'EMPLOYEE_CREATED',
+            targetUrl: $profileUrl,
+        );
 
         return redirect()->route('employees.show', $employee->employee_id)
             ->with('success', 'تم فتح ملف الكادر وإنشاء جميع السجلات والروابط بنجاح.');
@@ -644,11 +657,32 @@ class EmployeeController extends Controller
 
         StaffConstants::clearStatsCache();
 
-        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
-            'employees',
-            $user?->user_id ? (string) $user->user_id : null,
-            $validated['organizational_unit_id'] ?? null
-        ));
+        $actorId = $user?->user_id ? (string) $user->user_id : null;
+        $unitId = $validated['organizational_unit_id'] ?? $updatedEmployee->current_unit?->organizational_unit_id;
+        $staffType = $validated['staff_type'] ?? null;
+        $empName = $updatedEmployee->full_name_ar;
+        $profileUrl = route('employees.show', $updatedEmployee->employee_id, false);
+
+        \App\Services\ActivityNotificationService::recordAndBroadcast(
+            tab: 'employees',
+            actorUserId: $actorId,
+            unitId: $unitId ? (string) $unitId : null,
+            staffType: $staffType ? (string) $staffType : null,
+            title: 'تعديل ملف كادر',
+            summary: "تم تعديل بيانات ملف الكادر ({$empName}).",
+            actionCode: 'EMPLOYEE_UPDATED',
+            targetUrl: $profileUrl,
+        );
+        \App\Services\ActivityNotificationService::recordAndBroadcast(
+            tab: 'dashboard',
+            actorUserId: $actorId,
+            unitId: $unitId ? (string) $unitId : null,
+            staffType: $staffType ? (string) $staffType : null,
+            title: 'تحديث في الرئيسية',
+            summary: "تم تحديث مؤشرات الكادر إثر تعديل ملف ({$empName}).",
+            actionCode: 'EMPLOYEE_UPDATED',
+            targetUrl: $profileUrl,
+        );
 
         return redirect()->route('employees.show', $updatedEmployee->employee_id)
             ->with('success', 'تم حفظ تعديلات ملف الكادر بنجاح.');
@@ -858,10 +892,6 @@ class EmployeeController extends Controller
                 ContractorContract::where('employee_id', $employee->employee_id)
                     ->whereDate('contract_end_date', '>=', now()->toDateString())
                     ->update(['contract_end_date' => $yesterday]);
-
-                if ($employee->hourlyContractor && $employee->hourlyContractor->contract_end_date && $employee->hourlyContractor->contract_end_date->toDateString() >= now()->toDateString()) {
-                    $employee->hourlyContractor->update(['contract_end_date' => $yesterday]);
-                }
 
                 return;
             }
@@ -1147,12 +1177,8 @@ class EmployeeController extends Controller
                     'contract_number' => ContractorContract::nextContractNumberForDate($today),
                     'contract_start_date' => $today,
                     'contract_end_date' => $nextYear,
-                    'weekly_hours' => $employee->hourlyContractor->weekly_hours ?? 12,
+                    'weekly_hours' => 12,
                 ]);
-            }
-
-            if ($employee->hourlyContractor) {
-                $employee->hourlyContractor->update(['contract_end_date' => $nextYear]);
             }
 
             return;

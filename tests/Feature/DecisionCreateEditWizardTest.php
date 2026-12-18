@@ -137,4 +137,173 @@ class DecisionCreateEditWizardTest extends TestCase
         $resp->assertDontSee('onclick="nextCreateTab()"', false);
         $resp->assertDontSee('onclick="prevCreateTab()"', false);
     }
+
+    public function test_effective_start_date_cannot_be_before_issue_date_on_store_or_update(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $this->actingAsSystemOwner();
+
+        $decType = DecisionType::firstOrFail();
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+
+        $this->post(route('decisions.store'), [
+            'employee_ids' => [$emp->employee_id],
+            'decision_type_id' => $decType->decision_type_id,
+            'decision_number' => 'DEC-DATE-'.Str::upper(Str::random(5)),
+            'issue_date' => '2025-06-01',
+            'effective_start_date' => '2022-06-01',
+            'is_valid' => '1',
+            'decision_file' => $this->fakePdf('decision.pdf'),
+        ])->assertSessionHasErrors('effective_start_date');
+
+        $decision = EmployeeDecision::create([
+            'decision_type_id' => $decType->decision_type_id,
+            'decision_number' => 'DEC-DATE-'.Str::upper(Str::random(5)),
+            'annual_number' => (string) random_int(5000, 9999),
+            'decision_year' => 2025,
+            'issue_date' => '2025-06-01',
+            'effective_start_date' => '2025-06-01',
+            'is_valid' => true,
+            'created_at' => now(),
+        ]);
+        $decision->employees()->sync([$emp->employee_id => ['is_primary' => true]]);
+
+        $this->put(route('decisions.update', $decision->decision_id), [
+            'employee_ids' => [$emp->employee_id],
+            'decision_type_id' => $decType->decision_type_id,
+            'issue_date' => '2025-06-01',
+            'effective_start_date' => '2022-06-01',
+            'is_valid' => '1',
+        ])->assertSessionHasErrors('effective_start_date');
+    }
+
+    public function test_effective_status_distinguishes_active_expired_revoked_and_today_boundary(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $this->actingAsSystemOwner();
+
+        $decType = DecisionType::firstOrFail();
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+        $prefix = 'DEC-STS-'.Str::upper(Str::random(4));
+
+        $makeDec = function (string $suffix, ?string $endDate, bool $isValid) use ($decType, $emp, $prefix): EmployeeDecision {
+            $d = EmployeeDecision::create([
+                'decision_type_id' => $decType->decision_type_id,
+                'decision_number' => "{$prefix}-{$suffix}",
+                'annual_number' => (string) random_int(5000, 9999),
+                'decision_year' => (int) date('Y'),
+                'issue_date' => today()->subDays(10)->toDateString(),
+                'effective_start_date' => today()->subDays(10)->toDateString(),
+                'effective_end_date' => $endDate,
+                'is_valid' => $isValid,
+                'created_at' => now(),
+            ]);
+            $d->employees()->sync([$emp->employee_id => ['is_primary' => true]]);
+
+            return $d;
+        };
+
+        $openActive = $makeDec('OPEN', null, true);
+        $todayActive = $makeDec('TODAY', today()->toDateString(), true);
+        $expired = $makeDec('EXP', today()->subDay()->toDateString(), true);
+        $revoked = $makeDec('REV', today()->addMonth()->toDateString(), false);
+
+        $this->assertSame(EmployeeDecision::STATUS_ACTIVE, $openActive->effective_status);
+        $this->assertSame('سارٍ', $openActive->effective_status_label);
+        $this->assertSame(EmployeeDecision::STATUS_ACTIVE, $todayActive->effective_status);
+        $this->assertSame(EmployeeDecision::STATUS_EXPIRED, $expired->effective_status);
+        $this->assertSame('منتهي المدة', $expired->effective_status_label);
+        $this->assertSame('warning', $expired->effective_status_tone);
+        $this->assertSame(EmployeeDecision::STATUS_REVOKED, $revoked->effective_status);
+        $this->assertSame('غير سارٍ', $revoked->effective_status_label);
+
+        $this->get(route('decisions.index', ['search' => $expired->decision_number]))
+            ->assertOk()
+            ->assertSee('منتهي المدة', false);
+
+        $this->get(route('decisions.index', ['search' => $prefix, 'is_valid' => 'expired']))
+            ->assertOk()
+            ->assertSee($expired->decision_number, false)
+            ->assertDontSee($openActive->decision_number, false)
+            ->assertDontSee($todayActive->decision_number, false)
+            ->assertDontSee($revoked->decision_number, false);
+
+        $this->get(route('decisions.index', ['search' => $prefix, 'is_valid' => '1']))
+            ->assertOk()
+            ->assertSee($openActive->decision_number, false)
+            ->assertSee($todayActive->decision_number, false)
+            ->assertDontSee($expired->decision_number, false)
+            ->assertDontSee($revoked->decision_number, false);
+
+        $this->get(route('decisions.index', ['search' => $prefix, 'is_valid' => '0']))
+            ->assertOk()
+            ->assertSee($revoked->decision_number, false)
+            ->assertDontSee($expired->decision_number, false)
+            ->assertDontSee($openActive->decision_number, false);
+    }
+
+    public function test_decision_number_defaults_to_auto_supports_manual_and_enforces_db_uniqueness(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $this->actingAsSystemOwner();
+
+        $decType = DecisionType::firstOrFail();
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+
+        $this->get(route('decisions.create'))
+            ->assertOk()
+            ->assertSee('id="decision_number_manual_toggle"', false)
+            ->assertSee('data-auto-value=', false);
+
+        // 1) تلقائي عند عدم إرسال رقم يدوي
+        $this->post(route('decisions.store'), [
+            'employee_ids' => [$emp->employee_id],
+            'decision_type_id' => $decType->decision_type_id,
+            'issue_date' => '2026-05-01',
+            'effective_start_date' => '2026-05-01',
+            'is_valid' => '1',
+            'decision_file' => $this->fakePdf('auto.pdf'),
+        ])->assertRedirect(route('decisions.index'))->assertSessionHasNoErrors();
+
+        $autoDecision = EmployeeDecision::where('decision_number', 'like', '2026-%')
+            ->orderByDesc('decision_number')
+            ->firstOrFail();
+        $this->assertNotEmpty($autoDecision->decision_number);
+
+        // 2) يدوي فريد يُقبل كما هو
+        $manualNumber = 'DEC-MAN-'.Str::upper(Str::random(6));
+        $this->post(route('decisions.store'), [
+            'employee_ids' => [$emp->employee_id],
+            'decision_type_id' => $decType->decision_type_id,
+            'decision_number' => $manualNumber,
+            'issue_date' => '2026-05-01',
+            'effective_start_date' => '2026-05-01',
+            'is_valid' => '1',
+            'decision_file' => $this->fakePdf('manual.pdf'),
+        ])->assertRedirect(route('decisions.index'))->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('employee_decisions', ['decision_number' => $manualNumber]);
+
+        // 3) رقم مكرر يُرفض في التحقق
+        $this->post(route('decisions.store'), [
+            'employee_ids' => [$emp->employee_id],
+            'decision_type_id' => $decType->decision_type_id,
+            'decision_number' => $manualNumber,
+            'issue_date' => '2026-05-01',
+            'effective_start_date' => '2026-05-01',
+            'is_valid' => '1',
+            'decision_file' => $this->fakePdf('dup.pdf'),
+        ])->assertSessionHasErrors('decision_number');
+
+        // 4) قاعدة البيانات نفسها تمنع أي إدخال مكرر مباشرة
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        \Illuminate\Support\Facades\DB::table('employee_decisions')->insert([
+            'decision_id' => (string) Str::uuid(),
+            'decision_type_id' => $decType->decision_type_id,
+            'decision_number' => $manualNumber,
+            'issue_date' => '2026-05-01',
+            'effective_start_date' => '2026-05-01',
+            'is_valid' => true,
+        ]);
+    }
 }

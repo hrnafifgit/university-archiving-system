@@ -34,12 +34,6 @@ class AuditLog extends Model
         'new_values' => 'array',
     ];
 
-    public const ACTION_RESULT_LABELS = [
-        'success' => 'ناجحة',
-        'failure' => 'فاشلة',
-        'denied' => 'مرفوضة',
-    ];
-
     public function actionResultLabel(): string
     {
         return 'ناجحة';

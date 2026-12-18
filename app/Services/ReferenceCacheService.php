@@ -45,10 +45,17 @@ final class ReferenceCacheService
         Cache::forever('uas_ref_version', $next);
 
         if ($broadcast) {
+            $actorId = \App\Models\AppUser::current()?->user_id;
             RealtimeDispatcher::dispatchThrottled(
                 'reference_data',
                 1,
-                static fn () => new SidebarTabUpdated('master_data')
+                static fn () => new SidebarTabUpdated(
+                    tab: 'master_data',
+                    actorUserId: $actorId ? (string) $actorId : null,
+                    title: 'تحديث البيانات المرجعية',
+                    summary: 'تم تحديث البيانات المرجعية في النظام.',
+                    actionCode: 'MASTER_DATA_UPDATED',
+                )
             );
         }
     }

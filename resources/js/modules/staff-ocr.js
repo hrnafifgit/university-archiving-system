@@ -303,9 +303,13 @@ export function initStaffOcr(mainForm) {
             });
             const data = await resp.json().catch(() => ({}));
             if (!resp.ok || !data.ok) {
-                const err = data?.error || data?.message || 'تعذر قراءة الوثيقة عبر نموذج OCR.';
-                renderStatus(box, 'error', err, null);
-                window.showUasToast?.(err, 'error', 4000);
+                const slotId = attachAutoDocument(mainForm, box, file, {}, scope, file.type || '');
+                const isUnavailable = Boolean(data?.ai_unavailable) || [502, 503, 504].includes(resp.status);
+                const msg = isUnavailable
+                    ? `تم إرفاق الوثيقة مباشرةً (${file.name}) — خدمة الذكاء الاصطناعي غير متاحة حالياً`
+                    : `تم إرفاق الوثيقة مباشرةً (${file.name}) — تعذر التحليل التلقائي`;
+                renderStatus(box, 'success', msg, slotId, '');
+                window.showUasToast?.(msg, 'info', 3500);
                 return;
             }
 
@@ -328,9 +332,10 @@ export function initStaffOcr(mainForm) {
             renderStatus(box, 'success', summary, slotId, data.ocr_text || '');
             window.showUasToast?.(summary, 'success', 3500);
         } catch (_) {
-            const netErr = 'تعذر الاتصال بالخادم أثناء تحليل الوثيقة.';
-            renderStatus(box, 'error', netErr, null);
-            window.showUasToast?.(netErr, 'error', 4000);
+            const slotId = attachAutoDocument(mainForm, box, file, {}, scope, file.type || '');
+            const msg = `تم إرفاق الوثيقة مباشرةً (${file.name}) — خدمة الذكاء الاصطناعي غير متاحة حالياً`;
+            renderStatus(box, 'success', msg, slotId, '');
+            window.showUasToast?.(msg, 'info', 3500);
         } finally {
             if (trigger) {
                 trigger.disabled = false;

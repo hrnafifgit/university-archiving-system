@@ -174,8 +174,8 @@
             </select>
         </div>
         <div class="lg:col-span-5">
-            <label class="{{ $labelCls }}">تاريخ الاستحقاق</label>
-            <input type="date" name="grade_histories[__INDEX__][start_date]" class="{{ $inputCls }} font-mono grade-start-date" onchange="validateFormBusinessRules()">
+            <label class="{{ $labelCls }}">تاريخ الاستحقاق <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+            <x-iso-date name="grade_histories[__INDEX__][start_date]" :inputClass="$inputCls" class="grade-start-date" onchange="validateFormBusinessRules()" />
         </div>
         <div class="lg:col-span-1 flex items-center justify-end pb-1">
             <x-button type="button" variant="ghost-danger" size="xs" onclick="removeRepeaterRow(this)" class="text-xs" title="حذف السجل"><i class="fa-solid fa-trash-can"></i></x-button>
@@ -223,8 +223,8 @@
                 <input type="text" readonly value="—" class="{{ $inputCls }} bg-slate-100 text-slate-600 qual-country-readonly">
             </div>
             <div>
-                <label class="{{ $labelCls }}">تاريخ التخرج / الحصول</label>
-                <input type="date" name="qualifications[__INDEX__][graduation_date]" min="1950-01-01" class="{{ $inputCls }} font-mono qual-grad-date" onchange="validateFormBusinessRules()">
+                <label class="{{ $labelCls }}">تاريخ التخرج / الحصول <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                <x-iso-date name="qualifications[__INDEX__][graduation_date]" min="1950-01-01" :inputClass="$inputCls" class="qual-grad-date" onchange="validateFormBusinessRules()" />
             </div>
             <div>
                 <label class="{{ $labelCls }}">التقدير</label>

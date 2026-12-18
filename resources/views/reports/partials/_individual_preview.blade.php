@@ -188,7 +188,7 @@
                 <div><span class="text-2xs text-slate-400 block">رقم القرار</span><strong class="font-mono text-slate-800">{{ $latestDecision?->decision_number ?? '—' }}</strong></div>
                 <div><span class="text-2xs text-slate-400 block">نوع القرار</span><strong class="text-slate-800">{{ $latestDecision?->type?->type_name_ar ?? '—' }}</strong></div>
                 <div><span class="text-2xs text-slate-400 block">من / إلى</span><strong class="font-mono text-slate-800">{{ $latestDecision?->effective_start_date ? $latestDecision->effective_start_date->format('Y/m/d') : '—' }} → {{ $latestDecision?->effective_end_date ? $latestDecision->effective_end_date->format('Y/m/d') : '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">حالة القرار</span><strong class="text-slate-800">{{ $latestDecision ? ($latestDecision->is_valid ? 'سارٍ' : 'غير سارٍ') : '—' }}</strong></div>
+                <div><span class="text-2xs text-slate-400 block">حالة القرار</span><strong class="text-slate-800">{{ $latestDecision ? $latestDecision->effective_status_label : '—' }}</strong></div>
             </div>
             @if($employee->notes)
                 <div class="text-compact text-slate-600 pt-1.5 border-t border-slate-100"><span class="font-bold text-slate-700">ملاحظات:</span> {{ $employee->notes }}</div>
@@ -547,7 +547,7 @@
                     </td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 2.5px;">حالة القرار</td>
                     <td style="background-color: #ffffff; border: 1px solid black; padding: 2.5px;">
-                        {{ $latestDecision ? ($latestDecision->is_valid ? 'سارٍ' : 'غير سارٍ') : '—' }}
+                        {{ $latestDecision ? $latestDecision->effective_status_label : '—' }}
                     </td>
                 </tr>
 

@@ -1,6 +1,8 @@
 /**
  * Decisions index selection, header action bar, and edit modal handler.
  */
+import { highlightSelectedRow, isInteractiveTarget, previewRowDocument } from '../modules/row-selection.js';
+
 if (!window.__uasDecisionsPageBound) {
     window.__uasDecisionsPageBound = true;
 
@@ -59,34 +61,17 @@ if (!window.__uasDecisionsPageBound) {
     }
 
     window.selectDecisionRow = function (row, event) {
-        if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
+        if (!row || isInteractiveTarget(event)) return;
 
-        document.querySelectorAll('.decision-row').forEach((item) => {
-            item.classList.remove('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
-        });
         window.__selectedDecisionRow = row;
-        row.classList.add('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
+        highlightSelectedRow(row, '.decision-row');
         updateDecisionsHeaderActions(row);
     };
 
     window.previewSelectedDecisionRow = function (row, event) {
-        if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
+        if (!row || isInteractiveTarget(event)) return;
         window.selectDecisionRow(row);
-
-        const viewerAttr = row.dataset.viewer || '';
-        if (viewerAttr && viewerAttr !== 'null' && typeof window.openDocumentViewer === 'function') {
-            try {
-                window.openDocumentViewer(JSON.parse(viewerAttr));
-                return;
-            } catch (_) {
-                // Fall through to preview URL fallback
-            }
-        }
-
-        const previewUrl = row.dataset.previewUrl || '';
-        if (previewUrl) {
-            window.open(previewUrl, '_blank', 'noopener');
-        }
+        previewRowDocument(row);
     };
 
     window.previewSelectedDecision = function () {

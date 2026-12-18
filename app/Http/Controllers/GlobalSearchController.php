@@ -94,7 +94,7 @@ class GlobalSearchController extends Controller
                         'title' => 'قرار #'.$num.' — '.($dec->type?->type_name_ar ?? 'إداري'),
                         'subtitle' => ($primaryEmp?->full_name_ar ?? 'كادر')
                             .($dec->issue_date ? ' • '.$dec->issue_date->format('Y-m-d') : ''),
-                        'badge' => $dec->is_valid ? 'سارٍ' : 'منتهٍ',
+                        'badge' => $dec->effective_status_label,
                         'url' => $canManageDecisions
                             ? route('decisions.index', ['search' => $dec->decision_number ?: ($primaryEmp?->employee_number ?? '')], false)
                             : ($primaryEmp ? route('employees.show', $primaryEmp->employee_id, false) : '#'),

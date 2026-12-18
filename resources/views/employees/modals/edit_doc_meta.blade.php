@@ -36,16 +36,6 @@
                 </x-form.select>
                 @endif
             </div>
-            <script>
-                document.querySelectorAll('#modal-edit-doc-meta .doc-meta-exclusive').forEach((sel) => {
-                    sel.addEventListener('change', () => {
-                        if (!sel.value) return;
-                        document.querySelectorAll('#modal-edit-doc-meta .doc-meta-exclusive').forEach((other) => {
-                            if (other !== sel) other.value = '';
-                        });
-                    });
-                });
-            </script>
             @endif
             @if(\App\Models\AppUser::current()?->canViewConfidentialDocuments())
             <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">

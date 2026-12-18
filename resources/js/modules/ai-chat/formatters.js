@@ -1,10 +1,8 @@
+import { escapeHtml } from '../dom-utils.js';
+
 export const PALETTE = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#06b6d4', '#ec4899', '#94a3b8'];
 
-export function escapeHtml(str) {
-    return String(str)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-}
+export { escapeHtml };
 
 function formatInline(raw) {
     let safe = escapeHtml(raw);

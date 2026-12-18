@@ -126,10 +126,6 @@
     scrollbar-width: none !important;
 }
 
-.dir-ltr {
-    direction: ltr;
-}
-
 @keyframes subtleBounce {
     0%, 100% {
         transform: translateY(0);

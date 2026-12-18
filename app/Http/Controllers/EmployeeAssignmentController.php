@@ -345,8 +345,6 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 }
             }
 
-            $employee->syncDerivedActiveFlag();
-
             return $record;
         });
 
@@ -438,7 +436,6 @@ class EmployeeAssignmentController extends EmployeeOperationController
                 }
             }
 
-            $employee->syncDerivedActiveFlag();
         });
 
         AuditLogService::log('EMPLOYMENT_ASSIGNMENT_UPDATE', 'employment_records', $record->employment_record_id, $old, $record->fresh()->toArray());
@@ -521,8 +518,7 @@ class EmployeeAssignmentController extends EmployeeOperationController
             'تم حذف السجل الوظيفي ومزامنة حالة الكادر بنجاح.',
             flagColumn: 'is_primary',
             fallbackQuery: fn () => EmploymentRecord::where('employee_id', $employee->employee_id)->orderByDesc('start_date'),
-            fallbackUpdate: ['is_primary' => true],
-            afterTransaction: fn () => $employee->syncDerivedActiveFlag()
+            fallbackUpdate: ['is_primary' => true]
         );
     }
 }

@@ -633,12 +633,4 @@ class Employee extends Model
             ArabicSearchService::whereIdentifierMatch($sub, 'employees.employee_number', $raw, 'or');
         });
     }
-
-    /**
-     * اشتقاق حالة النشاط الحالية (~نشط) دون عمود مخزن في employees.
-     */
-    public function syncDerivedActiveFlag(): void
-    {
-        // لم يعد يُخزَّن عمود is_active_record في جدول employees؛ يُشتق لحظياً عبر scopeActive / getIsActiveRecordAttribute.
-    }
 }

@@ -15,20 +15,18 @@ if (!window.__uasDocViewerBound) {
     }
 
     function formatSize(bytes) {
-        if (!bytes || bytes <= 0) return 'قيد ورقي';
+        if (!bytes || bytes <= 0) return 'غير متوفر';
         return bytes >= 1048576
             ? (bytes / 1048576).toFixed(1) + ' MB'
             : Math.round(bytes / 1024) + ' KB';
     }
 
-    function renderVersion(v, fallbackEmployeeUrl) {
+    function renderVersion(v) {
         const iframe = document.getElementById('doc-viewer-iframe');
         const imgWrap = document.getElementById('doc-viewer-img-wrap');
         const img = document.getElementById('doc-viewer-img');
         const imgControls = document.getElementById('doc-viewer-image-controls');
         const placeholder = document.getElementById('doc-viewer-placeholder');
-        const placeholderLinkWrap = document.getElementById('doc-viewer-placeholder-link-wrap');
-        const placeholderEmpLink = document.getElementById('doc-viewer-placeholder-emp-link');
         const shaWrap = document.getElementById('doc-viewer-checksum-wrap');
         const shaText = document.getElementById('doc-viewer-checksum');
         const sizeBadge = document.getElementById('doc-viewer-size');
@@ -41,7 +39,7 @@ if (!window.__uasDocViewerBound) {
         currentDeg = 0;
         applyImageTransform();
 
-        const hasFile = Boolean(v.has_file) || Number(v.file_size_bytes || 0) > 0 || Boolean(v.original_file_name);
+        const hasFile = Boolean(v.has_file);
         const mime = String(v.mime_type || '').toLowerCase();
         const name = String(v.original_file_name || '').toLowerCase();
         const isImage = hasFile && (mime.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|bmp)$/.test(name));
@@ -63,7 +61,15 @@ if (!window.__uasDocViewerBound) {
         }
 
         if (newTabLink) {
-            newTabLink.href = v.preview_url || '#';
+            if (hasFile && v.preview_url) {
+                newTabLink.href = v.preview_url;
+                newTabLink.classList.remove('hidden');
+                newTabLink.classList.add('inline-flex');
+            } else {
+                newTabLink.href = '#';
+                newTabLink.classList.add('hidden');
+                newTabLink.classList.remove('inline-flex');
+            }
         }
         if (dlLink) {
             if (hasFile && v.download_url) {
@@ -88,12 +94,6 @@ if (!window.__uasDocViewerBound) {
 
         if (!hasFile) {
             placeholder.classList.remove('hidden');
-            if (placeholderLinkWrap && placeholderEmpLink && fallbackEmployeeUrl) {
-                placeholderEmpLink.href = fallbackEmployeeUrl;
-                placeholderLinkWrap.classList.remove('hidden');
-            } else if (placeholderLinkWrap) {
-                placeholderLinkWrap.classList.add('hidden');
-            }
             return;
         }
 
@@ -170,11 +170,12 @@ if (!window.__uasDocViewerBound) {
             original_file_name: opts.fileName || '',
             file_size_bytes: opts.fileSizeBytes ?? 0,
             checksum_sha256: opts.sha256 || '',
+            has_file: opts.hasFile !== undefined ? Boolean(opts.hasFile) : Boolean(opts.previewUrl && !opts.versionsUrl),
             preview_url: opts.previewUrl || '#',
             download_url: opts.downloadUrl || '#',
         };
 
-        renderVersion(initialVersion, opts.employeeUrl || null);
+        renderVersion(initialVersion);
         modal.classList.remove('hidden');
 
         if (opts.versionsUrl) {
@@ -187,6 +188,7 @@ if (!window.__uasDocViewerBound) {
                 if (!Array.isArray(data.versions) || data.versions.length === 0) return;
 
                 activeVersions = data.versions;
+                let selectedVer = activeVersions[0];
                 if (versionSelect) {
                     versionSelect.innerHTML = '';
                     data.versions.forEach(function (ver) {
@@ -195,11 +197,13 @@ if (!window.__uasDocViewerBound) {
                         opt.textContent = `v${ver.version_number}${ver.is_current ? ' (الحالي)' : ''} — ${ver.file_size_label}`;
                         if (ver.version_id === opts.versionId || (!opts.versionId && ver.is_current)) {
                             opt.selected = true;
+                            selectedVer = ver;
                         }
                         versionSelect.appendChild(opt);
                     });
                     versionSelect.classList.remove('hidden');
                 }
+                renderVersion(selectedVer);
             } catch (e) {
                 // Keep initial fallback version rendered cleanly
             }
@@ -209,7 +213,7 @@ if (!window.__uasDocViewerBound) {
     document.addEventListener('change', function (e) {
         if (e.target && e.target.id === 'doc-viewer-version-select') {
             const chosen = activeVersions.find((v) => v.version_id === e.target.value);
-            if (chosen) renderVersion(chosen, null);
+            if (chosen) renderVersion(chosen);
         }
     });
 

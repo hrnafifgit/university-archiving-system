@@ -120,7 +120,7 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <x-status-badge :label="$dec->is_valid ? 'سارٍ' : 'منتهٍ'" :tone="$dec->is_valid ? 'success' : 'neutral'" />
+                        <x-status-badge :label="$dec->effective_status_label" :tone="$dec->effective_status_tone" />
                         @if($selfDecViewer)
                             <a href="{{ route('archive.preview', $decVer->document_version_id) }}"
                                data-doc-viewer="{{ json_encode($selfDecViewer, JSON_UNESCAPED_UNICODE) }}"

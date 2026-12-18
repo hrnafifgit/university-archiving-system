@@ -86,7 +86,7 @@
                         </span>
                     </span>
                     <span class="text-2xs font-semibold text-emerald-800">
-                        {{ $editDecision->is_valid ? 'الحالة الحالية: سارٍ ونافذ' : 'الحالة الحالية: غير سارٍ / منتهٍ' }}
+                        الحالة الحالية: {{ $editDecision->effective_status_label }}
                     </span>
                 </div>
             @else

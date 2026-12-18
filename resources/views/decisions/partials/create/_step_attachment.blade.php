@@ -52,40 +52,44 @@
             </div>
         @endif
 
-        <div class="bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-3" data-decision-ocr-box>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-end">
-                <div>
-                    <label for="dec_file_input" class="{{ $labelCls }}">
-                        {{ $isEdit ? 'إرفاق نسخة جديدة أو محدثة من القرار (اختياري)' : 'وثيقة القرار الموقّعة (PDF / صورة)' }}
-                        @if(! $isEdit) <span class="text-rose-600">*</span> @endif
-                    </label>
-                    <input type="file"
-                           id="dec_file_input"
-                           name="decision_file"
-                           @if(! $isEdit) required @endif
-                           accept="application/pdf,image/jpeg,image/png"
-                           @class(['w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 file:py-1 file:px-3 file:ml-2 file:bg-slate-100 file:text-slate-700 file:border-0 file:rounded-md file:font-bold hover:file:bg-slate-200', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('decision_file')])>
-                </div>
-                <p class="text-2xs-plus text-slate-500 pb-1">
+        <div @class(['bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-2.5', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('decision_file')]) data-decision-ocr-box>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="dec_file_input" class="{{ $labelCls }} mb-0">
+                    {{ $isEdit ? 'إرفاق نسخة جديدة أو محدثة من القرار (اختياري)' : 'وثيقة القرار الموقّعة (PDF / صورة)' }}
+                    @if(! $isEdit) <span class="text-rose-600">*</span> @endif
+                </label>
+                <span class="text-2xs text-slate-500">
                     {{ $isEdit
-                        ? 'اختياري عند التعديل: في حال رفع ملف جديد سيتم حفظه كوثيقة/إصدار محدث للقرار.'
-                        : 'إلزامي عند الإصدار: ملف PDF أو صورة واضحة للقرار الإداري الموقّع (الحد الأقصى 50 ميجابايت).' }}
-                </p>
+                        ? 'اختياري عند التعديل: في حال رفع ملف جديد سيتم حفظه كإصدار محدث للقرار.'
+                        : 'إلزامي عند الإصدار (PDF أو صورة حتى 50 ميجابايت)' }}
+                </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <input type="file"
+                       id="dec_file_input"
+                       name="decision_file"
+                       @if(! $isEdit) required @endif
+                       accept="application/pdf,image/jpeg,image/png"
+                       class="sr-only"
+                       data-decision-file-input>
+                <button type="button"
+                        data-decision-file-trigger
+                        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/25 transition cursor-pointer shrink-0">
+                    <i class="fa-solid {{ $canUseDecisionOcr ? 'fa-file-waveform' : 'fa-file-arrow-up' }}"></i>
+                    <span data-decision-file-label>{{ $isEdit ? 'إرفاق نسخة محدثة' : 'إدراج وثيقة القرار' }}</span>
+                </button>
+                <span class="inline-flex items-center gap-1.5 text-xs text-slate-500 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 min-w-0 max-w-full" data-decision-file-name>
+                    <i class="fa-regular fa-file text-slate-400 shrink-0"></i>
+                    <span class="truncate" data-decision-file-name-text>لم يتم اختيار ملف</span>
+                </span>
+                <div class="hidden items-center flex-wrap gap-2 text-2xs font-bold" data-decision-ocr-status></div>
             </div>
 
             @if($canUseDecisionOcr)
-                <div class="pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <input type="file" accept=".pdf,image/*" class="hidden" data-decision-ocr-input>
-                        <button type="button" data-decision-ocr-trigger
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
-                            <i class="fa-solid fa-file-waveform"></i>
-                            <span>إدراج وتحليل وثيقة القرار (OCR)</span>
-                        </button>
-                        <span class="text-2xs text-slate-500">يقرأ الوثيقة ويملأ النوع والتواريخ والبيان والكوادر المعنية ويُرفقها تلقائياً</span>
-                    </div>
-                    <div class="hidden items-center flex-wrap gap-2 text-2xs font-bold" data-decision-ocr-status></div>
-                </div>
+                <p class="text-2xs text-slate-500 leading-relaxed">
+                    زر واحد: عند تفعيل خادم الذكاء الاصطناعي والنموذج يتم تحليل الوثيقة وتعبئة النوع والتواريخ والبيان والكوادر تلقائياً، وإذا كان غير مفعّل يتم إرفاق الوثيقة مباشرةً دون تحليل.
+                </p>
             @endif
         </div>
     </div>

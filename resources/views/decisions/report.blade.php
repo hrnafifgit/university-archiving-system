@@ -50,6 +50,7 @@
                 <select name="is_valid" onchange="this.form.requestSubmit()" class="bg-slate-50 border border-slate-300 px-2.5 py-1.5 rounded-md text-slate-700 focus:outline-none focus:border-primary">
                     <option value="">-- كل الحالات --</option>
                     <option value="1" {{ request('is_valid') === '1' ? 'selected' : '' }}>سارٍ</option>
+                    <option value="expired" {{ request('is_valid') === 'expired' ? 'selected' : '' }}>منتهي المدة</option>
                     <option value="0" {{ request('is_valid') === '0' ? 'selected' : '' }}>غير سارٍ</option>
                 </select>
 
@@ -107,7 +108,7 @@
                                 <td class="py-2 px-3 text-center font-mono text-slate-600 whitespace-nowrap">{{ $dec->issue_date?->format('Y-m-d') ?? '—' }}</td>
                                 <td class="py-2 px-3 text-center font-mono text-slate-600 whitespace-nowrap">{{ $dec->effective_end_date?->format('Y-m-d') ?? '—' }}</td>
                                 <td class="py-2 px-3 text-center whitespace-nowrap">
-                                    <x-status-badge :label="$dec->is_valid ? 'سارٍ' : 'غير سارٍ'" :tone="$dec->is_valid ? 'success' : 'neutral'" />
+                                    <x-status-badge :label="$dec->effective_status_label" :tone="$dec->effective_status_tone" />
                                 </td>
                                 <td class="py-2 px-3 text-slate-600 max-w-0 truncate overflow-hidden" title="{{ $dec->statement ?? '' }}">{{ $dec->statement ?? '—' }}</td>
                             </tr>

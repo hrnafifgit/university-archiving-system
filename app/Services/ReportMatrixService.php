@@ -146,12 +146,7 @@ class ReportMatrixService
 
     private function cleanArabic(string $str): string
     {
-        $n = trim($str);
-        $n = str_replace(['أ', 'إ', 'آ'], 'ا', $n);
-        $n = str_replace('ة', 'ه', $n);
-        $n = str_replace('ى', 'ي', $n);
-
-        return $n;
+        return ArabicSearchService::normalize($str);
     }
 
     private function isSameFaculty(string $a, string $b): bool
@@ -767,7 +762,7 @@ class ReportMatrixService
                 ->join('employee_organizational_units as eou', function ($j) {
                     $j->on('ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
                         ->where('eou.is_primary_unit', true)
-                        ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id', false));
+                        ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id'));
                 })
                 ->join('documents as d', 'eou.employee_id', '=', 'd.employee_id')
                 ->whereIn('d.employee_id', clone $scopedEmpIds)

@@ -18,9 +18,7 @@
                                     <div class="font-extrabold text-primary text-xs">{{ $dec->decision_number ?: '—' }}</div>
                                     <div class="font-semibold text-slate-800 text-compact mt-0.5">{{ $dec->type?->type_name_ar ?? 'قرار إداري' }}</div>
                                 </div>
-                                <span class="shrink-0 px-2 py-0.5 rounded text-2xs font-bold border {{ $dec->is_valid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
-                                    {{ $dec->is_valid ? 'سارٍ' : 'غير سارٍ' }}
-                                </span>
+                                <x-status-badge :label="$dec->effective_status_label" :tone="$dec->effective_status_tone" class="shrink-0" />
                             </div>
                             <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-compact">
                                 <span class="text-slate-500 font-mono" dir="ltr">{{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}</span>
@@ -62,7 +60,7 @@
                                     <td class="p-2.5 border-l border-slate-200 font-bold text-primary">{{ $dec->decision_number ?: '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-800">{{ $dec->type?->type_name_ar ?? 'قرار إداري' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}</td>
-                                    <td class="p-2.5 border-l border-slate-200 text-slate-700 font-semibold">{{ $dec->is_valid ? 'سارٍ' : 'غير سارٍ' }}</td>
+                                    <td class="p-2.5 border-l border-slate-200 text-slate-700 font-semibold">{{ $dec->effective_status_label }}</td>
                                     <td class="p-2.5 text-center whitespace-nowrap">
                                         @if($decVerFirst)
                                             <a href="{{ route('archive.preview', $decVerFirst->document_version_id) }}" target="_blank" class="text-primary" title="معاينة"><i class="fa-solid fa-file-pdf"></i></a>

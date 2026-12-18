@@ -38,9 +38,8 @@
                     </div>
 
                     <div>
-                        <label class="{{ $labelCls }}">تاريخ التسكين بالإدارة / القسم</label>
-                        <input type="date" id="unit_start_date" name="unit_start_date" min="1950-01-01" value="{{ $val('unit_start_date', $isEdit ? '' : date('Y-m-d')) }}"
-                               @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('unit_start_date')])>
+                        <label class="{{ $labelCls }}">تاريخ التسكين بالإدارة / القسم <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                        <x-iso-date id="unit_start_date" name="unit_start_date" min="1950-01-01" :value="$val('unit_start_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('unit_start_date')" />
                     </div>
 
                     <div id="employment-record-fields-wrap" class="contents">
@@ -75,9 +74,8 @@
                         </div>
 
                         <div>
-                            <label class="{{ $labelCls }}">تاريخ المباشرة / التعيين</label>
-                            <input type="date" id="start_date" name="start_date" min="1950-01-01" value="{{ $val('start_date', $isEdit ? '' : date('Y-m-d')) }}"
-                                   @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('start_date')])>
+                            <label class="{{ $labelCls }}">تاريخ المباشرة / التعيين <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span></label>
+                            <x-iso-date id="start_date" name="start_date" min="1950-01-01" :value="$val('start_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('start_date')" />
                         </div>
                     </div>
 

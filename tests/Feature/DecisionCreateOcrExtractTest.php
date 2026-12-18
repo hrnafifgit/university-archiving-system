@@ -28,8 +28,8 @@ class DecisionCreateOcrExtractTest extends TestCase
 
         $this->get(route('decisions.create'))
             ->assertOk()
-            ->assertSee('data-decision-ocr-trigger', false)
-            ->assertSee('data-decision-ocr-input', false)
+            ->assertSee('data-decision-file-trigger', false)
+            ->assertSee('data-decision-file-input', false)
             ->assertSee(route('decisions.ocr_extract'), false);
     }
 

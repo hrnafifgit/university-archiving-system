@@ -52,6 +52,10 @@ Broadcast::channel('domain.master-data', function (AppUser $user): bool {
     return (bool) $user->is_active && $user->hasPermission('master_data.view');
 });
 
+Broadcast::channel('domain.reports', function (AppUser $user): bool {
+    return (bool) $user->is_active && ($user->isSuperAdmin() || $user->hasPermission('reports.view'));
+});
+
 Broadcast::channel('domain.users', function (AppUser $user): bool {
     return (bool) $user->is_active
         && $user->isSystemOwner()

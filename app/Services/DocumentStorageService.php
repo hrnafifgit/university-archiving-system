@@ -642,6 +642,14 @@ class DocumentStorageService
         ];
     }
 
+    public static function sanitizeDownloadFilename(?string $name, string $fallback = 'document'): string
+    {
+        $clean = basename(str_replace('\\', '/', (string) ($name ?: $fallback)));
+        $clean = preg_replace('/[\r\n\x00"]/', '_', $clean);
+
+        return ($clean !== null && $clean !== '') ? $clean : $fallback;
+    }
+
     public static function isSafeRelativeStorageKey(string $storageKey): bool
     {
         if ($storageKey === '' || str_contains($storageKey, "\0") || str_contains($storageKey, '\\')) {

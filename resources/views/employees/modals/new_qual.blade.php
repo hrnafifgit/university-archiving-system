@@ -53,20 +53,6 @@
 
             <x-form.input type="date" name="graduation_date" label="تاريخ التخرج" :value="date('Y-m-d')" class="font-mono" />
 
-            <script>
-                (function () {
-                    const uni = document.getElementById('new_qual_university_select');
-                    const countryDisp = document.getElementById('new_qual_country_display');
-                    const syncCountry = () => {
-                        if (!uni || !countryDisp) return;
-                        const opt = uni.options[uni.selectedIndex];
-                        countryDisp.value = (opt && opt.dataset.country) ? opt.dataset.country : '—';
-                    };
-                    uni?.addEventListener('change', syncCountry);
-                    syncCountry();
-                })();
-            </script>
-
             <x-modal-footer closeId="modal-new-qual" submitLabel="إضافة المؤهل" submitIcon="" />
         </form>
 </x-modal>

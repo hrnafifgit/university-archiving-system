@@ -86,10 +86,7 @@ class HourlyContractor extends Model
             [
                 'contract_end_date' => $attributes['contract_end_date'] ?? null,
                 'weekly_hours' => $attributes['weekly_hours'] ?? null,
-                'wage_system' => $attributes['wage_system'] ?? 'hourly',
-                'approved_wage' => $attributes['approved_wage'] ?? null,
                 'contract_number' => $attributes['contract_number'] ?? null,
-                'notes' => $attributes['notes'] ?? null,
             ]
         );
     }

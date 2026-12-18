@@ -105,21 +105,9 @@
             </div>
 
             <div id="doc-viewer-placeholder"
-                 class="hidden max-w-md mx-auto bg-white border border-slate-200 rounded-xl p-6 text-center shadow-xl m-4 space-y-3">
-                <div class="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-amber-700 mx-auto flex items-center justify-center">
-                    <i class="fa-solid fa-file-circle-question text-xl"></i>
-                </div>
-                <h4 class="text-sm font-extrabold text-slate-900">قيد ورقي / بانتظار المسح الضوئي</h4>
-                <p id="doc-viewer-placeholder-desc" class="text-xs text-slate-600 leading-relaxed">
-                    هذه الوثيقة مقيدة مرجعياً في الأرشيف بدون نسخة إلكترونية مرفقة على القرص حالياً.
-                </p>
-                <div id="doc-viewer-placeholder-link-wrap" class="pt-1 hidden">
-                    <a id="doc-viewer-placeholder-emp-link"
-                       href="#"
-                       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary-dark transition">
-                        <i class="fa-solid fa-cloud-arrow-up"></i> الانتقال لملف الكادر لاستكمال الرفع
-                    </a>
-                </div>
+                 class="hidden text-center text-slate-200 text-sm font-bold px-6 py-8">
+                <i class="fa-regular fa-file-lines text-2xl text-slate-400 mb-2 block"></i>
+                <span>الملف الإلكتروني غير متوفر على الخادم حالياً.</span>
             </div>
         </div>
     </div>

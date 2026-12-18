@@ -23,29 +23,11 @@ final class StaffConstants
         self::GENDER_FEMALE => 'أنثى',
     ];
 
-    public const STAFF_TYPE_ACADEMIC = 'academic';
-
-    public const STAFF_TYPE_ADMINISTRATIVE = 'administrative';
-
-    public const STAFF_TYPE_CONTRACTOR = 'contractor';
-
-    public const STAFF_TYPE_LABELS = [
-        self::STAFF_TYPE_ACADEMIC => 'أكاديمي',
-        self::STAFF_TYPE_ADMINISTRATIVE => 'إداري',
-        self::STAFF_TYPE_CONTRACTOR => 'متعاقد',
-    ];
-
     public const SCOPE_LEVELS = [
         'university' => 'الجامعة ككل (وحدة الجامعة)',
         'faculty' => 'على مستوى كلية / مركز',
         'department' => 'على مستوى قسم',
         'unit' => 'على مستوى وحدة',
-        'self' => 'الملف الشخصي فقط (ذاتي)',
-    ];
-
-    public const ASSIGNABLE_SCOPE_LEVELS = [
-        'university' => 'الجامعة ككل (وحدة الجامعة)',
-        'faculty' => 'على مستوى كلية / مركز',
         'self' => 'الملف الشخصي فقط (ذاتي)',
     ];
 
@@ -669,6 +651,29 @@ final class StaffConstants
         ],
     ];
 
+    private const MANAGER_BASE_PERMISSIONS = [
+        'dashboard.view',
+        'employees.view',
+        'employees.create',
+        'employees.update',
+        'employees.delete',
+        'employees.export',
+        'decisions.view',
+        'decisions.create',
+        'decisions.update',
+        'decisions.delete',
+        'decisions.export',
+        'archive.view',
+        'archive.create',
+        'archive.update',
+        'archive.delete',
+        'reports.view',
+        'reports.export',
+        'change_requests.view',
+        'change_requests.create',
+        'change_requests.approve',
+    ];
+
     public const ROLE_DEFAULT_PERMISSIONS = [
         'SUPER_ADMIN' => self::ALL_PERMISSIONS,
         'UNIVERSITY_LEADERSHIP' => [
@@ -682,72 +687,9 @@ final class StaffConstants
             'reports.export',
             'change_requests.view',
         ],
-        'FACULTY_ADMIN' => [
-            'dashboard.view',
-            'employees.view',
-            'employees.create',
-            'employees.update',
-            'employees.delete',
-            'employees.export',
-            'decisions.view',
-            'decisions.create',
-            'decisions.update',
-            'decisions.delete',
-            'decisions.export',
-            'archive.view',
-            'archive.create',
-            'archive.update',
-            'archive.delete',
-            'reports.view',
-            'reports.export',
-            'change_requests.view',
-            'change_requests.create',
-            'change_requests.approve',
-        ],
-        'HR_MANAGER' => [
-            'dashboard.view',
-            'employees.view',
-            'employees.create',
-            'employees.update',
-            'employees.delete',
-            'employees.export',
-            'decisions.view',
-            'decisions.create',
-            'decisions.update',
-            'decisions.delete',
-            'decisions.export',
-            'archive.view',
-            'archive.create',
-            'archive.update',
-            'archive.delete',
-            'reports.view',
-            'reports.export',
-            'change_requests.view',
-            'change_requests.create',
-            'change_requests.approve',
-        ],
-        'ACADEMIC_AFFAIRS_MANAGER' => [
-            'dashboard.view',
-            'employees.view',
-            'employees.create',
-            'employees.update',
-            'employees.delete',
-            'employees.export',
-            'decisions.view',
-            'decisions.create',
-            'decisions.update',
-            'decisions.delete',
-            'decisions.export',
-            'archive.view',
-            'archive.create',
-            'archive.update',
-            'archive.delete',
-            'reports.view',
-            'reports.export',
-            'change_requests.view',
-            'change_requests.create',
-            'change_requests.approve',
-        ],
+        'FACULTY_ADMIN' => self::MANAGER_BASE_PERMISSIONS,
+        'HR_MANAGER' => self::MANAGER_BASE_PERMISSIONS,
+        'ACADEMIC_AFFAIRS_MANAGER' => self::MANAGER_BASE_PERMISSIONS,
         'ARCHIVE_OFFICER' => [
             'dashboard.view',
             'employees.view',
@@ -1029,10 +971,17 @@ final class StaffConstants
         ReferenceCacheService::clearCache(false);
         OperationalAlertService::clearSnapshotCache();
 
+        $actorId = \App\Models\AppUser::current()?->user_id;
         RealtimeDispatcher::dispatchThrottled(
             'dashboard_metrics',
             1,
-            static fn () => new SidebarTabUpdated('dashboard')
+            static fn () => new SidebarTabUpdated(
+                tab: 'dashboard',
+                actorUserId: $actorId ? (string) $actorId : null,
+                title: 'تحديث إحصائيات الرئيسية',
+                summary: 'تم تحديث مؤشرات وإحصائيات لوحة التحكم الرئيسية.',
+                actionCode: 'DASHBOARD_REFRESH',
+            )
         );
     }
 }

@@ -19,7 +19,7 @@ trait BuildsScopedEmployeeQueries
     }
 
     /**
-     * ظٹظˆط²ط¹ ط§ظ„ظ…ظˆط¸ظپظٹظ† ظپظٹ ظپط¦ط§طھ طھطµظ†ظٹظپ ط­طµط±ظٹط© ظ„ط§ طھطھط¯ط§ط®ظ„ ظˆظپظ‚ ظ‚ط§ط¹ط¯ط© Disjoint + Total ISA (ط£ظƒط§ط¯ظٹظ…ظٹ / ط¥ط¯ط§ط±ظٹ / ظ…طھط¹ط§ظ‚ط¯).
+     * يوزع الموظفين في فئات تصنيف حصرية لا تتداخل وفق قاعدة Disjoint + Total ISA (أكاديمي / إداري / متعاقد).
      */
     public function getExclusiveStaffCategoryCounts(
         ?array $unitIds,
@@ -84,7 +84,7 @@ trait BuildsScopedEmployeeQueries
     }
 
     /**
-     * ط£ط¹ط¯ط§ط¯ ط¨ط·ط§ظ‚ط§طھ ظ„ظˆط­ط© ط§ظ„ظ…ط¤ط´ط±ط§طھ ظ„ظ„ظƒظˆط§ط¯ط± ط§ظ„ظ…ط¹طھظ…ط¯ط© ط¶ظ…ظ† ط§ظ„ظ†ط·ط§ظ‚ ظˆط§ظ„طµظ„ط§ط­ظٹط§طھ ظˆط¨ط­طµط± ط؛ظٹط± ظ…طھط¯ط§ط®ظ„ (ط£ظƒط§ط¯ظٹظ…ظٹ / ط¥ط¯ط§ط±ظٹ / ظ…طھط¹ط§ظ‚ط¯).
+     * أعداد بطاقات لوحة المؤشرات للكوادر المعتمدة ضمن النطاق والصلاحيات وبحصر غير متداخل (أكاديمي / إداري / متعاقد).
      */
     public function getDashboardStaffCounts(
         ?array $unitIds,
@@ -134,39 +134,6 @@ trait BuildsScopedEmployeeQueries
             'contract_inactive' => (int) ($row->contract_inactive_count ?? 0),
             'multiple_inactive' => 0,
         ];
-    }
-
-    private function whereEmployeeActiveSql($query, string $empAlias = 'e'): void
-    {
-        $query->where(function ($activeQ) use ($empAlias) {
-            $activeQ->where(function ($nonHourly) use ($empAlias) {
-                $nonHourly->whereNotExists(function ($hx) use ($empAlias) {
-                    $hx->select(DB::raw(1))
-                        ->from('hourly_contractors as hc_chk')
-                        ->whereColumn('hc_chk.employee_id', "{$empAlias}.employee_id");
-                })->whereExists(function ($q) use ($empAlias) {
-                    $q->select(DB::raw(1))
-                        ->from('employment_records as er_act')
-                        ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
-                        ->whereColumn('er_act.employee_id', "{$empAlias}.employee_id")
-                        ->whereNull('er_act.end_date')
-                        ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
-                });
-            })->orWhereExists(function ($hcActive) use ($empAlias) {
-                $hcActive->select(DB::raw(1))
-                    ->from('hourly_contractors as hc_act')
-                    ->join('contractor_contracts as cc_act', 'cc_act.employee_id', '=', 'hc_act.employee_id')
-                    ->whereColumn('hc_act.employee_id', "{$empAlias}.employee_id")
-                    ->where(function ($s) {
-                        $s->whereNull('cc_act.contract_start_date')
-                            ->orWhereRaw('cc_act.contract_start_date <= CURRENT_DATE');
-                    })
-                    ->where(function ($e) {
-                        $e->whereNull('cc_act.contract_end_date')
-                            ->orWhereRaw('cc_act.contract_end_date >= CURRENT_DATE');
-                    });
-            });
-        });
     }
 
     private function inactiveOrRetiredCondition(string $employeeAlias = 'e', string $employmentStatusAlias = 'es'): string
@@ -395,24 +362,9 @@ trait BuildsScopedEmployeeQueries
             return null;
         }
 
-        $collegeDescendantIds = null;
-        if ($collegeId) {
-            $childrenByParent = ReferenceCacheService::orgChildrenMap();
-
-            $ids = [];
-            $queue = [$collegeId];
-            while (! empty($queue)) {
-                $curr = array_shift($queue);
-                if (in_array($curr, $ids, true)) {
-                    continue;
-                }
-                $ids[] = $curr;
-                foreach ($childrenByParent[$curr] ?? [] as $child) {
-                    $queue[] = $child;
-                }
-            }
-            $collegeDescendantIds = $ids;
-        }
+        $collegeDescendantIds = $collegeId
+            ? \App\Models\OrganizationalUnit::selfAndDescendantIds($collegeId)
+            : null;
 
         if ($collegeDescendantIds !== null && $scopeUnitIds !== null) {
             return array_values(array_intersect($collegeDescendantIds, $scopeUnitIds));

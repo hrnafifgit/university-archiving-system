@@ -42,6 +42,67 @@ class EmployeeDecision extends Model
         'is_valid' => 'boolean',
     ];
 
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_EXPIRED = 'expired';
+
+    public const STATUS_REVOKED = 'revoked';
+
+    /**
+     * الحالة الفعلية الموحدة للقرار (فصل الإلغاء الإداري is_valid عن انتهاء المدة زمنياً).
+     */
+    public function getEffectiveStatusAttribute(): string
+    {
+        if (! $this->is_valid) {
+            return self::STATUS_REVOKED;
+        }
+
+        if ($this->effective_end_date && $this->effective_end_date->copy()->startOfDay()->lt(today())) {
+            return self::STATUS_EXPIRED;
+        }
+
+        return self::STATUS_ACTIVE;
+    }
+
+    public function getEffectiveStatusLabelAttribute(): string
+    {
+        return match ($this->effective_status) {
+            self::STATUS_EXPIRED => 'منتهي المدة',
+            self::STATUS_REVOKED => 'غير سارٍ',
+            default => 'سارٍ',
+        };
+    }
+
+    public function getEffectiveStatusToneAttribute(): string
+    {
+        return match ($this->effective_status) {
+            self::STATUS_EXPIRED => 'warning',
+            self::STATUS_REVOKED => 'neutral',
+            default => 'success',
+        };
+    }
+
+    public function scopeEffectivelyActive(Builder $query): Builder
+    {
+        return $query->where('is_valid', true)
+            ->where(function (Builder $q): void {
+                $q->whereNull('effective_end_date')
+                    ->orWhereDate('effective_end_date', '>=', today()->toDateString());
+            });
+    }
+
+    public function scopeExpired(Builder $query): Builder
+    {
+        return $query->where('is_valid', true)
+            ->whereNotNull('effective_end_date')
+            ->whereDate('effective_end_date', '<', today()->toDateString());
+    }
+
+    public function scopeRevoked(Builder $query): Builder
+    {
+        return $query->where('is_valid', false);
+    }
+
     public function employees(): BelongsToMany
     {
         return $this->belongsToMany(

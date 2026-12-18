@@ -724,13 +724,14 @@ class ArchiveController extends Controller
         $this->authorizeDocumentAccess(AppUser::current($request), $document);
 
         $versions = $document->versions->map(function (DocumentVersion $v): array {
-            $hasFile = ! empty($v->storage_key);
-            $fileSizeBytes = $hasFile ? (int) $v->file_size_bytes : 0;
+            $physicalPath = DocumentStorageService::resolvePhysicalPath($v);
+            $hasFile = $physicalPath !== null && file_exists($physicalPath);
+            $fileSizeBytes = $hasFile ? (int) ($v->file_size_bytes ?: @filesize($physicalPath)) : 0;
             $sizeLabel = $hasFile
                 ? ($fileSizeBytes >= 1048576
                     ? number_format($fileSizeBytes / 1048576, 1).' MB'
                     : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0).' KB' : 'ملف رقمي'))
-                : 'قيد ورقي';
+                : 'غير متوفر';
 
             return [
                 'version_id' => $v->document_version_id,
@@ -791,7 +792,13 @@ class ArchiveController extends Controller
             return response($plainBytes, 200, $headers);
         }
 
-        return view('archive.preview_placeholder', compact('version'));
+        return response(
+            '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>الملف غير متوفر</title></head>'
+            .'<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#f8fafc;color:#334155;font-family:Cairo,Tahoma,sans-serif;font-size:14px;font-weight:700;">'
+            .'الملف الإلكتروني غير متوفر على الخادم حالياً.'
+            .'</body></html>',
+            404
+        )->header('Content-Type', 'text/html; charset=UTF-8');
     }
 
     public function download(Request $request, $versionId)
@@ -820,8 +827,7 @@ class ArchiveController extends Controller
                 'Pragma' => 'no-cache',
             ];
 
-            $downloadName = basename(str_replace('\\', '/', (string) ($version->original_file_name ?: 'document')));
-            $downloadName = preg_replace('/[\r\n\x00"]/', '_', $downloadName) ?: 'document';
+            $downloadName = DocumentStorageService::sanitizeDownloadFilename($version->original_file_name, 'document');
 
             return response()->streamDownload(function () use ($plainBytes) {
                 echo $plainBytes;

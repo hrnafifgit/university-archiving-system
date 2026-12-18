@@ -1,6 +1,8 @@
 /**
  * Archive workspace: scroll indicator, metadata/version modals, employee picker, folder tree & stats panel.
  */
+import { highlightSelectedRow, isInteractiveTarget, previewRowDocument } from '../modules/row-selection.js';
+
 let archiveEmpSearchTimer = null;
 let archiveEmpSearchAbort = null;
 let archiveStatsRequestId = 0;
@@ -91,34 +93,17 @@ function updateArchiveHeaderDocActions(row) {
 }
 
 window.selectArchiveRow = function (row, event) {
-    if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
+    if (!row || isInteractiveTarget(event)) return;
 
-    document.querySelectorAll('.archive-doc-row').forEach((item) => {
-        item.classList.remove('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
-    });
     window.__selectedArchiveRow = row;
-    row.classList.add('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
+    highlightSelectedRow(row, '.archive-doc-row');
     updateArchiveHeaderDocActions(row);
 };
 
 window.previewSelectedArchiveRow = function (row, event) {
-    if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
+    if (!row || isInteractiveTarget(event)) return;
     window.selectArchiveRow(row);
-
-    const viewerAttr = row.dataset.viewer || '';
-    if (viewerAttr && viewerAttr !== 'null' && typeof window.openDocumentViewer === 'function') {
-        try {
-            window.openDocumentViewer(JSON.parse(viewerAttr));
-            return;
-        } catch (_) {
-            // Fall through to preview URL fallback
-        }
-    }
-
-    const previewUrl = row.dataset.previewUrl || '';
-    if (previewUrl) {
-        window.open(previewUrl, '_blank', 'noopener');
-    }
+    previewRowDocument(row);
 };
 
 window.previewSelectedArchiveDoc = function () {

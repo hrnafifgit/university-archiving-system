@@ -107,18 +107,105 @@ if (!window.__uasRealtimeInitialized) {
         renderDirtyDots();
     }
 
-    function syncSidebarDirtyDots() {
-        document.querySelectorAll('[data-nav-tab][data-nav-active="1"]').forEach((link) => {
-            clearDirtyTab(link.getAttribute('data-nav-tab'));
-        });
-        renderDirtyDots();
-        document.querySelectorAll('[data-nav-tab]').forEach((link) => {
-            if (link.dataset.dirtyBound === '1') return;
-            link.dataset.dirtyBound = '1';
-            link.addEventListener('click', () => {
-                clearDirtyTab(link.getAttribute('data-nav-tab'));
+    const shownNotificationIds = new Set();
+
+    function getActiveTabKey() {
+        const activeLink = document.querySelector('[data-nav-tab][data-nav-active="1"]');
+        return activeLink ? (activeLink.getAttribute('data-nav-tab') || '') : '';
+    }
+
+    async function markServerTabRead(navKey) {
+        const cfg = readConfig();
+        if (!cfg?.activityMarkReadUrl || !navKey) return;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        try {
+            await fetch(cfg.activityMarkReadUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                    Accept: 'application/json',
+                },
+                body: JSON.stringify({ tab: navKey }),
             });
+        } catch (_) {}
+    }
+
+    function showUpdateToasts(items) {
+        if (!Array.isArray(items) || items.length === 0) return;
+
+        const fresh = items.filter((item) => {
+            const id = String(item?.notification_id || '');
+            if (id && shownNotificationIds.has(id)) return false;
+            if (id) shownNotificationIds.add(id);
+            return true;
         });
+        if (fresh.length === 0) return;
+
+        if (fresh.length === 1) {
+            const msg = fresh[0].summary || fresh[0].title || 'تم تسجيل تحديث جديد.';
+            window.showUasToast?.(msg, 'success', 4500);
+            return;
+        }
+
+        // عرض آخر تحديثين مختصرين لتفادي تكدس الإشعارات، مع ذكر العدد إن كان أكبر
+        const visible = fresh.slice(0, 2);
+        visible.forEach((item) => {
+            const msg = item.summary || item.title || 'تم تسجيل تحديث جديد.';
+            window.showUasToast?.(msg, 'success', 5000);
+        });
+        if (fresh.length > 2) {
+            window.showUasToast?.(`وتوجد (${fresh.length - 2}) تحديثات إضافية في هذا القسم.`, 'success', 5000);
+        }
+    }
+
+    async function loadActiveTabUpdatesBanner() {
+        const cfg = readConfig();
+        const navKey = getActiveTabKey();
+        if (!cfg?.activityItemsUrl || !navKey) {
+            return;
+        }
+        try {
+            const res = await fetch(`${cfg.activityItemsUrl}?tab=${encodeURIComponent(navKey)}&limit=5`, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data.items) && data.items.length > 0) {
+                showUpdateToasts(data.items);
+                clearDirtyTab(navKey);
+                markServerTabRead(navKey);
+            }
+        } catch (_) {}
+    }
+
+    async function syncServerDirtyTabs() {
+        const cfg = readConfig();
+        if (!cfg?.activitySummaryUrl) return;
+        try {
+            const res = await fetch(cfg.activitySummaryUrl, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            const counts = data?.counts || {};
+            const dirty = new Set();
+            Object.entries(counts).forEach(([rawTab, count]) => {
+                if (Number(count) > 0) {
+                    const navKey = TAB_TO_SIDEBAR_KEY[rawTab];
+                    if (navKey) dirty.add(navKey);
+                }
+            });
+            saveDirtyTabs(dirty);
+            renderDirtyDots();
+        } catch (_) {}
+    }
+
+    function syncSidebarDirtyDots() {
+        renderDirtyDots();
+        syncServerDirtyTabs();
+        loadActiveTabUpdatesBanner();
     }
 
     function updateStatusIndicator(state) {
@@ -193,9 +280,21 @@ if (!window.__uasRealtimeInitialized) {
             dispatchRtEvent('uas:rt:security', { channel: channelName, ...payload });
             handleSecuritySignal(payload);
         });
-        // أي تحديث في بقية التبويبات يضع نقطة حمراء خفيفة على أيقونة الواجهة فقط دون إعادة جلب الجداول
+        // أي تحديث في بقية التبويبات يضع نقطة حمراء، وإذا كان المستخدم داخل التبويب نفسه يعرض إشعار النظام الأخضر الخفيف
         channel.listen('.sidebar.tab_updated', (payload) => {
             if (isSelfEvent(payload)) return;
+            const navKey = TAB_TO_SIDEBAR_KEY[String(payload?.tab || '')] || '';
+            const activeKey = getActiveTabKey();
+            if (navKey && activeKey && navKey === activeKey) {
+                const id = String(payload?.notification_id || '');
+                if (id && shownNotificationIds.has(id)) return;
+                if (id) shownNotificationIds.add(id);
+                const msg = payload?.summary || payload?.title || 'تم تسجيل تحديث جديد في هذا القسم.';
+                window.showUasToast?.(msg, 'success', 4500);
+                clearDirtyTab(navKey);
+                markServerTabRead(navKey);
+                return;
+            }
             markDirtyTab(payload?.tab);
         });
     }
@@ -459,6 +558,7 @@ if (!window.__uasRealtimeInitialized) {
     document.addEventListener('uas:page-load', () => {
         cleanupPageRequests();
         updateStatusIndicator(connectionState);
+        syncSidebarDirtyDots();
     });
 
     window.UasRealtime = {

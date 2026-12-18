@@ -1,17 +1,10 @@
 /**
  * Change Requests queue: approval/resubmit modal hydrators and bulk workflow bar.
  */
+import { escapeHtml } from '../modules/dom-utils.js';
+
 const selectedCrIds = new Set();
 const changeRequestDetailsCache = new Map();
-
-function escapeHtml(str) {
-    return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-}
 
 function syncCrBulkUi() {
     const all = document.getElementById('cr-select-all');
@@ -369,23 +362,30 @@ window.closeResubmitModal = function () {
 window.submitCrBulk = function (action) {
     if (selectedCrIds.size === 0) return;
     const label = action === 'approved' ? 'اعتماد' : 'رفض';
-    if (!confirm(`تأكيد ${label} (${selectedCrIds.size}) طلب تعديل دفعة واحدة؟`)) return;
-    const container = document.getElementById('cr-bulk-inputs');
-    if (!container) return;
-    container.innerHTML = '';
-    selectedCrIds.forEach((id) => {
-        const inp = document.createElement('input');
-        inp.type = 'hidden';
-        inp.name = 'request_ids[]';
-        inp.value = id;
-        container.appendChild(inp);
-    });
-    document.getElementById('cr-bulk-action').value = action;
-    const bulkForm = document.getElementById('cr-bulk-form');
-    if (typeof bulkForm.requestSubmit === 'function') {
-        bulkForm.requestSubmit();
-    } else {
-        bulkForm.submit();
+    const message = `تأكيد ${label} (${selectedCrIds.size}) طلب تعديل دفعة واحدة؟`;
+    const runSubmit = () => {
+        const container = document.getElementById('cr-bulk-inputs');
+        if (!container) return;
+        container.innerHTML = '';
+        selectedCrIds.forEach((id) => {
+            const inp = document.createElement('input');
+            inp.type = 'hidden';
+            inp.name = 'request_ids[]';
+            inp.value = id;
+            container.appendChild(inp);
+        });
+        document.getElementById('cr-bulk-action').value = action;
+        const bulkForm = document.getElementById('cr-bulk-form');
+        if (typeof bulkForm.requestSubmit === 'function') {
+            bulkForm.requestSubmit();
+        } else {
+            bulkForm.submit();
+        }
+    };
+    if (typeof window.uasConfirm === 'function') {
+        window.uasConfirm(message, runSubmit);
+    } else if (window.confirm(message)) {
+        runSubmit();
     }
 };
 

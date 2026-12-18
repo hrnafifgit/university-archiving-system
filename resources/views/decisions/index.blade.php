@@ -7,7 +7,7 @@
     $canManageDecisions = $canManageDecisions ?? $canUpdateDecisions;
     $canDeleteDecisions = $canDeleteDecisions ?? ((\App\Models\AppUser::current()?->isSystemOwner() ?? false) && \App\Models\AppUser::canCurrent('decisions.delete'));
     $canCreateDecisions = \App\Models\AppUser::canCurrent('decisions.create');
-    $hasDecFilter = request()->filled('type_id');
+    $hasDecFilter = request()->filled('type_id') || request()->filled('is_valid');
 @endphp
 
 @section('subnav_actions')
@@ -34,7 +34,7 @@
         <x-slot:filter>
             <x-subnav-action onclick="document.getElementById('decisions-adv-filters')?.classList.toggle('hidden')"
                              :variant="$hasDecFilter ? 'primary-soft' : 'secondary'"
-                             :badge="$hasDecFilter ? 1 : null"
+                             :badge="collect(['type_id', 'is_valid'])->filter(fn ($k) => request()->filled($k))->count() ?: null"
                              icon="fa-solid fa-sliders" label="تصفية" title="تصفية حسب نوع القرار" />
         </x-slot:filter>
 
@@ -91,6 +91,13 @@
                             {{ $dt->type_name_ar }}
                         </option>
                     @endforeach
+                </select>
+                <label for="dec-filter-status" class="text-xs font-bold text-slate-600 shrink-0 mr-2">الحالة:</label>
+                <select id="dec-filter-status" name="is_valid" form="decisions-filter-form" onchange="document.getElementById('decisions-filter-form').requestSubmit()" class="bg-white border border-slate-300 px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-44">
+                    <option value="">-- كل الحالات --</option>
+                    <option value="1" {{ request('is_valid') === '1' ? 'selected' : '' }}>سارٍ</option>
+                    <option value="expired" {{ request('is_valid') === 'expired' ? 'selected' : '' }}>منتهي المدة</option>
+                    <option value="0" {{ request('is_valid') === '0' ? 'selected' : '' }}>غير سارٍ</option>
                 </select>
             </div>
         </x-slot:filters>

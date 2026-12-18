@@ -118,8 +118,7 @@ class AiAssistantController extends Controller
             abort(415, 'الملف المطلوب ليس بصيغة PDF.');
         }
 
-        $fileName = basename(str_replace('\\', '/', (string) ($version->original_file_name ?: 'document.pdf')));
-        $fileName = preg_replace('/[\r\n\x00"]/', '_', $fileName) ?: 'document.pdf';
+        $fileName = DocumentStorageService::sanitizeDownloadFilename($version->original_file_name, 'document.pdf');
         AuditLogService::log('AI_DOCUMENT_DOWNLOAD', 'documents', $version->document_id, null, [
             'version_number' => $version->version_number,
             'file_name' => $fileName,

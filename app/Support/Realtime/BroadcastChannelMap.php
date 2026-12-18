@@ -24,11 +24,18 @@ final class BroadcastChannelMap
 
         $channels = [
             "user.{$user->user_id}",
-            'domain.master-data',
         ];
 
         $isAdmin = $user->isSuperAdmin();
         $isSelf = $user->isSelfOnly();
+
+        if ($isAdmin || $user->hasPermission('master_data.view')) {
+            $channels[] = 'domain.master-data';
+        }
+
+        if ($isAdmin || $user->hasPermission('reports.view')) {
+            $channels[] = 'domain.reports';
+        }
 
         if ($isAdmin || (! $isSelf && $user->hasPermission('dashboard.view'))) {
             $channels[] = 'domain.dashboard';
@@ -107,6 +114,15 @@ final class BroadcastChannelMap
                 : '/broadcasting/auth',
             'userId' => $user ? (string) $user->user_id : null,
             'channels' => self::channelsForUser($user),
+            'activitySummaryUrl' => Route::has('activity_notifications.summary')
+                ? route('activity_notifications.summary', [], false)
+                : null,
+            'activityItemsUrl' => Route::has('activity_notifications.index')
+                ? route('activity_notifications.index', [], false)
+                : null,
+            'activityMarkReadUrl' => Route::has('activity_notifications.mark_read')
+                ? route('activity_notifications.mark_read', [], false)
+                : null,
         ];
     }
 }

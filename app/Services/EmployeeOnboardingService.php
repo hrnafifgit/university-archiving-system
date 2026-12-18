@@ -395,8 +395,6 @@ class EmployeeOnboardingService
                 'start_date' => $validated['start_date'] ?? $effectiveStartDate,
                 'is_primary' => true,
             ]);
-
-            $employee->syncDerivedActiveFlag();
         }
     }
 

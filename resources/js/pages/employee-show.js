@@ -780,3 +780,42 @@ if (!window.__uasEmployeeShowRealtimeBound) {
         }
     });
 }
+
+
+if (!window.__uasEmployeeModalHelpersBound) {
+    window.__uasEmployeeModalHelpersBound = true;
+
+    const syncCountryDisplay = (selectId, displayId) => {
+        const uni = document.getElementById(selectId);
+        const countryDisp = document.getElementById(displayId);
+        if (!uni || !countryDisp) return;
+        const opt = uni.options[uni.selectedIndex];
+        countryDisp.value = (opt && opt.dataset.country) ? opt.dataset.country : '—';
+    };
+
+    window.syncEditQualDerivedUI = () => syncCountryDisplay('edit_qual_university_id', 'edit_qual_country_display');
+
+    document.addEventListener('change', (ev) => {
+        const target = ev.target;
+        if (!(target instanceof HTMLSelectElement)) return;
+
+        if (target.matches('#modal-edit-doc-meta .doc-meta-exclusive') && target.value) {
+            document.querySelectorAll('#modal-edit-doc-meta .doc-meta-exclusive').forEach((other) => {
+                if (other !== target) other.value = '';
+            });
+        } else if (target.matches('#modal-new-doc .doc-exclusive-link') && target.value) {
+            document.querySelectorAll('#modal-new-doc .doc-exclusive-link').forEach((other) => {
+                if (other !== target) other.value = '';
+            });
+        } else if (target.id === 'edit_qual_university_id') {
+            syncCountryDisplay('edit_qual_university_id', 'edit_qual_country_display');
+        } else if (target.id === 'new_qual_university_select') {
+            syncCountryDisplay('new_qual_university_select', 'new_qual_country_display');
+        }
+    });
+
+    document.addEventListener('uas:page-load', () => {
+        syncCountryDisplay('new_qual_university_select', 'new_qual_country_display');
+    });
+    syncCountryDisplay('new_qual_university_select', 'new_qual_country_display');
+}

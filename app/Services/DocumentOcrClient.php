@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AppUser;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -11,6 +12,27 @@ use Illuminate\Support\Facades\Log;
  */
 class DocumentOcrClient
 {
+    /**
+     * فحص سريع (مخزن مؤقتاً لثوانٍ) لتوافر خادم الذكاء الاصطناعي والنموذج قبل إرسال ملف OCR.
+     */
+    public function isAvailable(): bool
+    {
+        return (bool) Cache::remember('uas_ai_ocr_available', 10, function (): bool {
+            $baseUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8100'), '/');
+            try {
+                $resp = Http::connectTimeout(1)->timeout(2)->get("{$baseUrl}/health");
+                if (! $resp->successful()) {
+                    return false;
+                }
+                $data = $resp->json();
+
+                return is_array($data) && (($data['ok'] ?? false) === true);
+            } catch (\Throwable) {
+                return false;
+            }
+        });
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -38,6 +60,15 @@ class DocumentOcrClient
      */
     private function sendOcrRequest(AppUser $user, string $path, array $body): array
     {
+        if (! app()->runningUnitTests() && ! $this->isAvailable()) {
+            return [
+                'ok' => false,
+                'available' => false,
+                'status' => 503,
+                'error' => 'خدمة الذكاء الاصطناعي أو النموذج غير متاح حالياً.',
+            ];
+        }
+
         $baseUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8100'), '/');
         $timeout = max(60, (int) config('services.ai.timeout', 180));
 

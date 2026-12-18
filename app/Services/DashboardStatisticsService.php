@@ -21,7 +21,6 @@ class DashboardStatisticsService
     use BuildsScopedEmployeeQueries;
 
     public function __construct(
-        protected StatisticsService $statisticsService,
         protected ReportMatrixService $matrixService,
     ) {}
 
@@ -144,7 +143,7 @@ class DashboardStatisticsService
 
     protected function buildEmployeesModule(DashboardContext $context): array
     {
-        $counts = $this->statisticsService->getDashboardStaffCounts(
+        $counts = $this->getDashboardStaffCounts(
             $context->effectiveUnitIds,
             $context->allowedStaffTypes,
             $context->dataDomain
@@ -588,7 +587,7 @@ class DashboardStatisticsService
                 ->join('employee_organizational_units as eou', function ($j) {
                     $j->on('cr.employee_id', '=', 'eou.employee_id')
                         ->where('eou.is_primary_unit', true)
-                        ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id', false));
+                        ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id'));
                 })
                 ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
                 ->whereIn('cr.request_id', clone $scopedIdsSub)

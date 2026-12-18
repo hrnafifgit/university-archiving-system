@@ -474,15 +474,7 @@ class RoleManagementController extends Controller
      */
     private function liveSuccessResponse(Request $request, string $message, string $redirectUrl, array $payload = []): JsonResponse|RedirectResponse
     {
-        if ($request->expectsJson()) {
-            return response()->json(array_merge([
-                'ok' => true,
-                'message' => $message,
-                'redirect_url' => $redirectUrl,
-            ], $payload));
-        }
-
-        return redirect()->to($redirectUrl)->with('success', $message);
+        return $this->respondLiveSuccess($request, $message, $payload, $redirectUrl);
     }
 
     /**
@@ -490,18 +482,6 @@ class RoleManagementController extends Controller
      */
     private function liveErrorResponse(Request $request, string $message, ?string $redirectUrl = null, ?array $errors = null, int $status = 422): JsonResponse|RedirectResponse
     {
-        if ($request->expectsJson()) {
-            return response()->json(array_filter([
-                'ok' => false,
-                'message' => $message,
-                'errors' => $errors,
-            ], static fn ($v) => $v !== null), $status);
-        }
-
-        $redirect = ($redirectUrl ? redirect()->to($redirectUrl) : back())->withInput();
-
-        return $errors !== null
-            ? $redirect->withErrors($errors)
-            : $redirect->with('error', $message);
+        return $this->respondLiveError($request, $message, $errors, $status, $redirectUrl, []);
     }
 }

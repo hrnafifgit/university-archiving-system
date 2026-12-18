@@ -118,7 +118,13 @@ class AuditLogService
             RealtimeDispatcher::dispatchThrottled(
                 'audit_log',
                 1,
-                static fn () => new SidebarTabUpdated('audit_logs')
+                static fn () => new SidebarTabUpdated(
+                    tab: 'audit_logs',
+                    actorUserId: $userId ? (string) $userId : null,
+                    title: 'حركة جديدة في سجل التدقيق',
+                    summary: "تم تسجيل عملية ({$actionCode}) على {$entityName}.",
+                    actionCode: $actionCode,
+                )
             );
 
             return $record;

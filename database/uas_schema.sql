@@ -4008,3 +4008,35 @@ ALTER TABLE ONLY public.user_roles
 
 \unrestrict mkI5mla4LQxJbjSyR6fHmj5nhIpunbFmOFgIlbdCdBGxbBO68QmNRZYtH9KTkcC
 
+
+
+--
+-- Activity Notifications (Real-time & Per-User Tab Updates)
+--
+
+CREATE TABLE IF NOT EXISTS public.activity_notifications (
+    notification_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tab varchar(40) NOT NULL,
+    action_code varchar(60) NOT NULL,
+    title varchar(180) NOT NULL,
+    summary varchar(320) NOT NULL,
+    target_url varchar(255) NULL,
+    actor_user_id uuid NULL REFERENCES public.app_users(user_id) ON DELETE SET NULL,
+    unit_id uuid NULL REFERENCES public.organizational_units(organizational_unit_id) ON DELETE SET NULL,
+    staff_type varchar(30) NULL,
+    required_permission varchar(100) NULL,
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_notifications_tab_created
+    ON public.activity_notifications (tab, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.activity_notification_reads (
+    notification_id uuid NOT NULL REFERENCES public.activity_notifications(notification_id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES public.app_users(user_id) ON DELETE CASCADE,
+    read_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (notification_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_notification_reads_user
+    ON public.activity_notification_reads (user_id, read_at DESC);

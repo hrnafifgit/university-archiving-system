@@ -18,6 +18,7 @@ use App\Services\DocumentStorageService;
 use App\Services\ReferenceCacheService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,8 +52,13 @@ class DecisionController extends Controller
             $decisionsQuery->whereYear('issue_date', (int) $request->input('decision_year'));
         }
 
-        if ($request->filled('is_valid') && in_array($request->input('is_valid'), ['0', '1'], true)) {
-            $decisionsQuery->where('is_valid', $request->input('is_valid') === '1');
+        if ($request->filled('is_valid')) {
+            match ($request->input('is_valid')) {
+                '1' => $decisionsQuery->effectivelyActive(),
+                '0' => $decisionsQuery->revoked(),
+                'expired' => $decisionsQuery->expired(),
+                default => null,
+            };
         }
 
         $paged = BrowseLimitService::paginate($decisionsQuery->orderByDesc('issue_date'), $request, 25);
@@ -234,39 +240,45 @@ class DecisionController extends Controller
         ]);
 
         $file = $request->file('document');
-        if (! $file || ! $file->isValid()) {
-            return response()->json(['ok' => false, 'error' => 'تعذر قراءة الملف المرفوع.'], 422);
+        $ocrFile = $this->extractOcrDocumentBytes($file);
+        if (! $ocrFile['ok']) {
+            return $ocrFile['response'];
         }
-
-        $rawBytes = @file_get_contents($file->getRealPath());
-        if ($rawBytes === false || $rawBytes === '') {
-            return response()->json(['ok' => false, 'error' => 'الملف المرفوع فارغ أو غير صالح.'], 422);
-        }
-
-        $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($rawBytes) ?: '';
-        if ($detectedMime !== 'application/pdf' && ! str_starts_with($detectedMime, 'image/')) {
-            return response()->json([
-                'ok' => false,
-                'error' => 'صيغة الملف غير مدعومة؛ يرجى رفع صورة صالحة أو ملف PDF.',
-            ], 422);
-        }
+        $rawBytes = $ocrFile['bytes'];
+        $detectedMime = $ocrFile['mime'];
 
         $result = $ocrClient->extractDecisionDocument($user, base64_encode($rawBytes));
         if (! ($result['ok'] ?? false)) {
+            $status = (int) ($result['status'] ?? 502);
+
             return response()->json([
                 'ok' => false,
+                'ai_unavailable' => ($result['available'] ?? null) === false || in_array($status, [502, 503, 504], true),
                 'error' => $result['error'] ?? 'تعذر تحليل وثيقة القرار عبر نموذج OCR.',
-            ], (int) ($result['status'] ?? 502));
+            ], $status);
         }
 
         $rawFields = is_array($result['fields'] ?? null) ? $result['fields'] : [];
         $fields = [];
 
-        foreach (['issue_date', 'effective_start_date', 'effective_end_date', 'statement'] as $key) {
-            $val = trim((string) ($rawFields[$key] ?? ''));
+        foreach (['issue_date', 'effective_start_date', 'effective_end_date'] as $dateKey) {
+            $val = trim((string) ($rawFields[$dateKey] ?? ''));
             if ($val !== '') {
-                $fields[$key] = $val;
+                $normalized = str_replace('/', '-', $val);
+                try {
+                    if (preg_match('/^\d{2}-\d{2}-\d{4}$/', $normalized)) {
+                        $fields[$dateKey] = \Carbon\Carbon::createFromFormat('d-m-Y', $normalized)->format('Y-m-d');
+                    } else {
+                        $fields[$dateKey] = \Carbon\Carbon::parse($normalized)->format('Y-m-d');
+                    }
+                } catch (\Throwable) {
+                    // ignore unparseable OCR date
+                }
             }
+        }
+        $statementVal = trim((string) ($rawFields['statement'] ?? ''));
+        if ($statementVal !== '') {
+            $fields['statement'] = $statementVal;
         }
         if (! empty($rawFields['decision_number'])) {
             $fields['decision_number'] = (string) $rawFields['decision_number'];
@@ -352,20 +364,45 @@ class DecisionController extends Controller
 
     public function store(Request $request)
     {
+        if ($request->has('decision_number')) {
+            $trimmedNumber = trim((string) $request->input('decision_number'));
+            $request->merge(['decision_number' => $trimmedNumber !== '' ? $trimmedNumber : null]);
+        }
+
         $validated = $request->validate([
             'employee_id' => 'required_without:employee_ids|nullable|uuid|exists:employees,employee_id',
             'employee_ids' => 'nullable|array|min:1',
             'employee_ids.*' => 'uuid|exists:employees,employee_id',
             'decision_type_id' => 'required|exists:decision_types,decision_type_id',
-            'decision_number' => 'nullable|string|max:100',
-            'issue_date' => 'required|date',
-            'effective_start_date' => 'required|date',
+            'decision_number' => 'nullable|string|max:100|unique:employee_decisions,decision_number',
+            'issue_date' => 'required|date|after_or_equal:1950-01-01',
+            'effective_start_date' => 'required|date|after_or_equal:issue_date',
             'effective_end_date' => 'nullable|date|after_or_equal:effective_start_date',
             'is_valid' => 'nullable|boolean',
             'statement' => 'nullable|string|max:5000',
             'existing_document_id' => 'nullable|exists:documents,document_id',
             'decision_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
+        ], [
+            'decision_number.unique' => 'رقم القرار مستخدم مسبقاً؛ لا يمكن تكرار رقم القرار.',
+            'issue_date.required' => 'تاريخ إصدار القرار مطلوب.',
+            'issue_date.date' => 'صيغة تاريخ الإصدار غير صحيحة.',
+            'issue_date.after_or_equal' => 'تاريخ الإصدار يجب أن يكون 1950-01-01 أو أحدث.',
+            'effective_start_date.required' => 'تاريخ النفاذ مطلوب.',
+            'effective_start_date.date' => 'صيغة تاريخ النفاذ غير صحيحة.',
+            'effective_start_date.after_or_equal' => 'تاريخ النفاذ لا يمكن أن يسبق تاريخ الإصدار.',
+            'effective_end_date.date' => 'صيغة تاريخ الانتهاء غير صحيحة.',
+            'effective_end_date.after_or_equal' => 'تاريخ الانتهاء لا يمكن أن يسبق تاريخ النفاذ.',
         ]);
+
+        $decisionType = ReferenceCacheService::decisionTypes()->firstWhere('decision_type_id', (int) $validated['decision_type_id']);
+        if ($decisionType?->requires_end_date && empty($validated['effective_end_date'])) {
+            $err = 'هذا النوع من القرارات يتطلب تحديد تاريخ انتهاء.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['effective_end_date' => [$err]]], 422);
+            }
+
+            return back()->withInput()->withErrors(['effective_end_date' => $err]);
+        }
 
         $memberIds = collect($validated['employee_ids'] ?? [])
             ->when(! empty($validated['employee_id']), fn ($c) => $c->prepend($validated['employee_id']))
@@ -400,37 +437,50 @@ class DecisionController extends Controller
             $validated['issue_date'] ?? null
         );
 
-        $decision = DB::transaction(function () use ($employee, $validated, $request, $memberIds, $generated) {
-            $decision = EmployeeDecision::create([
-                'decision_type_id' => $validated['decision_type_id'],
-                'decision_number' => $generated['decision_number'],
-                'issue_date' => $validated['issue_date'],
-                'effective_start_date' => $validated['effective_start_date'],
-                'effective_end_date' => $validated['effective_end_date'] ?? null,
-                'is_valid' => $request->has('is_valid') ? $request->boolean('is_valid') : true,
-                'statement' => $validated['statement'] ?? null,
-            ]);
+        try {
+            $decision = DB::transaction(function () use ($employee, $validated, $request, $memberIds, $generated) {
+                $decision = EmployeeDecision::create([
+                    'decision_type_id' => $validated['decision_type_id'],
+                    'decision_number' => $generated['decision_number'],
+                    'issue_date' => $validated['issue_date'],
+                    'effective_start_date' => $validated['effective_start_date'],
+                    'effective_end_date' => $validated['effective_end_date'] ?? null,
+                    'is_valid' => $request->has('is_valid') ? $request->boolean('is_valid') : true,
+                    'statement' => $validated['statement'] ?? null,
+                ]);
 
-            $syncData = [];
-            foreach ($memberIds as $idx => $mid) {
-                $syncData[$mid] = ['is_primary' => $idx === 0];
+                $syncData = [];
+                foreach ($memberIds as $idx => $mid) {
+                    $syncData[$mid] = ['is_primary' => $idx === 0];
+                }
+                $decision->employees()->sync($syncData);
+
+                if (! empty($validated['existing_document_id']) && $employee) {
+                    Document::where('document_id', $validated['existing_document_id'])
+                        ->whereIn('employee_id', $memberIds)
+                        ->update([
+                            'decision_id' => $decision->decision_id,
+                        ]);
+                }
+
+                if ($request->hasFile('decision_file')) {
+                    DocumentStorageService::storeDecisionDocument($decision, $request->file('decision_file'));
+                }
+
+                return $decision;
+            });
+        } catch (QueryException $e) {
+            if (($e->errorInfo[0] ?? null) === '23505' || str_contains(strtolower($e->getMessage()), 'uq_employee_decisions_number')) {
+                $err = 'رقم القرار مستخدم مسبقاً؛ لا يمكن تكرار رقم القرار.';
+                if ($request->expectsJson()) {
+                    return response()->json(['ok' => false, 'message' => $err, 'errors' => ['decision_number' => [$err]]], 422);
+                }
+
+                return back()->withInput()->withErrors(['decision_number' => $err]);
             }
-            $decision->employees()->sync($syncData);
 
-            if (! empty($validated['existing_document_id']) && $employee) {
-                Document::where('document_id', $validated['existing_document_id'])
-                    ->whereIn('employee_id', $memberIds)
-                    ->update([
-                        'decision_id' => $decision->decision_id,
-                    ]);
-            }
-
-            if ($request->hasFile('decision_file')) {
-                DocumentStorageService::storeDecisionDocument($decision, $request->file('decision_file'));
-            }
-
-            return $decision;
-        });
+            throw $e;
+        }
 
         AuditLogService::log('DECISION_CREATE', 'employee_decisions', $decision->decision_id, null, [
             'decision_number' => $decision->decision_number,
@@ -477,8 +527,8 @@ class DecisionController extends Controller
 
         $validated = $request->validate([
             'decision_type_id' => 'required|exists:decision_types,decision_type_id',
-            'issue_date' => 'required|date',
-            'effective_start_date' => 'required|date',
+            'issue_date' => 'required|date|after_or_equal:1950-01-01',
+            'effective_start_date' => 'required|date|after_or_equal:issue_date',
             'effective_end_date' => 'nullable|date|after_or_equal:effective_start_date',
             'is_valid' => 'nullable|boolean',
             'statement' => 'nullable|string|max:5000',
@@ -486,7 +536,26 @@ class DecisionController extends Controller
             'employee_ids.*' => 'uuid|exists:employees,employee_id',
             'existing_document_id' => 'nullable|exists:documents,document_id',
             'decision_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
+        ], [
+            'issue_date.required' => 'تاريخ إصدار القرار مطلوب.',
+            'issue_date.date' => 'صيغة تاريخ الإصدار غير صحيحة.',
+            'issue_date.after_or_equal' => 'تاريخ الإصدار يجب أن يكون 1950-01-01 أو أحدث.',
+            'effective_start_date.required' => 'تاريخ النفاذ مطلوب.',
+            'effective_start_date.date' => 'صيغة تاريخ النفاذ غير صحيحة.',
+            'effective_start_date.after_or_equal' => 'تاريخ النفاذ لا يمكن أن يسبق تاريخ الإصدار.',
+            'effective_end_date.date' => 'صيغة تاريخ الانتهاء غير صحيحة.',
+            'effective_end_date.after_or_equal' => 'تاريخ الانتهاء لا يمكن أن يسبق تاريخ النفاذ.',
         ]);
+
+        $decisionType = ReferenceCacheService::decisionTypes()->firstWhere('decision_type_id', (int) $validated['decision_type_id']);
+        if ($decisionType?->requires_end_date && empty($validated['effective_end_date'])) {
+            $err = 'هذا النوع من القرارات يتطلب تحديد تاريخ انتهاء.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $err, 'errors' => ['effective_end_date' => [$err]]], 422);
+            }
+
+            return back()->withInput()->withErrors(['effective_end_date' => $err]);
+        }
 
         $memberIds = $existingMembers->pluck('employee_id')->all();
         if (! empty($validated['employee_ids'])) {

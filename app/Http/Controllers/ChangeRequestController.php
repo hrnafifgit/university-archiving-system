@@ -574,7 +574,6 @@ class ChangeRequestController extends Controller
             );
         }
 
-        $oldValues = $this->schemaService->resolveCurrentRecordSnapshot($employee, $targetTable, $targetRecordId, array_keys($requestedValues));
         $resolvedRequestType = $validated['request_type']
             ?? ($targetTable === 'documents' && empty($targetRecordId) ? 'document_attachment' : 'modification');
         $resolvedChannel = $validated['request_channel']
@@ -587,7 +586,7 @@ class ChangeRequestController extends Controller
             $requestedValues,
             $targetTable,
             $targetRecordId,
-            $oldValues,
+            null,
             $validated['notes'] ?? null,
             $resolvedRequestType,
             $validated['competent_authority'] ?? null,

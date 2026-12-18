@@ -1,4 +1,5 @@
 import { initDecisionOcr } from '../modules/decision-ocr';
+import { initIsoDateInputs } from '../modules/iso-date-input';
 
 /**
  * Decisions create & edit single-page form: employee multi-picker, validation, and OCR integration.
@@ -173,6 +174,58 @@ function syncDecisionEndDateRequirement() {
     if (markEl) markEl.classList.toggle('hidden', !required);
 }
 
+function isValidIsoDate(val) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+    const [y, m, d] = val.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+}
+
+function setFieldInlineError(form, name, msg) {
+    const el = form.querySelector(`[data-decision-field-error="${name}"]`);
+    if (!el) return;
+    if (msg) {
+        el.textContent = msg;
+        el.classList.remove('hidden');
+    } else {
+        el.textContent = '';
+        el.classList.add('hidden');
+    }
+}
+
+function syncDecisionNumberManualMode(focusOnEnable = false) {
+    const toggle = document.getElementById('decision_number_manual_toggle');
+    const numInput = document.getElementById('decision_number_input');
+    if (!toggle || !numInput) return;
+
+    const isManual = toggle.checked;
+    numInput.disabled = !isManual;
+    numInput.classList.toggle('bg-slate-100', !isManual);
+    numInput.classList.toggle('text-slate-600', !isManual);
+    numInput.classList.toggle('cursor-not-allowed', !isManual);
+
+    if (isManual) {
+        if (focusOnEnable) numInput.focus();
+    } else {
+        numInput.value = numInput.dataset.autoValue || '';
+        numInput.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+    }
+}
+
+function syncDecisionDateBounds() {
+    const issueEl = document.getElementById('dec_issue_date');
+    const startEl = document.getElementById('dec_effective_start_date');
+    const endEl = document.getElementById('dec_effective_end_date');
+    if (!issueEl || !startEl) return;
+
+    const minIssue = isValidIsoDate(issueEl.value) ? issueEl.value : '1950-01-01';
+    startEl.dataset.minDate = minIssue;
+
+    if (endEl) {
+        endEl.dataset.minDate = isValidIsoDate(startEl.value) ? startEl.value : minIssue;
+    }
+}
+
 function clearDecisionClientErrors() {
     const form = document.getElementById('form-new-decision');
     if (!form) return;
@@ -181,14 +234,20 @@ function clearDecisionClientErrors() {
         el.removeAttribute('title');
         delete el.dataset.clientInvalid;
     });
+    ['issue_date', 'effective_start_date', 'effective_end_date'].forEach((name) => {
+        setFieldInlineError(form, name, '');
+    });
 }
 
-function markDecisionError(issues, el, msg) {
+function markDecisionError(issues, el, msg, form = null, fieldName = null) {
     issues.push({ el: el || null, msg });
     if (el) {
         el.dataset.clientInvalid = '1';
         el.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
         el.setAttribute('title', msg);
+    }
+    if (form && fieldName) {
+        setFieldInlineError(form, fieldName, msg);
     }
 }
 
@@ -217,22 +276,36 @@ function validateDecisionForm() {
         markDecisionError(issues, typeSel, 'يرجى اختيار نوع القرار.');
     }
     if (issueEl && !issueEl.value) {
-        markDecisionError(issues, issueEl, 'تاريخ إصدار القرار مطلوب.');
+        markDecisionError(issues, issueEl, 'تاريخ إصدار القرار مطلوب.', form, 'issue_date');
+    } else if (issueEl?.value && !isValidIsoDate(issueEl.value)) {
+        markDecisionError(issues, issueEl, 'صيغة تاريخ الإصدار غير صحيحة.', form, 'issue_date');
     }
     if (startEl && !startEl.value) {
-        markDecisionError(issues, startEl, 'تاريخ النفاذ مطلوب.');
+        markDecisionError(issues, startEl, 'تاريخ النفاذ مطلوب.', form, 'effective_start_date');
+    } else if (startEl?.value && !isValidIsoDate(startEl.value)) {
+        markDecisionError(issues, startEl, 'صيغة تاريخ النفاذ غير صحيحة.', form, 'effective_start_date');
     }
     if (endEl && endEl.required && !endEl.value) {
-        markDecisionError(issues, endEl, 'هذا النوع من القرارات يتطلب تحديد تاريخ انتهاء.');
+        markDecisionError(issues, endEl, 'هذا النوع من القرارات يتطلب تحديد تاريخ انتهاء.', form, 'effective_end_date');
+    } else if (endEl?.value && !isValidIsoDate(endEl.value)) {
+        markDecisionError(issues, endEl, 'صيغة تاريخ الانتهاء غير صحيحة.', form, 'effective_end_date');
     }
-    if (startEl?.value && endEl?.value && endEl.value < startEl.value) {
-        markDecisionError(issues, endEl, 'تاريخ الانتهاء لا يمكن أن يسبق تاريخ النفاذ.');
+    if (issueEl?.value && startEl?.value && isValidIsoDate(issueEl.value) && isValidIsoDate(startEl.value) && startEl.value < issueEl.value) {
+        markDecisionError(issues, startEl, 'تاريخ النفاذ لا يمكن أن يسبق تاريخ الإصدار.', form, 'effective_start_date');
+    }
+    if (endEl?.value && isValidIsoDate(endEl.value)) {
+        if (startEl?.value && isValidIsoDate(startEl.value) && endEl.value < startEl.value) {
+            markDecisionError(issues, endEl, 'تاريخ الانتهاء لا يمكن أن يسبق تاريخ النفاذ.', form, 'effective_end_date');
+        } else if (issueEl?.value && isValidIsoDate(issueEl.value) && endEl.value < issueEl.value) {
+            markDecisionError(issues, endEl, 'تاريخ الانتهاء لا يمكن أن يسبق تاريخ الإصدار.', form, 'effective_end_date');
+        }
     }
 
     if (!isEdit) {
         const fileEl = document.getElementById('dec_file_input');
         if (fileEl && fileEl.required && (!fileEl.files || fileEl.files.length === 0)) {
-            markDecisionError(issues, fileEl, 'وثيقة القرار الموقّعة مطلوبة لإصدار القرار.');
+            const trigger = form.querySelector('[data-decision-file-trigger]') || fileEl;
+            markDecisionError(issues, trigger, 'وثيقة القرار الموقّعة مطلوبة لإصدار القرار.');
         }
     }
 
@@ -266,7 +339,30 @@ function initDecisionCreatePage() {
     form.noValidate = true;
 
     hydrateInitialDecisionEmployees();
+    initIsoDateInputs(form);
     syncDecisionEndDateRequirement();
+    syncDecisionDateBounds();
+
+    const manualNumberToggle = document.getElementById('decision_number_manual_toggle');
+    if (manualNumberToggle) {
+        syncDecisionNumberManualMode(false);
+        manualNumberToggle.addEventListener('change', () => syncDecisionNumberManualMode(true));
+    }
+
+    const issueDateInput = document.getElementById('dec_issue_date');
+    const startDateInput = document.getElementById('dec_effective_start_date');
+    const endDateInput = document.getElementById('dec_effective_end_date');
+    const onDateFieldChange = () => {
+        syncDecisionDateBounds();
+        if (form.querySelector('.border-rose-500[data-client-invalid="1"]')) {
+            validateDecisionForm();
+        }
+    };
+    [issueDateInput, startDateInput, endDateInput].forEach((el) => {
+        if (!el) return;
+        el.addEventListener('change', onDateFieldChange);
+        el.addEventListener('input', onDateFieldChange);
+    });
 
     const searchInput = document.getElementById('decision-emp-search-input');
     if (searchInput) {

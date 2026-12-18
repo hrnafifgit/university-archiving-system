@@ -1,5 +1,6 @@
-@forelse($decisions as $index => $dec)
+@forelse($decisions as $dec)
     @php
+        $decIsActive = (bool) ($dec->is_valid ?? true);
         $decDocMobile = $dec->documents->first();
         $decVerMobile = $decDocMobile?->currentVersion;
         $hasFileMobile = $decVerMobile && ! empty($decVerMobile->storage_key);
@@ -13,12 +14,13 @@
             ? 'قرار جماعي (' . $visibleMembersMobile->count() . ' كوادر)'
             : ($visiblePrimaryMobile?->full_name_ar ?? '—');
     @endphp
-    <div class="decision-row px-3 py-2.5 text-xs cursor-pointer select-none hover:bg-slate-50 transition space-y-1"
+    <div class="decision-row px-3 py-2.5 text-xs cursor-pointer select-none hover:bg-slate-50 transition space-y-1 {{ ! $decIsActive ? 'opacity-65' : '' }}"
          onclick="selectDecisionRow(this, event)"
          ondblclick="previewSelectedDecisionRow(this, event)"
          data-edit-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.edit', $dec->decision_id) : '' }}"
          data-update-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.update', $dec->decision_id) : '' }}"
          data-delete-url="{{ ($canDeleteDecisions ?? false) ? route('decisions.destroy', $dec->decision_id) : '' }}"
+         data-is-active="{{ $decIsActive ? '1' : '0' }}"
          data-preview-url="{{ $decVerMobile ? route('archive.preview', $decVerMobile->document_version_id) : '' }}"
          data-download-url="{{ $hasFileMobile ? route('archive.download', $decVerMobile->document_version_id) : '' }}"
          data-dec="{{ $dec->toJson() }}"
@@ -29,11 +31,11 @@
                 <span class="text-slate-300">·</span>
                 <span class="font-bold text-slate-800 truncate">{{ $dec->type?->type_name_ar ?? 'عام' }}</span>
             </div>
-            <x-status-badge :label="$dec->is_valid ? 'سارٍ' : 'غير سارٍ'" :tone="$dec->is_valid ? 'success' : 'neutral'" class="shrink-0" />
+            <x-status-badge :label="$dec->effective_status_label" :tone="$dec->effective_status_tone" class="shrink-0" />
         </div>
         <div class="flex items-center justify-between gap-2 text-2xs-plus text-slate-500">
             <span class="font-semibold text-slate-700 truncate">{{ $empSummary }}</span>
-            <span class="font-mono text-slate-400 shrink-0">{{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}</span>
+            <span class="font-mono text-slate-400 shrink-0" dir="ltr">{{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}</span>
         </div>
     </div>
 @empty

@@ -832,7 +832,6 @@ class WorkflowService
                                     'is_primary' => $isPrimaryEmp,
                                 ]));
                             }
-                            Employee::find($employeeId)?->syncDerivedActiveFlag();
                             $appliedToTarget = true;
                             break;
 

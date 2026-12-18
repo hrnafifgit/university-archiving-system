@@ -2,6 +2,8 @@
 
 namespace App\Support\Realtime;
 
+use App\Events\Realtime\SidebarTabUpdated;
+use App\Services\ActivityNotificationService;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -50,11 +52,19 @@ final class RealtimeDispatcher
             return;
         }
 
-        if (config('broadcasting.default', 'null') === 'null') {
-            return;
-        }
-
         $send = static function () use ($event): void {
+            if ($event instanceof SidebarTabUpdated && ($event->notificationId === null || $event->notificationId === '')) {
+                ActivityNotificationService::enrichAndPersistEvent($event);
+            }
+
+            if (config('broadcasting.default', 'null') === 'null') {
+                return;
+            }
+
+            if ($event instanceof SidebarTabUpdated && is_array($event->targetUserIds) && empty($event->targetUserIds)) {
+                return;
+            }
+
             if (Cache::has('uas_reverb_circuit_open')) {
                 return;
             }
@@ -85,24 +95,33 @@ final class RealtimeDispatcher
      */
     public static function dispatchThrottled(string $throttleKey, int $seconds, callable $eventFactory): void
     {
-        if (self::$burstDepth > 0 || config('broadcasting.default', 'null') === 'null') {
+        if (self::$burstDepth > 0) {
             return;
         }
 
         $send = static function () use ($throttleKey, $seconds, $eventFactory): void {
-            if (Cache::has('uas_reverb_circuit_open')) {
-                return;
-            }
-
             try {
                 $cacheKey = 'uas_rt_throttle:'.$throttleKey;
                 if (! Cache::add($cacheKey, 1, max(1, $seconds))) {
                     return;
                 }
                 $event = $eventFactory();
-                if ($event instanceof ShouldBroadcast) {
-                    event($event);
+                if (! ($event instanceof ShouldBroadcast)) {
+                    return;
                 }
+                if ($event instanceof SidebarTabUpdated && ($event->notificationId === null || $event->notificationId === '')) {
+                    ActivityNotificationService::enrichAndPersistEvent($event);
+                }
+                if (config('broadcasting.default', 'null') === 'null') {
+                    return;
+                }
+                if ($event instanceof SidebarTabUpdated && is_array($event->targetUserIds) && empty($event->targetUserIds)) {
+                    return;
+                }
+                if (Cache::has('uas_reverb_circuit_open')) {
+                    return;
+                }
+                event($event);
             } catch (Throwable $e) {
                 Cache::put('uas_reverb_circuit_open', 1, 15);
                 Log::warning('تعذر البث المؤقت ['.$throttleKey.']: '.$e->getMessage());

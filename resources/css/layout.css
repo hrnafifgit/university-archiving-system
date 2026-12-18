@@ -172,13 +172,11 @@ body.uas-app-shell .text-xs {
 }
 
 /* إخفاء شريط التمرير مع إبقاء التمرير التفاعلي فعالاً */
-#system-sidebar-nav,
-.no-scrollbar {
+#system-sidebar-nav {
     scrollbar-width: none !important;
     -ms-overflow-style: none !important;
 }
-#system-sidebar-nav::-webkit-scrollbar,
-.no-scrollbar::-webkit-scrollbar {
+#system-sidebar-nav::-webkit-scrollbar {
     display: none !important;
     width: 0 !important;
     height: 0 !important;
@@ -196,16 +194,6 @@ body.uas-app-shell .text-xs {
         width: 0 !important;
         height: 0 !important;
     }
-}
-
-#editDecisionModal > div > .overflow-y-auto {
-    scrollbar-width: none !important;
-    -ms-overflow-style: none !important;
-}
-#editDecisionModal > div > .overflow-y-auto::-webkit-scrollbar {
-    display: none !important;
-    width: 0 !important;
-    height: 0 !important;
 }
 
 .sidebar-transition {

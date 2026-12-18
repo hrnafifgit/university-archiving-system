@@ -1,4 +1,5 @@
 ﻿import { initStaffOcr } from '../modules/staff-ocr';
+import { initIsoDateInputs } from '../modules/iso-date-input';
 
 (function () {
     const CREATE_DRAFT_KEY = 'uas:emp_create_draft:v1';
@@ -133,7 +134,9 @@
         const wrapper = document.createElement('div');
         wrapper.innerHTML = html.trim();
         if (wrapper.firstElementChild) {
-            container.appendChild(wrapper.firstElementChild);
+            const added = wrapper.firstElementChild;
+            container.appendChild(added);
+            initIsoDateInputs(added);
         }
         if (typeof window.validateFormBusinessRules === 'function') {
             window.validateFormBusinessRules({ checkRequired: false });
@@ -1168,6 +1171,7 @@
         document.querySelectorAll('#qualifications-list .qual-level-select').forEach(window.toggleBachelorGpaField);
         document.querySelectorAll('#qualifications-list .qual-univ-select').forEach(window.syncQualRowCountry);
 
+        initIsoDateInputs(mainForm);
         initStaffOcr(mainForm);
     }
 

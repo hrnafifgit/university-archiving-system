@@ -49,20 +49,6 @@
 
             <x-form.input type="date" name="graduation_date" id="edit_qual_graduation_date" label="تاريخ التخرج" class="font-mono" />
 
-            <script>
-                (function () {
-                    const uni = document.getElementById('edit_qual_university_id');
-                    const countryDisp = document.getElementById('edit_qual_country_display');
-                    const syncCountry = () => {
-                        if (!uni || !countryDisp) return;
-                        const opt = uni.options[uni.selectedIndex];
-                        countryDisp.value = (opt && opt.dataset.country) ? opt.dataset.country : '—';
-                    };
-                    uni?.addEventListener('change', syncCountry);
-                    window.syncEditQualDerivedUI = () => { syncCountry(); };
-                })();
-            </script>
-
             <x-modal-footer closeId="modal-edit-qual" submitLabel="حفظ التعديلات" submitIcon="" />
         </form>
 </x-modal>

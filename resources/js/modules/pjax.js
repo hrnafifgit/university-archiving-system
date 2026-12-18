@@ -159,30 +159,15 @@ if (!window.__uasPjaxInitialized) {
         }
 
         const bar = document.getElementById('system-top-progress');
-        const activeMain = document.getElementById('system-main-container');
         const startedAt = performance.now();
-        let skeletonTimer = null;
         let serverTiming = '';
         if (pjaxAbort) pjaxAbort.abort();
         pjaxAbort = new AbortController();
 
-        if (activeMain) {
-            activeMain.classList.add('transition-opacity', 'duration-150', 'opacity-60', 'pointer-events-none');
-        }
         if (bar) {
             bar.style.opacity = '1';
             bar.style.transform = 'scaleX(0.65)';
         }
-        skeletonTimer = window.setTimeout(() => {
-            if (!activeMain || document.getElementById('uas-pjax-skeleton')) return;
-            const skeleton = document.createElement('div');
-            skeleton.id = 'uas-pjax-skeleton';
-            skeleton.className = 'absolute inset-0 z-[30] bg-white/75 pointer-events-none p-3';
-            skeleton.setAttribute('aria-hidden', 'true');
-            skeleton.innerHTML = '<div class="h-8 w-44 max-w-[55%] rounded bg-slate-200 animate-pulse mb-3"></div><div class="space-y-2"><div class="h-10 rounded bg-slate-100 animate-pulse"></div><div class="h-10 rounded bg-slate-100 animate-pulse"></div><div class="h-10 rounded bg-slate-100 animate-pulse"></div></div>';
-            activeMain.classList.add('relative');
-            activeMain.appendChild(skeleton);
-        }, 140);
 
         try {
             const payload = await fetchPjaxPayload(url, pjaxAbort.signal);
@@ -245,10 +230,6 @@ if (!window.__uasPjaxInitialized) {
             if (err && err.name === 'AbortError') return;
             window.location.href = url;
         } finally {
-            if (skeletonTimer) window.clearTimeout(skeletonTimer);
-            document.getElementById('uas-pjax-skeleton')?.remove();
-            const currentMain = document.getElementById('system-main-container');
-            currentMain?.classList.remove('opacity-60', 'pointer-events-none');
             const durationMs = Math.round(performance.now() - startedAt);
             window.__uasNavigationMetrics = window.__uasNavigationMetrics || [];
             window.__uasNavigationMetrics.push({
@@ -302,18 +283,6 @@ if (!window.__uasPjaxInitialized) {
 
     // Only activate PJAX / shell bindings when inside the main app shell
     if (document.getElementById('system-main-container')) {
-        window.addEventListener(
-            'wheel',
-            (e) => {
-                if (!e.ctrlKey) return;
-                const targetEl = e.target instanceof Element ? e.target : null;
-                if (!targetEl?.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]')) {
-                    e.preventDefault();
-                }
-            },
-            { passive: false }
-        );
-
         window.addEventListener(
             'keydown',
             (e) => {

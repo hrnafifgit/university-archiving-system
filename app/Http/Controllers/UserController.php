@@ -1119,14 +1119,7 @@ class UserController extends Controller
      */
     private function liveSuccessResponse(Request $request, string $message, array $payload = []): JsonResponse|RedirectResponse
     {
-        if ($request->expectsJson()) {
-            return response()->json(array_merge([
-                'ok' => true,
-                'message' => $message,
-            ], $payload));
-        }
-
-        return back()->with('success', $message);
+        return $this->respondLiveSuccess($request, $message, $payload);
     }
 
     /**
@@ -1134,19 +1127,7 @@ class UserController extends Controller
      */
     private function liveErrorResponse(Request $request, string $message, ?array $errors = null, int $status = 422): JsonResponse|RedirectResponse
     {
-        if ($request->expectsJson()) {
-            return response()->json(array_filter([
-                'ok' => false,
-                'message' => $message,
-                'errors' => $errors,
-            ], static fn ($v) => $v !== null), $status);
-        }
-
-        $redirect = back()->withInput($request->except(['password']));
-
-        return $errors !== null
-            ? $redirect->withErrors($errors)
-            : $redirect->with('error', $message);
+        return $this->respondLiveError($request, $message, $errors, $status);
     }
 
     /**
@@ -1230,10 +1211,5 @@ class UserController extends Controller
         }
 
         return [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes, $isUnitManager, null];
-    }
-
-    private function resolveUnitManagerFlag(Request $request, AppUser $user, string $scopeLevel, ?string $scopeUnitId): bool
-    {
-        return false;
     }
 }
