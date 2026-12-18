@@ -47,6 +47,13 @@ class AiArchiveAndExportBridgeController extends Controller
         $empIdent = trim((string) ($validated['employee_identifier'] ?? ''));
 
         $user = $this->aiUser($request);
+        if (! $user->hasPermission('archive.view') && ! $user->isSelfOnly()) {
+            return response()->json([
+                'ok' => false,
+                'attachments' => [],
+                'summary' => 'ليس لديك صلاحية البحث في وثائق الأرشيف.',
+            ], 403);
+        }
         $builder = Document::query()
             ->respectingConfidentiality($user)
             ->with(['documentType:document_type_id,type_name_ar', 'currentVersion', 'employee:employee_id,full_name_ar,employee_number'])
@@ -129,6 +136,14 @@ class AiArchiveAndExportBridgeController extends Controller
             ->visibleTo($user)
             ->respectingConfidentiality($user)
             ->find($validated['document_id']);
+        $isOwnDoc = $doc && ! empty($user->employee_id) && (string) $user->employee_id === (string) $doc->employee_id;
+        if ($doc && ! $isOwnDoc && ! $user->hasPermission('archive.view')) {
+            return response()->json([
+                'ok' => false,
+                'attachments' => [],
+                'summary' => 'ليس لديك صلاحية تنزيل وثائق الأرشيف.',
+            ], 403);
+        }
         $version = $doc?->currentVersion;
         $isPdf = $version && (int) $version->file_size_bytes > 0 && strtolower((string) $version->mime_type) === 'application/pdf';
 
@@ -164,6 +179,10 @@ class AiArchiveAndExportBridgeController extends Controller
             ->visibleTo($user)
             ->respectingConfidentiality($user)
             ->findOrFail($validated['document_id']);
+        $isOwnDoc = ! empty($user->employee_id) && (string) $user->employee_id === (string) $doc->employee_id;
+        if (! $isOwnDoc && ! $user->hasPermission('archive.view')) {
+            abort(403, 'لا تملك صلاحية عرض أو تحميل وثائق الأرشيف.');
+        }
         $version = $doc->currentVersion;
         if (! $version) {
             abort(404, 'لا يوجد إصدار رقمي لهذه الوثيقة.');
@@ -179,7 +198,9 @@ class AiArchiveAndExportBridgeController extends Controller
             'document',
             $version->checksum_sha256
         );
-        $mimeType = (string) ($version->mime_type ?: 'application/pdf');
+        $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: 'application/octet-stream';
+        $allowedMimes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+        $mimeType = in_array($detectedMime, $allowedMimes, true) ? $detectedMime : 'application/octet-stream';
 
         return response($bytes, 200, [
             'Content-Type' => $mimeType,
@@ -201,7 +222,10 @@ class AiArchiveAndExportBridgeController extends Controller
 
         $user = $this->aiUser($request);
         $query = EmployeeDecision::query()
-            ->with(['type:decision_type_id,type_name_ar', 'employees:employees.employee_id,employees.full_name_ar'])
+            ->with([
+                'type:decision_type_id,type_name_ar',
+                'employees' => fn ($emp) => $this->applyEmployeeScope($emp->select('employees.employee_id', 'employees.full_name_ar'), $user),
+            ])
             ->whereHas('employees', fn ($emp) => $this->applyEmployeeScope($emp, $user))
             ->whereHas('type', function ($q): void {
                 $q->where('type_name_ar', 'ilike', '%إجاز%')
@@ -274,11 +298,14 @@ class AiArchiveAndExportBridgeController extends Controller
             'filters' => ['nullable', 'array'],
         ]);
 
-        $query = http_build_query([
-            'type' => $validated['report_type'],
-            'format' => $validated['format'],
-            'filters' => $validated['filters'] ?? [],
-        ]);
+        $flatParams = array_merge(
+            is_array($validated['filters'] ?? null) ? $validated['filters'] : [],
+            [
+                'type' => $validated['report_type'],
+                'format' => $validated['format'],
+            ]
+        );
+        $query = http_build_query($flatParams);
         $exportUrl = route('ai_assistant.files.report', [], false).($query ? ('?'.$query) : '');
         $attachments = $validated['format'] === 'pdf'
             ? [[
@@ -301,6 +328,14 @@ class AiArchiveAndExportBridgeController extends Controller
 
     public function exportTableCsv(Request $request): Response
     {
+        $user = $this->aiUser($request);
+        if (! $user || ! $user->hasPermission('reports.export')) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'ليس لديك صلاحية تصدير التقارير أو الجداول.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'title' => ['nullable', 'string', 'max:160'],
             'columns' => ['required', 'array', 'min:1'],
@@ -309,10 +344,18 @@ class AiArchiveAndExportBridgeController extends Controller
 
         $handle = fopen('php://temp', 'r+');
         fwrite($handle, "\xEF\xBB\xBF");
-        fputcsv($handle, array_map(static fn ($c): string => (string) $c, $validated['columns']));
+        fputcsv($handle, array_map(
+            static fn ($c): string => \App\Services\XlsxSpreadsheetService::sanitizeSpreadsheetCell((string) $c),
+            $validated['columns']
+        ));
         foreach ($validated['rows'] as $row) {
             if (is_array($row)) {
-                fputcsv($handle, array_map(static fn ($cell): string => is_scalar($cell) ? (string) $cell : json_encode($cell, JSON_UNESCAPED_UNICODE), $row));
+                fputcsv($handle, array_map(
+                    static fn ($cell): string => \App\Services\XlsxSpreadsheetService::sanitizeSpreadsheetCell(
+                        is_scalar($cell) ? (string) $cell : (json_encode($cell, JSON_UNESCAPED_UNICODE) ?: '')
+                    ),
+                    $row
+                ));
             }
         }
         rewind($handle);

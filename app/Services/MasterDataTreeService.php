@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AcademicRank;
 use App\Models\AppUser;
+use App\Models\AppointingAuthority;
 use App\Models\Country;
 use App\Models\DecisionType;
 use App\Models\Document;
@@ -14,6 +15,7 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
 use App\Models\OrganizationalUnit;
+use App\Models\QualificationGrade;
 use App\Models\QualificationLevel;
 use App\Models\Specialization;
 use App\Models\UnitType;
@@ -42,7 +44,9 @@ class MasterDataTreeService
         'universities' => ['master_data.universities.update', 'master_data.universities.destroy'],
         'specializations' => ['master_data.specializations.update', 'master_data.specializations.destroy'],
         'qualification_levels' => ['master_data.quallevels.update', 'master_data.quallevels.destroy'],
+        'qualification_grades' => ['master_data.qualgrades.update', 'master_data.qualgrades.destroy'],
         'countries' => ['master_data.countries.update', 'master_data.countries.destroy'],
+        'appointing_authorities' => ['master_data.appointing_authorities.update', 'master_data.appointing_authorities.destroy'],
     ];
 
     /**
@@ -238,7 +242,7 @@ class MasterDataTreeService
         $supportedTabs = [
             'unit_types', 'ranks', 'grades', 'statuses', 'job_positions',
             'doc_types', 'job_titles', 'decision_types',
-            'specializations', 'qualification_levels', 'countries',
+            'specializations', 'qualification_levels', 'qualification_grades', 'countries', 'appointing_authorities',
         ];
         if (! in_array($tab, $supportedTabs, true)) {
             return response()->json(['ok' => false, 'message' => 'نوع تحميل الشجرة غير مدعوم.'], 404);
@@ -285,6 +289,8 @@ class MasterDataTreeService
             'decision_types' => [DecisionType::class, 'decision_type_id', 'type_name_ar', null, 'fa-gavel'],
             'specializations' => [Specialization::class, 'specialization_id', 'specialization_name_ar', null, 'fa-flask'],
             'qualification_levels' => [QualificationLevel::class, 'qualification_level_id', 'level_name_ar', null, 'fa-graduation-cap'],
+            'qualification_grades' => [QualificationGrade::class, 'qualification_grade_id', 'grade_name_ar', null, 'fa-star-half-stroke'],
+            'appointing_authorities' => [AppointingAuthority::class, 'appointing_authority_id', 'name_ar', null, 'fa-building-user'],
         ];
         [$modelClass, $idColumn, $nameColumn, $codeColumn, $icon] = $genericConfigs[$tab];
         $query = $modelClass::query();
@@ -297,13 +303,17 @@ class MasterDataTreeService
             });
         }
         $total = (clone $query)->count();
-        $rows = $query->orderBy($nameColumn)->get();
+        $rows = $tab === 'qualification_grades'
+            ? $query->orderBy('sort_order')->orderBy($nameColumn)->get()
+            : $query->orderBy($nameColumn)->get();
         $referenceTree = $this->referenceUnitTreeData($tab, $currentUser);
         $usageCounts = collect($referenceTree['total_usage_by_reference']);
         $referenceStatistics = $this->referenceStatistics($tab, $rows->pluck($idColumn)->all(), $currentUser);
         $maxUsageCount = max(0, (int) $usageCounts->max());
         $usageLabel = $this->referenceUnitUsageLabel($tab);
-        $items = $rows->map(function ($row) use ($tab, $idColumn, $nameColumn, $codeColumn, $icon, $usageCounts, $referenceStatistics, $referenceTree, $maxUsageCount, $usageLabel): array {
+        $canManage = (bool) $currentUser?->isSuperAdmin();
+        $canDeleteOwner = (bool) $currentUser?->isSystemOwner();
+        $items = $rows->map(function ($row) use ($tab, $idColumn, $nameColumn, $codeColumn, $icon, $usageCounts, $referenceStatistics, $referenceTree, $maxUsageCount, $usageLabel, $canManage, $canDeleteOwner): array {
             $id = $row->{$idColumn};
             $usageCount = (int) ($usageCounts[$id] ?? 0);
 
@@ -327,8 +337,8 @@ class MasterDataTreeService
                     'total_label' => 'أعلى عدد في التصنيف',
                 ],
                 'is_active' => $row->getAttribute('is_active') ?? true,
-                'can_manage' => true,
-                'can_delete' => ! ($tab === 'unit_types' && $row->effectiveScopeLevel() === 'university'),
+                'can_manage' => $canManage,
+                'can_delete' => $canDeleteOwner && ! ($tab === 'unit_types' && $row->effectiveScopeLevel() === 'university'),
                 'update_url' => route(self::TREE_ROUTES[$tab][0], $id),
                 'destroy_url' => route(self::TREE_ROUTES[$tab][1], $id),
                 'payload' => $row->toArray(),
@@ -811,8 +821,10 @@ class MasterDataTreeService
             'decision_types' => DecisionType::class,
             'specializations' => Specialization::class,
             'qualification_levels' => QualificationLevel::class,
+            'qualification_grades' => QualificationGrade::class,
+            'appointing_authorities' => AppointingAuthority::class,
         ];
-        $numericReferenceTabs = ['unit_types', 'statuses', 'job_positions', 'decision_types', 'qualification_levels'];
+        $numericReferenceTabs = ['unit_types', 'statuses', 'job_positions', 'decision_types', 'qualification_levels', 'qualification_grades', 'appointing_authorities'];
         $modelClass = $models[$tab] ?? null;
 
         if (
@@ -1096,6 +1108,14 @@ class MasterDataTreeService
                         ->select('extra.appointment_qual_level_id as reference_id', 'extra.employee_id')
                         ->selectRaw('extra.employee_id as usage_id')
                 ),
+            'qualification_grades' => DB::table('employee_qualifications as source')
+                ->whereNotNull('source.qualification_grade_id')
+                ->select('source.qualification_grade_id as reference_id', 'source.employee_id')
+                ->selectRaw('source.qualification_id as usage_id'),
+            'appointing_authorities' => DB::table('employees as source')
+                ->whereNotNull('source.appointing_authority_id')
+                ->select('source.appointing_authority_id as reference_id', 'source.employee_id')
+                ->selectRaw('source.employee_id as usage_id'),
             default => throw new \LogicException("No organizational tree usage source configured for [{$tab}]."),
         };
     }
@@ -1112,6 +1132,8 @@ class MasterDataTreeService
             'decision_types' => 'قرار مرتبط',
             'specializations' => 'موظف مرتبط بالتخصص',
             'qualification_levels' => 'مؤهل أو تعيين مرتبط بالمستوى',
+            'qualification_grades' => 'مؤهل مرتبط بالتقدير',
+            'appointing_authorities' => 'موظف معين بالجهة',
             default => 'سجل مرتبط',
         };
     }
@@ -1276,6 +1298,19 @@ class MasterDataTreeService
                 ->selectRaw('COUNT(DISTINCT eq.employee_id) AS employees')
                 ->selectRaw('0 AS highest_qualifications')
                 ->groupBy('eq.qualification_level_id'),
+            'qualification_grades' => DB::table('employee_qualifications as eq')
+                ->whereIn('eq.employee_id', $visibleEmployeeIds())
+                ->whereIn('eq.qualification_grade_id', $ids)
+                ->select('eq.qualification_grade_id as reference_id')
+                ->selectRaw('COUNT(*) AS qualification_records')
+                ->selectRaw('COUNT(DISTINCT eq.employee_id) AS employees')
+                ->groupBy('eq.qualification_grade_id'),
+            'appointing_authorities' => DB::table('employees')
+                ->whereIn('employee_id', $visibleEmployeeIds())
+                ->whereIn('appointing_authority_id', $ids)
+                ->select('appointing_authority_id as reference_id')
+                ->selectRaw('COUNT(DISTINCT employee_id) AS employees')
+                ->groupBy('appointing_authority_id'),
             default => null,
         };
 
@@ -1336,6 +1371,13 @@ class MasterDataTreeService
                     ['label' => 'الموظفون الحاصلون عليها', 'value' => (int) ($row->employees ?? 0)],
                     ['label' => 'سجلات أعلى مؤهل', 'value' => (int) ($row->highest_qualifications ?? 0)],
                     ['label' => 'الموظفون المعينون على هذا المستوى', 'value' => (int) ($appointmentCounts[$id] ?? 0)],
+                ],
+                'qualification_grades' => [
+                    ['label' => 'سجلات المؤهلات بهذا التقدير', 'value' => (int) ($row->qualification_records ?? 0)],
+                    ['label' => 'الموظفون المرتبطون', 'value' => (int) ($row->employees ?? 0)],
+                ],
+                'appointing_authorities' => [
+                    ['label' => 'الموظفون المعينون بالجهة', 'value' => (int) ($row->employees ?? 0)],
                 ],
                 default => [],
             };

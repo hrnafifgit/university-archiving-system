@@ -4,16 +4,7 @@
                 <h2 class="text-xs font-extrabold text-primary border-r-2 border-gold pr-2">البيانات الشخصية والتعيين</h2>
                 @if($canManage)
                     <div class="flex items-center gap-3 text-compact font-bold">
-                        <x-button type="button" variant="link-primary" size="inline" class="text-compact" onclick="openModal('modal-edit-basic')">تعديل البيانات</x-button>
-                        @if($employee->isAcademic())
-                            <x-button type="button" variant="link-muted" size="inline" class="text-compact" onclick="openModal('modal-edit-academic')">المسار الأكاديمي</x-button>
-                        @endif
-                        @if($employee->isAdministrative())
-                            <x-button type="button" variant="link-muted" size="inline" class="text-compact" onclick="openModal('modal-edit-administrative')">المسار الإداري</x-button>
-                        @endif
-                        @if($employee->isHourly())
-                            <x-button type="button" variant="link-muted" size="inline" class="text-compact" onclick="openModal('modal-edit-hourly')">بيانات التعاقد</x-button>
-                        @endif
+                        <a href="{{ route('employees.edit', $employee->employee_id) }}" class="text-primary hover:underline text-compact">تعديل البيانات</a>
                     </div>
                 @endif
             </div>

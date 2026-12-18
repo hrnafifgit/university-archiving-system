@@ -58,6 +58,8 @@ window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
         ranks: 'رتبة',
         qualification_level: 'مؤهل',
         qualification_levels: 'مؤهل',
+        qualification_grades: 'تقدير',
+        appointing_authorities: 'جهة',
         specialization: 'تخصص',
         unit_types: 'وحدة',
         grades: 'درجة',
@@ -87,6 +89,8 @@ window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
         'قرار مرتبط': 'قرارات',
         'موظف مرتبط بالتخصص': 'موظفون',
         'مؤهل أو تعيين مرتبط بالمستوى': 'ارتباطات',
+        'مؤهل مرتبط بالتقدير': 'مؤهلات',
+        'موظف معين بالجهة': 'موظفون',
         'ارتباط القرار بالوحدة': 'قرارات',
     };
     const entityIcons = {
@@ -97,6 +101,8 @@ window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
         ranks: 'fa-award',
         qualification_level: 'fa-graduation-cap',
         qualification_levels: 'fa-graduation-cap',
+        qualification_grades: 'fa-star-half-stroke',
+        appointing_authorities: 'fa-building-user',
         specialization: 'fa-flask',
         unit_types: 'fa-tags',
         grades: 'fa-briefcase',
@@ -352,6 +358,8 @@ function lazyItemCountText(item, tab, level) {
         decision_types: 'قرار',
         specializations: 'موظف',
         qualification_levels: 'مؤهل/تعيين',
+        qualification_grades: 'مؤهل',
+        appointing_authorities: 'موظف',
     };
     const usageLabel = usageLabels[tab] || 'سجل';
     return `${children} وحدة فرعية · ${usage} ${usageLabel}`;

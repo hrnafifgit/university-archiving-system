@@ -1,17 +1,30 @@
         {{-- 1. ترويسة السيرة الذاتية (متجانسة مع هوية النظام بدون ألوان داكنة متنافرة) --}}
         <div class="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b-2 border-b-gold">
             <div class="flex items-center gap-4 min-w-0">
-                <div @if($canManage) onclick="openModal('modal-edit-basic')" title="تحديث الصورة والبيانات" @endif
-                     class="w-14 h-14 rounded-md overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 {{ $canManage ? 'cursor-pointer hover:border-primary transition' : '' }}">
-                    @if($employee->photoDocument?->currentVersion)
-                        <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
-                        <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl hidden"></i>
-                    @elseif($employee->gender == 'female')
-                        <i class="fa-solid fa-user text-xl"></i>
-                    @else
-                        <i class="fa-solid fa-user-tie text-xl"></i>
-                    @endif
-                </div>
+                @if($canManage)
+                    <a href="{{ route('employees.edit', $employee->employee_id) }}" title="تحديث الصورة والبيانات"
+                       class="w-14 h-14 rounded-md overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-pointer hover:border-primary transition">
+                        @if($employee->photoDocument?->currentVersion)
+                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                            <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl hidden"></i>
+                        @elseif($employee->gender == 'female')
+                            <i class="fa-solid fa-user text-xl"></i>
+                        @else
+                            <i class="fa-solid fa-user-tie text-xl"></i>
+                        @endif
+                    </a>
+                @else
+                    <div class="w-14 h-14 rounded-md overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0">
+                        @if($employee->photoDocument?->currentVersion)
+                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                            <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl hidden"></i>
+                        @elseif($employee->gender == 'female')
+                            <i class="fa-solid fa-user text-xl"></i>
+                        @else
+                            <i class="fa-solid fa-user-tie text-xl"></i>
+                        @endif
+                    </div>
+                @endif
 
                 <div class="min-w-0 space-y-1">
                     <div class="flex flex-wrap items-center gap-2">

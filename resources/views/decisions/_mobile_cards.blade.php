@@ -22,7 +22,7 @@
          data-preview-url="{{ $decVerMobile ? route('archive.preview', $decVerMobile->document_version_id) : '' }}"
          data-download-url="{{ $hasFileMobile ? route('archive.download', $decVerMobile->document_version_id) : '' }}"
          data-dec="{{ $dec->toJson() }}"
-         data-viewer='@json($decViewerMobile, JSON_UNESCAPED_UNICODE)'>
+         data-viewer="{{ json_encode($decViewerMobile, JSON_UNESCAPED_UNICODE) }}">
         <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
                 <span class="font-mono font-bold text-primary shrink-0">{{ $dec->decision_number ?: '—' }}</span>

@@ -303,11 +303,20 @@ class StoreEmployeeRequest extends FormRequest
             }
 
             // 3. منع إنشاء قرار تعيين دون إرفاق وثيقة موقعة (البند 6.2)
+            $routeEmployeeId = $this->currentRouteEmployeeId();
+            $routeEmployee = $routeEmployeeId ? Employee::find($routeEmployeeId) : null;
+
             if (! empty($data['decision_number'])) {
-                $hasMainDoc = $this->hasFile('document_file');
-                $hasMultiDocs = collect((array) $this->file('documents', []))->filter()->isNotEmpty();
-                if (! $hasMainDoc && ! $hasMultiDocs) {
-                    $validator->errors()->add('document_file', 'لا يمكن تسجيل قرار تعيين دون إرفاق الوثيقة الموقعة الخاصة بالقرار.');
+                $decisionNumber = trim((string) $data['decision_number']);
+                $isExistingDecision = $routeEmployee !== null
+                    && $routeEmployee->decisions()->where('decision_number', $decisionNumber)->exists();
+
+                if (! $isExistingDecision) {
+                    $hasMainDoc = $this->hasFile('document_file');
+                    $hasMultiDocs = collect((array) $this->file('documents', []))->filter()->isNotEmpty();
+                    if (! $hasMainDoc && ! $hasMultiDocs) {
+                        $validator->errors()->add('document_file', 'لا يمكن تسجيل قرار تعيين دون إرفاق الوثيقة الموقعة الخاصة بالقرار.');
+                    }
                 }
             }
 
@@ -317,10 +326,22 @@ class StoreEmployeeRequest extends FormRequest
                     ->pluck('qualification_level_id')
                     ->map(fn ($id) => (int) $id)
                     ->all();
+                $existingQualifications = $routeEmployee !== null
+                    ? $routeEmployee->qualifications()->get()->keyBy('qualification_id')
+                    : collect();
+
                 foreach ($data['qualifications'] as $qIdx => $qual) {
                     if (! empty($qual['qualification_grade_id']) && ! empty($qual['qualification_level_id'])
                         && ! in_array((int) $qual['qualification_level_id'], $bachelorIds, true)) {
-                        $validator->errors()->add("qualifications.{$qIdx}.qualification_grade_id", 'حقل التقدير مخصص لمؤهل البكالوريوس فقط.');
+                        $qualId = $qual['qualification_id'] ?? null;
+                        $existingQual = $qualId ? $existingQualifications->get($qualId) : null;
+                        $isUnchangedLegacyGrade = $existingQual !== null
+                            && (int) $existingQual->qualification_level_id === (int) $qual['qualification_level_id']
+                            && (int) ($existingQual->qualification_grade_id ?? 0) === (int) $qual['qualification_grade_id'];
+
+                        if (! $isUnchangedLegacyGrade) {
+                            $validator->errors()->add("qualifications.{$qIdx}.qualification_grade_id", 'حقل التقدير مخصص لمؤهل البكالوريوس فقط.');
+                        }
                     }
                 }
             }

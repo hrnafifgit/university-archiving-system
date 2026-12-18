@@ -192,8 +192,8 @@ class AlertController extends Controller
     public function updateStatus(Request $request, string $id): JsonResponse|RedirectResponse
     {
         $user = AppUser::current($request);
-        if (! $user) {
-            abort(403);
+        if (! $user || $user->isSelfOnly() || ! $user->hasPermission('employees.update|change_requests.approve|archive.update|decisions.update')) {
+            abort(403, 'لا تملك صلاحية تعديل حالة التنبيهات التشغيلية.');
         }
 
         $validated = $request->validate([

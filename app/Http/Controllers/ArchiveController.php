@@ -820,9 +820,12 @@ class ArchiveController extends Controller
                 'Pragma' => 'no-cache',
             ];
 
+            $downloadName = basename(str_replace('\\', '/', (string) ($version->original_file_name ?: 'document')));
+            $downloadName = preg_replace('/[\r\n\x00"]/', '_', $downloadName) ?: 'document';
+
             return response()->streamDownload(function () use ($plainBytes) {
                 echo $plainBytes;
-            }, $version->original_file_name, $headers);
+            }, $downloadName, $headers);
         }
 
         return back()->with('error', "الملف الفيزيائي ({$version->original_file_name}) غير موجود على القرص، البصمة الرقمية المسجلة: ".substr((string) $version->checksum_sha256, 0, 16).'...');

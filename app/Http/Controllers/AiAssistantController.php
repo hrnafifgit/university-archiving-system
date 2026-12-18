@@ -94,7 +94,12 @@ class AiAssistantController extends Controller
             abort(403, 'غير مصرح لك بالوصول إلى وثيقة خارج نطاق صلاحيتك.');
         }
 
-        if ($document->is_confidential && ! $user->canViewConfidentialDocuments() && (string) $user->employee_id !== (string) $document->employee_id) {
+        $isOwnDocument = ! empty($user->employee_id) && (string) $user->employee_id === (string) $document->employee_id;
+        if (! $isOwnDocument && ! $user->hasPermission('archive.view')) {
+            abort(403, 'لا تملك صلاحية عرض أو تحميل وثائق الأرشيف.');
+        }
+
+        if ($document->is_confidential && ! $user->canViewConfidentialDocuments() && ! $isOwnDocument) {
             abort(403, 'غير مصرح لك بالاطلاع على الوثائق السرية.');
         }
 

@@ -4,9 +4,11 @@
 
 @section('subnav_actions')
     @php
-        $canCreateMaster = ($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.create') ?? false;
-        $canUpdateMaster = ($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update') ?? false;
-        $canDeleteMaster = ($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete') ?? false;
+        $mdActor = $currentUser ?? \App\Models\AppUser::current();
+        $isMdSuper = (bool) $mdActor?->isSuperAdmin();
+        $canCreateMaster = $isMdSuper && ($mdActor?->hasPermission('master_data.create') ?? false);
+        $canUpdateMaster = $isMdSuper && ($mdActor?->hasPermission('master_data.update') ?? false);
+        $canDeleteMaster = (bool) $mdActor?->isSystemOwner() && ($mdActor?->hasPermission('master_data.delete') ?? false);
         $headerAddModalMap = [
             'org_units' => 'modal-add-unit',
             'unit_types' => 'modal-add-unittype',

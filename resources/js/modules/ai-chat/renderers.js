@@ -368,8 +368,19 @@ export function renderTable(tbl) {
         const url = rowUrls[rIdx] || '';
         html += '<tr class="border-b border-[#262626] last:border-b-0 hover:bg-[#222222]">';
         (row || []).forEach((cell, cIdx) => {
+            let safeUrl = '';
             if (cIdx === linkCol && url) {
-                html += `<td class="px-3.5 py-2.5 text-[#e5e5e5]"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-teal-300 hover:underline inline-flex items-center gap-1">${escapeHtml(cell ?? '-')}<i class="fa-solid fa-arrow-up-right-from-square text-micro opacity-75"></i></a></td>`;
+                try {
+                    const parsed = new URL(String(url), window.location.origin);
+                    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                        safeUrl = parsed.href;
+                    }
+                } catch (_) {
+                    safeUrl = '';
+                }
+            }
+            if (safeUrl) {
+                html += `<td class="px-3.5 py-2.5 text-[#e5e5e5]"><a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-teal-300 hover:underline inline-flex items-center gap-1">${escapeHtml(cell ?? '-')}<i class="fa-solid fa-arrow-up-right-from-square text-micro opacity-75"></i></a></td>`;
             } else {
                 html += `<td class="px-3.5 py-2.5 text-[#e5e5e5]">${renderSeverityBadge(cell)}</td>`;
             }

@@ -59,6 +59,8 @@ class AiDataBridgeController extends Controller
             'allowed_staff_types' => $user->effectiveStaffTypes(),
             'data_domain' => (string) ($user->data_domain ?? 'all'),
             'employee_id' => $user->isSelfOnly() ? ($user->employee_id ?: '00000000-0000-0000-0000-000000000000') : null,
+            'can_view_confidential' => $user->canViewConfidentialDocuments(),
+            'viewer_employee_id' => $user->canViewConfidentialDocuments() ? null : $user->employee_id,
         ];
 
         $metrics = $this->statisticsService->getDashboardMetrics($filters);
@@ -340,6 +342,12 @@ class AiDataBridgeController extends Controller
     public function searchEmployees(Request $request): JsonResponse
     {
         $user = $this->aiUser($request);
+        if (! $user->hasPermission('employees.view') && ! $user->isSelfOnly()) {
+            return response()->json([
+                'ok' => false,
+                'summary' => 'ليس لديك صلاحية البحث في سجلات الكادر.',
+            ], 403);
+        }
 
         return response()->json($this->analyticsService->advancedSearch($user, $request->query()));
     }
@@ -380,6 +388,13 @@ class AiDataBridgeController extends Controller
                 'found' => false,
                 'summary' => "لم يتم العثور على موظف باسم أو رقم '{$identifier}' في سجلات الجامعة.",
             ]);
+        }
+        $isSelf = ! empty($user->employee_id) && (string) $user->employee_id === (string) $emp->employee_id;
+        if (! $isSelf && ! $user->hasPermission('employees.view')) {
+            return response()->json([
+                'ok' => false,
+                'summary' => 'ليس لديك صلاحية عرض ملفات الكادر.',
+            ], 403);
         }
 
         $qualifications = $emp->qualifications->map(fn ($q) => [
@@ -454,6 +469,14 @@ class AiDataBridgeController extends Controller
         }
 
         $employee = $employees->first();
+        $isSelf = ! empty($user->employee_id) && (string) $user->employee_id === (string) $employee->employee_id;
+        if (! $isSelf && ! $user->hasPermission('archive.view')) {
+            return response()->json([
+                'ok' => false,
+                'attachments' => [],
+                'summary' => 'ليس لديك صلاحية عرض وثائق هذا الموظف.',
+            ], 403);
+        }
         $documents = Document::query()
             ->visibleTo($user)
             ->respectingConfidentiality($user)

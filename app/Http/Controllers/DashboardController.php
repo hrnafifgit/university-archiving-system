@@ -172,7 +172,7 @@ class DashboardController extends Controller
                 'documents.documentType',
                 'documents.currentVersion',
                 'decisions.type',
-                'decisions.documents.currentVersion',
+                'decisions.documents' => fn ($q) => $q->respectingConfidentiality($user)->with('currentVersion'),
             ])->find($user->employee_id);
 
             if ($selfEmployee) {

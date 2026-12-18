@@ -518,7 +518,7 @@ class ReportMatrixService
         ?array $scopeUnitIds = null,
         array $allowedStaffTypes = ['all'],
         string $dataDomain = 'all',
-        bool $canViewConfidential = true,
+        bool $canViewConfidential = false,
         ?string $viewerEmployeeId = null
     ): array {
         $extraCache = [
@@ -686,7 +686,7 @@ class ReportMatrixService
         ?array $scopeUnitIds = null,
         array $allowedStaffTypes = ['all'],
         string $dataDomain = 'all',
-        bool $canViewConfidential = true,
+        bool $canViewConfidential = false,
         ?string $viewerEmployeeId = null
     ): array {
         $extraCache = [

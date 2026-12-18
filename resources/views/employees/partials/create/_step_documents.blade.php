@@ -12,6 +12,12 @@
                         </x-button>
                     </div>
                     <div id="documents-list" class="p-3 sm:p-3.5 space-y-2.5" data-next-index="{{ count($oldDocs) }}">
+                        @error('document_file')
+                            <div class="bg-rose-50 border border-rose-200 border-r-4 border-r-rose-600 text-rose-800 rounded-lg px-3 py-2 text-xs font-bold flex items-center gap-2">
+                                <i class="fa-solid fa-triangle-exclamation text-rose-600 shrink-0"></i>
+                                <span>{{ $message }}</span>
+                            </div>
+                        @enderror
                         @if(($isEdit ?? false) && isset($editEmployee) && $editEmployee->documents->isNotEmpty())
                             <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
                                 <div class="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
@@ -51,7 +57,10 @@
                                     <div class="sm:col-span-2">
                                         <label class="{{ $labelCls }}">ملف الوثيقة الإلكتروني (PDF / صورة)</label>
                                         <input type="file" name="documents[{{ $dIdx }}][document_file]" accept=".pdf,image/jpeg,image/png"
-                                               class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 file:py-1 file:px-3 file:ml-2 file:bg-slate-100 file:text-slate-700 file:border-0 file:rounded-md file:font-bold hover:file:bg-slate-200">
+                                               @class(['w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 file:py-1 file:px-3 file:ml-2 file:bg-slate-100 file:text-slate-700 file:border-0 file:rounded-md file:font-bold hover:file:bg-slate-200', 'border-rose-500 ring-1 ring-rose-500' => $errors->has("documents.{$dIdx}.document_file") || $errors->has('document_file')])>
+                                        @error("documents.{$dIdx}.document_file")
+                                            <p class="mt-1 text-2xs font-bold text-rose-600">{{ $message }}</p>
+                                        @enderror
                                     </div>
                                 </div>
                             </div>

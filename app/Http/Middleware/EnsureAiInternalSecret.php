@@ -79,18 +79,73 @@ class EnsureAiInternalSecret
                 ], 401);
             }
 
-            $canonical = $tsRaw.'|'.$userId.'|'.strtoupper($request->method()).'|/'.ltrim($request->path(), '/');
-            $expectedSig = hash_hmac('sha256', $canonical, $expected);
-            if (! hash_equals($expectedSig, strtolower($sig))) {
-                AuditLogService::log('AI_BRIDGE_AUTH_FAILED', 'ai_assistant', null, null, [
-                    'reason' => 'invalid_hmac',
-                    'path' => $request->path(),
-                ]);
+            $nonce = trim((string) $request->header('X-AI-Nonce', ''));
+            $bodyHashHeader = strtolower(trim((string) $request->header('X-AI-Body-Sha256', '')));
+            $rawBody = (string) $request->getContent();
+            $computedBodyHash = hash('sha256', $rawBody);
 
+            if ($nonce !== '' || $bodyHashHeader !== '') {
+                if ($nonce === '' || strlen($nonce) > 128) {
+                    return response()->json([
+                        'ok' => false,
+                        'message' => 'معرّف منع إعادة الطلب (nonce) غير صالح.',
+                    ], 401);
+                }
+
+                if ($bodyHashHeader !== '' && ! hash_equals($computedBodyHash, $bodyHashHeader)) {
+                    return response()->json([
+                        'ok' => false,
+                        'message' => 'بصمة محتوى طلب جسر الذكاء الاصطناعي غير متطابقة.',
+                    ], 401);
+                }
+
+                $queryParams = $request->query->all();
+                ksort($queryParams);
+                $canonicalQuery = http_build_query($queryParams, '', '&', PHP_QUERY_RFC3986);
+                $canonical = $tsRaw.'|'.$nonce.'|'.$userId.'|'.strtoupper($request->method()).'|/'.ltrim($request->path(), '/').'|'.$canonicalQuery.'|'.$computedBodyHash;
+                $expectedSig = hash_hmac('sha256', $canonical, $expected);
+                if (! hash_equals($expectedSig, strtolower($sig))) {
+                    AuditLogService::log('AI_BRIDGE_AUTH_FAILED', 'ai_assistant', null, null, [
+                        'reason' => 'invalid_hmac_v2',
+                        'path' => $request->path(),
+                    ]);
+
+                    return response()->json([
+                        'ok' => false,
+                        'message' => 'توقيع طلب جسر الذكاء الاصطناعي غير متطابق.',
+                    ], 401);
+                }
+
+                if (! \Illuminate\Support\Facades\Cache::add("ai_hmac_nonce:{$nonce}", 1, $ttl)) {
+                    AuditLogService::log('AI_BRIDGE_AUTH_FAILED', 'ai_assistant', null, null, [
+                        'reason' => 'replayed_nonce',
+                        'path' => $request->path(),
+                    ]);
+
+                    return response()->json([
+                        'ok' => false,
+                        'message' => 'تم رفض طلب مكرر (nonce مستخدم مسبقاً).',
+                    ], 401);
+                }
+            } elseif (app()->environment('production')) {
                 return response()->json([
                     'ok' => false,
-                    'message' => 'توقيع طلب جسر الذكاء الاصطناعي غير متطابق.',
+                    'message' => 'توقيع التحقق المحسّن (nonce/body) مطلوب في بيئة الإنتاج.',
                 ], 401);
+            } else {
+                $canonical = $tsRaw.'|'.$userId.'|'.strtoupper($request->method()).'|/'.ltrim($request->path(), '/');
+                $expectedSig = hash_hmac('sha256', $canonical, $expected);
+                if (! hash_equals($expectedSig, strtolower($sig))) {
+                    AuditLogService::log('AI_BRIDGE_AUTH_FAILED', 'ai_assistant', null, null, [
+                        'reason' => 'invalid_hmac',
+                        'path' => $request->path(),
+                    ]);
+
+                    return response()->json([
+                        'ok' => false,
+                        'message' => 'توقيع طلب جسر الذكاء الاصطناعي غير متطابق.',
+                    ], 401);
+                }
             }
         }
 

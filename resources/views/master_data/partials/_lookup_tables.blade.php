@@ -1,7 +1,7 @@
 @php
     $mdUser = $currentUser ?? \App\Models\AppUser::current();
-    $canCreate = (bool) $mdUser?->hasPermission('master_data.create');
-    $canUpdate = (bool) $mdUser?->hasPermission('master_data.update');
+    $canCreate = (bool) $mdUser?->isSuperAdmin() && ($mdUser?->hasPermission('master_data.create') ?? false);
+    $canUpdate = (bool) $mdUser?->isSuperAdmin() && ($mdUser?->hasPermission('master_data.update') ?? false);
     $canDelete = ($mdUser?->isSystemOwner() ?? false) && ($mdUser?->hasPermission('master_data.delete') ?? false);
 
     $appliesLabels = [

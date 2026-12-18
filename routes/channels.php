@@ -49,7 +49,7 @@ Broadcast::channel('domain.audit-logs', function (AppUser $user): bool {
 });
 
 Broadcast::channel('domain.master-data', function (AppUser $user): bool {
-    return (bool) $user->is_active;
+    return (bool) $user->is_active && $user->hasPermission('master_data.view');
 });
 
 Broadcast::channel('domain.users', function (AppUser $user): bool {

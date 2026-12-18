@@ -62,12 +62,15 @@
                                 </div>
                                 <div>
                                     <label class="{{ $labelCls }}">التقدير</label>
-                                    <select name="qualifications[{{ $qIdx }}][qualification_grade_id]" class="{{ $inputCls }} qual-grade-select">
+                                    <select name="qualifications[{{ $qIdx }}][qualification_grade_id]" @class([$inputCls, 'qual-grade-select', 'border-rose-500 ring-1 ring-rose-500' => $errors->has("qualifications.{$qIdx}.qualification_grade_id")])>
                                         <option value="">-- اختر التقدير --</option>
                                         @foreach($qualificationGrades ?? [] as $qg)
                                             <option value="{{ $qg->qualification_grade_id }}" @selected(($qRow['qualification_grade_id'] ?? '') == $qg->qualification_grade_id)>{{ $qg->grade_name_ar }}</option>
                                         @endforeach
                                     </select>
+                                    @error("qualifications.{$qIdx}.qualification_grade_id")
+                                        <p class="mt-1 text-2xs font-bold text-rose-600">{{ $message }}</p>
+                                    @enderror
                                 </div>
                             </div>
                             <div class="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="qualification">

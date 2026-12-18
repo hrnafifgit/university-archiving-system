@@ -119,9 +119,10 @@ class GlobalSearchController extends Controller
                 ->orderByDesc('document_date')
                 ->limit(5)
                 ->get()
-                ->map(function (Document $doc): array {
+                ->map(function (Document $doc) use ($canArchive, $user): array {
                     $ver = $doc->currentVersion;
-                    $viewerPayload = $ver ? [
+                    $canOpenDoc = $canArchive || (! empty($user->employee_id) && (string) $user->employee_id === (string) $doc->employee_id);
+                    $viewerPayload = ($ver && $canOpenDoc) ? [
                         'title' => $doc->document_title,
                         'typeName' => $doc->documentType?->type_name_ar ?? 'وثيقة',
                         'employeeName' => $doc->employee?->full_name_ar,

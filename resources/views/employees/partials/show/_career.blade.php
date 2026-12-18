@@ -2,7 +2,7 @@
         <section id="content-tab-history" class="p-5 space-y-3 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">السجل والتدرج الوظيفي</h2>
-                @if($canManage)
+                @if($canCreateEmp ?? $canManage)
                     <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
                         <x-button type="button" variant="link-primary" size="inline" onclick="openUnitModal()">+ وحدة</x-button>
                         @if(!$employee->isHourly())

@@ -478,18 +478,11 @@ class ChangeRequest extends Model
             return $query->whereRaw('1 = 0');
         }
 
-        if ($user->hasRole('LEGAL_AFFAIRS') && ! $user->isSuperAdmin()) {
-            return $query->where(function ($q) use ($user) {
-                $q->where('requested_by_user_id', $user->user_id)
-                    ->orWhere('target_table', 'employee_decisions');
-            });
-        }
-
         if ($user->hasGlobalUnrestrictedAccess()) {
             return $query;
         }
 
-        if ($user->isSelfOnly()) {
+        if ($user->isSelfOnly() || ($user->data_domain ?? 'all') === 'self') {
             return $query->where(function ($q) use ($user) {
                 $q->where('requested_by_user_id', $user->user_id);
                 if ($user->employee_id) {
@@ -498,39 +491,119 @@ class ChangeRequest extends Model
             });
         }
 
-        if ($user->hasRole('HR_MANAGER')) {
-            return $query->where(function ($q) use ($user) {
+        $unitIds = $user->accessibleUnitIds();
+        $staffTypes = $user->effectiveStaffTypes();
+        $applyUnitScope = function ($sub) use ($unitIds): void {
+            if ($unitIds === null) {
+                return;
+            }
+            if ($unitIds === []) {
+                $sub->whereRaw('1 = 0');
+
+                return;
+            }
+            $sub->whereRaw("requested_values->>'organizational_unit_id' = ANY(?)", ['{'.implode(',', $unitIds).'}']);
+        };
+        $applyDeferredStaffTypeScope = function ($sub) use ($user, $staffTypes): void {
+            $domain = (string) ($user->data_domain ?? 'all');
+            if ($domain === 'contractor') {
+                $sub->whereRaw("requested_values->>'staff_type' = 'hourly'");
+
+                return;
+            }
+            if ($domain === 'academic_and_contractor') {
+                $sub->whereRaw("requested_values->>'staff_type' IN ('academic', 'dual', 'hourly')");
+
+                return;
+            }
+            if ($domain === 'dispatched') {
+                $sub->whereRaw("requested_values->>'staff_type' IN ('academic', 'dual')");
+
+                return;
+            }
+            if (in_array('all', $staffTypes, true)) {
+                return;
+            }
+            if ($staffTypes === []) {
+                $sub->whereRaw('1 = 0');
+
+                return;
+            }
+            $allowed = [];
+            if (in_array('academic', $staffTypes, true)) {
+                $allowed[] = 'academic';
+                $allowed[] = 'dual';
+            }
+            if (in_array('administrative', $staffTypes, true)) {
+                $allowed[] = 'administrative';
+                $allowed[] = 'dual';
+            }
+            $sub->where(function ($sq) use ($allowed, $staffTypes): void {
+                $sq->whereRaw("requested_values->>'staff_type' = ANY(?)", ['{'.implode(',', array_unique($allowed)).'}']);
+                if (in_array('academic', $staffTypes, true)) {
+                    $sq->orWhereRaw("(requested_values->>'staff_type' = 'hourly' AND LOWER(COALESCE(requested_values->>'job_classification', '')) IN ('academic', 'أكاديمي', 'اكاديمي'))");
+                }
+                if (in_array('administrative', $staffTypes, true)) {
+                    $sq->orWhereRaw("(requested_values->>'staff_type' = 'hourly' AND LOWER(COALESCE(requested_values->>'job_classification', '')) NOT IN ('academic', 'أكاديمي', 'اكاديمي'))");
+                }
+            });
+        };
+
+        if ($user->hasRole('LEGAL_AFFAIRS') && ! $user->isSuperAdmin()) {
+            return $query->where(function ($q) use ($user, $unitIds, $applyUnitScope, $applyDeferredStaffTypeScope) {
                 $q->where('requested_by_user_id', $user->user_id)
-                    ->orWhereIn('target_table', ['administrative_staff', 'administrative_grade_histories'])
+                    ->orWhere(function ($decQ) use ($user, $unitIds, $applyUnitScope, $applyDeferredStaffTypeScope) {
+                        $decQ->where('target_table', 'employee_decisions')
+                            ->where(function ($inner) use ($user, $unitIds, $applyUnitScope, $applyDeferredStaffTypeScope) {
+                                if ($unitIds === null) {
+                                    $inner->whereHas('employee', fn ($eq) => $eq->visibleTo($user))
+                                        ->orWhereNull('employee_id');
+                                } else {
+                                    $inner->whereHas('employee', fn ($eq) => $eq->visibleTo($user))
+                                        ->orWhere(function ($sub) use ($applyUnitScope, $applyDeferredStaffTypeScope) {
+                                            $sub->whereNull('employee_id');
+                                            $applyUnitScope($sub);
+                                            $applyDeferredStaffTypeScope($sub);
+                                        });
+                                }
+                            });
+                    })
+                    ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user));
+            });
+        }
+
+        if ($user->hasRole('HR_MANAGER')) {
+            return $query->where(function ($q) use ($user, $applyUnitScope) {
+                $q->where('requested_by_user_id', $user->user_id)
                     ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user))
-                    ->orWhere(function ($sub) {
+                    ->orWhere(function ($sub) use ($applyUnitScope) {
                         $sub->whereNull('employee_id')
                             ->whereRaw("requested_values->>'staff_type' = 'administrative'");
+                        $applyUnitScope($sub);
                     });
             });
         }
 
         if ($user->hasRole('ACADEMIC_AFFAIRS_MANAGER')) {
-            return $query->where(function ($q) use ($user) {
+            return $query->where(function ($q) use ($user, $applyUnitScope) {
                 $q->where('requested_by_user_id', $user->user_id)
-                    ->orWhereIn('target_table', ['academic_staff', 'academic_rank_histories'])
                     ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user))
-                    ->orWhere(function ($sub) {
+                    ->orWhere(function ($sub) use ($applyUnitScope) {
                         $sub->whereNull('employee_id')
                             ->whereRaw("requested_values->>'staff_type' IN ('academic', 'dual')");
+                        $applyUnitScope($sub);
                     });
             });
         }
 
-        $unitIds = $user->accessibleUnitIds();
-
-        return $query->where(function ($q) use ($user, $unitIds) {
+        return $query->where(function ($q) use ($user, $unitIds, $applyUnitScope, $applyDeferredStaffTypeScope) {
             $q->where('requested_by_user_id', $user->user_id)
                 ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user));
             if ($unitIds !== null && $unitIds !== []) {
-                $q->orWhere(function ($sub) use ($unitIds) {
-                    $sub->whereNull('employee_id')
-                        ->whereRaw("requested_values->>'organizational_unit_id' = ANY(?)", ['{'.implode(',', $unitIds).'}']);
+                $q->orWhere(function ($sub) use ($applyUnitScope, $applyDeferredStaffTypeScope) {
+                    $sub->whereNull('employee_id');
+                    $applyUnitScope($sub);
+                    $applyDeferredStaffTypeScope($sub);
                 });
             }
         });

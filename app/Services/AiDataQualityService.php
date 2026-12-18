@@ -240,7 +240,7 @@ class AiDataQualityService
             ->whereNotNull('effective_end_date')
             ->whereColumn('effective_end_date', '<', 'effective_start_date')
             ->with([
-                'employees' => fn ($eq) => $eq->approvedOnly()->with([
+                'employees' => fn ($eq) => $eq->visibleTo($user)->approvedOnly()->with([
                     'currentUnitAssignment.organizationalUnit',
                     'latestUnitAssignment.organizationalUnit',
                 ]),

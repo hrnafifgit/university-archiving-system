@@ -1113,7 +1113,8 @@ class DashboardStatisticsService
     protected function buildAuditLogsModule(DashboardContext $context): array
     {
         $data = $this->rememberModule($context, 'audit_logs', true, function () use ($context): array {
-            $useGlobalRollup = $context->isUniversityUnrestricted
+            $useGlobalRollup = (bool) ($context->user?->isSystemOwner())
+                && $context->isUniversityUnrestricted
                 && $context->effectiveUnitIds === null
                 && AuditLogService::hasRollupTables();
 

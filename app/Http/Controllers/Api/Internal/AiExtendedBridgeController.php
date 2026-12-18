@@ -168,10 +168,24 @@ class AiExtendedBridgeController extends Controller
         $user = $this->aiUser($request);
         $code = strtolower(trim((string) $request->query('matrix_code', 'summary_star1')));
 
+        $requiredPermission = match ($code) {
+            'legal_star1' => 'decisions.view|reports.view',
+            'archive_star1' => 'archive.view|reports.view',
+            default => 'reports.view',
+        };
+        if (! $user->hasPermission($requiredPermission)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'ليس لديك صلاحية عرض هذه المصفوفة الإحصائية.',
+            ], 403);
+        }
+
         $scopeIds = $user->accessibleUnitIds();
         $staffTypes = $user->effectiveStaffTypes();
         $domain = (string) ($user->data_domain ?? 'all');
         $selfEmployeeId = $user->isSelfOnly() ? ($user->employee_id ?: '00000000-0000-0000-0000-000000000000') : null;
+        $canViewConfidential = $user->canViewConfidentialDocuments();
+        $viewerEmployeeId = $user->employee_id;
 
         $data = match ($code) {
             'eh1' => $this->matrixService->getMatrixEh1($scopeIds, $staffTypes, $domain),
@@ -183,8 +197,8 @@ class AiExtendedBridgeController extends Controller
             'eh7' => $this->matrixService->getMatrixEh7($scopeIds, $staffTypes, $domain),
             'eh8' => $this->matrixService->getMatrixEh8($scopeIds, $staffTypes, $domain),
             'eh9' => $this->matrixService->getMatrixEh9($scopeIds, $staffTypes, $domain),
-            'legal_star1' => $this->matrixService->getLegalAffairsStar1(null, $scopeIds, $staffTypes, $domain),
-            'archive_star1' => $this->matrixService->getArchiveOfficerStar1(null, $scopeIds, $staffTypes, $domain),
+            'legal_star1' => $this->matrixService->getLegalAffairsStar1(null, $scopeIds, $staffTypes, $domain, $canViewConfidential, $viewerEmployeeId),
+            'archive_star1' => $this->matrixService->getArchiveOfficerStar1(null, $scopeIds, $staffTypes, $domain, $canViewConfidential, $viewerEmployeeId),
             default => $this->matrixService->getSummaryStar1(null, $scopeIds, $staffTypes, $domain, $selfEmployeeId),
         };
 
@@ -452,7 +466,13 @@ class AiExtendedBridgeController extends Controller
 
     public function findInconsistentNaming(Request $request): JsonResponse
     {
-        $this->aiUser($request);
+        $user = $this->aiUser($request);
+        if (! $user->hasPermission('master_data.view')) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'ليس لديك صلاحية فحص البيانات المرجعية.',
+            ], 403);
+        }
 
         return response()->json($this->qualityService->findNamingInconsistencies());
     }
@@ -460,6 +480,12 @@ class AiExtendedBridgeController extends Controller
     public function pendingChangeRequests(Request $request): JsonResponse
     {
         $user = $this->aiUser($request);
+        if (! $user->hasPermission('change_requests.view')) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'ليس لديك صلاحية عرض طلبات التعديل.',
+            ], 403);
+        }
 
         $requests = ChangeRequest::query()
             ->visibleTo($user)

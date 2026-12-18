@@ -11,7 +11,11 @@ class StoreContractorContractRequest extends FormRequest
 
     public function authorize(): bool
     {
-        return $this->authorizeEmployeeRequest('employees.create', checkEmployeeScope: true);
+        $permission = $this->isMethod('PUT') || $this->isMethod('PATCH')
+            ? 'employees.update'
+            : 'employees.create';
+
+        return $this->authorizeEmployeeRequest($permission, checkEmployeeScope: true);
     }
 
     public function rules(): array

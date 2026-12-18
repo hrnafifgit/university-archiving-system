@@ -195,6 +195,9 @@ class ReportController extends Controller
                 ->with($this->reportRelations($user))
                 ->orderBy('full_name_ar');
             if ($request->boolean('print')) {
+                if (! $user->hasPermission('reports.export')) {
+                    abort(403, 'تصدير أو طباعة كامل السجلات يتطلب صلاحية تصدير التقارير (reports.export).');
+                }
                 $rosterEmployees = $rosterQuery->get();
                 $rosterActualTotal = $rosterEmployees->count();
                 $rosterHasMore = false;
@@ -250,6 +253,9 @@ class ReportController extends Controller
                 ->with($this->reportRelations($user))
                 ->orderBy('full_name_ar');
             if ($request->boolean('print')) {
+                if (! $user->hasPermission('reports.export')) {
+                    abort(403, 'تصدير أو طباعة كامل السجلات يتطلب صلاحية تصدير التقارير (reports.export).');
+                }
                 $emps = $customQuery->get();
                 $pagedCustom = null;
                 $customPaginator = null;

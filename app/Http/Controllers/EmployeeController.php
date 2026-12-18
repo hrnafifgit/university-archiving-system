@@ -63,7 +63,7 @@ class EmployeeController extends Controller
                 'latestEmployment.employmentStatus',
                 'latestEmployment.jobTitle',
                 'qualifications.level',
-                'photoDocument.currentVersion',
+                'photoDocument' => fn ($q) => $q->respectingConfidentiality($user)->with('currentVersion'),
                 'appointingAuthority',
             ]);
 
@@ -440,8 +440,13 @@ class EmployeeController extends Controller
             $employee->isAdministrative() => 'administrative',
             default => 'academic',
         };
-        if ($user && ! $user->canAccessStaffType($staffType === 'dual' ? 'academic' : $staffType, $employee->hourlyContractor?->job_classification)) {
-            abort(403, 'لا تملك صلاحية تعديل هذا التصنيف الوظيفي ضمن نطاقك النوعي.');
+        if ($user) {
+            $canAccessTargetType = $staffType === 'dual'
+                ? ($user->canAccessStaffType('academic') && $user->canAccessStaffType('administrative'))
+                : $user->canAccessStaffType($staffType, $employee->hourlyContractor?->job_classification);
+            if (! $canAccessTargetType) {
+                abort(403, 'لا تملك صلاحية تعديل هذا التصنيف الوظيفي ضمن نطاقك النوعي.');
+            }
         }
 
         $allowedIds = $user?->accessibleUnitIds();
@@ -554,9 +559,13 @@ class EmployeeController extends Controller
             return back()->withInput()->withErrors(['organizational_unit_id' => 'لا تملك صلاحية نقل الكادر إلى وحدة خارج نطاق صلاحياتك.']);
         }
 
-        $effectiveType = $validated['staff_type'] === 'dual' ? 'academic' : $validated['staff_type'];
-        if ($user && ! $user->canAccessStaffType($effectiveType, $validated['job_classification'] ?? null)) {
-            abort(403, 'لا تملك صلاحية تعديل هذا التصنيف الوظيفي ضمن نطاقك النوعي.');
+        if ($user) {
+            $canUpdateTargetType = $validated['staff_type'] === 'dual'
+                ? ($user->canAccessStaffType('academic') && $user->canAccessStaffType('administrative'))
+                : $user->canAccessStaffType($validated['staff_type'], $validated['job_classification'] ?? null);
+            if (! $canUpdateTargetType) {
+                abort(403, 'لا تملك صلاحية تعديل هذا التصنيف الوظيفي ضمن نطاقك النوعي.');
+            }
         }
 
         $careerService = app(CareerProgressionService::class);

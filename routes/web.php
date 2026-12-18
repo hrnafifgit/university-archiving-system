@@ -18,7 +18,6 @@ use App\Http\Controllers\EmployeeContractController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeDocumentController;
 use App\Http\Controllers\EmployeeImportController;
-use App\Http\Controllers\EmployeeProfileController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\MasterDataController;
 use App\Http\Controllers\OrganizationalUnitController;
@@ -94,12 +93,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/employees/{id}/restore', [EmployeeController::class, 'restore'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.restore');
     Route::post('/employees/{id}/toggle-active', [EmployeeController::class, 'toggleActive'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.toggle_active');
     Route::delete('/employees/{id}', [EmployeeController::class, 'destroy'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.destroy');
-
-    // عمليات الملف الموحد التكميلية 360° (Modals & Actions)
-    Route::put('/employees/{id}/basic', [EmployeeProfileController::class, 'updateBasic'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.update.basic');
-    Route::put('/employees/{id}/academic', [EmployeeProfileController::class, 'updateAcademic'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.update.academic');
-    Route::put('/employees/{id}/administrative', [EmployeeProfileController::class, 'updateAdministrative'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.update.administrative');
-    Route::put('/employees/{id}/hourly', [EmployeeProfileController::class, 'updateHourly'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.update.hourly');
 
     // عقود المتعاقدين (contractor_contracts 1:N + طباعة نموذج العقد PDF)
     Route::post('/employees/{id}/contracts', [EmployeeContractController::class, 'storeContract'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.contracts.store');

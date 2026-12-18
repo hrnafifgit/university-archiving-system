@@ -44,10 +44,6 @@
 </div>
 <!-- النوافذ المنبثقة للعمليات التفاعلية (Modals) -->
 @if($canUpdateEmp)
-    @include('employees.modals.edit_basic')
-    @include('employees.modals.edit_academic')
-    @include('employees.modals.edit_administrative')
-    @include('employees.modals.edit_hourly')
     @include('employees.modals.edit_assignment')
     @include('employees.modals.edit_qual')
 @endif

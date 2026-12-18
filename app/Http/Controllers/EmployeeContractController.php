@@ -203,7 +203,7 @@ class EmployeeContractController extends EmployeeOperationController
             'exactSpecialization',
         ]);
 
-        $contract = ContractorContract::with('documents')
+        $contract = ContractorContract::with(['documents' => fn ($q) => $q->respectingConfidentiality($user)])
             ->where('employee_id', $employee->employee_id)
             ->where('contract_id', $contractId)
             ->firstOrFail();

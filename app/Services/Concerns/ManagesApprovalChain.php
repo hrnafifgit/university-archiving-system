@@ -473,11 +473,16 @@ trait ManagesApprovalChain
             return ['code' => 422, 'message' => 'تمت معالجة هذا الطلب وإغلاقه مسبقاً ولا يمكن تعديل حالته.'];
         }
 
-        if ($cr->requested_by_user_id === $user->user_id && ! $user->isSuperAdmin()) {
+        $hasOtherActiveSuperAdmin = AppUser::where('is_active', true)
+            ->where('user_id', '!=', $user->user_id)
+            ->whereHas('roles', fn ($q) => $q->where('role_code', 'SUPER_ADMIN'))
+            ->exists();
+
+        if ($cr->requested_by_user_id === $user->user_id && (! $user->isSuperAdmin() || $hasOtherActiveSuperAdmin)) {
             return ['code' => 403, 'message' => 'لا يحق لمقدم الطلب اعتماده بنفسه منعاً لتضارب المصالح.'];
         }
 
-        if ($cr->employee_id && $user->employee_id && (string) $cr->employee_id === (string) $user->employee_id && ! $user->isSuperAdmin()) {
+        if ($cr->employee_id && $user->employee_id && (string) $cr->employee_id === (string) $user->employee_id && (! $user->isSuperAdmin() || $hasOtherActiveSuperAdmin)) {
             return ['code' => 403, 'message' => 'لا يحق لك اعتماد أو معالجة طلب يخص ملفك الوظيفي الشخصي.'];
         }
 

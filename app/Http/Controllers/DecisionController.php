@@ -639,6 +639,9 @@ class DecisionController extends Controller
         }
 
         if ($request->boolean('print')) {
+            if (! $user->hasPermission('decisions.export|reports.export')) {
+                abort(403, 'طباعة كامل القرارات تتطلب صلاحية التصدير (decisions.export).');
+            }
             $decisions = $query->orderByDesc('issue_date')->get();
             $decisionsActualTotal = $decisions->count();
             $decisionsCapReached = false;
@@ -742,6 +745,9 @@ class DecisionController extends Controller
         }
 
         if ($request->boolean('print')) {
+            if (! $user->hasPermission('decisions.export|reports.export')) {
+                abort(403, 'طباعة كامل العقود تتطلب صلاحية التصدير (decisions.export).');
+            }
             $contracts = $query->orderBy('contract_end_date')->get();
             $contractsActualTotal = $contracts->count();
             $contractsCapReached = false;

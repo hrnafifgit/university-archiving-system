@@ -126,10 +126,10 @@ class StatisticsService
         );
 
         $genderCounts = (clone $empQuery)->selectRaw("
-            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ط°ظƒط±') THEN e.employee_id END) as male_count,
-            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'ط£ظ†ط«ظ‰', 'ط§ظ†ط«ظ‰') THEN e.employee_id END) as female_count,
+            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ذكر') THEN e.employee_id END) as male_count,
+            COUNT(DISTINCT CASE WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'أنثى', 'انثى') THEN e.employee_id END) as female_count,
             COUNT(DISTINCT CASE
-                WHEN COALESCE(LOWER(TRIM(e.gender)), '') NOT IN ('m', 'male', 'ط°ظƒط±', 'f', 'female', 'ط£ظ†ط«ظ‰', 'ط§ظ†ط«ظ‰')
+                WHEN COALESCE(LOWER(TRIM(e.gender)), '') NOT IN ('m', 'male', 'ذكر', 'f', 'female', 'أنثى', 'انثى')
                 THEN e.employee_id END
             ) as unspecified_gender_count
         ")->first();
@@ -173,8 +173,26 @@ class StatisticsService
         // 2. ط§ظ„ظ…ط­ظˆط± ط§ظ„ط«ط§ظ†ظٹ: ط§ظ„ط£ط±ط´ظٹظپ ظˆط§ظ„ظ…ط³طھظˆط¯ط¹ ط§ظ„ط±ظ‚ظ…ظٹ
         $hasCategoryRestriction = $this->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
+        $canViewConfidential = (bool) ($filters['can_view_confidential'] ?? false);
+        $viewerEmployeeId = ! empty($filters['viewer_employee_id']) && \Illuminate\Support\Str::isUuid((string) $filters['viewer_employee_id'])
+            ? (string) $filters['viewer_employee_id']
+            : null;
+
+        $applyConfFilter = function ($q, string $alias = 'd') use ($canViewConfidential, $viewerEmployeeId): void {
+            if ($canViewConfidential) {
+                return;
+            }
+            $q->where(function ($sub) use ($alias, $viewerEmployeeId): void {
+                $sub->where("{$alias}.is_confidential", false);
+                if (! empty($viewerEmployeeId)) {
+                    $sub->orWhere("{$alias}.employee_id", $viewerEmployeeId);
+                }
+            });
+        };
+
         $docQuery = DB::table('documents as d')
             ->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+        $applyConfFilter($docQuery, 'd');
         if ($periodStart) {
             $docQuery->where('d.created_at', '>=', $periodStart);
         }
@@ -182,9 +200,10 @@ class StatisticsService
         $totalDocuments = (clone $docQuery)->count();
 
         $documentsByType = DB::table('document_types as dt')
-            ->leftJoin('documents as d', function ($j) use ($scopedEmpIdsSub, $periodStart) {
+            ->leftJoin('documents as d', function ($j) use ($scopedEmpIdsSub, $periodStart, $applyConfFilter) {
                 $j->on('dt.document_type_id', '=', 'd.document_type_id');
                 $j->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+                $applyConfFilter($j, 'd');
                 if ($periodStart) {
                     $j->where('d.created_at', '>=', $periodStart);
                 }
@@ -201,6 +220,7 @@ class StatisticsService
         $versionQuery = DB::table('document_versions as dv')
             ->join('documents as d', 'dv.document_id', '=', 'd.document_id')
             ->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+        $applyConfFilter($versionQuery, 'd');
         if ($periodStart) {
             $versionQuery->where('d.created_at', '>=', $periodStart);
         }
@@ -225,8 +245,8 @@ class StatisticsService
 
         $storageByMime = collect($mimeBuckets)->map(function ($count, $mime) {
             $label = str_contains($mime, 'pdf')
-                ? 'ظ…ظ„ظپط§طھ PDF'
-                : (str_contains($mime, 'image') ? 'طµظˆط± ط±ظ‚ظ…ظٹط©' : 'ظ…ط³طھظ†ط¯ط§طھ ط£ط®ط±ظ‰');
+                ? 'ملفات PDF'
+                : (str_contains($mime, 'image') ? 'صور رقمية' : 'مستندات أخرى');
 
             return (object) [
                 'mime' => $mime,
@@ -243,13 +263,15 @@ class StatisticsService
             ->leftJoin('document_versions as dv', 'd.document_id', '=', 'dv.document_id')
             ->whereNull('dv.document_version_id')
             ->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+        $applyConfFilter($documentsWithoutFilesQuery, 'd');
         $documentsWithoutFilesCount = $documentsWithoutFilesQuery->count();
 
         $employeesWithDocsCount = (clone $empQuery)
-            ->whereExists(function ($q) {
+            ->whereExists(function ($q) use ($applyConfFilter) {
                 $q->select(DB::raw(1))
                     ->from('documents as d')
                     ->whereColumn('d.employee_id', 'e.employee_id');
+                $applyConfFilter($q, 'd');
             })
             ->distinct()
             ->count('e.employee_id');
@@ -324,7 +346,9 @@ class StatisticsService
                 'ar.rank_name_ar',
                 'e.national_id',
                 'e.phone_number',
-                DB::raw('(SELECT COUNT(*) FROM documents WHERE documents.employee_id = e.employee_id) as doc_count'),
+                $canViewConfidential
+                    ? DB::raw('(SELECT COUNT(*) FROM documents WHERE documents.employee_id = e.employee_id) as doc_count')
+                    : DB::raw('(SELECT COUNT(*) FROM documents WHERE documents.employee_id = e.employee_id AND (documents.is_confidential = FALSE'.($viewerEmployeeId ? " OR documents.employee_id = '{$viewerEmployeeId}'" : '').')) as doc_count'),
                 DB::raw('(SELECT COUNT(*) FROM employee_qualifications WHERE employee_qualifications.employee_id = e.employee_id) as qual_count')
             )
             ->limit(10)
@@ -602,9 +626,9 @@ class StatisticsService
         $genderRows = (clone $baseQuery)
             ->select(
                 DB::raw("CASE
-                    WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ط°ظƒط±') THEN 'ط°ظƒط±'
-                    WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'ط£ظ†ط«ظ‰', 'ط§ظ†ط«ظ‰') THEN 'ط£ظ†ط«ظ‰'
-                    ELSE 'ط؛ظٹط± ظ…ط­ط¯ط¯'
+                    WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ذكر') THEN 'ذكر'
+                    WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'أنثى', 'انثى') THEN 'أنثى'
+                    ELSE 'غير محدد'
                 END as name"),
                 DB::raw('COUNT(DISTINCT e.employee_id) as count')
             )
@@ -615,9 +639,9 @@ class StatisticsService
             ->toArray();
 
         $matrixGender = [
-            'chart_title' => 'ط§ط­طµط§ط¦ظٹط© ط¹ط¯ط¯ ط§ظ„ط°ظƒظˆط± ظˆط§ظ„ط§ظ†ط§ط«',
-            'col_label' => 'ط§ظ„ط¬ظ†ط³',
-            'header_label' => 'ط§ظ„ط¬ظ†ط³',
+            'chart_title' => 'إحصائية عدد الذكور والإناث',
+            'col_label' => 'الجنس',
+            'header_label' => 'الجنس',
             'header_bg' => 'bg-[#244c6b]',
             'chart_id' => 'chartGender',
             'rows' => $genderRows,

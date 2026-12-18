@@ -399,7 +399,7 @@ class AiExtendedAnalyticsService
      */
     public function auditActivitySummary(AppUser $user, int $days = 14): array
     {
-        if (! $user->isSuperAdmin() && ! $user->hasPermission('audit_logs.view')) {
+        if (! $user->isSystemOwner()) {
             return [
                 'ok' => true,
                 'total_events' => 0,

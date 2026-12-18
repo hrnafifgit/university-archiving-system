@@ -95,7 +95,10 @@ class AuthController extends Controller
             $matchedEmployee = Employee::where('employee_number', $empNumber)->first();
         }
         if (! $matchedEmployee && $natId) {
-            $matchedEmployee = Employee::where('employee_number', $natId)->first();
+            $natIdMatches = Employee::whereNotNull('national_id')
+                ->get(['employee_id', 'national_id'])
+                ->first(fn (Employee $emp): bool => hash_equals((string) ($emp->national_id ?? ''), $natId));
+            $matchedEmployee = $natIdMatches;
         }
 
         if ($matchedEmployee) {
@@ -325,7 +328,9 @@ class AuthController extends Controller
         }
 
         $secret = $user->decryptedTwoFactorSecret();
-        if (! $secret || ! TotpAuthenticator::verifyCode($secret, (string) $request->input('code'))) {
+        $codeInput = (string) $request->input('code');
+        $replayKey = "totp_used:{$user->user_id}:".hash('sha256', $codeInput);
+        if (! $secret || ! TotpAuthenticator::verifyCode($secret, $codeInput) || ! Cache::add($replayKey, 1, 120)) {
             $attempts = $this->recordFailedLoginAttempt($user, $user->username, 'invalid_2fa_code');
             if ($attempts >= 5) {
                 Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);

@@ -9,11 +9,11 @@
         ondblclick="previewSelectedArchiveRow(this, event)"
         data-preview-url="{{ $v ? route('archive.preview', $v->document_version_id) : '' }}"
         data-download-url="{{ $hasFile ? route('archive.download', $v->document_version_id) : '' }}"
-        data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}"
-        data-upgrade-url="{{ route('archive.versions.store', $doc->document_id) }}"
-        data-delete-url="{{ $canDeleteArchive ? route('archive.destroy', $doc->document_id) : '' }}"
+        data-update-url="{{ ($canUpdateArchive ?? false) ? route('archive.update_metadata', $doc->document_id) : '' }}"
+        data-upgrade-url="{{ ($canCreateArchive ?? false) ? route('archive.versions.store', $doc->document_id) : '' }}"
+        data-delete-url="{{ ($canDeleteArchive ?? false) ? route('archive.destroy', $doc->document_id) : '' }}"
         data-doc="{{ $doc->toJson() }}"
-        data-viewer='@json($viewerRowData, JSON_UNESCAPED_UNICODE)'>
+        data-viewer="{{ json_encode($viewerRowData, JSON_UNESCAPED_UNICODE) }}">
         <td class="py-2.5 px-3 min-w-0">
             <span class="font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
                 <i class="fa-regular fa-file-lines text-slate-400 text-sm shrink-0"></i>

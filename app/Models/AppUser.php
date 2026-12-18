@@ -234,12 +234,13 @@ class AppUser extends Model
         return $this->cachedAuthPayload = Cache::remember($cacheKey, 60, function (): array {
             $this->loadMissing(['roles.permissions', 'directPermissions']);
 
-            $primaryRole = $this->roles->first();
-            $roleCodes = $this->roles->pluck('role_code')->filter()->values()->all();
+            $activeRoles = $this->roles->filter(fn ($role): bool => (bool) ($role->is_active ?? true));
+            $primaryRole = $activeRoles->first();
+            $roleCodes = $activeRoles->pluck('role_code')->filter()->values()->all();
 
             $rolePerms = [];
             $roleStaffTypes = [];
-            foreach ($this->roles as $role) {
+            foreach ($activeRoles as $role) {
                 foreach ($role->permissions as $perm) {
                     $rolePerms[] = $perm->permission_code;
                 }
@@ -557,11 +558,11 @@ class AppUser extends Model
 
     public function isUniversityScoped(): bool
     {
-        if ($this->scope_level === 'university' || $this->scope_level === 'system') {
-            return true;
+        if (! empty($this->scope_unit_id)) {
+            return $this->resolveAnchoredScopeLevel() === 'university';
         }
 
-        return ! empty($this->scope_unit_id) && $this->resolveAnchoredScopeLevel() === 'university';
+        return $this->scope_level === 'university' || $this->scope_level === 'system';
     }
 
     public function isUniversityAdmin(): bool
@@ -816,7 +817,7 @@ class AppUser extends Model
             return false;
         }
 
-        if ($this->isUniversityScoped() || $this->isUniversityAdmin() || $this->scope_level === 'university') {
+        if ($this->accessibleUnitIds() === null && ($this->isUniversityScoped() || $this->isUniversityAdmin())) {
             return true;
         }
 
@@ -902,34 +903,44 @@ class AppUser extends Model
             return [];
         }
 
-        if (! empty($this->data_domain) && ! in_array($this->data_domain, ['all', 'legal'], true)) {
-            return StaffConstants::normalizeStaffTypes(null, $this->data_domain);
-        }
-
+        $roleStaffTypes = null;
         if ($this->relationLoaded('roles')) {
-            if ($this->roles->isNotEmpty()) {
+            $activeRoles = $this->roles->filter(fn ($role): bool => (bool) ($role->is_active ?? true));
+            if ($activeRoles->isNotEmpty()) {
                 $combined = [];
-                foreach ($this->roles as $role) {
+                foreach ($activeRoles as $role) {
                     $rTypes = $role->effectiveStaffTypes();
                     if (in_array('all', $rTypes, true)) {
-                        return ['all'];
+                        $roleStaffTypes = ['all'];
+                        break;
                     }
                     $combined = array_merge($combined, $rTypes);
                 }
-                if (! empty($combined)) {
-                    return StaffConstants::normalizeStaffTypes($combined);
+                if ($roleStaffTypes === null && ! empty($combined)) {
+                    $roleStaffTypes = StaffConstants::normalizeStaffTypes($combined);
                 }
             }
-
-            return ['all'];
+        } else {
+            $cachedRoleStaffTypes = $this->hydratedAuthPayload()['role_staff_types'];
+            if (! empty($cachedRoleStaffTypes)) {
+                $roleStaffTypes = $cachedRoleStaffTypes;
+            }
         }
 
-        $cachedRoleStaffTypes = $this->hydratedAuthPayload()['role_staff_types'];
-        if (! empty($cachedRoleStaffTypes)) {
-            return $cachedRoleStaffTypes;
+        if (! empty($this->data_domain) && ! in_array($this->data_domain, ['all', 'legal'], true)) {
+            $domainTypes = StaffConstants::normalizeStaffTypes(null, $this->data_domain);
+            if ($roleStaffTypes !== null && ! in_array('all', $roleStaffTypes, true) && ! in_array('all', $domainTypes, true)) {
+                return array_values(array_intersect($domainTypes, $roleStaffTypes));
+            }
+
+            return $domainTypes;
         }
 
-        return ['all'];
+        if ($roleStaffTypes !== null) {
+            return $roleStaffTypes;
+        }
+
+        return [];
     }
 
     public function hasAllStaffTypes(): bool
@@ -972,6 +983,21 @@ class AppUser extends Model
 
         if ($this->isSelfOnly() || ($this->data_domain ?? 'all') === 'self') {
             return ! empty($this->employee_id) && $this->employee_id === $employee->employee_id;
+        }
+
+        $domain = (string) ($this->data_domain ?? 'all');
+        if ($domain === 'dispatched') {
+            $curr = $employee->relationLoaded('currentEmployment')
+                ? $employee->currentEmployment
+                : $employee->currentEmployment()->with('employmentStatus')->first();
+
+            return str_starts_with((string) ($curr?->employmentStatus?->status_name_ar ?? ''), 'موفد');
+        }
+        if ($domain === 'contractor') {
+            return $employee->isHourly();
+        }
+        if ($domain === 'academic_and_contractor') {
+            return $employee->isAcademic() || $employee->isHourly();
         }
 
         $types = $this->effectiveStaffTypes();

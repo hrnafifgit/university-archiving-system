@@ -812,16 +812,14 @@ class ChangeRequestController extends Controller
             return redirect()->route('login');
         }
 
-        $changeRequest = ChangeRequest::with([
-            'employee.currentUnitAssignment.organizationalUnit.parent',
-            'requestedBy.employee',
-            'approvals.approver.employee',
-        ])->findOrFail($id);
+        $changeRequest = WorkflowService::getScopedQuery($user)
+            ->with([
+                'employee.currentUnitAssignment.organizationalUnit.parent',
+                'requestedBy.employee',
+                'approvals.approver.employee',
+            ])->findOrFail($id);
 
-        $isOwner = $changeRequest->requested_by_user_id === $user->user_id
-            || ($user->employee_id && $changeRequest->employee_id === $user->employee_id);
-
-        if (! $isOwner && (! $changeRequest->employee || ! $user->canAccessEmployee($changeRequest->employee))) {
+        if ($changeRequest->employee && ! $user->canAccessEmployee($changeRequest->employee)) {
             abort(403, 'غير مصرح لك بعرض أو طباعة طلب تعديل خارج نطاق وحدتك.');
         }
 
@@ -975,11 +973,17 @@ class ChangeRequestController extends Controller
             ])->withInput();
         }
 
-        if ($targetTable === 'documents'
-            && array_key_exists('is_confidential', $requestedValues)
-            && ! empty($requestedValues['is_confidential'])
-            && ! $user->canViewConfidentialDocuments()) {
-            abort(403, 'لا تملك صلاحية تصنيف الوثائق كوثائق سرية.');
+        if ($targetTable === 'documents' && ! $user->canViewConfidentialDocuments()) {
+            if (array_key_exists('is_confidential', $requestedValues)) {
+                abort(403, 'لا تملك صلاحية تعديل درجة سرية الوثائق.');
+            }
+            $targetDocId = (string) (request()->input('target_record_id') ?? '');
+            if ($targetDocId !== '' && Str::isUuid($targetDocId)) {
+                $existingDoc = \App\Models\Document::find($targetDocId);
+                if ($existingDoc && ! $user->canAccessConfidentialDocument($existingDoc)) {
+                    abort(403, 'لا تملك صلاحية طلب تعديل وثيقة سرية.');
+                }
+            }
         }
 
         return null;

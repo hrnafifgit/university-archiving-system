@@ -638,14 +638,37 @@ class UserController extends Controller
                     ? ($validated['direct_permission_ids'] ?? [])
                     : $this->policy->filterOutSystemOnlyPermissions($validated['direct_permission_ids'] ?? [], null, $freshUser, true);
                 $directPermissionIds = $this->policy->filterMasterDataPermissionsForScope($directPermissionIds, $scopeLevel, $hasSuperRole);
-                $user->directPermissions()->sync($directPermissionIds);
-                $directPermissionsChanged = collect($directPermissionIds)->sort()->values()->all() !== $oldDirectIdsSorted;
+                $syncPayload = [];
+                foreach ($directPermissionIds as $pid) {
+                    $syncPayload[$pid] = ['effect' => 'allow'];
+                }
+                $existingOverrides = $user->directPermissions()->get();
+                foreach ($existingOverrides as $ov) {
+                    $ovEffect = strtolower((string) ($ov->pivot?->effect ?? 'allow'));
+                    if ($ovEffect === 'deny' || ! empty($ov->pivot?->expires_at)) {
+                        if ($ovEffect === 'deny' && ! array_key_exists($ov->permission_id, $syncPayload)) {
+                            $syncPayload[$ov->permission_id] = [
+                                'effect' => 'deny',
+                                'expires_at' => $ov->pivot?->expires_at,
+                            ];
+                        } elseif (array_key_exists($ov->permission_id, $syncPayload) && $ovEffect === 'allow') {
+                            $syncPayload[$ov->permission_id]['expires_at'] = $ov->pivot?->expires_at;
+                        }
+                    }
+                }
+                $user->directPermissions()->sync($syncPayload);
+                $directPermissionsChanged = collect(array_keys($syncPayload))->sort()->values()->all() !== $oldDirectIdsSorted;
             } elseif (! $hasSuperRole) {
-                $existingDirectIds = $user->directPermissions()->pluck('app_permissions.permission_id')->all();
-                if (! empty($existingDirectIds)) {
-                    $cleanedIds = $this->policy->filterOutSystemOnlyPermissions($existingDirectIds, null, $freshUser, true);
-                    if (count($cleanedIds) !== count($existingDirectIds)) {
-                        $user->directPermissions()->sync($cleanedIds);
+                $existingDirect = $user->directPermissions()->get();
+                $allowIds = $existingDirect
+                    ->filter(fn ($p): bool => strtolower((string) ($p->pivot?->effect ?? 'allow')) !== 'deny')
+                    ->pluck('permission_id')
+                    ->all();
+                if (! empty($allowIds)) {
+                    $cleanedAllowIds = $this->policy->filterOutSystemOnlyPermissions($allowIds, null, $freshUser, true);
+                    if (count($cleanedAllowIds) !== count($allowIds)) {
+                        $removedIds = array_diff($allowIds, $cleanedAllowIds);
+                        $user->directPermissions()->detach($removedIds);
                         $directPermissionsChanged = true;
                     }
                 }
@@ -733,9 +756,6 @@ class UserController extends Controller
                 }
                 $newScope = 'university';
             }
-            if ((strtolower((string) $user->username) === 'admin' || $user->hasRole('SUPER_ADMIN')) && $newScope !== 'university') {
-                return $this->liveErrorResponse($request, 'لا يمكن خفض النطاق الإداري لحساب مدير النظام عن مستوى الجامعة ككل.');
-            }
             $newUnit = $validated['scope_unit_id'] ?? $user->scope_unit_id;
             if ($newScope === 'university' && empty($newUnit)) {
                 $newUnit = OrganizationalUnit::rootUnitId();
@@ -745,6 +765,9 @@ class UserController extends Controller
                 if ($unitObj) {
                     $newScope = $unitObj->effectiveScopeLevel();
                 }
+            }
+            if ((strtolower((string) $user->username) === 'admin' || $user->hasRole('SUPER_ADMIN')) && $newScope !== 'university') {
+                return $this->liveErrorResponse($request, 'لا يمكن خفض النطاق الإداري لحساب مدير النظام عن مستوى الجامعة ككل.');
             }
 
             $newIsUnitManager = false;
@@ -882,6 +905,7 @@ class UserController extends Controller
         $user->is_active = $targetActive;
         if (! $user->is_active) {
             Cache::forget("user_active_session:{$user->user_id}");
+            Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(7));
         }
         $user->save();
         AppUser::forgetAuthCache((string) $user->user_id);
@@ -968,6 +992,9 @@ class UserController extends Controller
     public function forcePasswordReset(string $id)
     {
         $user = $this->resolveManageableTargetUser($id);
+        if ($user->isSystemOwner() && $user->user_id !== Session::get('logged_user_id')) {
+            return $this->liveErrorResponse(request(), 'لا يمكن فرض تغيير كلمة المرور لحساب مالك نظام آخر.');
+        }
         $user->forceFill(['force_password_change' => true])->save();
 
         AuditLogService::log('FORCE_PASSWORD_CHANGE', 'app_users', $user->user_id, null, [
@@ -990,6 +1017,9 @@ class UserController extends Controller
     public function resetTwoFactor(string $id)
     {
         $user = $this->resolveManageableTargetUser($id);
+        if ($user->isSystemOwner() && $user->user_id !== Session::get('logged_user_id')) {
+            return $this->liveErrorResponse(request(), 'لا يمكن إعادة تعيين المصادقة الثنائية لحساب مالك نظام آخر.');
+        }
         $user->forceFill([
             'two_factor_enabled' => false,
             'two_factor_secret' => null,
@@ -1054,6 +1084,7 @@ class UserController extends Controller
                 'is_active' => false,
             ])->save();
             Cache::forget("user_active_session:{$user->user_id}");
+            Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(7));
             AppUser::forgetAuthCache((string) $user->user_id);
 
             AuditLogService::log('DISABLE_APP_USER', 'app_users', $id, ['is_active' => $oldActive], ['is_active' => false]);

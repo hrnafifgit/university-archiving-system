@@ -333,7 +333,7 @@ class DocumentStorageService
                     return true;
                 }
 
-                return ! $user || $user->canAccessConfidentialDocument($doc);
+                return $user && $user->canAccessConfidentialDocument($doc);
             });
 
         $filesToPack = [];

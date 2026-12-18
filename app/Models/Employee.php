@@ -425,9 +425,18 @@ class Employee extends Model
         }
 
         if (! $user->isSuperAdmin()) {
+            $domain = (string) ($user->data_domain ?? 'all');
             $staffTypes = $user->effectiveStaffTypes();
 
-            if (! in_array('all', $staffTypes, true)) {
+            if ($domain === 'dispatched') {
+                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('currentEmployment.employmentStatus', fn (Builder $sq) => $sq->where('status_name_ar', 'like', 'موفد%'));
+            } elseif ($domain === 'contractor') {
+                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('hourlyContractor');
+            } elseif ($domain === 'academic_and_contractor') {
+                $applyDomainFilter = fn (Builder $domQ) => $domQ->where(function (Builder $sub): void {
+                    $sub->whereHas('academicStaff')->orWhereHas('hourlyContractor');
+                });
+            } elseif (! in_array('all', $staffTypes, true)) {
                 $applyDomainFilter = fn (Builder $domQ) => $this->applyCategoryFilterToEloquent($domQ, $staffTypes);
             } else {
                 $applyDomainFilter = null;
@@ -445,11 +454,11 @@ class Employee extends Model
             }
         }
 
-        if ($user->isSuperAdmin() || $user->isUniversityScoped() || $user->isUniversityAdmin() || $user->scope_level === 'university') {
+        $unitIds = $user->accessibleUnitIds();
+        if ($unitIds === null && ($user->isSuperAdmin() || $user->isUniversityScoped() || $user->isUniversityAdmin())) {
             return $query;
         }
 
-        $unitIds = $user->accessibleUnitIds();
         if (empty($unitIds)) {
             return $user->employee_id
                 ? $query->where('employees.employee_id', $user->employee_id)
@@ -520,12 +529,12 @@ class Employee extends Model
         return $query->where(function (Builder $catQ) use ($normalized) {
             if (in_array('academic', $normalized, true)) {
                 $catQ->orWhereHas('academicStaff')
-                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->where('job_classification', 'academic'));
+                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw(StaffConstants::hourlyAcademicSqlCondition('hourly_contractors')));
             }
 
             if (in_array('administrative', $normalized, true)) {
                 $catQ->orWhereHas('administrativeStaff')
-                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->where('job_classification', 'administrative'));
+                    ->orWhereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw('NOT ('.StaffConstants::hourlyAcademicSqlCondition('hourly_contractors').')'));
             }
         });
     }

@@ -2,8 +2,9 @@
     $crUser = \App\Models\AppUser::current();
     $crIsSuperAdmin = $crUser?->isSuperAdmin() ?? false;
     $crCanConfidential = $crUser?->canViewConfidentialDocuments() ?? false;
-    $crCanAcad = $crUser?->canAccessStaffType('academic') ?? true;
-    $crCanAdmin = $crUser?->canAccessStaffType('administrative') ?? true;
+    $crCanAcad = $crUser?->canAccessStaffType('academic') ?? false;
+    $crCanAdmin = $crUser?->canAccessStaffType('administrative') ?? false;
+    $crCanHourly = $crUser?->canAccessStaffType('hourly', $employee->hourlyContractor?->job_classification) ?? false;
     $crRankMeta = $employee->isAcademic()
         ? app(\App\Services\CareerProgressionService::class)->rankSelectionMetaFor($employee)
         : ['current_rank' => null, 'next_rank' => null, 'allowed_ids' => [], 'held_ids' => []];
@@ -43,7 +44,7 @@
                     <option value="admin_profile">بيانات الكادر الإداري (تاريخ التعيين الإداري)</option>
                     <option value="grade">الدرجة الوظيفية للإداري (إضافة أو تعديل درجة)</option>
                 @endif
-                @if($employee->isHourly())
+                @if($employee->isHourly() && $crCanHourly)
                     <option value="hourly_profile">بيانات تصنيف المتعاقد (تاريخ التعاقد الأول / التصنيف)</option>
                     <option value="contract">عقود المتعاقد (إضافة أو تعديل عقد)</option>
                 @endif

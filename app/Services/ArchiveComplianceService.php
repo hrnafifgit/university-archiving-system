@@ -33,9 +33,9 @@ class ArchiveComplianceService
      *   paginator: LengthAwarePaginator
      * }
      */
-    public function analyzeSingleEmployee(Employee $employee): array
+    public function analyzeSingleEmployee(Employee $employee, ?AppUser $viewer = null): array
     {
-        $docs = $this->loadBatchedDocuments([(string) $employee->employee_id]);
+        $docs = $this->loadBatchedDocuments([(string) $employee->employee_id], $viewer);
 
         return $this->evaluateEmployeeDocs($docs[(string) $employee->employee_id] ?? []);
     }
@@ -132,7 +132,7 @@ class ArchiveComplianceService
             ]);
 
         $employeeIds = $employees->pluck('employee_id')->all();
-        $docsByEmployee = $this->loadBatchedDocuments($employeeIds);
+        $docsByEmployee = $this->loadBatchedDocuments($employeeIds, $user);
         $unitIdByEmployee = $this->loadBatchedPrimaryUnitIds($employeeIds);
 
         $allRows = [];
@@ -257,11 +257,14 @@ class ArchiveComplianceService
      * @param  array<int, string>  $employeeIds
      * @return array<string, array<int, object>>
      */
-    private function loadBatchedDocuments(array $employeeIds): array
+    private function loadBatchedDocuments(array $employeeIds, ?AppUser $viewer = null): array
     {
         if (empty($employeeIds)) {
             return [];
         }
+
+        $canViewConfidential = $viewer?->canViewConfidentialDocuments() ?? false;
+        $viewerEmployeeId = $viewer?->employee_id;
 
         $grouped = [];
         foreach (array_chunk($employeeIds, 2000) as $chunk) {
@@ -272,6 +275,14 @@ class ArchiveComplianceService
                         ->whereRaw('document_versions.version_number = (SELECT MAX(dv2.version_number) FROM document_versions dv2 WHERE dv2.document_id = documents.document_id)');
                 })
                 ->whereIn('documents.employee_id', $chunk)
+                ->when(! $canViewConfidential, function ($q) use ($viewerEmployeeId): void {
+                    $q->where(function ($sub) use ($viewerEmployeeId): void {
+                        $sub->where('documents.is_confidential', false);
+                        if (! empty($viewerEmployeeId)) {
+                            $sub->orWhere('documents.employee_id', $viewerEmployeeId);
+                        }
+                    });
+                })
                 ->select([
                     'documents.employee_id',
                     'documents.qualification_id',

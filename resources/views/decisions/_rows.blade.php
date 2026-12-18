@@ -22,7 +22,7 @@
         data-preview-url="{{ $decVerRow ? route('archive.preview', $decVerRow->document_version_id) : '' }}"
         data-download-url="{{ $hasFileRow ? route('archive.download', $decVerRow->document_version_id) : '' }}"
         data-dec="{{ $dec->toJson() }}"
-        data-viewer='@json($decViewerRow, JSON_UNESCAPED_UNICODE)'>
+        data-viewer="{{ json_encode($decViewerRow, JSON_UNESCAPED_UNICODE) }}">
         <td class="py-2.5 px-3 text-center text-slate-400 font-mono text-xs">{{ $rowNumber }}</td>
         <td class="py-2.5 px-3 font-mono font-bold text-primary text-center text-xs truncate" title="{{ $dec->decision_number ?: '—' }}">
             {{ $dec->decision_number ?: '—' }}

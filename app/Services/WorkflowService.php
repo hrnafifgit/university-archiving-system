@@ -761,7 +761,7 @@ class WorkflowService
 
                         case 'employee_organizational_units':
                             unset($data['end_date']);
-                            $unitIdVal = $data['organizational_unit_id'] ?? $changeRequest->target_record_id;
+                            $unitIdVal = $data['organizational_unit_id'] ?? null;
                             $isPrimaryUnit = array_key_exists('is_primary_unit', $data) ? (bool) $data['is_primary_unit'] : true;
                             if ($isPrimaryUnit) {
                                 EmployeeUnitAssignment::where('employee_id', $employeeId)
@@ -781,7 +781,7 @@ class WorkflowService
                             break;
 
                         case 'academic_rank_histories':
-                            $rankIdVal = $data['academic_rank_id'] ?? $changeRequest->target_record_id;
+                            $rankIdVal = $data['academic_rank_id'] ?? null;
                             if (AcademicStaff::where('employee_id', $employeeId)->exists() && ! empty($rankIdVal)) {
                                 unset($data['is_current'], $data['end_date']);
                                 AcademicRankHistory::updateOrCreate([
@@ -837,7 +837,7 @@ class WorkflowService
                             break;
 
                         case 'administrative_grade_histories':
-                            $gradeIdVal = $data['job_grade_id'] ?? $changeRequest->target_record_id;
+                            $gradeIdVal = $data['job_grade_id'] ?? null;
                             if (AdministrativeStaff::where('employee_id', $employeeId)->exists() && ! empty($gradeIdVal)) {
                                 unset($data['is_current'], $data['end_date']);
                                 AdministrativeGradeHistory::updateOrCreate([

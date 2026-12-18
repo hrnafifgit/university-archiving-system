@@ -730,26 +730,17 @@ document.addEventListener('click', (e) => {
     }
 });
 
-function openRequestedEditModalFromQuery() {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('edit') === 'basic' && document.getElementById('modal-edit-basic') && typeof window.openModal === 'function') {
-        window.openModal('modal-edit-basic');
-    }
-}
-
 document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('cr-form')) {
         const sel = document.getElementById('cr_category_select');
         window.toggleCrFields(sel?.value || '');
     }
-    openRequestedEditModalFromQuery();
 });
 document.addEventListener('uas:page-load', () => {
     if (document.getElementById('cr-form')) {
         const sel = document.getElementById('cr_category_select');
         window.toggleCrFields(sel?.value || '');
     }
-    openRequestedEditModalFromQuery();
 });
 
 if (!window.__uasEmployeeShowRealtimeBound) {

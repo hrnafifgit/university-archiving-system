@@ -50,7 +50,11 @@ class AppServiceProvider extends ServiceProvider
         TrustProxies::at($trusted);
 
         RateLimiter::for('login', function (Request $request): array {
-            $identifier = strtolower(trim((string) ($request->input('username') ?: $request->input('target', ''))));
+            $identifier = strtolower(trim((string) (
+                $request->input('username')
+                ?: $request->input('target')
+                ?: $request->session()->get('pending_2fa_user_id', '')
+            )));
 
             return [
                 Limit::perMinute(6)->by($identifier.'|'.$request->ip()),
