@@ -3,10 +3,12 @@
             <div class="flex items-center gap-4 min-w-0">
                 @if($canManage)
                     <a href="{{ route('employees.edit', $employee->employee_id) }}" title="تحديث الصورة والبيانات"
-                       class="w-14 h-14 rounded-md overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-pointer hover:border-primary transition">
+                       class="relative w-14 h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-pointer hover:border-primary transition">
                         @if($employee->photoDocument?->currentVersion)
-                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
-                            <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl hidden"></i>
+                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-contain" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                            <span class="w-full h-full items-center justify-center" style="display: none;">
+                                <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
+                            </span>
                         @elseif($employee->gender == 'female')
                             <i class="fa-solid fa-user text-xl"></i>
                         @else
@@ -14,10 +16,12 @@
                         @endif
                     </a>
                 @else
-                    <div class="w-14 h-14 rounded-md overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0">
+                    <div class="relative w-14 h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0">
                         @if($employee->photoDocument?->currentVersion)
-                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
-                            <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl hidden"></i>
+                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-contain" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                            <span class="w-full h-full items-center justify-center" style="display: none;">
+                                <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
+                            </span>
                         @elseif($employee->gender == 'female')
                             <i class="fa-solid fa-user text-xl"></i>
                         @else
