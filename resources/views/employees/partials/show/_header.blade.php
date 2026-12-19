@@ -84,9 +84,11 @@
                         </x-button>
                     </form>
                 @endif
-                <x-button :href="($isSelf && ! ($authUser?->hasElevatedPermissions() ?? false)) ? route('dashboard') : route('employees.index')" variant="secondary" size="sm" class="px-3 rounded text-slate-600 font-semibold" icon="fa-solid fa-arrow-right text-2xs">
-                    رجوع
-                </x-button>
+                @if(! ($isSelf && ! ($authUser?->hasElevatedPermissions() ?? false)))
+                    <x-button :href="route('employees.index')" variant="secondary" size="sm" class="px-3 rounded text-slate-600 font-semibold" icon="fa-solid fa-arrow-right text-2xs">
+                        رجوع
+                    </x-button>
+                @endif
             </div>
         </div>
 

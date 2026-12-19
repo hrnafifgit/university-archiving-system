@@ -539,6 +539,7 @@ class AuthController extends Controller
             ->get();
 
         $options = [];
+        $selfOptions = [];
         $seenUserIds = [];
 
         foreach (StaffConstants::ROLE_PROFILES as $roleCode => $profile) {
@@ -569,15 +570,37 @@ class AuthController extends Controller
                 $seenUserIds[$u->user_id] = true;
                 $unitLabel = $u->scopeUnit?->unit_name_ar;
                 $suffix = $unitLabel ? " — {$unitLabel}" : '';
-                $options[] = [
+                $entry = [
                     'value' => "user:{$u->user_id}",
                     'label' => "{$roleTitle} ({$u->username}){$suffix}",
-                    'group' => 'الحسابات النشطة حسب الدور',
+                    'group' => $roleCode === 'EMPLOYEE_SELF' ? 'حسابات الكوادر (الخدمة الذاتية)' : 'الحسابات النشطة حسب الدور',
                 ];
+
+                if ($roleCode === 'EMPLOYEE_SELF') {
+                    $selfOptions[] = $entry;
+                } else {
+                    $options[] = $entry;
+                }
             }
         }
 
-        return $options;
+        // تضمين جميع الحسابات النشطة الأخرى (الأدوار المخصصة أو الحسابات غير المرتبطة بدور قياسي)
+        foreach ($activeUsers as $u) {
+            if (isset($seenUserIds[$u->user_id]) || $u->isSuperAdmin()) {
+                continue;
+            }
+            $seenUserIds[$u->user_id] = true;
+            $roleTitle = $u->roles->pluck('role_name')->filter()->implode(' / ') ?: 'بدون دور';
+            $unitLabel = $u->scopeUnit?->unit_name_ar;
+            $suffix = $unitLabel ? " — {$unitLabel}" : '';
+            $options[] = [
+                'value' => "user:{$u->user_id}",
+                'label' => "{$roleTitle} ({$u->username}){$suffix}",
+                'group' => 'حسابات بأدوار مخصصة / أخرى',
+            ];
+        }
+
+        return array_merge($options, $selfOptions);
     }
 
     private function provisionDemoUserForRole(string $roleCode): ?AppUser

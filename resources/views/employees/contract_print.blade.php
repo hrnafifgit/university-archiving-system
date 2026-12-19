@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>نموذج عقد متعاقد — {{ $employee->full_name_ar }}</title>
     <style>
-        @page { size: A4; margin: 16mm; }
+        @page { size: A4; margin: 0; }
         body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; color: #0f172a; margin: 0; padding: 24px; background: #f8fafc; line-height: 1.7; font-size: 13px; }
         .sheet { max-width: 800px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 28px 34px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
         .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #14532d; padding-bottom: 14px; margin-bottom: 18px; }
@@ -24,7 +24,7 @@
         .btn { background: #14532d; color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; font-weight: 700; cursor: pointer; text-decoration: none; font-size: 12px; }
         .btn-sec { background: #e2e8f0; color: #1e293b; }
         @media print {
-            body { background: #fff; padding: 0; }
+            body { background: #fff; padding: 14mm !important; box-sizing: border-box; }
             .sheet { box-shadow: none; border: 0; padding: 0; }
             .actions { display: none !important; }
         }

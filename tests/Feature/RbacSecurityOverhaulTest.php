@@ -237,11 +237,11 @@ class RbacSecurityOverhaulTest extends TestCase
         $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', $org['deptA1']->organizational_unit_id, $empA);
         $this->actingAsAppUser($selfUser);
 
-        $dash = $this->get(route('dashboard'));
-        $dash->assertStatus(200)
+        $this->get(route('dashboard'))->assertRedirect(route('profile.self'));
+        $profile = $this->get(route('profile.self'));
+        $profile->assertStatus(200)
             ->assertSee('أ. موظف البوابة الذاتية')
-            ->assertSee('بوابة الكادر الذاتية')
-            ->assertSee('اكتمال الملف')
+            ->assertDontSee('بوابة الكادر الذاتية')
             ->assertDontSee('href="'.route('users.index').'"', false)
             ->assertDontSee('href="'.route('reports.index').'"', false)
             ->assertDontSee('href="'.route('employees.index').'"', false);

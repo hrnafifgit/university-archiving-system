@@ -8,7 +8,7 @@
                         @include('reports.partials._star1_content')
                     @else
                         <!-- =================== الصفحة الأولى: ورقة الجدول الإحصائي A4 كاملة بالعرض =================== -->
-                        <div id="matrix-table-container" class="print-table-sheet">
+                        <div id="matrix-table-container" class="print-table-sheet {{ $matrixCode === 'eh1' ? 'eh1-print-sheet' : '' }}">
                             <!-- ترويسة التقرير الرسمية لصفحة الجدول المطابقة للإكسل 1:1 -->
                             <x-report-print-header title="احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب {{ $matrixData['colHeader'] }}">
                                 <x-slot:meta>
@@ -66,11 +66,11 @@
 
                             <!-- 1. جدول المصفوفة الشبكي المعتمد للديسكتوب والطباعة 1:1 -->
                             <div class="hidden md:block print:block overflow-x-auto no-scrollbar pb-1 print:pb-0 w-full">
-                                <table class="w-full text-right text-xs border-collapse border border-black shadow-2xs matrix-table">
+                                <table class="w-full text-right text-xs border-collapse border border-black shadow-2xs matrix-table {{ $matrixCode === 'eh1' ? 'matrix-table-eh1' : '' }}">
                                     <thead>
                                         <tr>
                                             <!-- العمود الأول من اليمين: رأس مشترك للتصنيف والجهة -->
-                                            <th class="p-1.5 border border-black bg-[#fce4d6] text-black font-black text-center min-w-[190px] print:min-w-0 print:py-1">
+                                            <th class="p-1.5 border border-black bg-[#fce4d6] text-black font-black text-center {{ $matrixCode === 'eh1' ? 'eh1-corner-th' : 'min-w-[190px] print:min-w-0 print:py-1' }}">
                                                 <div class="text-2xs-plus font-black print:text-2xs">{{ $matrixData['colHeader'] }}</div>
                                                 <div class="border-t border-black my-0.5"></div>
                                                 <div class="text-2xs-plus font-black print:text-2xs">{{ $matrixData['rowHeader'] }}</div>
@@ -78,13 +78,19 @@
 
                                             <!-- أعمدة التصنيفات باللون البيج الأصلي للإكسل #fce4d6 -->
                                             @foreach($matrixData['columns'] as $col)
-                                                <th class="p-1.5 border border-black bg-[#fce4d6] text-black font-black text-center text-xs print:text-2xs print:py-1 min-w-[65px] print:min-w-0">
-                                                    {{ $col }}
-                                                </th>
+                                                @if($matrixCode === 'eh1')
+                                                    <th class="border border-black bg-[#fce4d6] text-black font-black text-center eh1-col-th" title="{{ $col }}">
+                                                        <span class="eh1-vlabel">{{ $col }}</span>
+                                                    </th>
+                                                @else
+                                                    <th class="p-1.5 border border-black bg-[#fce4d6] text-black font-black text-center text-xs print:text-2xs print:py-1 min-w-[65px] print:min-w-0">
+                                                        {{ $col }}
+                                                    </th>
+                                                @endif
                                             @endforeach
 
                                             <!-- عمود الإجمالي على أقصى اليسار باللون الأزرق الفاتح #d9e1f2 -->
-                                            <th class="p-1.5 border border-black bg-[#d9e1f2] text-black font-black text-center text-xs print:text-2xs print:py-1 min-w-[70px] print:min-w-0">
+                                            <th class="p-1.5 border border-black bg-[#d9e1f2] text-black font-black text-center text-xs {{ $matrixCode === 'eh1' ? 'eh1-total-th' : 'print:text-2xs print:py-1 min-w-[70px] print:min-w-0' }}">
                                                 الإجمالي
                                             </th>
                                         </tr>

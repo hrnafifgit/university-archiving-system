@@ -11,7 +11,9 @@ use App\Models\ChangeRequest;
 use App\Models\ChangeRequestApproval;
 use App\Models\ContractorContract;
 use App\Models\Document;
+use App\Models\DocumentVersion;
 use App\Models\Employee;
+use App\Models\EmployeeDecision;
 use App\Models\EmployeeQualification;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
@@ -673,6 +675,49 @@ class WorkflowService
         });
     }
 
+    /**
+     * عدد طلبات الاعتماد المفتوحة التي وصلت فعلياً إلى مرحلة هذا المستخدم
+     * ضمن دوره وصلاحياته ونطاقه الجغرافي ونوع الكادر والجهة المختصة.
+     */
+    public static function pendingApprovalsCountForUser(?AppUser $user): int
+    {
+        if (! $user || ! $user->is_active) {
+            return 0;
+        }
+
+        $actingLevel = self::actingApprovalLevel($user);
+        if ($actingLevel === null) {
+            return 0;
+        }
+
+        $openItems = self::getScopedQuery($user)
+            ->whereIn('status', ['pending', 'in_review'])
+            ->get();
+
+        if ($openItems->isEmpty()) {
+            return 0;
+        }
+
+        $approverCandidates = self::activeApproverCandidates();
+        $count = 0;
+        foreach ($openItems as $cr) {
+            if ($cr->requested_by_user_id === $user->user_id && ! $user->isSuperAdmin()) {
+                continue;
+            }
+            if (! self::userCanAccessChangeRequestTarget($user, $cr)) {
+                continue;
+            }
+            if (self::competentAuthorityError($user, $cr) !== null) {
+                continue;
+            }
+            if (self::currentStage($cr, $approverCandidates) === $actingLevel) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
     public static function applyApprovedChanges(ChangeRequest $changeRequest): bool
     {
         try {
@@ -756,6 +801,81 @@ class WorkflowService
                             } else {
                                 throw new \RuntimeException('لا يوجد ملف مرفق أو وثيقة قائمة لتطبيق طلب الأرشفة.');
                             }
+                            $appliedToTarget = true;
+                            break;
+
+                        case 'document_versions':
+                            $docIdForVer = (string) ($data['document_id'] ?? $changeRequest->target_record_id ?? '');
+                            $verIdToActivate = (string) ($data['document_version_id'] ?? '');
+                            if ($docIdForVer === '' || $verIdToActivate === '') {
+                                throw new \RuntimeException('بيانات إصدار الوثيقة غير مكتملة لاعتماد الطلب.');
+                            }
+                            Document::where('document_id', $docIdForVer)->lockForUpdate()->firstOrFail();
+                            $verRow = DocumentVersion::where('document_id', $docIdForVer)
+                                ->where('document_version_id', $verIdToActivate)
+                                ->firstOrFail();
+                            $maxVer = (int) DocumentVersion::where('document_id', $docIdForVer)->max('version_number');
+                            if ((int) $verRow->version_number < $maxVer) {
+                                $verRow->update(['version_number' => $maxVer + 1]);
+                            }
+                            $appliedToTarget = true;
+                            break;
+
+                        case 'employee_decisions':
+                            $memberIds = collect($rawData['_employee_ids'] ?? [])
+                                ->when(! empty($employeeId), fn ($c) => $c->prepend($employeeId))
+                                ->filter()
+                                ->unique()
+                                ->values()
+                                ->all();
+
+                            if (! empty($changeRequest->target_record_id)) {
+                                $decisionRow = EmployeeDecision::findOrFail($changeRequest->target_record_id);
+                                $decisionRow->update($data);
+                            } else {
+                                $generated = EmployeeDecision::resolveNumbering(
+                                    $data['decision_number'] ?? null,
+                                    null,
+                                    null,
+                                    $data['issue_date'] ?? null
+                                );
+                                $decisionRow = EmployeeDecision::create([
+                                    'decision_type_id' => $data['decision_type_id'],
+                                    'decision_number' => $generated['decision_number'],
+                                    'issue_date' => $data['issue_date'],
+                                    'effective_start_date' => $data['effective_start_date'],
+                                    'effective_end_date' => $data['effective_end_date'] ?? null,
+                                    'is_valid' => array_key_exists('is_valid', $data) ? (bool) $data['is_valid'] : true,
+                                    'statement' => $data['statement'] ?? null,
+                                ]);
+                            }
+
+                            if (! empty($memberIds)) {
+                                $syncData = [];
+                                foreach ($memberIds as $idx => $mid) {
+                                    $syncData[$mid] = ['is_primary' => $idx === 0];
+                                }
+                                $decisionRow->employees()->sync($syncData);
+                            }
+
+                            if (! empty($rawData['_existing_document_id']) && ! empty($memberIds)) {
+                                Document::where('document_id', $rawData['_existing_document_id'])
+                                    ->whereIn('employee_id', $memberIds)
+                                    ->update(['decision_id' => $decisionRow->decision_id]);
+                            }
+
+                            if (! empty($rawData['_staged_file']) && is_array($rawData['_staged_file'])) {
+                                $primaryEmp = ! empty($memberIds) ? Employee::find($memberIds[0]) : null;
+                                if ($primaryEmp) {
+                                    DocumentStorageService::promoteStagedDocument($primaryEmp, $rawData['_staged_file'], [
+                                        'decision_id' => $decisionRow->decision_id,
+                                        'document_title' => 'قرار إداري رقم '.$decisionRow->decision_number,
+                                        'document_date' => $decisionRow->issue_date?->format('Y-m-d') ?? now()->toDateString(),
+                                        'is_confidential' => false,
+                                    ]);
+                                }
+                            }
+
                             $appliedToTarget = true;
                             break;
 

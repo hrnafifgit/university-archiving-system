@@ -20,6 +20,10 @@ if (!window.__uasRealtimeInitialized) {
     let echoInstance = null;
     let connectionState = 'idle';
     let currentUserId = null;
+    let fallbackPollTimer = null;
+    let summaryInFlight = false;
+    let bannerInFlight = false;
+    const FALLBACK_POLL_INTERVAL_MS = 12000;
 
     function readConfig() {
         const el = document.getElementById('uas-realtime-config');
@@ -94,9 +98,18 @@ if (!window.__uasRealtimeInitialized) {
         }
     }
 
+    function renderApprovalsBadge(count) {
+        const badge = document.querySelector('[data-nav-badge="change_requests"]');
+        if (!badge) return;
+        const n = Math.max(0, Number(count || 0));
+        badge.textContent = n > 99 ? '99+' : String(n);
+        badge.title = n > 0 ? `طلبات بانتظار اعتمادك (${n})` : 'لا توجد طلبات بانتظار اعتمادك';
+        badge.classList.toggle('hidden', n <= 0);
+    }
+
     function markDirtyTab(rawTab) {
         const navKey = TAB_TO_SIDEBAR_KEY[String(rawTab || '')] || '';
-        if (!navKey) return;
+        if (!navKey || navKey === 'change_requests') return;
         const activeLink = document.querySelector(`[data-nav-tab="${navKey}"][data-nav-active="1"]`);
         if (activeLink) {
             return;
@@ -135,10 +148,17 @@ if (!window.__uasRealtimeInitialized) {
     function showUpdateToasts(items) {
         if (!Array.isArray(items) || items.length === 0) return;
 
+        const seenMsgs = new Set();
         const fresh = items.filter((item) => {
             const id = String(item?.notification_id || '');
+            const msg = String(item?.summary || item?.title || '').trim();
             if (id && shownNotificationIds.has(id)) return false;
+            if (msg && seenMsgs.has(msg)) {
+                if (id) shownNotificationIds.add(id);
+                return false;
+            }
             if (id) shownNotificationIds.add(id);
+            if (msg) seenMsgs.add(msg);
             return true;
         });
         if (fresh.length === 0) return;
@@ -149,7 +169,7 @@ if (!window.__uasRealtimeInitialized) {
             return;
         }
 
-        // عرض آخر تحديثين مختصرين لتفادي تكدس الإشعارات، مع ذكر العدد إن كان أكبر
+        // عرض آخر تحديثين مختلفين لتفادي تكدس الإشعارات، مع ذكر العدد إن كان أكبر
         const visible = fresh.slice(0, 2);
         visible.forEach((item) => {
             const msg = item.summary || item.title || 'تم تسجيل تحديث جديد.';
@@ -161,11 +181,13 @@ if (!window.__uasRealtimeInitialized) {
     }
 
     async function loadActiveTabUpdatesBanner() {
+        if (bannerInFlight) return;
         const cfg = readConfig();
         const navKey = getActiveTabKey();
         if (!cfg?.activityItemsUrl || !navKey) {
             return;
         }
+        bannerInFlight = true;
         try {
             const res = await fetch(`${cfg.activityItemsUrl}?tab=${encodeURIComponent(navKey)}&limit=5`, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
@@ -177,35 +199,85 @@ if (!window.__uasRealtimeInitialized) {
                 clearDirtyTab(navKey);
                 markServerTabRead(navKey);
             }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+            bannerInFlight = false;
+        }
     }
 
     async function syncServerDirtyTabs() {
+        if (summaryInFlight) return;
         const cfg = readConfig();
         if (!cfg?.activitySummaryUrl) return;
+        summaryInFlight = true;
         try {
             const res = await fetch(cfg.activitySummaryUrl, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
             });
             if (!res.ok) return;
             const data = await res.json();
+            if (data && data.pending_approvals_count !== undefined) {
+                renderApprovalsBadge(data.pending_approvals_count);
+            }
             const counts = data?.counts || {};
+            const activeKey = getActiveTabKey();
             const dirty = new Set();
+            let activeHasUnread = false;
             Object.entries(counts).forEach(([rawTab, count]) => {
                 if (Number(count) > 0) {
                     const navKey = TAB_TO_SIDEBAR_KEY[rawTab];
-                    if (navKey) dirty.add(navKey);
+                    if (!navKey) return;
+                    if (activeKey && navKey === activeKey) {
+                        activeHasUnread = true;
+                    } else if (navKey !== 'change_requests') {
+                        dirty.add(navKey);
+                    }
                 }
             });
             saveDirtyTabs(dirty);
             renderDirtyDots();
-        } catch (_) {}
+            if (activeHasUnread) {
+                loadActiveTabUpdatesBanner();
+            }
+        } catch (_) {
+        } finally {
+            summaryInFlight = false;
+        }
     }
 
-    function syncSidebarDirtyDots() {
+    function stopFallbackPoll() {
+        if (fallbackPollTimer) {
+            clearInterval(fallbackPollTimer);
+            fallbackPollTimer = null;
+        }
+    }
+
+    function ensureFallbackPoll() {
+        if (connectionState === 'connected' || document.hidden) {
+            stopFallbackPoll();
+            return;
+        }
+        if (fallbackPollTimer) return;
+        fallbackPollTimer = setInterval(() => {
+            if (connectionState === 'connected' || document.hidden) {
+                stopFallbackPoll();
+                return;
+            }
+            syncServerDirtyTabs();
+        }, FALLBACK_POLL_INTERVAL_MS);
+    }
+
+    function syncSidebarDirtyDots(includeServerSummary = false) {
         renderDirtyDots();
-        syncServerDirtyTabs();
-        loadActiveTabUpdatesBanner();
+        const activeKey = getActiveTabKey();
+        if (activeKey && readDirtyTabs().has(activeKey)) {
+            loadActiveTabUpdatesBanner();
+        }
+        if (includeServerSummary) {
+            setTimeout(() => {
+                syncServerDirtyTabs();
+            }, 600);
+        }
     }
 
     function updateStatusIndicator(state) {
@@ -221,14 +293,17 @@ if (!window.__uasRealtimeInitialized) {
             dot.classList.add('bg-emerald-500');
             label.textContent = 'متصل لحظياً';
             wrap.title = 'اتصال فوري نشط بالخادم';
+            stopFallbackPoll();
         } else if (state === 'connecting' || state === 'reconnecting') {
             dot.classList.add('bg-amber-400');
             label.textContent = 'جارٍ الربط...';
             wrap.title = 'جارٍ إعادة الاتصال اللحظي';
+            ensureFallbackPoll();
         } else {
             dot.classList.add('bg-rose-400');
             label.textContent = 'وضع احتياطي';
             wrap.title = 'الاتصال اللحظي غير متصل حالياً';
+            ensureFallbackPoll();
         }
     }
 
@@ -285,6 +360,18 @@ if (!window.__uasRealtimeInitialized) {
             if (isSelfEvent(payload)) return;
             const navKey = TAB_TO_SIDEBAR_KEY[String(payload?.tab || '')] || '';
             const activeKey = getActiveTabKey();
+            if (navKey === 'change_requests') {
+                syncServerDirtyTabs();
+                if (activeKey === 'change_requests') {
+                    const id = String(payload?.notification_id || '');
+                    if (!id || !shownNotificationIds.has(id)) {
+                        if (id) shownNotificationIds.add(id);
+                        const msg = payload?.summary || payload?.title || 'تم تحديث طلبات الاعتماد.';
+                        window.showUasToast?.(msg, 'success', 4500);
+                    }
+                }
+                return;
+            }
             if (navKey && activeKey && navKey === activeKey) {
                 const id = String(payload?.notification_id || '');
                 if (id && shownNotificationIds.has(id)) return;
@@ -313,7 +400,7 @@ if (!window.__uasRealtimeInitialized) {
     }
 
     function initEcho() {
-        syncSidebarDirtyDots();
+        syncSidebarDirtyDots(true);
         const cfg = readConfig();
         if (!cfg || !cfg.enabled || !cfg.key) {
             updateStatusIndicator('offline');
@@ -548,6 +635,12 @@ if (!window.__uasRealtimeInitialized) {
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
             flushDeferredRefreshes();
+            if (connectionState !== 'connected') {
+                syncServerDirtyTabs();
+                ensureFallbackPoll();
+            }
+        } else {
+            stopFallbackPoll();
         }
     });
 

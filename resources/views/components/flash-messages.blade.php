@@ -40,7 +40,7 @@
                 <x-button type="button" variant="ghost" size="none" onclick="dismissToast(this.closest('[data-toast]'))" class="text-slate-400 hover:text-slate-700 text-xs px-1 shrink-0" aria-label="إغلاق">✕</x-button>
             </div>
             <ul class="list-disc list-inside space-y-0.5 text-compact text-slate-700 pr-4 max-h-32 overflow-y-auto">
-                @foreach($errors->all() as $err)
+                @foreach(array_unique($errors->all()) as $err)
                     <li>{{ $err }}</li>
                 @endforeach
             </ul>

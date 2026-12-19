@@ -18,6 +18,7 @@ use App\Services\BrowseLimitService;
 use App\Services\DocumentStorageService;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
+use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
@@ -534,6 +535,44 @@ class ArchiveController extends Controller
 
         $validated['is_confidential'] = ($user && $user->isSuperAdmin()) && $request->boolean('is_confidential');
 
+        if ($user && ! $user->isSuperAdmin()) {
+            $stagedFile = DocumentStorageService::stagePendingWorkflowDocument(
+                $employee,
+                $request->file('document_file'),
+                ['pdf', 'jpg', 'jpeg', 'png'],
+                'document_file'
+            );
+            $payload = array_merge($validated, [
+                '_staged_file' => $stagedFile,
+            ]);
+            unset($payload['document_file']);
+
+            $createdRequest = WorkflowService::submitChangeRequest(
+                $user,
+                $employee,
+                'document_upload',
+                $payload,
+                'documents',
+                null,
+                null,
+                'طلب أرشفة وثيقة: '.($validated['document_title'] ?? 'وثيقة رسمية'),
+                'document_attachment'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $user->user_id,
+                $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            ));
+
+            $msg = 'تم إرسال طلب أرشفة الوثيقة إلى سلسلة الاعتمادات، ولن تُعتمد فعلياً إلا بعد موافقة مدير النظام.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'pending_approval' => true, 'request_id' => $createdRequest->request_id, 'message' => $msg]);
+            }
+
+            return redirect()->route('archive.index')->with('success', $msg);
+        }
+
         $storedDoc = DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), $validated);
 
         StaffConstants::clearStatsCache();
@@ -627,7 +666,7 @@ class ArchiveController extends Controller
             abort(403, 'تعديل تصنيف سرية الوثيقة محصور بمدير النظام فقط.');
         }
 
-        $document->update([
+        $newMetadata = [
             'document_type_id' => $validated['document_type_id'],
             'document_title' => trim($validated['document_title']),
             'document_date' => $validated['document_date'] ?? null,
@@ -637,7 +676,36 @@ class ArchiveController extends Controller
             'is_confidential' => ($user && $user->isSuperAdmin())
                 ? $request->boolean('is_confidential')
                 : (bool) $document->is_confidential,
-        ]);
+        ];
+
+        if ($user && ! $user->isSuperAdmin()) {
+            $createdRequest = WorkflowService::submitChangeRequest(
+                $user,
+                $document->employee,
+                'document_upload',
+                $newMetadata,
+                'documents',
+                (string) $document->document_id,
+                $old,
+                'طلب تعديل بيانات الوثيقة: '.$document->document_title,
+                'modification'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $user->user_id,
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            ));
+
+            $msg = 'تم إرسال طلب تعديل بيانات الوثيقة إلى سلسلة الاعتمادات، ولن يُطبّق إلا بعد موافقة مدير النظام.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'pending_approval' => true, 'request_id' => $createdRequest->request_id, 'message' => $msg]);
+            }
+
+            return back()->with('success', $msg);
+        }
+
+        $document->update($newMetadata);
 
         AuditLogService::log('DOCUMENT_METADATA_UPDATE', 'documents', $document->document_id, $old, [
             'document_type_id' => $document->document_type_id,
@@ -850,6 +918,37 @@ class ArchiveController extends Controller
         $version = DocumentVersion::where('document_id', $document->document_id)
             ->where('document_version_id', $versionId)
             ->firstOrFail();
+
+        if ($user && ! $user->isSuperAdmin()) {
+            $createdRequest = WorkflowService::submitChangeRequest(
+                $user,
+                $document->employee,
+                'document_upload',
+                [
+                    'document_id' => (string) $document->document_id,
+                    'document_version_id' => (string) $version->document_version_id,
+                    'version_number' => (int) $version->version_number,
+                ],
+                'document_versions',
+                (string) $document->document_id,
+                null,
+                "طلب اعتماد الإصدار (v{$version->version_number}) للوثيقة: {$document->document_title}",
+                'modification'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $user->user_id,
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            ));
+
+            $msg = "تم إرسال طلب اعتماد الإصدار (v{$version->version_number}) إلى سلسلة الاعتمادات، ولن يُفعّل إلا بعد موافقة مدير النظام.";
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'pending_approval' => true, 'request_id' => $createdRequest->request_id, 'message' => $msg]);
+            }
+
+            return back()->with('success', $msg);
+        }
 
         DB::transaction(function () use ($document, $version) {
             Document::where('document_id', $document->document_id)->lockForUpdate()->firstOrFail();

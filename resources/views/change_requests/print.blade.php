@@ -7,9 +7,9 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         @media print {
-            body { background: #fff !important; }
+            @page { size: A4; margin: 0; }
+            body { background: #fff !important; padding: 10mm !important; box-sizing: border-box !important; }
             .no-print { display: none !important; }
-            @page { size: A4; margin: 10mm; }
         }
     </style>
 </head>

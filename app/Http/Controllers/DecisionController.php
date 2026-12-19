@@ -16,6 +16,7 @@ use App\Services\BrowseLimitService;
 use App\Services\DocumentOcrClient;
 use App\Services\DocumentStorageService;
 use App\Services\ReferenceCacheService;
+use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Database\QueryException;
@@ -437,6 +438,61 @@ class DecisionController extends Controller
             $validated['issue_date'] ?? null
         );
 
+        $actingUser = $this->currentUser();
+        if ($actingUser && ! $actingUser->isSuperAdmin()) {
+            $payload = [
+                'decision_type_id' => (int) $validated['decision_type_id'],
+                'decision_number' => $generated['decision_number'],
+                'issue_date' => $validated['issue_date'],
+                'effective_start_date' => $validated['effective_start_date'],
+                'effective_end_date' => $validated['effective_end_date'] ?? null,
+                'is_valid' => $request->has('is_valid') ? $request->boolean('is_valid') : true,
+                'statement' => $validated['statement'] ?? null,
+                '_employee_ids' => $memberIds,
+            ];
+            if (! empty($validated['existing_document_id'])) {
+                $payload['_existing_document_id'] = $validated['existing_document_id'];
+            }
+            if ($request->hasFile('decision_file')) {
+                $payload['_staged_file'] = DocumentStorageService::stagePendingWorkflowDocument(
+                    $employee,
+                    $request->file('decision_file'),
+                    ['pdf', 'jpg', 'jpeg', 'png'],
+                    'decision_file'
+                );
+            }
+
+            $createdRequest = WorkflowService::submitChangeRequest(
+                $actingUser,
+                $employee,
+                'decision_data',
+                $payload,
+                'employee_decisions',
+                null,
+                null,
+                'طلب إصدار قرار إداري جديد رقم '.$generated['decision_number'],
+                'creation'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $actingUser->user_id,
+                $employee?->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            ));
+
+            $msg = 'تم إرسال طلب إصدار القرار الإداري إلى سلسلة الاعتمادات، ولن يُسجّل فعلياً إلا بعد موافقة مدير النظام.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'pending_approval' => true, 'request_id' => $createdRequest->request_id, 'message' => $msg]);
+            }
+
+            if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
+                return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
+                    ->with('success', $msg);
+            }
+
+            return redirect()->route('decisions.index')->with('success', $msg);
+        }
+
         try {
             $decision = DB::transaction(function () use ($employee, $validated, $request, $memberIds, $generated) {
                 $decision = EmployeeDecision::create([
@@ -568,6 +624,71 @@ class DecisionController extends Controller
 
         if ($redirectResp = $this->authorizeDecisionDocumentAttachment($request, $validated, $memberIds)) {
             return $redirectResp;
+        }
+
+        $actingUser = $this->currentUser();
+        if ($actingUser && ! $actingUser->isSuperAdmin()) {
+            $primaryEmployee = ! empty($memberIds) ? Employee::find($memberIds[0]) : $existingMembers->first();
+            $payload = [
+                'decision_type_id' => (int) $validated['decision_type_id'],
+                'decision_number' => $decision->decision_number,
+                'issue_date' => $validated['issue_date'],
+                'effective_start_date' => $validated['effective_start_date'],
+                'effective_end_date' => $validated['effective_end_date'] ?? null,
+                'is_valid' => $request->boolean('is_valid', false),
+                'statement' => $validated['statement'] ?? null,
+                '_employee_ids' => $memberIds,
+            ];
+            if (! empty($validated['existing_document_id'])) {
+                $payload['_existing_document_id'] = $validated['existing_document_id'];
+            }
+            if ($request->hasFile('decision_file')) {
+                $payload['_staged_file'] = DocumentStorageService::stagePendingWorkflowDocument(
+                    $primaryEmployee,
+                    $request->file('decision_file'),
+                    ['pdf', 'jpg', 'jpeg', 'png'],
+                    'decision_file'
+                );
+            }
+
+            $oldSnapshot = [
+                'decision_type_id' => $decision->decision_type_id,
+                'issue_date' => $decision->issue_date?->format('Y-m-d'),
+                'effective_start_date' => $decision->effective_start_date?->format('Y-m-d'),
+                'effective_end_date' => $decision->effective_end_date?->format('Y-m-d'),
+                'is_valid' => (bool) $decision->is_valid,
+                'statement' => $decision->statement,
+            ];
+
+            $createdRequest = WorkflowService::submitChangeRequest(
+                $actingUser,
+                $primaryEmployee,
+                'decision_data',
+                $payload,
+                'employee_decisions',
+                (string) $decision->decision_id,
+                $oldSnapshot,
+                'طلب تعديل قرار إداري رقم '.$decision->decision_number,
+                'modification'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $actingUser->user_id,
+                $primaryEmployee?->current_unit?->organizational_unit_id ? (string) $primaryEmployee->current_unit->organizational_unit_id : null
+            ));
+
+            $msg = 'تم إرسال طلب تعديل القرار الإداري إلى سلسلة الاعتمادات، ولن يُطبّق في قاعدة البيانات إلا بعد موافقة مدير النظام.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'pending_approval' => true, 'request_id' => $createdRequest->request_id, 'message' => $msg]);
+            }
+
+            if ($request->input('redirect_to') === 'employee' && ! empty($memberIds)) {
+                return redirect()->route('employees.show', ['id' => $memberIds[0], 'tab' => 'decisions'])
+                    ->with('success', $msg);
+            }
+
+            return redirect()->route('decisions.index')->with('success', $msg);
         }
 
         DB::transaction(function () use ($decision, $validated, $request, $memberIds) {

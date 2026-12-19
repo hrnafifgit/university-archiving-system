@@ -47,11 +47,13 @@
     @include('employees.modals.edit_assignment')
     @include('employees.modals.edit_qual')
 @endif
-@if($canCreateEmp)
+@if($canCreateEmp || $canUpdateEmp)
     @include('employees.modals.new_contract')
-    @include('employees.modals.new_assignment')
     @include('employees.modals.new_unit_assignment')
     @include('employees.modals.new_rank_history')
+@endif
+@if($canCreateEmp)
+    @include('employees.modals.new_assignment')
     @include('employees.modals.new_qual')
 @endif
 @if($canCreateDecisions || $canUpdateDecisions)

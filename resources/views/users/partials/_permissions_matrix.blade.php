@@ -133,7 +133,7 @@
 
                         <select id="matrix-scope-mode"
                                 aria-label="النطاق الجغرافي"
-                                onchange="toggleMatrixScopeMode(this.value)"
+                                onchange="toggleMatrixScopeMode(this.value, true)"
                                 title="النطاق الجغرافي"
                                 class="w-auto min-w-0 bg-white border border-slate-300 rounded-md px-2 py-1 text-xs font-bold text-slate-800 focus:border-primary focus:outline-none">
                             @foreach(\App\Support\StaffConstants::UI_SCOPE_MODES as $modeKey => $modeLabel)
@@ -185,8 +185,8 @@
             <div id="matrix_unit_wrapper"
                  onclick="if(event.target === this) closeMatrixUnitPickerPanel()"
                  class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-3 sm:p-4">
-                <div class="w-full max-w-lg rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-                    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border-b border-slate-200">
+                <div class="w-full max-w-lg max-h-[85vh] rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+                    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0">
                         <div class="flex items-center gap-2 text-xs font-extrabold text-slate-800">
                             <i class="fa-solid fa-sitemap text-primary"></i>
                             <span>اختيار الوحدة التنظيمية للنطاق</span>
@@ -198,7 +198,7 @@
                             <i class="fa-solid fa-xmark text-xs"></i>
                         </button>
                     </div>
-                    <div class="p-3">
+                    <div class="p-3 overflow-y-auto min-h-0 flex-1">
                         @include('users.partials._unit_tree_picker', [
                             'prefix' => 'matrix',
                             'units' => $units,
@@ -206,7 +206,7 @@
                             'compact' => true,
                         ])
                     </div>
-                    <div class="flex items-center justify-end gap-2 px-3.5 py-2 bg-slate-50 border-t border-slate-200">
+                    <div class="flex items-center justify-end gap-2 px-3.5 py-2 bg-slate-50 border-t border-slate-200 shrink-0">
                         <button type="button"
                                 onclick="closeMatrixUnitPickerPanel()"
                                 class="px-3.5 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 transition cursor-pointer">
@@ -411,12 +411,6 @@
                        class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:border-primary focus:outline-none">
             </div>
             <div>
-                <label class="block text-compact font-bold text-slate-600 mb-1">رمز الدور البرمجي (بالإنجليزية) <span class="text-rose-600">*</span></label>
-                <input type="text" name="role_code" required maxlength="50" dir="ltr" placeholder="ARCHIVE_AUDITOR"
-                       oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9_]/g, '')"
-                       class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold uppercase focus:border-primary focus:outline-none">
-            </div>
-            <div>
                 <label class="block text-compact font-bold text-slate-600 mb-1">نسخ الصلاحيات الأولية من دور حالي (اختياري)</label>
                 <select name="copy_from_role_id" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:border-primary focus:outline-none">
                     <option value="">-- بدء بدون صلاحيات --</option>
@@ -437,7 +431,7 @@
                 <div>
                     <label class="block text-compact font-bold text-slate-600 mb-1">النطاق النوعي الافتراضي</label>
                     <select name="data_domain" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:border-primary focus:outline-none">
-                        @foreach(\App\Support\StaffConstants::DATA_DOMAINS as $domKey => $domLabel)
+                        @foreach(\App\Support\StaffConstants::UI_DATA_DOMAINS as $domKey => $domLabel)
                             <option value="{{ $domKey }}" @selected($domKey === 'all')>{{ $domLabel }}</option>
                         @endforeach
                     </select>
@@ -456,16 +450,9 @@
                 <input type="text" name="role_name" id="edit_role_name" value="{{ $activeRole?->role_name ?? '' }}" required maxlength="100"
                        class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:border-primary focus:outline-none">
             </div>
-            <div>
-                <label class="block text-compact font-bold text-slate-600 mb-1">رمز الدور البرمجي <span class="text-rose-600">*</span></label>
-                <input type="text" name="role_code" id="edit_role_code" value="{{ $activeRole?->role_code ?? '' }}" required maxlength="50" dir="ltr"
-                       @if($activeRole && array_key_exists($activeRole->role_code, \App\Support\StaffConstants::ROLE_PROFILES)) readonly @endif
-                       oninput="if(!this.readOnly) this.value = this.value.toUpperCase().replace(/[^A-Z0-9_]/g, '')"
-                       class="w-full {{ $activeRole && array_key_exists($activeRole->role_code, \App\Support\StaffConstants::ROLE_PROFILES) ? 'bg-slate-100 cursor-not-allowed' : 'bg-white' }} border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold uppercase focus:border-primary focus:outline-none">
-            </div>
             @php
                 $editRoleScope = $activeRole ? $activeRole->effectiveScopeLevel() : 'university';
-                $editRoleDomain = $activeRole ? ($activeRole->data_domain ?? 'all') : 'all';
+                $editRoleDomain = $activeRole ? \App\Support\StaffConstants::normalizeUiDataDomain($activeRole->data_domain ?? 'all') : 'all';
                 $editRoleScopes = \App\Support\StaffConstants::assignableScopeLevels(false);
                 if ($editRoleScope && ! array_key_exists($editRoleScope, $editRoleScopes)) {
                     $editRoleScopes[$editRoleScope] = \App\Support\StaffConstants::SCOPE_LEVELS[$editRoleScope] ?? $editRoleScope;
@@ -485,7 +472,7 @@
                     <label class="block text-compact font-bold text-slate-600 mb-1">النطاق النوعي الافتراضي</label>
                     <select name="data_domain" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-bold focus:border-primary focus:outline-none"
                             @if($activeRole && $activeRole->role_code === 'SUPER_ADMIN') disabled @endif>
-                        @foreach(\App\Support\StaffConstants::DATA_DOMAINS as $domKey => $domLabel)
+                        @foreach(\App\Support\StaffConstants::UI_DATA_DOMAINS as $domKey => $domLabel)
                             <option value="{{ $domKey }}" @selected($editRoleDomain === $domKey)>{{ $domLabel }}</option>
                         @endforeach
                     </select>

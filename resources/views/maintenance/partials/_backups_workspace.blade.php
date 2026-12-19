@@ -1,101 +1,132 @@
-    {{-- فحص سلامة الأرشيف --}}
-    <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-2.5 sm:p-3 shrink-0">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <i class="fa-solid fa-shield-halved text-primary"></i>
-                <span>فحص بصمات SHA-256</span>
-            </span>
-            <div class="flex items-center gap-1.5">
+    {{-- فحص سلامة الأرشيف (ملخص مبسط) --}}
+    <div class="bg-white border border-slate-200 rounded-lg shadow-xs p-3 sm:p-3.5 shrink-0">
+        @php
+            $issuesCount = (int) ($integrityReport['issues_count'] ?? 0);
+            $totalVersions = (int) ($integrityReport['total_versions'] ?? 0);
+            $healthyCount = (int) ($integrityReport['healthy_count'] ?? 0);
+            $missingCount = (int) ($integrityReport['missing_count'] ?? 0);
+            $mismatchCount = (int) ($integrityReport['mismatch_count'] ?? 0);
+            $missingList = $integrityReport['missing_files'] ?? [];
+            $mismatchList = $integrityReport['checksum_mismatches'] ?? [];
+            $detailsCap = 50;
+        @endphp
+
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div class="flex items-center gap-2 min-w-0">
+                <i class="fa-solid fa-shield-halved text-primary shrink-0"></i>
+                <span class="text-xs sm:text-sm font-extrabold text-slate-800">سلامة ملفات الأرشيف</span>
                 @if(!empty($integrityReport))
-                    <span class="px-2 py-0.5 rounded text-2xs sm:text-compact font-bold {{ ($integrityReport['issues_count'] ?? 0) === 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200 font-mono' }}">
-                        {{ ($integrityReport['issues_count'] ?? 0) === 0 ? 'سليم' : $integrityReport['issues_count'] . ' ملاحظة' }}
-                    </span>
-                @endif
-                @if(!empty($integrityReport['checked_at']))
-                    <span class="text-2xs sm:text-compact font-mono text-slate-500" dir="ltr">
-                        {{ \Carbon\Carbon::parse($integrityReport['checked_at'])->format('Y-m-d H:i') }}
+                    <span class="px-2 py-0.5 rounded-full text-2xs sm:text-compact font-bold border {{ $issuesCount === 0 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : ($mismatchCount > 0 ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-amber-50 text-amber-800 border-amber-200') }}">
+                        {{ $issuesCount === 0 ? 'جميع الملفات سليمة' : 'تحتاج مراجعة (' . number_format($issuesCount) . ')' }}
                     </span>
                 @endif
             </div>
+            @if(!empty($integrityReport['checked_at']))
+                <span class="text-2xs sm:text-compact text-slate-500">
+                    آخر فحص:
+                    <span class="font-mono" dir="ltr">{{ \Carbon\Carbon::parse($integrityReport['checked_at'])->format('Y-m-d H:i') }}</span>
+                </span>
+            @endif
         </div>
 
         @if(!empty($integrityReport))
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 text-xs">
-                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
-                    <div class="text-slate-500 text-2xs sm:text-compact">الإصدارات</div>
-                    <div class="font-mono font-black text-sm sm:text-base text-slate-900">{{ number_format($integrityReport['total_versions']) }}</div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2 px-3">
+                    <div class="text-slate-500 text-2xs sm:text-compact">إجمالي الملفات</div>
+                    <div class="font-mono font-black text-sm sm:text-base text-slate-900">{{ number_format($totalVersions) }}</div>
                 </div>
-                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2 px-3">
                     <div class="text-slate-500 text-2xs sm:text-compact flex items-center gap-1.5">
                         <span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span> سليمة
                     </div>
-                    <div class="font-mono font-black text-sm sm:text-base text-primary">{{ number_format($integrityReport['healthy_count']) }}</div>
+                    <div class="font-mono font-black text-sm sm:text-base text-primary">{{ number_format($healthyCount) }}</div>
                 </div>
-                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2 px-3">
                     <div class="text-slate-500 text-2xs sm:text-compact flex items-center gap-1.5">
-                        <span class="w-1.5 h-1.5 rounded-full {{ ($integrityReport['missing_count'] ?? 0) > 0 ? 'bg-amber-500' : 'bg-slate-300' }} inline-block"></span> مفقودة
+                        <span class="w-1.5 h-1.5 rounded-full {{ $missingCount > 0 ? 'bg-amber-500' : 'bg-slate-300' }} inline-block"></span> غير موجودة
                     </div>
-                    <div class="font-mono font-black text-sm sm:text-base {{ ($integrityReport['missing_count'] ?? 0) > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ number_format($integrityReport['missing_count']) }}</div>
+                    <div class="font-mono font-black text-sm sm:text-base {{ $missingCount > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ number_format($missingCount) }}</div>
                 </div>
-                <div class="bg-slate-50/60 border border-slate-200 rounded-md p-2 px-2.5">
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2 px-3" title="ملفات تغيّرت عن بصمتها الأصلية (SHA-256)">
                     <div class="text-slate-500 text-2xs sm:text-compact flex items-center gap-1.5">
-                        <span class="w-1.5 h-1.5 rounded-full {{ ($integrityReport['mismatch_count'] ?? 0) > 0 ? 'bg-rose-500' : 'bg-slate-300' }} inline-block"></span> تضارب SHA-256
+                        <span class="w-1.5 h-1.5 rounded-full {{ $mismatchCount > 0 ? 'bg-rose-500' : 'bg-slate-300' }} inline-block"></span> ملفات متغيرة
                     </div>
-                    <div class="font-mono font-black text-sm sm:text-base {{ ($integrityReport['mismatch_count'] ?? 0) > 0 ? 'text-rose-700' : 'text-slate-400' }}">{{ number_format($integrityReport['mismatch_count']) }}</div>
+                    <div class="font-mono font-black text-sm sm:text-base {{ $mismatchCount > 0 ? 'text-rose-700' : 'text-slate-400' }}">{{ number_format($mismatchCount) }}</div>
                 </div>
             </div>
 
-            @if(($integrityReport['issues_count'] ?? 0) > 0)
-                <div class="md:hidden space-y-2 mt-2">
-                    @foreach($integrityReport['missing_files'] ?? [] as $miss)
-                        <div class="border border-amber-200 bg-amber-50/40 rounded p-2 text-xs space-y-0.5">
-                            <div class="font-bold text-amber-800">مفقود: {{ $miss['document_title'] }}</div>
-                            <div class="text-compact text-slate-700">{{ $miss['employee_name'] }}</div>
-                            <div class="font-mono text-2xs-plus text-slate-500 break-all" dir="ltr">{{ $miss['storage_key'] ?? $miss['file_name'] }}</div>
-                        </div>
-                    @endforeach
-                    @foreach($integrityReport['checksum_mismatches'] ?? [] as $bad)
-                        <div class="border border-rose-200 bg-rose-50/40 rounded p-2 text-xs space-y-0.5">
-                            <div class="font-bold text-rose-800">تضارب: {{ $bad['document_title'] }}</div>
-                            <div class="text-compact text-slate-700">{{ $bad['employee_name'] }}</div>
-                            <div class="font-mono text-2xs-plus text-rose-700 break-all" dir="ltr">{{ $bad['file_name'] }}</div>
-                        </div>
-                    @endforeach
-                </div>
+            @if($issuesCount === 0)
+                <p class="mt-2.5 text-xs text-emerald-700 font-semibold">
+                    <i class="fa-solid fa-circle-check ml-1"></i>
+                    كافة ملفات الأرشيف موجودة ولم يطرأ عليها أي تغيير.
+                </p>
+            @else
+                @php
+                    $summaryParts = [];
+                    if ($missingCount > 0) {
+                        $summaryParts[] = number_format($missingCount) . ' ملف غير موجود في التخزين';
+                    }
+                    if ($mismatchCount > 0) {
+                        $summaryParts[] = number_format($mismatchCount) . ' ملف متغير عن بصمته الأصلية';
+                    }
+                    $displayMissing = array_slice($missingList, 0, $detailsCap);
+                    $remainingForMismatch = max(0, $detailsCap - count($displayMissing));
+                    $displayMismatch = array_slice($mismatchList, 0, $remainingForMismatch);
+                    $shownCount = count($displayMissing) + count($displayMismatch);
+                @endphp
+                <div class="mt-2.5 rounded-lg border {{ $mismatchCount > 0 ? 'border-rose-200 bg-rose-50/50 text-rose-900' : 'border-amber-200 bg-amber-50/50 text-amber-900' }} px-3 py-2 text-xs">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-semibold">
+                            <i class="fa-solid {{ $mismatchCount > 0 ? 'fa-triangle-exclamation text-rose-600' : 'fa-circle-info text-amber-600' }} ml-1"></i>
+                            تم رصد {{ implode(' و ', $summaryParts) }}.
+                        </span>
+                    </div>
 
-                <div class="hidden md:block overflow-x-auto border border-slate-200 rounded mt-2 max-h-48">
-                    <table class="w-full text-right text-xs border-collapse">
-                        <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-compact sticky top-0">
-                            <tr>
-                                <th class="p-2 w-32">الحالة</th>
-                                <th class="p-2">الوثيقة</th>
-                                <th class="p-2">الكادر</th>
-                                <th class="p-2">الملف</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            @foreach($integrityReport['missing_files'] ?? [] as $miss)
-                                <tr class="bg-amber-50/30">
-                                    <td class="p-2 font-bold text-amber-800">ملف مفقود</td>
-                                    <td class="p-2 font-bold text-slate-900">{{ $miss['document_title'] }}</td>
-                                    <td class="p-2 text-slate-700">{{ $miss['employee_name'] }}</td>
-                                    <td class="p-2 font-mono text-compact text-slate-600 text-left" dir="ltr">{{ $miss['storage_key'] ?? $miss['file_name'] }}</td>
-                                </tr>
-                            @endforeach
-                            @foreach($integrityReport['checksum_mismatches'] ?? [] as $bad)
-                                <tr class="bg-rose-50/40">
-                                    <td class="p-2 font-bold text-rose-800">تضارب SHA-256</td>
-                                    <td class="p-2 font-bold text-slate-900">{{ $bad['document_title'] }}</td>
-                                    <td class="p-2 text-slate-700">{{ $bad['employee_name'] }}</td>
-                                    <td class="p-2 font-mono text-compact text-rose-700 text-left" dir="ltr">{{ $bad['file_name'] }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+                    <details class="mt-2 group">
+                        <summary class="inline-flex items-center gap-1.5 text-compact font-bold cursor-pointer select-none hover:underline">
+                            <i class="fa-solid fa-chevron-left text-2xs transition-transform group-open:-rotate-90"></i>
+                            <span>عرض التفاصيل عند الحاجة ({{ number_format($issuesCount) }})</span>
+                        </summary>
+
+                        <div class="mt-2 bg-white border border-slate-200 rounded-md overflow-hidden">
+                            <div class="overflow-auto max-h-56">
+                                <table class="w-full text-right text-xs border-collapse">
+                                    <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-compact sticky top-0">
+                                        <tr>
+                                            <th class="p-2 w-28">الحالة</th>
+                                            <th class="p-2">الوثيقة</th>
+                                            <th class="p-2 hidden sm:table-cell">الكادر</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach($displayMismatch as $bad)
+                                            <tr class="bg-rose-50/40">
+                                                <td class="p-2 font-bold text-rose-800 whitespace-nowrap">ملف متغير</td>
+                                                <td class="p-2 font-semibold text-slate-900">{{ $bad['document_title'] }}</td>
+                                                <td class="p-2 text-slate-600 hidden sm:table-cell">{{ $bad['employee_name'] }}</td>
+                                            </tr>
+                                        @endforeach
+                                        @foreach($displayMissing as $miss)
+                                            <tr class="bg-amber-50/30">
+                                                <td class="p-2 font-bold text-amber-800 whitespace-nowrap">غير موجود</td>
+                                                <td class="p-2 font-semibold text-slate-900">{{ $miss['document_title'] }}</td>
+                                                <td class="p-2 text-slate-600 hidden sm:table-cell">{{ $miss['employee_name'] }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                            @if($issuesCount > $shownCount)
+                                <div class="px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-2xs text-slate-600">
+                                    يُعرض أول {{ number_format($shownCount) }} ملاحظة فقط من أصل {{ number_format($issuesCount) }} لتسهيل القراءة وتسريع الصفحة.
+                                </div>
+                            @endif
+                        </div>
+                    </details>
                 </div>
             @endif
         @else
-            <div class="text-xs text-slate-500">لم يتم تشغيل الفحص بعد.</div>
+            <div class="text-xs text-slate-500">لم يتم تشغيل فحص سلامة الملفات بعد.</div>
         @endif
     </div>
 

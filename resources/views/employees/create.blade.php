@@ -110,7 +110,7 @@
 
 @section('content')
 <div class="w-full max-w-[1440px] mx-auto pb-2">
-    <form id="main-staff-form" data-is-edit="{{ $isEdit ? '1' : '0' }}" data-has-validation-errors="{{ $errors->any() ? '1' : '0' }}" data-server-errors='@json($errors->all())' data-ocr-url="{{ route('employees.ocr_extract') }}" method="POST" action="{{ $isEdit ? route('employees.update', $editEmployee->employee_id) : route('employees.store') }}" enctype="multipart/form-data"
+    <form id="main-staff-form" data-is-edit="{{ $isEdit ? '1' : '0' }}" data-has-validation-errors="{{ $errors->any() ? '1' : '0' }}" data-server-errors='@json(array_values(array_unique($errors->all())))' data-ocr-url="{{ route('employees.ocr_extract') }}" method="POST" action="{{ $isEdit ? route('employees.update', $editEmployee->employee_id) : route('employees.store') }}" enctype="multipart/form-data"
           class="bg-slate-50/50 border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         @csrf
         @if($isEdit)

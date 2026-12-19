@@ -708,8 +708,8 @@ class AppUser extends Model
      */
     public function defaultLandingRoute(): string
     {
-        if ($this->isSelfOnly() && ! $this->hasPermission('dashboard.view')) {
-            return route('dashboard');
+        if ($this->isSelfOnly() && ! ($this->hasPermission('dashboard.view') && $this->hasElevatedPermissions())) {
+            return $this->employee_id ? route('profile.self') : route('account.show');
         }
 
         if ($this->isSuperAdmin() || $this->hasPermission('dashboard.view')) {

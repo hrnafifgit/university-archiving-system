@@ -118,9 +118,20 @@ class DashboardPermissionEnforcementTest extends TestCase
             'logged_permissions' => $user->effectivePermissions(),
         ])->get(route('dashboard'));
 
-        $response->assertStatus(200);
-        $response->assertSee('بوابة الكادر الذاتية');
-        $response->assertDontSee('لوحة التحكم والمؤشرات');
+        $response->assertRedirect(route('profile.self'));
+        $profileResp = $this->followingRedirects()->withSession([
+            'logged_user_id' => $user->user_id,
+            'logged_username' => $user->username,
+            'logged_role_code' => 'EMPLOYEE_SELF',
+            'logged_role_codes' => ['EMPLOYEE_SELF'],
+            'logged_is_super_admin' => false,
+            'logged_is_self' => true,
+            'logged_employee_id' => $user->employee_id,
+            'logged_permissions' => $user->effectivePermissions(),
+        ])->get(route('dashboard'));
+        $profileResp->assertOk();
+        $profileResp->assertDontSee('بوابة الكادر الذاتية');
+        $profileResp->assertDontSee('لوحة التحكم والمؤشرات');
     }
 
     public function test_self_only_user_with_dashboard_view_still_sees_only_self_portal(): void
@@ -139,9 +150,11 @@ class DashboardPermissionEnforcementTest extends TestCase
         $this->actingAsAppUser($user);
         $response = $this->get(route('dashboard'));
 
-        $response->assertOk();
-        $response->assertSee('بوابة الكادر الذاتية');
-        $response->assertDontSee('dashboard-summary-grid');
+        $response->assertRedirect(route('profile.self'));
+        $profileResp = $this->get(route('profile.self'));
+        $profileResp->assertOk();
+        $profileResp->assertDontSee('بوابة الكادر الذاتية');
+        $profileResp->assertDontSee('dashboard-summary-grid');
     }
 
     public function test_login_redirects_user_without_dashboard_view_directly_to_their_authorized_screen(): void

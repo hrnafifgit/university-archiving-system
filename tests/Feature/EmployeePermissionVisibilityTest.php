@@ -172,18 +172,50 @@ class EmployeePermissionVisibilityTest extends TestCase
 
         $this->actingAsAppUser($selfUser);
 
-        $dashboard = $this->get(route('dashboard'));
-        $dashboard->assertStatus(200);
-        $dashboard->assertSee('بوابة الكادر الذاتية');
-        $dashboard->assertSee('href="'.route('profile.self').'"', false);
-        $dashboard->assertSee('href="'.route('change_requests.index').'"', false);
-        $dashboard->assertDontSee('href="'.route('employees.index').'"', false);
-        $dashboard->assertDontSee('href="'.route('decisions.index').'"', false);
-        $dashboard->assertDontSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
-        $dashboard->assertDontSee('href="'.route('master_data.index').'"', false);
-        $dashboard->assertDontSee('href="'.route('maintenance.backups.index').'"', false);
-        $dashboard->assertDontSee('href="'.route('users.index').'"', false);
+        $this->get(route('dashboard'))->assertRedirect(route('profile.self'));
+        $profile = $this->get(route('profile.self'));
+        $profile->assertStatus(200);
+        $profile->assertDontSee('بوابة الكادر الذاتية');
+        $profile->assertSee('href="'.route('profile.self').'"', false);
+        $profile->assertSee('href="'.route('change_requests.index').'"', false);
+        $profile->assertDontSee('href="'.route('employees.index').'"', false);
+        $profile->assertDontSee('href="'.route('decisions.index').'"', false);
+        $profile->assertDontSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
+        $profile->assertDontSee('href="'.route('master_data.index').'"', false);
+        $profile->assertDontSee('href="'.route('maintenance.backups.index').'"', false);
+        $profile->assertDontSee('href="'.route('users.index').'"', false);
 
         $this->get(route('employees.index'))->assertRedirect(route('profile.self'));
+    }
+
+    public function test_user_with_employees_update_without_create_receives_shared_edit_modals_on_employee_show(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
+
+        $role = AppRole::create([
+            'role_code' => 'EDITOR_ONLY_TEST',
+            'role_name' => 'محرر اختباري',
+            'default_scope_level' => 'university',
+        ]);
+        $permIds = AppPermission::whereIn('permission_code', ['employees.view', 'employees.update'])
+            ->pluck('permission_id')
+            ->all();
+        $role->permissions()->sync($permIds);
+
+        $editor = $this->createScopedUser('university', 'EDITOR_ONLY_TEST', null, null, 'all', [
+            'employees.view',
+            'employees.update',
+        ]);
+        $this->assertTrue($editor->hasPermission('employees.update'));
+        $this->assertFalse($editor->hasPermission('employees.create'));
+        $this->actingAsAppUser($editor);
+
+        $response = $this->get(route('employees.show', $emp->employee_id))->assertOk();
+        $response->assertSee('id="modal-contract"', false);
+        $response->assertSee('id="modal-unit-assignment"', false);
+        $response->assertSee('id="modal-rank-history"', false);
+        $response->assertDontSee('id="modal-new-assignment"', false);
+        $response->assertDontSee('id="modal-new-qual"', false);
     }
 }

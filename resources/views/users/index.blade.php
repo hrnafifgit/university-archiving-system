@@ -138,21 +138,20 @@
         @if($activeTab === 'matrix' && $matrixMode === 'roles' && $activeRole)
             @php
                 $canDeleteRoles = \App\Models\AppUser::canCurrent('roles.delete');
-                $isStandardRole = array_key_exists($activeRole->role_code, \App\Support\StaffConstants::ROLE_PROFILES);
+                $isSuperAdminRole = $activeRole->role_code === 'SUPER_ADMIN';
                 $roleUsersCount = (int) ($activeRole->users_count ?? 0);
-                $canDeleteActiveRole = $canDeleteRoles && ! $isStandardRole && $roleUsersCount === 0;
+                $canDeleteActiveRole = $canDeleteRoles && ! $isSuperAdminRole && $roleUsersCount === 0;
             @endphp
             @if($canDeleteActiveRole)
                 <x-slot:delete>
-                    @php $roleIsActive = (bool) ($activeRole->is_active ?? true); @endphp
                     <form id="role-delete-form" method="POST"
                           action="{{ route('users.roles.destroy', $activeRole->role_id) }}"
-                          data-confirm="تأكيد {{ $roleIsActive ? 'تعطيل' : 'إعادة تفعيل' }} الدور [{{ $activeRole->role_name }}]؟"
+                          data-confirm="تأكيد حذف الدور [{{ $activeRole->role_name }}] نهائياً؟"
                           data-live-form="users"
                           class="m-0 inline-flex">
                         @csrf
                         @method('DELETE')
-                        <x-subnav-action type="submit" :variant="$roleIsActive ? 'danger' : 'secondary'" :icon="$roleIsActive ? 'fa-solid fa-ban' : 'fa-solid fa-circle-check text-emerald-600'" :label="$roleIsActive ? 'تعطيل' : 'تفعيل'" :title="$roleIsActive ? 'تعطيل الدور (نشط = 0)' : 'إعادة تفعيل الدور (نشط = 1)'" />
+                        <x-subnav-action type="submit" variant="danger" icon="fa-solid fa-trash-can" label="حذف" title="حذف الدور نهائياً" />
                     </form>
                 </x-slot:delete>
             @endif

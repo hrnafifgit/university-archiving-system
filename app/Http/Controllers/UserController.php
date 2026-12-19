@@ -302,7 +302,7 @@ class UserController extends Controller
             'role_ids.*' => 'exists:app_roles,role_id',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'data_domain' => 'nullable|in:all,academic,administrative,self',
             'employee_id' => 'nullable|exists:employees,employee_id|unique:app_users,employee_id',
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
@@ -474,7 +474,7 @@ class UserController extends Controller
             'role_ids.*' => 'exists:app_roles,role_id',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'data_domain' => 'nullable|in:all,academic,administrative,self',
             'employee_id' => "nullable|exists:employees,employee_id|unique:app_users,employee_id,{$user->user_id},user_id",
             'direct_permission_ids' => 'nullable|array',
             'direct_permission_ids.*' => 'exists:app_permissions,permission_id',
@@ -745,7 +745,7 @@ class UserController extends Controller
             'default_expires_at' => 'nullable|date',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'data_domain' => 'nullable|in:all,academic,administrative,self',
         ]);
 
         if ($request->boolean('scope_configured')) {

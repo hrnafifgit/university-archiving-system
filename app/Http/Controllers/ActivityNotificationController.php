@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\ActivityNotificationService;
+use App\Services\WorkflowService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -16,10 +17,12 @@ class ActivityNotificationController extends Controller
         }
 
         $counts = ActivityNotificationService::unreadCountsByTab($user);
+        $pendingApprovalsCount = WorkflowService::pendingApprovalsCountForUser($user);
 
         return response()->json([
             'counts' => $counts,
             'total' => array_sum($counts),
+            'pending_approvals_count' => $pendingApprovalsCount,
         ]);
     }
 

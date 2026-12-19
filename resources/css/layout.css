@@ -602,7 +602,8 @@ body.uas-app-shell textarea {
         width: 100% !important;
         max-width: 100% !important;
         margin: 0 !important;
-        padding: 0 !important;
+        padding: 8mm !important;
+        box-sizing: border-box !important;
         zoom: 1 !important;
     }
     #system-top-progress,
@@ -648,7 +649,9 @@ body.uas-app-shell textarea {
         height: auto !important;
         max-height: none !important;
     }
-    @page { margin: 8mm; }
+    @page {
+        margin: 0;
+    }
     body.uas-app-shell table { page-break-inside: auto; break-inside: auto; }
     body.uas-app-shell tr { page-break-inside: avoid; break-inside: avoid; page-break-after: auto; }
     body.uas-app-shell thead { display: table-header-group; position: static !important; }

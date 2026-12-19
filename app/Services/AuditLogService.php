@@ -21,6 +21,145 @@ class AuditLogService
     public const SUMMARY_STATS_CACHE_KEY = 'audit_logs_summary_stats';
 
     /**
+     * آخر عملية مسجّلة خلال الطلب الحالي لإثراء إشعارات التحديث بوصف عربي واضح.
+     *
+     * @var array{action_code: string, summary: string, entity_name: string}|null
+     */
+    private static ?array $lastActionMeta = null;
+
+    /**
+     * @return array{action_code: string, summary: string, entity_name: string}|null
+     */
+    public static function lastActionMeta(): ?array
+    {
+        return self::$lastActionMeta;
+    }
+
+    /**
+     * تحويل رمز العملية واسم الكيان وقيمه إلى رسالة عربية مختصرة ومفيدة للمستخدم.
+     */
+    public static function describeAction(string $actionCode, string $entityName, ?array $newValues = null, ?array $oldValues = null): string
+    {
+        $action = strtoupper(trim($actionCode));
+        $vals = array_merge($oldValues ?? [], $newValues ?? []);
+
+        $extractLabel = static function (array $data): string {
+            $keys = [
+                'full_name_ar', 'employee_name', 'unit_name_ar', 'decision_number',
+                'document_title', 'original_file_name', 'role_name', 'username',
+                'type_name_ar', 'rank_name_ar', 'grade_name_ar', 'title_name_ar',
+                'position_name_ar', 'status_name_ar', 'university_name_ar',
+                'specialization_name_ar', 'country_name_ar', 'level_name_ar', 'name_ar',
+                'contract_number', 'backup_name', 'file_name',
+            ];
+            foreach ($keys as $k) {
+                if (! empty($data[$k]) && is_scalar($data[$k])) {
+                    $v = trim((string) $data[$k]);
+                    if ($v !== '') {
+                        return mb_substr($v, 0, 80);
+                    }
+                }
+            }
+
+            return '';
+        };
+
+        $label = $extractLabel($newValues ?? []) ?: $extractLabel($vals);
+        $suffix = $label !== '' ? " ({$label})" : '';
+
+        $map = [
+            'EMPLOYEE_CREATE' => 'تم إضافة كادر جديد',
+            'EMPLOYEE_UPDATE' => 'تم تعديل بيانات كادر',
+            'EMPLOYEE_ARCHIVE' => 'تم أرشفة ملف كادر',
+            'EMPLOYEE_RESTORE' => 'تم استعادة ملف كادر',
+            'EMPLOYEE_BULK_STATUS' => 'تم تحديث حالة مجموعة من الكوادر',
+            'EMPLOYEE_EXCEL_IMPORT' => 'تم استيراد بيانات كوادر من Excel',
+            'EMPLOYEE_OCR_EXTRACT' => 'تم استخراج بيانات كادر ضوئياً (OCR)',
+            'EMPLOYEE_ARCHIVE_ZIP_DOWNLOAD' => 'تم تنزيل أرشيف كادر مضغوط (ZIP)',
+            'UNIT_ASSIGNMENT_CREATE' => 'تم تسجيل تنقل/إسناد وحدة لكادر',
+            'UNIT_ASSIGNMENT_UPDATE' => 'تم تعديل إسناد وحدة لكادر',
+            'EMPLOYMENT_ASSIGNMENT_CREATE' => 'تم إضافة سجل وظيفي لكادر',
+            'EMPLOYMENT_ASSIGNMENT_UPDATE' => 'تم تعديل سجل وظيفي لكادر',
+            'RANK_HISTORY_CREATE' => 'تم إضافة رتبة علمية لكادر',
+            'RANK_HISTORY_UPDATE' => 'تم تعديل رتبة علمية لكادر',
+            'QUALIFICATION_CREATE' => 'تم إضافة مؤهل علمي لكادر',
+            'QUALIFICATION_UPDATE' => 'تم تعديل مؤهل علمي لكادر',
+            'QUALIFICATION_DELETE' => 'تم حذف مؤهل علمي',
+            'CONTRACT_CREATE' => 'تم إضافة عقد متعاقد',
+            'CONTRACT_UPDATE' => 'تم تعديل عقد متعاقد',
+            'DECISION_CREATE' => 'تم إصدار قرار إداري',
+            'DECISION_UPDATE' => 'تم تعديل قرار إداري',
+            'DECISION_STATUS_TOGGLE' => 'تم تغيير حالة قرار إداري',
+            'DECISION_OCR_EXTRACT' => 'تم استخراج بيانات قرار ضوئياً (OCR)',
+            'DOCUMENT_UPLOAD' => 'تم رفع وثيقة جديدة للأرشيف',
+            'DOCUMENT_METADATA_UPDATE' => 'تم تعديل بيانات وثيقة مؤرشفة',
+            'DOCUMENT_VERSION_ACTIVATE' => 'تم اعتماد إصدار جديد لوثيقة',
+            'DOCUMENT_VERSION_DELETE' => 'تم حذف إصدار وثيقة',
+            'DOCUMENT_DELETE' => 'تم حذف وثيقة من الأرشيف',
+            'DOCUMENT_DOWNLOAD' => 'تم تنزيل وثيقة من الأرشيف',
+            'AI_DOCUMENT_DOWNLOAD' => 'تم تنزيل وثيقة عبر المساعد الذكي',
+            'UNIT_CREATE' => 'تم إضافة وحدة تنظيمية',
+            'UNIT_UPDATE' => 'تم تعديل وحدة تنظيمية',
+            'UNIT_TYPE_CREATE' => 'تم إضافة نوع وحدة تنظيمية',
+            'RANK_CREATE' => 'تم إضافة رتبة علمية مرجعية',
+            'GRADE_CREATE' => 'تم إضافة درجة وظيفية مرجعية',
+            'JOBTITLE_CREATE' => 'تم إضافة مسمى وظيفي مرجعي',
+            'POSITION_CREATE' => 'تم إضافة موقف وظيفي مرجعي',
+            'STATUS_CREATE' => 'تم إضافة حالة توظيف مرجعية',
+            'DECISIONTYPE_CREATE' => 'تم إضافة نوع قرار إداري',
+            'QUALLEVEL_CREATE' => 'تم إضافة مستوى مؤهل علمي',
+            'SPEC_CREATE' => 'تم إضافة تخصص علمي',
+            'UNIVERSITY_CREATE' => 'تم إضافة جامعة',
+            'COUNTRY_CREATE' => 'تم إضافة دولة',
+            'APPOINTING_AUTHORITY_CREATE' => 'تم إضافة جهة تعيين',
+            'QUICK_ADD_UNIT' => 'تم إضافة وحدة تنظيمية (سريع)',
+            'QUICK_ADD_RANK' => 'تم إضافة رتبة علمية (سريع)',
+            'QUICK_ADD_GRADE' => 'تم إضافة درجة وظيفية (سريع)',
+            'QUICK_ADD_JOBTITLE' => 'تم إضافة مسمى وظيفي (سريع)',
+            'QUICK_ADD_POSITION' => 'تم إضافة موقف وظيفي (سريع)',
+            'QUICK_ADD_STATUS' => 'تم إضافة حالة توظيف (سريع)',
+            'QUICK_ADD_DECISION_TYPE' => 'تم إضافة نوع قرار (سريع)',
+            'QUICK_ADD_QUALLEVEL' => 'تم إضافة مستوى مؤهل (سريع)',
+            'QUICK_ADD_SPEC' => 'تم إضافة تخصص علمي (سريع)',
+            'QUICK_ADD_UNIV' => 'تم إضافة جامعة (سريع)',
+            'QUICK_ADD_APPOINTING_AUTHORITY' => 'تم إضافة جهة تعيين (سريع)',
+            'SUBMIT_CHANGE_REQUEST' => 'تم إرسال طلب اعتماد وتعديل',
+            'RESUBMIT_CHANGE_REQUEST' => 'تم إعادة إرسال طلب تعديل',
+            'CHANGE_REQUEST_APPROVAL' => 'تم البت في طلب اعتماد',
+            'APPLY_CHANGE_REQUEST' => 'تم تطبيق طلب تعديل معتمد',
+            'CREATE_APP_USER' => 'تم إنشاء حساب مستخدم',
+            'UPDATE_APP_USER' => 'تم تعديل حساب مستخدم',
+            'DISABLE_APP_USER' => 'تم تعطيل حساب مستخدم',
+            'TOGGLE_USER_STATUS' => 'تم تغيير حالة حساب مستخدم',
+            'LOCK_APP_USER' => 'تم قفل حساب مستخدم',
+            'UNLOCK_APP_USER' => 'تم فك قفل حساب مستخدم',
+            'USER_REGISTER' => 'تم تسجيل مستخدم جديد',
+            'PASSWORD_CHANGED' => 'تم تغيير كلمة المرور',
+            'FORCE_PASSWORD_CHANGE' => 'تم فرض تغيير كلمة المرور',
+            'TWO_FACTOR_ENABLED' => 'تم تفعيل التحقق الثنائي',
+            'TWO_FACTOR_DISABLED' => 'تم تعطيل التحقق الثنائي',
+            'RESET_TWO_FACTOR' => 'تم إعادة تعيين التحقق الثنائي',
+            'UPDATE_USER_DIRECT_PERMISSIONS' => 'تم تعديل الصلاحيات المباشرة لمستخدم',
+            'CREATE_APP_ROLE' => 'تم إضافة دور جديد',
+            'UPDATE_APP_ROLE' => 'تم تعديل بيانات دور',
+            'DELETE_APP_ROLE' => 'تم حذف دور وظيفي',
+            'TOGGLE_APP_ROLE_STATUS' => 'تم تغيير حالة دور',
+            'UPDATE_ROLE_PERMISSIONS' => 'تم تحديث صلاحيات دور',
+            'SYSTEM_BACKUP_CREATE' => 'تم إنشاء نسخة احتياطية جديدة',
+            'SYSTEM_BACKUP_DELETE' => 'تم حذف نسخة احتياطية',
+            'SYSTEM_BACKUP_VERIFY' => 'تم التحقق من سلامة النسخة الاحتياطية',
+            'SYSTEM_MAINTENANCE_RUN' => 'تم تنفيذ عملية صيانة للنظام',
+            'ARCHIVE_INTEGRITY_SCAN' => 'تم فحص سلامة الأرشيف',
+            'FAILED_JOB_RETRY' => 'تم إعادة تشغيل مهمة فاشلة',
+            'FAILED_JOBS_FLUSH' => 'تم مسح المهام الفاشلة',
+        ];
+
+        $phrase = $map[$action] ?? "تم تنفيذ عملية ({$action})";
+
+        return $phrase.$suffix.'.';
+    }
+
+    /**
      * مفاتيح الأسرار وبيانات التحقق الحساسة التي تُحجب بالكامل في سجلات التدقيق.
      *
      * @var list<string>
@@ -115,6 +254,13 @@ class AuditLogService
 
             self::invalidateAuditSummaryCache();
 
+            $humanSummary = self::describeAction($actionCode, $entityName, $newValues, $oldValues);
+            self::$lastActionMeta = [
+                'action_code' => $actionCode,
+                'summary' => $humanSummary,
+                'entity_name' => $entityName,
+            ];
+
             RealtimeDispatcher::dispatchThrottled(
                 'audit_log',
                 1,
@@ -122,7 +268,7 @@ class AuditLogService
                     tab: 'audit_logs',
                     actorUserId: $userId ? (string) $userId : null,
                     title: 'حركة جديدة في سجل التدقيق',
-                    summary: "تم تسجيل عملية ({$actionCode}) على {$entityName}.",
+                    summary: $humanSummary,
                     actionCode: $actionCode,
                 )
             );

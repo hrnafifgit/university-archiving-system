@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\Employee;
 use App\Services\AuditLogService;
 use App\Services\DocumentStorageService;
+use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Http\Request;
@@ -27,7 +28,7 @@ class EmployeeDocumentController extends EmployeeOperationController
             abort(403, 'تصنيف الوثيقة كسرية محصور بمدير النظام فقط.');
         }
 
-        $storedDoc = DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), [
+        $docPayload = [
             'document_type_id' => $validated['document_type_id'] ?? null,
             'document_title' => $validated['document_title'],
             'document_date' => $validated['document_date'] ?? now()->toDateString(),
@@ -35,7 +36,43 @@ class EmployeeDocumentController extends EmployeeOperationController
             'qualification_id' => $validated['qualification_id'] ?? null,
             'decision_id' => $validated['decision_id'] ?? null,
             'contract_id' => $validated['contract_id'] ?? null,
-        ]);
+        ];
+
+        if ($user && ! $user->isSuperAdmin()) {
+            $docPayload['_staged_file'] = DocumentStorageService::stagePendingWorkflowDocument(
+                $employee,
+                $request->file('document_file'),
+                ['pdf', 'jpg', 'jpeg', 'png'],
+                'document_file'
+            );
+
+            WorkflowService::submitChangeRequest(
+                $user,
+                $employee,
+                'document_upload',
+                $docPayload,
+                'documents',
+                null,
+                null,
+                'طلب أرشفة وثيقة: '.$validated['document_title'],
+                'document_attachment'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $user->user_id,
+                $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            ));
+
+            return $this->respondEmployeeMutation(
+                $request,
+                $employee,
+                'تم إرسال طلب أرشفة الوثيقة إلى سلسلة الاعتمادات، ولن تُعتمد فعلياً إلا بعد موافقة مدير النظام.',
+                false
+            );
+        }
+
+        $storedDoc = DocumentStorageService::storeEmployeeDocument($employee, $request->file('document_file'), $docPayload);
 
         StaffConstants::clearStatsCache();
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(

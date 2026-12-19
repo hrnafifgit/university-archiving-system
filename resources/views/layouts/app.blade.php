@@ -73,7 +73,7 @@
     <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-[opacity,transform] duration-200 opacity-0 origin-right"></div>
 
     @php
-        $homeRoute = ($isSelf || $canViewDashboard)
+        $homeRoute = ($canViewDashboard && ! ($isSelf && ! $hasElevatedPerms))
             ? route('dashboard')
             : (isset($currentUser) && $currentUser ? $currentUser->defaultLandingRoute() : ($loggedEmpId ? route('profile.self') : route('account.show')));
 

@@ -103,8 +103,12 @@
                         <span class="text-2xs font-mono bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300">DEV</span>
                     </div>
                     <select name="target" required class="w-full bg-white border border-amber-300 rounded px-2.5 py-1.5 text-compact font-bold text-slate-800 focus:outline-none focus:border-primary">
-                        @foreach($quickLoginOptions as $opt)
-                            <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
+                        @foreach(collect($quickLoginOptions)->groupBy('group') as $groupLabel => $groupOptions)
+                            <optgroup label="{{ $groupLabel }}">
+                                @foreach($groupOptions as $opt)
+                                    <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
+                                @endforeach
+                            </optgroup>
                         @endforeach
                     </select>
                     <x-button type="submit" variant="warning-dark" size="sm" class="w-full shadow-xs" icon="fa-solid fa-user-shield text-amber-200 text-xs">

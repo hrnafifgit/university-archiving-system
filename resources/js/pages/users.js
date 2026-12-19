@@ -374,7 +374,7 @@
         }
     };
 
-    window.toggleMatrixScopeMode = function (modeVal) {
+    window.toggleMatrixScopeMode = function (modeVal, openPicker = false) {
         const isUnitMode = modeVal === 'unit';
         const scopeHidden = document.getElementById('matrix-scope-level');
         const pickerBtn = document.getElementById('matrix-unit-picker-btn');
@@ -412,20 +412,20 @@
                     window.applyMatrixMasterDataState(scopeHidden?.value || 'faculty');
                 }
             }
-            if (unitWrap) {
+            if (unitWrap && openPicker) {
                 unitWrap.classList.remove('hidden');
                 unitWrap.classList.add('flex');
             }
         }
     };
 
-    window.toggleMatrixScopeUnit = function (scopeVal, skipAutoSelect) {
+    window.toggleMatrixScopeUnit = function (scopeVal, skipAutoSelect, openPicker = false) {
         const isUnitScoped = isUnitScopedLevel(scopeVal);
         const modeSel = document.getElementById('matrix-scope-mode');
         const scopeHidden = document.getElementById('matrix-scope-level');
         if (modeSel) modeSel.value = isUnitScoped ? 'unit' : 'self';
         if (scopeHidden) scopeHidden.value = scopeVal || (isUnitScoped ? 'university' : 'self');
-        window.toggleMatrixScopeMode(isUnitScoped ? 'unit' : 'self');
+        window.toggleMatrixScopeMode(isUnitScoped ? 'unit' : 'self', openPicker);
         if (!skipAutoSelect && isUnitScoped && scopeVal === 'university') {
             const rootUnitId = getUsersConfig().rootUnitId || '';
             if (rootUnitId) window.selectUsersUnitById('matrix', rootUnitId, true);

@@ -3,8 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AppUser;
-use App\Models\ChangeRequest;
-use App\Models\Employee;
 use App\Services\DashboardStatisticsService;
 use App\Support\DashboardContext;
 use App\Support\StaffConstants;
@@ -22,8 +20,12 @@ class DashboardController extends Controller
         $user = AppUser::current($request);
         $context = DashboardContext::fromUser($user, $request->get('college_id'));
 
-        // التحويل السلس إلى الشاشة المخصصة لمن لا يملك صلاحية لوحة المؤشرات دون تنبيهات مزعجة
-        if (! $context->showSelfPortal && ! $context->canViewDashboard) {
+        // التحويل السلس إلى الملف الشخصي مباشرةً لحسابات الكادر الذاتية أو الشاشة المصرح بها لمن لا يملك لوحة المؤشرات
+        if ($context->showSelfPortal) {
+            return redirect($user?->employee_id ? route('profile.self') : route('account.show'));
+        }
+
+        if (! $context->canViewDashboard) {
             $landing = $user?->defaultLandingRoute();
             if ($landing && $landing !== route('dashboard')) {
                 return redirect($landing);
@@ -53,19 +55,17 @@ class DashboardController extends Controller
         $user = AppUser::current($request);
         $context = DashboardContext::fromUser($user, $request->get('college_id'));
 
-        if (! $context->showSelfPortal && ! $context->canViewDashboard) {
+        if ($context->showSelfPortal || ! $context->canViewDashboard) {
             return response()->json(['ok' => false, 'message' => 'غير مصرح.'], 403);
         }
 
         $metrics = $this->buildMetrics($user, $context);
         $metrics['omitScripts'] = true;
 
-        $partial = ($metrics['isSelf'] ?? false) ? 'dashboard._self' : 'dashboard._admin';
-
         return response()->json([
             'ok' => true,
-            'is_self' => (bool) ($metrics['isSelf'] ?? false),
-            'html' => view($partial, $metrics)->render(),
+            'is_self' => false,
+            'html' => view('dashboard._admin', $metrics)->render(),
             'staff_counts' => $metrics['staffCounts'] ?? [],
         ]);
     }
@@ -93,25 +93,12 @@ class DashboardController extends Controller
     private function buildMetrics(?AppUser $user, DashboardContext $context): array
     {
         $metrics = [
-            'isSelf' => $context->showSelfPortal,
+            'isSelf' => false,
             'canViewEmployees' => $context->can('employees'),
             'canViewDecisions' => $context->can('decisions'),
             'canViewArchive' => $context->can('archive'),
             'canViewChangeRequests' => $context->can('change_requests'),
             'dataDomain' => $context->dataDomain,
-            'selfEmployee' => null,
-            'selfChangeRequests' => collect(),
-            'selfDecisions' => collect(),
-            'selfDocuments' => collect(),
-            'completionScore' => 0,
-            'selfQualificationsCount' => 0,
-            'selfDocumentsCount' => 0,
-            'selfDecisionsCount' => 0,
-            'selfChangeRequestsCount' => 0,
-            'selfPendingCRCount' => 0,
-            'selfApprovedCRCount' => 0,
-            'canSubmitRequests' => false,
-            'selfDecisionsHref' => '#',
             'matrixCode' => 'star1',
             'star1Variant' => 'none',
             'densityMode' => 'detailed',
@@ -129,12 +116,8 @@ class DashboardController extends Controller
             'dashboardStaffTypes' => $context->normalizedStaffTypes,
         ];
 
-        if ($context->showSelfPortal) {
-            $this->populateSelfPortalMetrics($user, $metrics);
-        } else {
-            $adminPayload = $this->dashboardStatsService->buildAdminDashboardPayload($context);
-            $metrics = array_merge($metrics, $adminPayload);
-        }
+        $adminPayload = $this->dashboardStatsService->buildAdminDashboardPayload($context);
+        $metrics = array_merge($metrics, $adminPayload);
 
         $metrics['dashboardScopeInfo'] = [
             'spatial_label' => $context->spatialLabel,
@@ -143,78 +126,5 @@ class DashboardController extends Controller
         ];
 
         return $metrics;
-    }
-
-    /**
-     * تعبئة مؤشرات بوابة الكادر الذاتية دون أي بيانات مؤسسية عامة.
-     *
-     * @param  array<string, mixed>  $metrics
-     */
-    private function populateSelfPortalMetrics(?AppUser $user, array &$metrics): void
-    {
-        $selfPerms = $user ? $user->effectivePermissions() : session('logged_permissions', []);
-        $metrics['canSubmitRequests'] = in_array('change_requests.create', $selfPerms, true);
-        $metrics['selfDecisionsHref'] = in_array('decisions.view', $selfPerms, true)
-            ? route('decisions.index')
-            : ($user?->employee_id ? route('employees.show', ['id' => $user->employee_id, 'tab' => 'decisions']) : '#');
-
-        if ($user && $user->employee_id) {
-            $selfEmployee = Employee::with([
-                'currentUnitAssignment.organizationalUnit.parent',
-                'latestUnitAssignment.organizationalUnit.parent',
-                'currentEmployment.employmentStatus',
-                'latestEmployment.employmentStatus',
-                'photoDocument.currentVersion',
-                'academicStaff',
-                'administrativeStaff',
-                'hourlyContractor',
-                'qualifications',
-                'documents.documentType',
-                'documents.currentVersion',
-                'decisions.type',
-                'decisions.documents' => fn ($q) => $q->respectingConfidentiality($user)->with('currentVersion'),
-            ])->find($user->employee_id);
-
-            if ($selfEmployee) {
-                $metrics['selfEmployee'] = $selfEmployee;
-                $visibleDocs = $selfEmployee->documents
-                    ->filter(fn ($doc) => $user->canAccessConfidentialDocument($doc))
-                    ->sortByDesc('created_at')
-                    ->values();
-                $decisions = $selfEmployee->decisions->sortByDesc('issue_date')->values();
-                $qualsCount = $selfEmployee->qualifications->count();
-
-                $metrics['selfQualificationsCount'] = $qualsCount;
-                $metrics['selfDocumentsCount'] = $visibleDocs->count();
-                $metrics['selfDecisionsCount'] = $decisions->count();
-                $metrics['selfDocuments'] = $visibleDocs->take(5);
-                $metrics['selfDecisions'] = $decisions->take(5);
-
-                $checks = [
-                    ! empty($selfEmployee->full_name_ar),
-                    ! empty($selfEmployee->national_id),
-                    ! empty($selfEmployee->phone_number),
-                    $selfEmployee->current_unit !== null,
-                    $selfEmployee->active_employment !== null,
-                    $qualsCount > 0,
-                    $visibleDocs->isNotEmpty(),
-                ];
-                $metrics['completionScore'] = (int) round((count(array_filter($checks)) / count($checks)) * 100);
-            }
-        }
-
-        if ($user) {
-            $allSelfCRs = ChangeRequest::where(function ($q) use ($user) {
-                $q->where('requested_by_user_id', $user->user_id);
-                if ($user->employee_id) {
-                    $q->orWhere('employee_id', $user->employee_id);
-                }
-            })->orderByDesc('submitted_at')->get();
-
-            $metrics['selfChangeRequests'] = $allSelfCRs->take(5);
-            $metrics['selfChangeRequestsCount'] = $allSelfCRs->count();
-            $metrics['selfPendingCRCount'] = $allSelfCRs->whereIn('status', ['pending', 'in_review'])->count();
-            $metrics['selfApprovedCRCount'] = $allSelfCRs->whereIn('status', ['approved', 'applied'])->count();
-        }
     }
 }

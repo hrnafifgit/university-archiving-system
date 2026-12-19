@@ -29,6 +29,53 @@
         color-adjust: exact !important;
     }
 
+    /* تنسيق خاص فقط بمصفوفة EH1 (الإحصائية بحسب القسم - 42+ عمود) للعرض والطباعة */
+    .matrix-table-eh1 {
+        width: 100%;
+        min-width: 1280px;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+    .matrix-table-eh1 .eh1-corner-th {
+        width: 165px;
+        vertical-align: middle;
+        padding: 4px 6px;
+    }
+    .matrix-table-eh1 .eh1-col-th {
+        width: auto;
+        min-width: 24px;
+        vertical-align: bottom;
+        text-align: center;
+        padding: 6px 1px;
+        height: 185px;
+    }
+    .matrix-table-eh1 .eh1-vlabel {
+        display: inline-block;
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+        white-space: nowrap;
+        font-size: 10.5px;
+        font-weight: 800;
+        line-height: 1.15;
+        text-align: right;
+    }
+    .matrix-table-eh1 .eh1-total-th {
+        width: 48px;
+        vertical-align: middle;
+        padding: 4px 2px;
+        white-space: nowrap;
+    }
+    .matrix-table-eh1 tbody td:first-child {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .matrix-table-eh1 tbody td:not(:first-child) {
+        padding: 4px 1px;
+        text-align: center;
+        white-space: nowrap;
+    }
+
     @media print {
         *, *::before, *::after {
             -webkit-print-color-adjust: exact !important;
@@ -39,33 +86,341 @@
             @if($matrixCode === 'star1')
                 @page {
                     size: A4 landscape;
-                    margin: 4mm 5mm;
+                    margin: 0;
                 }
-                .star1-print-sheet {
+                body.uas-app-shell {
+                    padding: 4.5mm 5.5mm !important;
+                    box-sizing: border-box !important;
+                }
+                #reports-workspace .star1-print-sheet {
                     width: 100% !important;
                     max-width: 100% !important;
-                    height: auto !important;
-                    max-height: none !important;
-                    overflow: visible !important;
+                    height: 199mm !important;
+                    max-height: 199mm !important;
+                    overflow: hidden !important;
                     padding: 0 !important;
-                    margin: 0 auto !important;
-                    display: block !important;
+                    margin: 0 !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                    gap: 2.5mm !important;
+                    box-sizing: border-box !important;
+                    page-break-inside: avoid !important;
+                    break-inside: avoid !important;
+                    page-break-after: avoid !important;
+                    break-after: avoid !important;
                 }
-                .star1-print-sheet .dashboard-matrix-card {
-                    padding: 4px 6px !important;
+                #reports-workspace .star1-print-sheet > div:first-child {
+                    flex: 0 0 auto !important;
+                    display: flex !important;
+                    flex-direction: row !important;
+                    align-items: center !important;
+                    justify-content: space-between !important;
+                    padding: 0 0 1.8mm 0 !important;
+                    margin: 0 !important;
+                    border-bottom: 1.5px solid #334155 !important;
+                }
+                #reports-workspace .star1-print-sheet > div:first-child img {
+                    width: 10.5mm !important;
+                    height: 10.5mm !important;
+                    max-height: 10.5mm !important;
+                }
+                #reports-workspace .star1-print-sheet > div:first-child h1 {
+                    font-size: 12pt !important;
+                    line-height: 1.2 !important;
+                }
+                #reports-workspace .star1-print-sheet > div:first-child p {
+                    font-size: 7pt !important;
+                    margin-top: 0.5mm !important;
+                }
+                #reports-workspace .star1-print-sheet > div:nth-child(2) {
+                    flex: 1 1 0% !important;
+                    min-height: 0 !important;
+                    height: auto !important;
+                    display: grid !important;
+                    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+                    gap: 2.5mm !important;
+                    align-items: stretch !important;
+                }
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    gap: 2.5mm !important;
+                    height: 100% !important;
+                    min-height: 0 !important;
+                }
+                /* موازنة ارتفاع البطاقات الثلاث في العمود الأول (الجنس، الرتبة، الموقف) */
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(1) > .dashboard-matrix-card:nth-child(1) {
+                    flex: 0.72 1 0% !important;
+                }
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(1) > .dashboard-matrix-card:nth-child(2) {
+                    flex: 1 1 0% !important;
+                }
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(1) > .dashboard-matrix-card:nth-child(3) {
+                    flex: 1.06 1 0% !important;
+                }
+                /* موازنة ارتفاع البطاقتين في العمود الثاني حسب عدد الصفوف (18 مقابل 13 صفاً) */
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(2) > .dashboard-matrix-card:nth-child(1) {
+                    flex: 1.35 1 0% !important;
+                }
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(2) > .dashboard-matrix-card:nth-child(2) {
+                    flex: 1 1 0% !important;
+                }
+                /* العمود الثالث: بطاقة الحالة الوظيفية تملأ كامل الارتفاع */
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(3) > .dashboard-matrix-card {
+                    flex: 1 1 0% !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-card {
+                    padding: 2mm !important;
+                    margin: 0 !important;
+                    min-height: 0 !important;
+                    overflow: hidden !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                    border: 0.75px solid #cbd5e1 !important;
+                    border-radius: 2mm !important;
+                    background: #ffffff !important;
                     page-break-inside: avoid !important;
                     break-inside: avoid !important;
                 }
-                .star1-print-sheet .dashboard-matrix-table th,
-                .star1-print-sheet .dashboard-matrix-table td {
-                    padding: 1.5px 3px !important;
+                #reports-workspace .star1-print-sheet .dashboard-matrix-card > div {
+                    display: flex !important;
+                    flex-direction: row !important;
+                    align-items: stretch !important;
+                    justify-content: space-between !important;
+                    gap: 2mm !important;
+                    flex: 1 1 0% !important;
+                    min-height: 0 !important;
+                    height: 100% !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-card > div > div:first-child {
+                    width: 46% !important;
+                    flex: 0 0 46% !important;
+                    min-width: 0 !important;
+                    min-height: 0 !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table {
+                    width: 100% !important;
+                    height: 100% !important;
+                    table-layout: fixed !important;
+                    border-collapse: separate !important;
+                    border-spacing: 0 !important;
+                    font-size: 6.4pt !important;
+                    line-height: 1.12 !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table th:first-child,
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table td:first-child {
+                    width: 8.5mm !important;
+                    text-align: center !important;
+                    padding-left: 0.5mm !important;
+                    padding-right: 0.5mm !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table th:last-child,
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table td:last-child {
+                    width: auto !important;
+                    text-align: right !important;
+                    white-space: normal !important;
+                    overflow-wrap: break-word !important;
+                    text-overflow: clip !important;
+                    padding-right: 1.2mm !important;
+                    padding-left: 1mm !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table th {
+                    padding: 0.9mm 1mm !important;
+                    font-size: 6.4pt !important;
+                    font-weight: 800 !important;
+                    line-height: 1.12 !important;
+                    vertical-align: middle !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table td {
+                    padding: 0.5mm 0.8mm !important;
+                    font-size: 6.3pt !important;
+                    line-height: 1.12 !important;
+                    vertical-align: middle !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-table tbody tr:last-child td {
+                    padding: 0.8mm 0.8mm !important;
+                    font-size: 6.5pt !important;
+                    font-weight: 800 !important;
+                }
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(3) .dashboard-matrix-table th,
+                #reports-workspace .star1-print-sheet > div:nth-child(2) > div:nth-child(3) .dashboard-matrix-table td {
+                    font-size: 7pt !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-card > div > div:last-child {
+                    flex: 1 1 0% !important;
+                    min-width: 0 !important;
+                    min-height: 0 !important;
+                    height: 100% !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                    align-items: center !important;
+                    justify-content: flex-start !important;
+                    padding: 1.2mm 1mm !important;
+                    gap: 1mm !important;
+                    border-radius: 1.5mm !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-card > div > div:last-child > span {
+                    flex: 0 0 auto !important;
+                    font-size: 6.8pt !important;
+                    font-weight: 800 !important;
+                    line-height: 1.15 !important;
+                    text-align: center !important;
+                    margin: 0 !important;
+                }
+                #reports-workspace .star1-print-sheet .dashboard-matrix-card > div > div:last-child > .relative {
+                    flex: 1 1 0% !important;
+                    min-height: 0 !important;
+                    height: auto !important;
+                    width: 100% !important;
+                    position: relative !important;
+                    overflow: hidden !important;
+                }
+                #reports-workspace .star1-print-sheet .print-chart-img {
+                    position: absolute !important;
+                    inset: 0 !important;
+                    width: 100% !important;
+                    height: 100% !important;
+                    max-width: 100% !important;
+                    max-height: 100% !important;
+                    object-fit: contain !important;
+                    display: block !important;
+                }
+            @elseif($matrixCode === 'eh1')
+                @page {
+                    size: A4 landscape;
+                    margin: 0;
+                }
+                body.uas-app-shell {
+                    padding: 4.5mm 5mm !important;
+                }
+                /* فصل صفحة الجدول عن صفحة الرسم البياني تماماً */
+                .print-table-sheet {
+                    page-break-after: always !important;
+                    break-after: page !important;
+                    display: block !important;
+                    width: 100% !important;
+                }
+                .print-chart-sheet {
+                    page-break-inside: avoid !important;
+                    break-inside: avoid !important;
+                    display: block !important;
+                    width: 100% !important;
+                }
+                .hidden.print-table-sheet, .hidden.print-chart-sheet {
+                    display: none !important;
+                }
+                /* تقليص الهوامش العمودية للترويسة والتوقيعات في EH1 فقط ليتسع الجدول كاملاً في صفحة واحدة */
+                .eh1-print-sheet > div:first-child {
+                    margin-bottom: 2.5mm !important;
+                    padding-bottom: 1.5mm !important;
+                }
+                .eh1-print-sheet > div:last-child {
+                    margin-top: 2.5mm !important;
+                    padding-top: 1.5mm !important;
+                }
+                .eh1-print-sheet > div:last-child .space-y-4,
+                .eh1-print-sheet > div:last-child .print\:space-y-3 {
+                    margin-top: 0 !important;
+                }
+                .matrix-table-eh1 {
+                    width: 100% !important;
+                    min-width: 0 !important;
+                    max-width: 100% !important;
+                    table-layout: fixed !important;
+                    border: 1.5px solid #000000 !important;
+                    border-collapse: collapse !important;
+                }
+                .matrix-table-eh1 th,
+                .matrix-table-eh1 td {
+                    border: 0.75px solid #000000 !important;
+                    line-height: 1.15 !important;
+                }
+                .matrix-table-eh1 .eh1-corner-th {
+                    width: 42mm !important;
+                    min-width: 42mm !important;
+                    padding: 2mm 1.5mm !important;
+                    vertical-align: middle !important;
+                    white-space: nowrap !important;
+                }
+                .matrix-table-eh1 .eh1-corner-th > div {
+                    font-size: 7pt !important;
+                }
+                .matrix-table-eh1 .eh1-col-th {
+                    width: auto !important;
+                    min-width: 0 !important;
+                    height: 50mm !important;
+                    max-height: 52mm !important;
+                    padding: 1.8mm 0.4mm !important;
+                    vertical-align: bottom !important;
+                    text-align: center !important;
+                    overflow: hidden !important;
+                }
+                .matrix-table-eh1 .eh1-vlabel {
+                    display: inline-block !important;
+                    writing-mode: vertical-rl !important;
+                    transform: rotate(180deg) !important;
+                    white-space: nowrap !important;
+                    font-size: 6pt !important;
+                    font-weight: 800 !important;
+                    line-height: 1.05 !important;
+                    color: #000000 !important;
+                }
+                .matrix-table-eh1 .eh1-total-th {
+                    width: 11.5mm !important;
+                    min-width: 11.5mm !important;
+                    padding: 1mm 0.5mm !important;
+                    font-size: 6.2pt !important;
+                    vertical-align: middle !important;
+                    white-space: nowrap !important;
+                }
+                .matrix-table-eh1 tbody td {
+                    padding: 1.6mm 0.4mm !important;
+                    font-size: 6.2pt !important;
+                    vertical-align: middle !important;
+                    white-space: nowrap !important;
+                }
+                .matrix-table-eh1 tbody td:first-child {
+                    padding: 1.4mm 1.5mm !important;
+                    font-size: 6.6pt !important;
+                    font-weight: 700 !important;
+                    text-align: right !important;
+                    white-space: normal !important;
+                    overflow-wrap: normal !important;
+                    word-break: normal !important;
+                }
+                .matrix-table-eh1 tbody td:last-child {
+                    font-size: 6.8pt !important;
+                    font-weight: 900 !important;
+                    text-align: center !important;
+                }
+                .matrix-table-eh1 tbody tr:last-child td {
+                    padding-top: 1.8mm !important;
+                    padding-bottom: 1.8mm !important;
+                    font-weight: 900 !important;
+                }
+                .matrix-table-eh1 tbody tr:last-child td:first-child {
+                    text-align: center !important;
+                    font-size: 7pt !important;
+                }
+                .matrix-table-eh1 tbody tr:last-child td:last-child {
                     font-size: 7.5pt !important;
-                    line-height: 1.2 !important;
+                }
+                #chart-matrix-clustered,
+                #matrix-chart-container .print-chart-img {
+                    width: 100% !important;
+                    max-height: 135mm !important;
+                    height: auto !important;
+                    object-fit: contain !important;
                 }
             @else
                 @page {
                     size: A4 landscape;
-                    margin: 6mm 8mm;
+                    margin: 0;
+                }
+                body.uas-app-shell {
+                    padding: 6mm 8mm !important;
                 }
                 /* فصل صفحة الجدول عن صفحة الرسم البياني تماماً */
                 .print-table-sheet {
@@ -109,7 +464,10 @@
         @elseif(in_array($reportType, ['roster_19', 'custom_builder'], true))
             @page {
                 size: A4 landscape;
-                margin: 5mm 6mm;
+                margin: 0;
+            }
+            body.uas-app-shell {
+                padding: 5mm 6mm !important;
             }
             #roster-19-wrapper,
             #roster-19-wrapper > div,
@@ -209,7 +567,10 @@
         @else
             @page {
                 size: A4 portrait;
-                margin: 6mm 8mm;
+                margin: 0;
+            }
+            body.uas-app-shell {
+                padding: 6mm 8mm !important;
             }
         @endif
         #report-preview-container,

@@ -136,7 +136,10 @@
         @media print {
             @page {
                 size: A4 landscape;
-                margin: 5mm 6mm;
+                margin: 0;
+            }
+            body.uas-app-shell {
+                padding: 6mm 8mm !important;
             }
             #reports-workspace,
             #reports-workspace > div:not(.print\:hidden),

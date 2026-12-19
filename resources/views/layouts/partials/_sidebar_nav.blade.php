@@ -86,6 +86,10 @@
 
             {{-- 6. الاعتمادات --}}
             @if($canViewChangesNav)
+            @php
+                $navAuthUser = \App\Models\AppUser::current();
+                $pendingApprovalsBadge = $navAuthUser ? \App\Services\WorkflowService::pendingApprovalsCountForUser($navAuthUser) : 0;
+            @endphp
             <a href="{{ route('change_requests.index') }}"
                data-nav-tab="change_requests"
                @if($isChangesNavActive) data-nav-active="1" @endif
@@ -94,7 +98,9 @@
                title="الاعتمادات">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
                     <i class="sidebar-icon fa-solid fa-file-circle-check text-[21px] {{ $isChangesNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }}"></i>
-                    <span data-nav-dot="change_requests" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" title="توجد تحديثات جديدة"></span>
+                    <span data-nav-badge="change_requests"
+                          class="{{ $pendingApprovalsBadge > 0 ? '' : 'hidden' }} absolute -top-1.5 -left-2 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white"
+                          title="طلبات بانتظار اعتمادك ({{ $pendingApprovalsBadge }})">{{ $pendingApprovalsBadge > 99 ? '99+' : $pendingApprovalsBadge }}</span>
                 </span>
                 <span class="sidebar-text truncate">الاعتمادات</span>
             </a>

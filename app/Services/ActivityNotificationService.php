@@ -140,7 +140,43 @@ final class ActivityNotificationService
         $resolvedAction = $event->actionCode ?: strtoupper($tab).'_UPDATED';
         $resolvedPerm = self::TAB_DEFAULT_PERMISSION[$tab] ?? null;
 
+        // إثراء الرسائل العامة تلقائياً بوصف آخر عملية مسجلة في AuditLogService خلال نفس الطلب
+        $genericSummaries = [
+            "تم تسجيل تحديث جديد في قسم {$label}.",
+            'تم تحديث البيانات المرجعية في النظام.',
+            'تم تحديث مؤشرات وإحصائيات لوحة التحكم الرئيسية.',
+        ];
+        if (in_array(trim($resolvedSummary), $genericSummaries, true)) {
+            $meta = AuditLogService::lastActionMeta();
+            if ($meta && ! empty($meta['summary'])) {
+                $resolvedSummary = $meta['summary'];
+                $resolvedAction = $meta['action_code'] ?: $resolvedAction;
+            }
+        }
+
         try {
+            // منع تكرار نفس الإشعار لنفس التبويب والفاعل خلال 5 ثوانٍ
+            $duplicate = ActivityNotification::query()
+                ->where('tab', $tab)
+                ->where('summary', mb_substr($resolvedSummary, 0, 320))
+                ->where('created_at', '>=', now()->subSeconds(5))
+                ->when(
+                    $actorId !== null,
+                    fn ($q) => $q->where('actor_user_id', $actorId),
+                    fn ($q) => $q->whereNull('actor_user_id')
+                )
+                ->first();
+
+            if ($duplicate) {
+                $event->notificationId = (string) $duplicate->notification_id;
+                $event->title = $duplicate->title;
+                $event->summary = $duplicate->summary;
+                $event->actionCode = $duplicate->action_code;
+                $event->targetUserIds = [];
+
+                return $duplicate;
+            }
+
             $notification = ActivityNotification::create([
                 'tab' => $tab,
                 'action_code' => mb_substr($resolvedAction, 0, 60),

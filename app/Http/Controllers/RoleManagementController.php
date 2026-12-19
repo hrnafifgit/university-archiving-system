@@ -16,6 +16,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
@@ -105,7 +106,7 @@ class RoleManagementController extends Controller
             'permissions.*' => 'exists:app_permissions,permission_id',
             'default_scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
-            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'data_domain' => 'nullable|in:all,academic,administrative,self',
         ]);
 
         $previousScopeLevel = $role->effectiveScopeLevel();
@@ -237,24 +238,17 @@ class RoleManagementController extends Controller
 
         $validated = $request->validate([
             'role_name' => ['required', 'string', 'max:100', 'not_regex:/[\'"`<>]/', 'unique:app_roles,role_name'],
-            'role_code' => 'required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code',
             'copy_from_role_id' => 'nullable|exists:app_roles,role_id',
             'default_scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
-            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'data_domain' => 'nullable|in:all,academic,administrative,self',
         ], [
             'role_name.not_regex' => 'اسم الدور يحتوي على رموز غير مسموحة (مثل علامات التنصيص أو الأقواس الزاوية).',
-            'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
         ]);
 
-        $roleCode = strtoupper(trim($validated['role_code']));
-        if (AppRole::where('role_code', $roleCode)->exists()) {
-            return $this->liveErrorResponse(
-                $request,
-                'رمز الدور مستخدم مسبقاً.',
-                route('users.index', ['tab' => 'matrix', 'mode' => 'roles']),
-                ['role_code' => 'رمز الدور مستخدم مسبقاً.']
-            );
-        }
+        // توليد رمز برمجي داخلي فريد تلقائياً دون إلزام المستخدم بإدخاله
+        do {
+            $roleCode = 'CUSTOM_'.strtoupper(Str::random(8));
+        } while (AppRole::where('role_code', $roleCode)->exists());
 
         $defaultScope = $validated['default_scope_level'] ?? null;
         $dataDomain = $validated['data_domain'] ?? ($defaultScope === 'self' ? 'self' : 'all');
@@ -335,26 +329,14 @@ class RoleManagementController extends Controller
 
         $validated = $request->validate([
             'role_name' => ['required', 'string', 'max:100', 'not_regex:/[\'"`<>]/', "unique:app_roles,role_name,{$role->role_id},role_id"],
-            'role_code' => "required|string|max:50|regex:/^[A-Za-z0-9_]+$/|unique:app_roles,role_code,{$role->role_id},role_id",
             'default_scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
-            'data_domain' => 'nullable|in:all,self,academic,administrative,contractor,academic_and_contractor,dispatched,legal',
+            'data_domain' => 'nullable|in:all,academic,administrative,self',
         ], [
             'role_name.not_regex' => 'اسم الدور يحتوي على رموز غير مسموحة (مثل علامات التنصيص أو الأقواس الزاوية).',
-            'role_code.regex' => 'رمز الدور يجب أن يحتوي على أحرف إنجليزية وأرقام وشرطة سفلية (_) فقط.',
         ]);
-
-        $newCode = strtoupper(trim($validated['role_code']));
-        if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES) && $newCode !== $role->role_code) {
-            return $this->liveErrorResponse(
-                $request,
-                "لا يمكن تغيير رمز الدور الأساسي للنظام ({$role->role_code}).",
-                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-            );
-        }
 
         $updatePayload = [
             'role_name' => trim($validated['role_name']),
-            'role_code' => $newCode,
         ];
 
         $scopeChanged = false;
@@ -380,10 +362,9 @@ class RoleManagementController extends Controller
             $scopeChanged = true;
         }
 
-        $previousCode = $role->role_code;
         $role->update($updatePayload);
 
-        if ($scopeChanged || $newCode !== $previousCode) {
+        if ($scopeChanged) {
             $this->policy->rotateSecurityTokensForUsers($role->users()->pluck('app_users.user_id')->all());
         }
 
@@ -414,33 +395,35 @@ class RoleManagementController extends Controller
 
         $role = AppRole::with('permissions')->withCount('users')->findOrFail($roleId);
 
-        if (array_key_exists($role->role_code, StaffConstants::ROLE_PROFILES)) {
+        // حماية أمنية أساسية لمنع قفل النظام عن مديره الوحيد
+        if ($role->role_code === 'SUPER_ADMIN') {
             return $this->liveErrorResponse(
                 request(),
-                "لا يمكن تعطيل الدور القياسي الأساسي ({$role->role_name}).",
+                "لا يمكن حذف دور مدير النظام الأساسي ({$role->role_name}) لحماية النظام من فقدان صلاحية الإدارة.",
                 route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
             );
         }
 
-        $targetActive = ! (bool) ($role->is_active ?? true);
-
-        if (! $targetActive && $role->users_count > 0) {
+        if ($role->users_count > 0) {
             return $this->liveErrorResponse(
                 request(),
-                "لا يمكن تعطيل الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.",
+                "لا يمكن حذف الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.",
                 route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
             );
         }
+
+        $roleName = $role->role_name;
+        $roleCode = $role->role_code;
 
         DB::beginTransaction();
         try {
-            $oldActive = (bool) ($role->is_active ?? true);
-            $role->forceFill(['is_active' => $targetActive])->save();
+            $role->permissions()->detach();
+            $role->delete();
 
-            AuditLogService::log('TOGGLE_APP_ROLE_STATUS', 'app_roles', $roleId, ['is_active' => $oldActive], [
-                'role_name' => $role->role_name,
-                'is_active' => $targetActive,
-            ]);
+            AuditLogService::log('DELETE_APP_ROLE', 'app_roles', $roleId, [
+                'role_code' => $roleCode,
+                'role_name' => $roleName,
+            ], null);
 
             DB::commit();
 
@@ -449,17 +432,15 @@ class RoleManagementController extends Controller
                 $actingUser?->user_id ? (string) $actingUser->user_id : null
             ));
 
-            $verb = $targetActive ? 'تفعيل' : 'تعطيل';
-
             return $this->liveSuccessResponse(
                 request(),
-                "تم {$verb} الدور [{$role->role_name}] بنجاح.",
-                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id]),
-                ['role_id' => (string) $roleId, 'is_active' => $targetActive]
+                "تم حذف الدور [{$roleName}] بنجاح.",
+                route('users.index', ['tab' => 'matrix', 'mode' => 'roles']),
+                ['deleted_role_id' => (string) $roleId]
             );
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Failed to toggle app role status', ['role_id' => $roleId, 'exception' => $e->getMessage()]);
+            Log::error('Failed to delete app role', ['role_id' => $roleId, 'exception' => $e->getMessage()]);
 
             return $this->liveErrorResponse(
                 request(),

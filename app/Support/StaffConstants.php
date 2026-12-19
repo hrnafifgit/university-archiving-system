@@ -44,14 +44,9 @@ final class StaffConstants
     ];
 
     public const DATA_DOMAINS = [
-        'all' => 'الكل (أكاديمي وإداري)',
+        'all' => 'أكاديمي وإداري',
         'academic' => 'أكاديمي',
         'administrative' => 'إداري',
-        'contractor' => 'متعاقدون',
-        'academic_and_contractor' => 'أكاديمي',
-        'dispatched' => 'موفدون',
-        'legal' => 'الكل (أكاديمي وإداري)',
-        'self' => 'الملف الشخصي',
     ];
 
     /**
@@ -793,6 +788,20 @@ final class StaffConstants
             'decision_id',
             'contract_id',
             'is_confidential',
+        ],
+        'document_versions' => [
+            'document_id',
+            'document_version_id',
+            'version_number',
+        ],
+        'employee_decisions' => [
+            'decision_type_id',
+            'decision_number',
+            'issue_date',
+            'effective_start_date',
+            'effective_end_date',
+            'is_valid',
+            'statement',
         ],
     ];
 
