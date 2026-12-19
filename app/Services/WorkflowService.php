@@ -37,6 +37,7 @@ class WorkflowService
     ];
 
     public const LEVEL_LABELS_AR = [
+        'requester' => 'مقدم الطلب',
         'dept' => 'رئاسة القسم',
         'faculty' => 'عمادة الكلية / المركز',
         'university' => 'الجهة المختصة بالجامعة',

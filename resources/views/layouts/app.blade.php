@@ -28,6 +28,19 @@
     $isChangesNavActive = request()->routeIs('change_requests.*');
     $isMasterNavActive = request()->routeIs('master_data.*');
     $isToolsNavActive = request()->routeIs('users.*', 'audit_logs.*', 'maintenance.*');
+    $toolsLandingRoute = $isSystemOwner ? route('users.index') : null;
+    $visibleSidebarTabsCount = collect([
+        $canViewDashboard,
+        $canViewEmployeesNav,
+        $canViewDecisionsNav,
+        $canViewArchiveNav,
+        $canViewMasterNav,
+        $canViewChangesNav,
+        $canViewReportsNav,
+        (bool) $toolsLandingRoute,
+    ])->filter()->count();
+    $showAccountLinksInline = $visibleSidebarTabsCount < 3;
+    $showOperationalAlerts = ! $isSelf || $hasElevatedPerms;
 @endphp
 @if($isPjaxPartial)
 <!DOCTYPE html>
@@ -157,22 +170,6 @@
             </div>
         </div>
         @endif
-
-        @php
-            $toolsLandingRoute = $isSystemOwner ? route('users.index') : null;
-            $visibleSidebarTabsCount = collect([
-                $canViewDashboard,
-                $canViewEmployeesNav,
-                $canViewDecisionsNav,
-                $canViewArchiveNav,
-                $canViewMasterNav,
-                $canViewChangesNav,
-                $canViewReportsNav,
-                (bool) $toolsLandingRoute,
-            ])->filter()->count();
-            $showAccountLinksInline = $visibleSidebarTabsCount < 3;
-            $showOperationalAlerts = ! $isSelf || $hasElevatedPerms;
-        @endphp
 
         @include('layouts.partials._sidebar_nav')
 

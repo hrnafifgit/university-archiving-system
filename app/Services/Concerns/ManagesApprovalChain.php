@@ -385,7 +385,7 @@ trait ManagesApprovalChain
         $completed = [];
 
         foreach ($cr->approvals->sortBy('acted_at') as $app) {
-            if ($app->action === 'revision_requested') {
+            if (in_array($app->action, ['revision_requested', 'resubmitted'], true)) {
                 $completed = [];
 
                 continue;
@@ -540,8 +540,12 @@ trait ManagesApprovalChain
         }
 
         $latestApproval = $changeRequest->approvals()->latest('acted_at')->first();
-        if (! $latestApproval || $latestApproval->action !== 'revision_requested') {
-            throw new \RuntimeException('يمكن تعديل الطلب وإعادة إرساله فقط عند إعادته للمراجعة (revision_requested).');
+        $alreadyResubmitted = $latestApproval
+            && $changeRequest->submitted_at
+            && $latestApproval->acted_at
+            && $changeRequest->submitted_at->gt($latestApproval->acted_at);
+        if (! $latestApproval || $latestApproval->action !== 'revision_requested' || $alreadyResubmitted) {
+            throw new \RuntimeException('يمكن تعديل الطلب وإعادة إرساله فقط عند إعادته للمراجعة.');
         }
 
         $table = trim((string) ($changeRequest->target_table ?? ''));
@@ -588,10 +592,21 @@ trait ManagesApprovalChain
             $encryptedValues['_staged_file'] = $stagedFile;
         }
 
+        $now = now();
         $changeRequest->update([
+            'status' => 'pending',
             'requested_values' => $encryptedValues,
             'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : $changeRequest->notes,
-            'submitted_at' => now(),
+            'submitted_at' => $now,
+        ]);
+
+        \App\Models\ChangeRequestApproval::create([
+            'request_id' => $changeRequest->request_id,
+            'approver_user_id' => $user->user_id,
+            'approval_level' => 'requester',
+            'action' => 'resubmitted',
+            'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : 'تم تعديل البيانات وإعادة إرسال الطلب للمراجعة.',
+            'acted_at' => $now,
         ]);
 
         AuditLogService::log('RESUBMIT_CHANGE_REQUEST', 'change_requests', $changeRequest->request_id, null, [

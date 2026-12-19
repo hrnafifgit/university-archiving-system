@@ -389,9 +389,16 @@ if (!window.__uasRealtimeInitialized) {
     function handleSecuritySignal(payload) {
         if (!payload || !payload.action) return;
         const msg = payload.message || 'تم تحديث حالة الجلسة الأمنية.';
-        window.showUasToast?.(msg, payload.action === 'permissions_updated' ? 'info' : 'error', 6000);
+        const forceLogoutActions = [
+            'session_replaced',
+            'account_disabled',
+            'account_locked',
+            'permissions_updated',
+            'security_updated',
+        ];
+        window.showUasToast?.(msg, forceLogoutActions.includes(payload.action) ? 'error' : 'info', 6000);
 
-        if (['session_replaced', 'account_disabled', 'account_locked'].includes(payload.action)) {
+        if (forceLogoutActions.includes(payload.action)) {
             const loginUrl = document.body.dataset.loginUrl || '/login';
             setTimeout(() => {
                 window.location.assign(loginUrl);

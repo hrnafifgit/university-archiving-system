@@ -108,6 +108,7 @@ class AccountSecurityController extends Controller
         $request->session()->regenerate();
         $nowMs = (int) round(microtime(true) * 1000);
         Cache::put("user_session_invalid_before:{$user->user_id}", $nowMs, now()->addDays(30));
+        Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(30));
         Session::put('logged_session_issued_at', $nowMs + 1);
 
         if ($user->enforcesSingleActiveSession()) {

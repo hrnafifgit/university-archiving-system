@@ -4,15 +4,18 @@
         $slaHoursRow = $req->submitted_at ? (int) \Carbon\Carbon::parse($req->submitted_at)->diffInHours(now()) : 0;
         $isSlaOverdueRow = $isOpenRow && $slaHoursRow > 48;
         $currentStage = $stageByRequestId[$req->request_id] ?? null;
-        $stageLabel = $currentStage === null
-            ? $req->status_label
-            : \App\Services\WorkflowService::levelLabel($currentStage);
-        $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
-        $canProcessThisRow = $isOpenRow && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
         $latestRev = $req->approvals->sortByDesc('acted_at')->first();
-        $canResubmitThisRow = $isOpenRow
-            && $latestRev
-            && $latestRev->action === 'revision_requested'
+        $alreadyResubmitted = $latestRev
+            && $req->submitted_at
+            && $latestRev->acted_at
+            && $req->submitted_at->gt($latestRev->acted_at);
+        $isReturnedForRevision = $isOpenRow && $latestRev && $latestRev->action === 'revision_requested' && ! $alreadyResubmitted;
+        $stageLabel = $isReturnedForRevision
+            ? 'مُعاد للتعديل'
+            : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage));
+        $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
+        $canProcessThisRow = $isOpenRow && ! $isReturnedForRevision && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
+        $canResubmitThisRow = $isReturnedForRevision
             && ($req->requested_by_user_id === $user->user_id || $user->isSuperAdmin())
             && $user->hasPermission('change_requests.create');
     @endphp

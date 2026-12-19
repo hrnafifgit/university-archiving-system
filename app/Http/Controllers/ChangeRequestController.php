@@ -352,9 +352,14 @@ class ChangeRequestController extends Controller
         $approvals = $changeRequest->approvals->map(fn ($approval) => [
             'level' => WorkflowService::levelLabel($approval->approval_level, $changeRequest->competent_authority),
             'approver' => $approval->approver?->display_name ?? $approval->approver?->username ?? '—',
+            'action_code' => $approval->action,
             'action' => $approval->action === 'approved'
                 ? 'موافقة'
-                : ($approval->action === 'rejected' ? 'رفض' : ($approval->action === 'revision_requested' ? 'إعادة للتعديل' : $approval->action)),
+                : ($approval->action === 'rejected'
+                    ? 'رفض'
+                    : ($approval->action === 'revision_requested'
+                        ? 'إعادة للتعديل'
+                        : ($approval->action === 'resubmitted' ? 'إعادة إرسال' : $approval->action))),
             'notes' => $approval->notes ?? '',
             'acted_at' => $approval->acted_at ? $approval->acted_at->format('Y-m-d H:i') : '',
         ])->values()->all();
@@ -410,6 +415,8 @@ class ChangeRequestController extends Controller
                 'submitted_at' => $changeRequest->submitted_at?->format('Y-m-d H:i') ?? '—',
                 'summary' => $changeRequest->action_summary,
                 'notes' => $changeRequest->notes ?? '',
+                'status' => $changeRequest->status,
+                'rejection_reason' => (string) ($changeRequest->rejection_reason ?? ''),
                 'changes' => $changes,
                 'approvals' => $approvals,
                 'attachment' => $attachment,
@@ -730,7 +737,12 @@ class ChangeRequestController extends Controller
         }
 
         if (empty($requestedValues) || ! $changeRequest->employee) {
-            return back()->with('error', 'يجب إدخال القيم المعدلة بشكل صحيح قبل إعادة الإرسال.');
+            $msg = 'يجب إدخال القيم المعدلة بشكل صحيح قبل إعادة الإرسال.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 422);
+            }
+
+            return back()->with('error', $msg);
         }
 
         unset($requestedValues['_staged_file']);
@@ -752,6 +764,11 @@ class ChangeRequestController extends Controller
             $changeRequest->change_category
         );
         if (! empty($payloadErrors)) {
+            $firstErr = collect($payloadErrors)->flatten()->first() ?: 'توجد قيم غير صالحة في الطلب.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $firstErr, 'errors' => $payloadErrors], 422);
+            }
+
             return back()->withErrors($payloadErrors)->withInput();
         }
 

@@ -591,11 +591,32 @@ class UserController extends Controller
             $newRoleIdsSorted = collect($roleIds)->sort()->values()->all();
             $oldStaffTypesSorted = collect($user->effectiveStaffTypes())->sort()->values()->all();
             $newStaffTypesSorted = collect($allowedStaffTypes)->sort()->values()->all();
-            $oldDirectIdsSorted = $user->directPermissions()->pluck('app_permissions.permission_id')->sort()->values()->all();
+            $oldDirectOverrides = $user->directPermissions()->get();
+            $normalizeDirectMap = static function (array $items): array {
+                $map = [];
+                foreach ($items as $pid => $meta) {
+                    $expires = $meta['expires_at'] ?? null;
+                    $map[(string) $pid] = [
+                        'effect' => strtolower((string) ($meta['effect'] ?? 'allow')),
+                        'expires_at' => $expires ? Carbon::parse((string) $expires)->format('Y-m-d H:i:s') : null,
+                    ];
+                }
+                ksort($map);
+
+                return $map;
+            };
+            $oldDirectMap = $normalizeDirectMap(
+                $oldDirectOverrides->mapWithKeys(fn ($ov) => [
+                    (string) $ov->permission_id => [
+                        'effect' => $ov->pivot?->effect ?? 'allow',
+                        'expires_at' => $ov->pivot?->expires_at,
+                    ],
+                ])->all()
+            );
             $passwordChanged = $request->filled('password');
-            $securityChanged = $passwordChanged
-                || ! $isActive
-                || $oldRoleIds !== $newRoleIdsSorted
+            $deactivated = $user->is_active && ! $isActive;
+            $credentialsOrStatusChanged = $passwordChanged || ! $isActive;
+            $accessChanged = $oldRoleIds !== $newRoleIdsSorted
                 || (string) $user->scope_level !== (string) $scopeLevel
                 || (string) $user->scope_unit_id !== (string) $scopeUnitId
                 || (string) ($user->data_domain ?? 'all') !== (string) $dataDomain
@@ -616,18 +637,6 @@ class UserController extends Controller
                 $data['password_changed_at'] = now();
             }
 
-            if ($securityChanged) {
-                $nowMs = (int) round(microtime(true) * 1000);
-                Cache::put("user_session_invalid_before:{$user->user_id}", $nowMs, now()->addDays(30));
-
-                $newSessionToken = bin2hex(random_bytes(32));
-                Cache::put("user_active_session:{$user->user_id}", hash('sha256', $newSessionToken), now()->addHours(12));
-                if ((string) $user->user_id === (string) Session::get('logged_user_id') && $isActive) {
-                    Session::put('logged_session_token', $newSessionToken);
-                    Session::put('logged_session_issued_at', $nowMs + 1);
-                }
-            }
-
             $user->update($data);
             $user->roles()->sync($roleIds);
             $freshUser = $user->fresh('roles');
@@ -642,8 +651,7 @@ class UserController extends Controller
                 foreach ($directPermissionIds as $pid) {
                     $syncPayload[$pid] = ['effect' => 'allow'];
                 }
-                $existingOverrides = $user->directPermissions()->get();
-                foreach ($existingOverrides as $ov) {
+                foreach ($oldDirectOverrides as $ov) {
                     $ovEffect = strtolower((string) ($ov->pivot?->effect ?? 'allow'));
                     if ($ovEffect === 'deny' || ! empty($ov->pivot?->expires_at)) {
                         if ($ovEffect === 'deny' && ! array_key_exists($ov->permission_id, $syncPayload)) {
@@ -657,10 +665,9 @@ class UserController extends Controller
                     }
                 }
                 $user->directPermissions()->sync($syncPayload);
-                $directPermissionsChanged = collect(array_keys($syncPayload))->sort()->values()->all() !== $oldDirectIdsSorted;
+                $directPermissionsChanged = $normalizeDirectMap($syncPayload) !== $oldDirectMap;
             } elseif (! $hasSuperRole) {
-                $existingDirect = $user->directPermissions()->get();
-                $allowIds = $existingDirect
+                $allowIds = $oldDirectOverrides
                     ->filter(fn ($p): bool => strtolower((string) ($p->pivot?->effect ?? 'allow')) !== 'deny')
                     ->pluck('permission_id')
                     ->all();
@@ -674,15 +681,6 @@ class UserController extends Controller
                 }
             }
 
-            if ($directPermissionsChanged && ! $securityChanged) {
-                $newSessionToken = bin2hex(random_bytes(32));
-                Cache::put("user_active_session:{$user->user_id}", hash('sha256', $newSessionToken), now()->addHours(12));
-                if ((string) $user->user_id === (string) Session::get('logged_user_id') && $isActive) {
-                    Session::put('logged_session_token', $newSessionToken);
-                }
-                $securityChanged = true;
-            }
-
             AuditLogService::log('UPDATE_APP_USER', 'app_users', $user->user_id, null, [
                 'username' => $user->username,
                 'scope_level' => $user->scope_level,
@@ -692,6 +690,22 @@ class UserController extends Controller
 
             DB::commit();
             AppUser::forgetAuthCache((string) $user->user_id);
+
+            if ($credentialsOrStatusChanged) {
+                if (! $isActive) {
+                    Cache::forget("user_active_session:{$user->user_id}");
+                }
+                $this->policy->invalidateUserSessions([(string) $user->user_id], 'security', $passwordChanged);
+                if ($deactivated && (string) $user->user_id !== (string) Session::get('logged_user_id')) {
+                    RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+                        (string) $user->user_id,
+                        'account_disabled',
+                        'تم تعطيل هذا الحساب من قبل مدير النظام.'
+                    ));
+                }
+            } elseif ($accessChanged || $directPermissionsChanged) {
+                $this->policy->invalidateUserSessions([(string) $user->user_id], 'permissions');
+            }
 
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'users',
@@ -821,6 +835,28 @@ class UserController extends Controller
             return $defaultExpires;
         };
 
+        $normalizeDirectMap = static function (array $items): array {
+            $map = [];
+            foreach ($items as $pid => $meta) {
+                $expires = $meta['expires_at'] ?? null;
+                $map[(string) $pid] = [
+                    'effect' => strtolower((string) ($meta['effect'] ?? 'allow')),
+                    'expires_at' => $expires ? Carbon::parse((string) $expires)->format('Y-m-d H:i:s') : null,
+                ];
+            }
+            ksort($map);
+
+            return $map;
+        };
+        $oldDirectMap = $normalizeDirectMap(
+            $user->directPermissions()->get()->mapWithKeys(fn ($ov) => [
+                (string) $ov->permission_id => [
+                    'effect' => $ov->pivot?->effect ?? 'allow',
+                    'expires_at' => $ov->pivot?->expires_at,
+                ],
+            ])->all()
+        );
+
         $syncPayload = [];
         foreach ($permissionIds as $pid) {
             $syncPayload[$pid] = [
@@ -835,22 +871,21 @@ class UserController extends Controller
             ];
         }
 
+        $permissionsChanged = $normalizeDirectMap($syncPayload) !== $oldDirectMap;
+
         $user->directPermissions()->sync($syncPayload);
         AppUser::forgetAuthCache((string) $user->user_id);
-        $this->policy->rotateSecurityTokensForUser($user);
+        if ($permissionsChanged) {
+            $this->policy->invalidateUserSessions([(string) $user->user_id], 'permissions');
+        }
         StaffConstants::clearStatsCache();
 
         AuditLogService::log('UPDATE_USER_DIRECT_PERMISSIONS', 'user_permissions', $user->user_id, null, [
             'username' => $user->username,
             'direct_allow_count' => count($permissionIds),
             'direct_deny_count' => count($denyPermissionIds),
+            'changed' => $permissionsChanged,
         ]);
-
-        RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
-            (string) $user->user_id,
-            'permissions_updated',
-            'تم تحديث صلاحيات أو نطاق حسابك من قبل مدير النظام.'
-        ));
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'users',
@@ -906,6 +941,7 @@ class UserController extends Controller
         if (! $user->is_active) {
             Cache::forget("user_active_session:{$user->user_id}");
             Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(7));
+            Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(7));
         }
         $user->save();
         AppUser::forgetAuthCache((string) $user->user_id);
@@ -969,6 +1005,7 @@ class UserController extends Controller
         Cache::forget("user_active_session:{$user->user_id}");
 
         Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(30));
+        Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(30));
 
         AuditLogService::log('LOCK_APP_USER', 'app_users', $user->user_id, null, [
             'username' => $user->username,
@@ -1085,6 +1122,7 @@ class UserController extends Controller
             ])->save();
             Cache::forget("user_active_session:{$user->user_id}");
             Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(7));
+            Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(7));
             AppUser::forgetAuthCache((string) $user->user_id);
 
             AuditLogService::log('DISABLE_APP_USER', 'app_users', $id, ['is_active' => $oldActive], ['is_active' => false]);

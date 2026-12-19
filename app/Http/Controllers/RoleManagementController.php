@@ -110,6 +110,10 @@ class RoleManagementController extends Controller
         ]);
 
         $previousScopeLevel = $role->effectiveScopeLevel();
+        $previousDomain = (string) ($role->data_domain ?? 'all');
+        $oldRolePermissionIds = $role->permissions()->pluck('app_permissions.permission_id')->map(fn ($id) => (string) $id)->sort()->values()->all();
+        $roleScopeChanged = false;
+        $updatedUserIds = [];
         $permissionIds = $this->policy->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], $role);
 
         if (! $actingUser->isSuperAdmin()) {
@@ -157,6 +161,7 @@ class RoleManagementController extends Controller
                 'default_scope_level' => $scopeLevel,
                 'data_domain' => $legacyDomain,
             ]);
+            $roleScopeChanged = ($previousScopeLevel !== $scopeLevel) || ($previousDomain !== (string) $legacyDomain);
 
             $crossedSelfBoundary = $previousScopeLevel !== $scopeLevel
                 && ($previousScopeLevel === 'self' || $scopeLevel === 'self');
@@ -192,7 +197,13 @@ class RoleManagementController extends Controller
                             $userUpdates['scope_unit_id'] = $eligibleUnit->organizational_unit_id;
                         }
                     }
+                    $userChanged = (string) $rUser->scope_level !== (string) $userUpdates['scope_level']
+                        || (string) ($rUser->data_domain ?? 'all') !== (string) $userUpdates['data_domain']
+                        || (array_key_exists('scope_unit_id', $userUpdates) && (string) $rUser->scope_unit_id !== (string) $userUpdates['scope_unit_id']);
                     $rUser->update($userUpdates);
+                    if ($userChanged) {
+                        $updatedUserIds[] = (string) $rUser->user_id;
+                    }
                 }
             }
         } else {
@@ -204,7 +215,14 @@ class RoleManagementController extends Controller
             $role->permissions()->sync($permissionIds);
         }
 
-        $this->policy->rotateSecurityTokensForUsers($role->users()->pluck('app_users.user_id')->all());
+        $newRolePermissionIds = collect($permissionIds)->map(fn ($id) => (string) $id)->unique()->sort()->values()->all();
+        $rolePermissionsChanged = $oldRolePermissionIds !== $newRolePermissionIds;
+
+        if ($rolePermissionsChanged || $roleScopeChanged) {
+            $this->policy->invalidateUserSessions($role->users()->pluck('app_users.user_id')->all(), 'permissions');
+        } elseif (! empty($updatedUserIds)) {
+            $this->policy->invalidateUserSessions($updatedUserIds, 'permissions');
+        }
         StaffConstants::clearStatsCache();
 
         AuditLogService::log('UPDATE_ROLE_PERMISSIONS', 'app_roles', $role->role_id, null, [
@@ -357,15 +375,17 @@ class RoleManagementController extends Controller
                 );
             }
 
+            $targetDomain = $validated['data_domain'] ?? ($targetScope === 'self' ? 'self' : ($role->data_domain ?? 'all'));
+            $scopeChanged = ($role->effectiveScopeLevel() !== $targetScope)
+                || ((string) ($role->data_domain ?? 'all') !== (string) $targetDomain);
             $updatePayload['default_scope_level'] = $targetScope;
-            $updatePayload['data_domain'] = $validated['data_domain'] ?? ($targetScope === 'self' ? 'self' : ($role->data_domain ?? 'all'));
-            $scopeChanged = true;
+            $updatePayload['data_domain'] = $targetDomain;
         }
 
         $role->update($updatePayload);
 
         if ($scopeChanged) {
-            $this->policy->rotateSecurityTokensForUsers($role->users()->pluck('app_users.user_id')->all());
+            $this->policy->invalidateUserSessions($role->users()->pluck('app_users.user_id')->all(), 'permissions');
         }
 
         AuditLogService::log('UPDATE_APP_ROLE', 'app_roles', $role->role_id, null, [

@@ -217,6 +217,14 @@ window.openResubmitModal = async function (btn, empName) {
     const catBadge = document.getElementById('resubmitCategoryBadge');
     const docWrap = document.getElementById('resubmitDocFileWrap');
     const docHint = document.getElementById('resubmitExistingFileHint');
+    const reasonBox = document.getElementById('resubmitReasonBox');
+    const reasonTitle = document.getElementById('resubmitReasonTitle');
+    const reasonMeta = document.getElementById('resubmitReasonMeta');
+    const reasonText = document.getElementById('resubmitReasonText');
+
+    if (reasonBox) reasonBox.classList.add('hidden');
+    if (reasonMeta) reasonMeta.textContent = '';
+    if (reasonText) reasonText.textContent = '';
 
     let values = {};
     try {
@@ -228,10 +236,12 @@ window.openResubmitModal = async function (btn, empName) {
     let schema = [];
     let targetTable = '';
     let categoryLabel = '';
+    let approvalsList = [];
+    let rejectionReason = '';
     const detailsUrl = btn.getAttribute('data-details-url') || '';
 
     if (container) {
-        container.innerHTML = '<div class="sm:col-span-2 text-center py-3 text-slate-500">جارٍ تحميل حقول النموذج...</div>';
+        container.innerHTML = '<div class="sm:col-span-2 text-center py-3 text-slate-500">جارٍ تحميل بيانات الطلب وملاحظات المراجع...</div>';
     }
     window.openModal('resubmitModal');
 
@@ -247,9 +257,34 @@ window.openResubmitModal = async function (btn, empName) {
                 schema = Array.isArray(json.data.fields_schema) ? json.data.fields_schema : [];
                 targetTable = json.data.target_table || '';
                 categoryLabel = json.data.category || '';
+                approvalsList = Array.isArray(json.data.approvals) ? json.data.approvals : [];
+                rejectionReason = String(json.data.rejection_reason || '').trim();
             }
         } catch (_) {
             // fallback to attribute payload
+        }
+    }
+
+    if (reasonBox && reasonText) {
+        const revEntry = [...approvalsList]
+            .reverse()
+            .find((a) => a.action_code === 'revision_requested' || a.action_code === 'rejected' || a.action === 'إعادة للتعديل' || a.action === 'رفض');
+        const noteStr = (revEntry?.notes || rejectionReason || '').trim();
+        if (revEntry || noteStr) {
+            if (reasonTitle) {
+                reasonTitle.textContent = revEntry?.action_code === 'rejected' || revEntry?.action === 'رفض'
+                    ? 'سبب رفض الطلب'
+                    : 'سبب إعادة الطلب للمراجعة';
+            }
+            if (reasonMeta && revEntry) {
+                const bits = [];
+                if (revEntry.level) bits.push(revEntry.level);
+                if (revEntry.approver) bits.push(revEntry.approver);
+                if (revEntry.acted_at) bits.push(revEntry.acted_at);
+                reasonMeta.textContent = bits.join(' • ');
+            }
+            reasonText.textContent = noteStr || 'لم يُسجّل المراجع ملاحظة نصية؛ يرجى مراجعة البيانات وإعادة الإرسال.';
+            reasonBox.classList.remove('hidden');
         }
     }
 
@@ -258,7 +293,7 @@ window.openResubmitModal = async function (btn, empName) {
     }
 
     if (docWrap) {
-        const isDoc = targetTable === 'documents';
+        const isDoc = targetTable === 'documents' || targetTable === 'employee_decisions';
         docWrap.classList.toggle('hidden', !isDoc);
         if (docHint) {
             docHint.textContent = values._staged_file_name ? `الملف الحالي المرفق: ${values._staged_file_name}` : '';
@@ -269,15 +304,14 @@ window.openResubmitModal = async function (btn, empName) {
 
     if (schema.length === 0) {
         schema = Object.keys(values)
-            .filter((k) => k !== '_staged_file' && k !== '_staged_file_name')
+            .filter((k) => !k.startsWith('_'))
             .map((k) => ({ name: k, label: k, type: 'text', options: null }));
     }
 
-    // Show fields that are either already present in the request or part of the small targeted schema (max 14 cleanly)
-    const activeKeys = new Set(Object.keys(values));
-    const displayFields = schema.length <= 12
-        ? schema
-        : schema.filter((f) => activeKeys.has(f.name) || f.type === 'select' || f.type === 'date');
+    // عرض الحقول الفعلية الموجودة في الطلب فقط لتقليل التشتت ومنع التضارب
+    const activeKeys = new Set(Object.keys(values).filter((k) => !k.startsWith('_') && values[k] !== null && values[k] !== ''));
+    const matchedFields = schema.filter((f) => activeKeys.has(f.name));
+    const displayFields = matchedFields.length > 0 ? matchedFields : schema.slice(0, 8);
 
     container.innerHTML = displayFields
         .map((field) => {
@@ -347,7 +381,7 @@ window.prepareResubmitForm = function (event) {
 
     if (Object.keys(payload).length === 0) {
         if (event) event.preventDefault();
-        alert('يرجى إدخال قيمة واحدة على الأقل قبل إعادة الإرسال.');
+        window.showUasToast?.('يرجى إدخال قيمة واحدة على الأقل قبل إعادة الإرسال.', 'error', 4000);
         return false;
     }
 

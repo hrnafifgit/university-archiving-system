@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Events\Realtime\UserSecurityStateChanged;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
 use App\Models\UnitType;
+use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Session;
@@ -482,15 +484,13 @@ class UserAccessPolicyService
         }
     }
 
-    public function rotateSecurityTokensForUser(AppUser $user): void
-    {
-        $this->rotateSecurityTokensForUsers([$user->user_id]);
-    }
-
     /**
+     * إنهاء جلسات المستخدمين بشكل موحّد (بما في ذلك حسابات الخدمة الذاتية) عبر user_session_invalid_before
+     * مع فصل غرض user_active_session لحصره في كشف الدخول من جهاز آخر فقط.
+     *
      * @param  list<string>  $userIds
      */
-    public function rotateSecurityTokensForUsers(array $userIds): void
+    public function invalidateUserSessions(array $userIds, string $reason = 'permissions', bool $broadcast = true): void
     {
         $uniqueIds = array_values(array_unique(array_filter($userIds)));
         if (empty($uniqueIds)) {
@@ -498,20 +498,46 @@ class UserAccessPolicyService
         }
 
         $currentLoggedId = (string) Session::get('logged_user_id');
+        $nowMs = (int) round(microtime(true) * 1000);
+        $isPermissions = $reason === 'permissions';
+        $eventAction = $isPermissions ? 'permissions_updated' : 'security_updated';
+        $eventMessage = $isPermissions
+            ? 'تم تحديث صلاحيات حسابك، يرجى إعادة تسجيل الدخول.'
+            : 'تم تحديث بيانات الأمان أو كلمة المرور، يرجى إعادة تسجيل الدخول.';
 
         foreach ($uniqueIds as $uid) {
-            AppUser::forgetAuthCache((string) $uid);
-            $userModel = AppUser::with('roles')->where('user_id', $uid)->first();
-            if (! $userModel || ! $userModel->enforcesSingleActiveSession()) {
+            $uidStr = (string) $uid;
+            AppUser::forgetAuthCache($uidStr);
+
+            Cache::put("user_session_invalid_before:{$uidStr}", $nowMs, now()->addDays(30));
+            Cache::put("user_session_invalid_reason:{$uidStr}", $reason, now()->addDays(30));
+
+            if ($uidStr === $currentLoggedId) {
+                Session::put('logged_session_issued_at', $nowMs + 1);
                 continue;
             }
 
-            $rotatedToken = bin2hex(random_bytes(32));
-            Cache::put("user_active_session:{$uid}", hash('sha256', $rotatedToken), now()->addHours(12));
-            if ((string) $uid === $currentLoggedId) {
-                Session::put('logged_session_token', $rotatedToken);
+            if ($broadcast) {
+                RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+                    $uidStr,
+                    $eventAction,
+                    $eventMessage
+                ));
             }
         }
+    }
+
+    public function rotateSecurityTokensForUser(AppUser $user): void
+    {
+        $this->invalidateUserSessions([$user->user_id], 'permissions');
+    }
+
+    /**
+     * @param  list<string>  $userIds
+     */
+    public function rotateSecurityTokensForUsers(array $userIds): void
+    {
+        $this->invalidateUserSessions($userIds, 'permissions');
     }
 
     /**

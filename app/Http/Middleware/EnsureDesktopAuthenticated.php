@@ -45,12 +45,17 @@ class EnsureDesktopAuthenticated
 
         $invalidBefore = Cache::get("user_session_invalid_before:{$user->user_id}");
         if ($invalidBefore !== null && (int) Session::get('logged_session_issued_at', 0) < (int) $invalidBefore) {
+            $invalidReason = Cache::get("user_session_invalid_reason:{$user->user_id}");
             $this->setPostgresAuditUser(null);
             AppUser::clearSessionState();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return $this->unauthenticated($request, 'تم تحديث بيانات الأمان أو كلمة المرور، يرجى إعادة تسجيل الدخول.');
+            $invalidMessage = $invalidReason === 'permissions'
+                ? 'تم تحديث صلاحيات حسابك، يرجى إعادة تسجيل الدخول.'
+                : 'تم تحديث بيانات الأمان أو كلمة المرور، يرجى إعادة تسجيل الدخول.';
+
+            return $this->unauthenticated($request, $invalidMessage);
         }
 
         $sessionToken = Session::get('logged_session_token');

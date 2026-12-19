@@ -4,15 +4,18 @@
         $slaHours = $req->submitted_at ? (int) \Carbon\Carbon::parse($req->submitted_at)->diffInHours(now()) : 0;
         $isSlaOverdue = $isOpenCr && $slaHours > 48;
         $currentStage = $stageByRequestId[$req->request_id] ?? null;
-        $stageLabel = $currentStage === null
-            ? $req->status_label
-            : \App\Services\WorkflowService::levelLabel($currentStage);
-        $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
-        $canProcessThisMobile = $isOpenCr && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
         $latestRevMobile = $req->approvals->sortByDesc('acted_at')->first();
-        $canResubmitThisMobile = $isOpenCr
-            && $latestRevMobile
-            && $latestRevMobile->action === 'revision_requested'
+        $alreadyResubmittedMobile = $latestRevMobile
+            && $req->submitted_at
+            && $latestRevMobile->acted_at
+            && $req->submitted_at->gt($latestRevMobile->acted_at);
+        $isReturnedForRevisionMobile = $isOpenCr && $latestRevMobile && $latestRevMobile->action === 'revision_requested' && ! $alreadyResubmittedMobile;
+        $stageLabel = $isReturnedForRevisionMobile
+            ? 'مُعاد للتعديل'
+            : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage));
+        $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
+        $canProcessThisMobile = $isOpenCr && ! $isReturnedForRevisionMobile && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
+        $canResubmitThisMobile = $isReturnedForRevisionMobile
             && ($req->requested_by_user_id === $user->user_id || $user->isSuperAdmin())
             && $user->hasPermission('change_requests.create');
     @endphp

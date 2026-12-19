@@ -188,6 +188,13 @@ class EmployeePermissionVisibilityTest extends TestCase
         $profile->assertSee('data-nav-tab="account"', false);
         $profile->assertDontSee('id="header-alerts-popover"', false);
 
+        // عند التنقل عبر PJAX إلى الاعتمادات تبقى التبويبات الإضافية ظاهرة
+        $pjaxChanges = $this->withHeaders(['X-Pjax-Partial' => '1'])
+            ->get(route('change_requests.index'))
+            ->assertOk();
+        $pjaxChanges->assertSee('data-nav-tab="profile"', false);
+        $pjaxChanges->assertSee('data-nav-tab="account"', false);
+
         $this->get(route('employees.index'))->assertRedirect(route('profile.self'));
     }
 
