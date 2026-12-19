@@ -246,7 +246,217 @@ class CareerProgressionService
      */
     public function isQualificationBelowBachelor(QualificationLevel $qualLevel): bool
     {
-        return (int) $qualLevel->level_order < 6;
+        return $qualLevel->level_order === null || (int) $qualLevel->level_order < 6;
+    }
+
+    /**
+     * التحقق من ملاءمة مسار المستوى العلمي (أكاديمي / إداري / مشترك) لتصنيف الكادر.
+     */
+    public function validateQualificationTrackForStaff(
+        QualificationLevel $level,
+        ?string $staffType,
+        ?string $jobClassification = null
+    ): ?string {
+        if (! $level->isAllowedForStaff($staffType, $jobClassification)) {
+            return "المستوى العلمي ({$level->level_name_ar}) مخصص للكادر الإداري فقط ولا يمكن إسناده لكادر في المسار الأكاديمي.";
+        }
+
+        return null;
+    }
+
+    /**
+     * التحقق من إمكانية إسناد أو تعديل مؤهل لموظف مع بقاء جميع متطلبات المؤهلات الأعلى مستوفاة.
+     *
+     * @param  iterable<EmployeeQualification>  $otherQualifications
+     */
+    private function findBrokenDependentQualification(
+        iterable $otherQualifications,
+        QualificationLevel $oldLevel,
+        ?QualificationLevel $replacementLevel = null
+    ): ?string {
+        if ($oldLevel->level_order === null) {
+            return null;
+        }
+
+        $prereqIds = collect($otherQualifications)
+            ->map(fn ($row) => $row->level?->prerequisite_level_id)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        if ($prereqIds === []) {
+            return null;
+        }
+
+        $prereqLevels = QualificationLevel::whereIn('qualification_level_id', $prereqIds)
+            ->get()
+            ->keyBy('qualification_level_id');
+
+        foreach ($otherQualifications as $dep) {
+            $depLevel = $dep->level;
+            if (! $depLevel || $depLevel->level_order === null || ! $depLevel->prerequisite_level_id) {
+                continue;
+            }
+            $preLevel = $prereqLevels->get($depLevel->prerequisite_level_id);
+            if (! $preLevel || $preLevel->level_order === null) {
+                continue;
+            }
+
+            $oldSatisfied = $oldLevel->level_order >= $preLevel->level_order && $oldLevel->level_order < $depLevel->level_order;
+            if (! $oldSatisfied) {
+                continue;
+            }
+
+            $replacementSatisfies = $replacementLevel !== null
+                && $replacementLevel->level_order !== null
+                && $replacementLevel->level_order >= $preLevel->level_order
+                && $replacementLevel->level_order < $depLevel->level_order;
+            if ($replacementSatisfies) {
+                continue;
+            }
+
+            $hasAlternative = false;
+            foreach ($otherQualifications as $alt) {
+                if ($alt->qualification_id === $dep->qualification_id) {
+                    continue;
+                }
+                $altOrder = $alt->level?->level_order;
+                if ($altOrder !== null && $altOrder >= $preLevel->level_order && $altOrder < $depLevel->level_order) {
+                    $hasAlternative = true;
+                    break;
+                }
+            }
+
+            if (! $hasAlternative) {
+                return $depLevel->level_name_ar;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * التحقق من إمكانية حذف مؤهل قائم دون كسر متطلب مؤهل أعلى لنفس الموظف.
+     */
+    public function validateQualificationDeletion(Employee $employee, EmployeeQualification $qualification): ?string
+    {
+        $qualification->loadMissing('level');
+        $oldLevel = $qualification->level;
+        if (! $oldLevel || $oldLevel->level_order === null) {
+            return null;
+        }
+
+        $others = EmployeeQualification::with('level')
+            ->where('employee_id', $employee->employee_id)
+            ->where('qualification_id', '!=', $qualification->qualification_id)
+            ->get();
+
+        $dependentName = $this->findBrokenDependentQualification($others, $oldLevel, null);
+        if ($dependentName !== null) {
+            return "لا يمكن حذف مؤهل ({$oldLevel->level_name_ar}) لوجود مؤهل أعلى يعتمد عليه ({$dependentName}).";
+        }
+
+        return null;
+    }
+
+    /**
+     * التحقق من حزمة مؤهلات مدخلة دفعة واحدة في نموذج إضافة/تعديل الكادر.
+     *
+     * @param  array<int|string, array<string, mixed>>  $qualifications
+     * @return array<string, string>
+     */
+    public function validateQualificationBatch(
+        array $qualifications,
+        ?string $staffType,
+        ?string $jobClassification = null,
+        ?Employee $existingEmployee = null
+    ): array {
+        $errors = [];
+        $rows = [];
+        foreach ($qualifications as $idx => $q) {
+            if (! is_array($q) || empty($q['qualification_level_id'])) {
+                continue;
+            }
+            $rows[$idx] = [
+                'level_id' => (int) $q['qualification_level_id'],
+                'graduation_date' => ! empty($q['graduation_date']) ? trim((string) $q['graduation_date']) : null,
+            ];
+        }
+
+        if ($rows === []) {
+            return [];
+        }
+
+        $levelIds = collect($rows)->pluck('level_id')->unique()->values()->all();
+        $levels = QualificationLevel::whereIn('qualification_level_id', $levelIds)->get()->keyBy('qualification_level_id');
+
+        $prereqIds = $levels->pluck('prerequisite_level_id')->filter()->unique()->values()->all();
+        if ($prereqIds !== []) {
+            $missingPrereqs = QualificationLevel::whereIn('qualification_level_id', $prereqIds)->get()->keyBy('qualification_level_id');
+            foreach ($missingPrereqs as $pid => $plvl) {
+                $levels->put($pid, $plvl);
+            }
+        }
+
+        // الاحتفاظ بالمؤهلات القائمة التي لم تُحذف? عند التعديل نتحقق من القائمة المرسلة كاملة + أي مؤهل حالي غير مرسل
+        $orderedSubmittedOrders = collect($rows)
+            ->map(fn ($r) => $levels->get($r['level_id'])?->level_order)
+            ->filter(fn ($order) => $order !== null)
+            ->map(fn ($order) => (int) $order)
+            ->all();
+
+        foreach ($rows as $idx => $row) {
+            $level = $levels->get($row['level_id']);
+            if (! $level) {
+                continue;
+            }
+
+            // 1. توافق المسار (أكاديمي لا يقبل مؤهلاً إدارياً صرفاً)
+            $trackError = $this->validateQualificationTrackForStaff($level, $staffType, $jobClassification);
+            if ($trackError !== null) {
+                $errors["qualifications.{$idx}.qualification_level_id"] = $trackError;
+
+                continue;
+            }
+
+            // 2. المتطلب السابق المرن (>=) فقط للمستويات المرتبة (level_order IS NOT NULL)
+            if ($level->level_order !== null && $level->prerequisite_level_id !== null) {
+                $preLevel = $levels->get($level->prerequisite_level_id);
+                if ($preLevel && $preLevel->level_order !== null) {
+                    $satisfied = false;
+                    foreach ($orderedSubmittedOrders as $order) {
+                        if ($order >= $preLevel->level_order && $order < $level->level_order) {
+                            $satisfied = true;
+                            break;
+                        }
+                    }
+                    if (! $satisfied) {
+                        $errors["qualifications.{$idx}.qualification_level_id"] = "لا يمكن تسجيل مؤهل ({$level->level_name_ar}) قبل تسجيل المؤهل المتطلب له ({$preLevel->level_name_ar} على الأقل).";
+
+                        continue;
+                    }
+                }
+            }
+
+            // 3. التسلسل الزمني لتواريخ التخرج فقط بين المستويات المرتبة
+            if ($level->level_order !== null && $row['graduation_date'] !== null) {
+                foreach ($rows as $otherIdx => $otherRow) {
+                    if ($otherIdx === $idx || $otherRow['graduation_date'] === null) {
+                        continue;
+                    }
+                    $otherLevel = $levels->get($otherRow['level_id']);
+                    if (! $otherLevel || $otherLevel->level_order === null) {
+                        continue;
+                    }
+                    if ($otherLevel->level_order < $level->level_order && $row['graduation_date'] < $otherRow['graduation_date']) {
+                        $errors["qualifications.{$idx}.graduation_date"] = "تاريخ تخرج ({$level->level_name_ar}: {$row['graduation_date']}) لا يمكن أن يسبق تاريخ تخرج ({$otherLevel->level_name_ar}: {$otherRow['graduation_date']}).";
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $errors;
     }
 
     /**
@@ -335,14 +545,26 @@ class CareerProgressionService
             }
         }
 
-        // التحقق من المؤهل المتطلب من جدول qualification_levels.prerequisite_level_id (مع السماح بالمسار المباشر)
-        if ($newLevel->prerequisite_level_id) {
-            $prereqLevel = QualificationLevel::find($newLevel->prerequisite_level_id);
-            if ($prereqLevel) {
-                $hasPrereq = $existing->contains(function ($row) use ($prereqLevel, $newLevel) {
-                    $rowOrder = (int) ($row->level?->level_order ?? 0);
+        // التحقق من توافق مسار المستوى العلمي مع مسار الموظف (منع إسناد مستوى إداري صرف لكادر أكاديمي)
+        $empStaffType = $employee->isAcademic() && ! $employee->isAdministrative()
+            ? 'academic'
+            : ($employee->isHourly() ? 'hourly' : ($employee->isAdministrative() ? 'administrative' : 'dual'));
+        $empJobClass = $employee->isHourly() ? $employee->hourlyContractor?->job_classification : null;
+        $trackError = $this->validateQualificationTrackForStaff($newLevel, $empStaffType, $empJobClass);
+        if ($trackError !== null) {
+            return $trackError;
+        }
 
-                    return $rowOrder >= (int) $prereqLevel->level_order && $rowOrder < (int) $newLevel->level_order;
+        // التحقق المرن (>=) من المؤهل المتطلب فقط للمستويات المرتبة (level_order IS NOT NULL)
+        if ($newLevel->level_order !== null && $newLevel->prerequisite_level_id !== null) {
+            $prereqLevel = QualificationLevel::find($newLevel->prerequisite_level_id);
+            if ($prereqLevel && $prereqLevel->level_order !== null) {
+                $hasPrereq = $existing->contains(function ($row) use ($prereqLevel, $newLevel) {
+                    $rowOrder = $row->level?->level_order;
+
+                    return $rowOrder !== null
+                        && (int) $rowOrder >= (int) $prereqLevel->level_order
+                        && (int) $rowOrder < (int) $newLevel->level_order;
                 });
 
                 if (! $hasPrereq) {
@@ -351,10 +573,21 @@ class CareerProgressionService
             }
         }
 
-        // التحقق من التسلسل الزمني لتواريخ التخرج
-        if ($graduationDate) {
+        // عند تعديل مؤهل قائم: التحقق من عدم كسر متطلب مؤهل أعلى لنفس الموظف
+        if ($ignoreQualId !== null) {
+            $oldQual = EmployeeQualification::with('level')->where('qualification_id', $ignoreQualId)->first();
+            if ($oldQual && $oldQual->level && (int) $oldQual->qualification_level_id !== $levelId) {
+                $dependentName = $this->findBrokenDependentQualification($existing, $oldQual->level, $newLevel);
+                if ($dependentName !== null) {
+                    return "لا يمكن تغيير مؤهل ({$oldQual->level->level_name_ar}) لأن مؤهل ({$dependentName}) للموظف يعتمد عليه كمتطلب سابق.";
+                }
+            }
+        }
+
+        // التحقق من التسلسل الزمني لتواريخ التخرج فقط بين المستويات المرتبة
+        if ($graduationDate && $newLevel->level_order !== null) {
             foreach ($existing as $row) {
-                if (! $row->level || ! $row->graduation_date) {
+                if (! $row->level || $row->level->level_order === null || ! $row->graduation_date) {
                     continue;
                 }
                 $rowGrad = $row->graduation_date->toDateString();

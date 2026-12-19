@@ -95,6 +95,13 @@ class MasterDataController extends Controller
         $generalSpecializations = $specializations->where('specialization_type', 'general')->values();
         $needsQualificationLevels = in_array($tab, ['ranks', 'qualification_levels', 'countries'], true);
         $qualificationLevels = $needsQualificationLevels ? ReferenceCacheService::qualificationLevels() : $emptyCollection;
+        if ($qualificationLevels->isNotEmpty()) {
+            $qlById = $qualificationLevels->keyBy('qualification_level_id');
+            $qualificationLevels->each(function ($ql) use ($qlById) {
+                $pre = $ql->prerequisite_level_id ? $qlById->get($ql->prerequisite_level_id) : null;
+                $ql->setRelation('prerequisiteLevel', $pre);
+            });
+        }
         $qualificationGrades = $tab === 'qualification_grades' ? ReferenceCacheService::qualificationGrades() : $emptyCollection;
 
         $viewData = compact(

@@ -9,9 +9,33 @@
                         <x-button variant="subtle" size="xs" class="px-1.5 py-0.5 border-0 text-2xs font-medium text-slate-600 hover:text-primary" icon="fa-solid fa-plus text-micro" title="إضافة مستوى جديد" onclick="openQuickAdd('qual_level', 'new_qual_level_select', 'اسم المستوى التعليمي الجديد:', 'إضافة مستوى')">إضافة</x-button>
                     </x-slot:labelActions>
                     @endif
-                    @foreach($qualLevels as $ql)
-                        <option value="{{ $ql->qualification_level_id }}">{{ $ql->level_name_ar }}</option>
-                    @endforeach
+                    @php
+                        $nqOrdered = $qualLevels->filter(fn ($ql) => $ql->level_order !== null)->values();
+                        $nqUnordered = $qualLevels->filter(fn ($ql) => $ql->level_order === null)->values();
+                    @endphp
+                    @if($nqOrdered->isNotEmpty())
+                        <optgroup label="مؤهلات جامعية وأكاديمية (متسلسلة)">
+                            @foreach($nqOrdered as $ql)
+                                <option value="{{ $ql->qualification_level_id }}"
+                                        data-track="{{ $ql->applicable_track }}"
+                                        data-level-order="{{ $ql->level_order }}"
+                                        data-prereq-id="{{ $ql->prerequisite_level_id ?? '' }}">
+                                    {{ $ql->level_name_ar }}@if($ql->prerequisiteLevel) (يتطلب: {{ $ql->prerequisiteLevel->level_name_ar }})@endif
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endif
+                    @if($nqUnordered->isNotEmpty())
+                        <optgroup label="مؤهلات عامة / إدارية (غير متسلسلة)">
+                            @foreach($nqUnordered as $ql)
+                                <option value="{{ $ql->qualification_level_id }}"
+                                        data-track="{{ $ql->applicable_track }}"
+                                        data-level-order="">
+                                    {{ $ql->level_name_ar }}
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endif
                 </x-form.select>
 
                 <x-form.select name="specialization_id" id="new_qual_specialization_select" label="التخصص العلمي الدقيق" placeholder="-- اختر التخصص (إن وجد) --">

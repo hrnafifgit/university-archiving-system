@@ -111,7 +111,8 @@ class ArchiveController extends Controller
         $docCountsByUnit = (clone $baseVisibleQuery)
             ->join('employee_organizational_units as eou', function ($j) {
                 $j->on('documents.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', true);
+                    ->where('eou.is_primary_unit', true)
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id'));
             })
             ->select('eou.organizational_unit_id', DB::raw('COUNT(DISTINCT documents.document_id) as total'))
             ->groupBy('eou.organizational_unit_id')
@@ -162,7 +163,8 @@ class ArchiveController extends Controller
         $topUnitsBreakdown = (clone $filteredBaseQuery)
             ->join('employee_organizational_units as eou', function ($j) {
                 $j->on('documents.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', true);
+                    ->where('eou.is_primary_unit', true)
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id'));
             })
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->select(
@@ -237,7 +239,8 @@ class ArchiveController extends Controller
         $topUnits = (clone $filteredQuery)
             ->join('employee_organizational_units as eou', function ($j) {
                 $j->on('documents.employee_id', '=', 'eou.employee_id')
-                    ->where('eou.is_primary_unit', true);
+                    ->where('eou.is_primary_unit', true)
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id'));
             })
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
             ->select(
@@ -275,11 +278,11 @@ class ArchiveController extends Controller
 
         $q = trim((string) $request->input('q', ''));
         $empQuery = Employee::visibleTo($user)
-            ->active()
+            ->approvedOnly()
             ->whereHas('unitAssignments', function ($uq) use ($unitIds) {
                 $uq->whereIn('organizational_unit_id', $unitIds)
                     ->where('is_primary_unit', true)
-                    ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_o WHERE eou_o.employee_id = employee_organizational_units.employee_id AND eou_o.is_primary_unit = true AND eou_o.start_date > employee_organizational_units.start_date)');
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('employee_organizational_units', 'employee_organizational_units.employee_id'));
             })
             ->when($q !== '', fn ($query) => $query->search($q, false))
             ->withCount(['documents' => function ($dq) use ($user) {
@@ -398,7 +401,9 @@ class ArchiveController extends Controller
         if ($request->filled('unit_id') && Str::isUuid((string) $request->input('unit_id'))) {
             $unitIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('unit_id'));
             $query->whereHas('employee.unitAssignments', function ($uq) use ($unitIds) {
-                $uq->whereIn('organizational_unit_id', $unitIds);
+                $uq->whereIn('organizational_unit_id', $unitIds)
+                    ->where('is_primary_unit', true)
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('employee_organizational_units', 'employee_organizational_units.employee_id'));
             });
         }
 

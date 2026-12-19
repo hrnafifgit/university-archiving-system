@@ -77,7 +77,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     // دليل وسجلات الكادر (CRUD) واستيراد Excel
     Route::get('/employees', [EmployeeController::class, 'index'])->middleware([EnsureHasPermission::class.':employees.view', 'throttle:browse-search'])->name('employees.index');
     Route::post('/employees/bulk-status', [EmployeeController::class, 'bulkStatus'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.bulk_status');
-    Route::get('/employees/search', [EmployeeController::class, 'search'])->middleware([EnsureHasPermission::class.':employees.view|decisions.create|decisions.update|archive.create', 'throttle:browse-search'])->name('employees.search');
+    Route::get('/employees/search', [EmployeeController::class, 'search'])->middleware([EnsureHasPermission::class.':employees.view|employees.create|decisions.create|decisions.update|archive.create', 'throttle:browse-search'])->name('employees.search');
     Route::middleware([EnsureHasPermission::class.':employees.create'])->group(function () {
         Route::get('/employees/import', [EmployeeImportController::class, 'index'])->name('employees.import.index');
         Route::get('/employees/import/template', [EmployeeImportController::class, 'template'])->name('employees.import.template');

@@ -52,8 +52,8 @@
 
             @if($canCreateArchiveTab)
                 <x-slot:add>
-                    <x-subnav-action onclick="openModal('directUploadModal')" variant="primary"
-                                     icon="fa-solid fa-plus" label="إضافة" title="أرشفة وثيقة جديدة" aria-label="أرشفة وثيقة جديدة" />
+                    <x-subnav-action id="archive-hdr-add" onclick="openArchiveUploadForSelectedEmp()" variant="primary" :disabled="true"
+                                     icon="fa-solid fa-plus" label="إضافة" title="اختر كادراً من الشجرة أولاً لإضافة وثيقة" aria-label="أرشفة وثيقة جديدة" />
                 </x-slot:add>
             @endif
         </x-subnav-toolbar>

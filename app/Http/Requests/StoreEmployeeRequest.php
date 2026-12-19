@@ -6,10 +6,12 @@ use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use App\Models\Employee;
 use App\Models\QualificationLevel;
 use App\Rules\ValidFileSignature;
+use App\Services\ArabicSearchService;
 use App\Services\CareerProgressionService;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 
 class StoreEmployeeRequest extends FormRequest
 {
@@ -28,6 +30,10 @@ class StoreEmployeeRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $staffType = $this->input('staff_type');
+        if ($this->filled('full_name_ar')) {
+            $normalizedSpaces = preg_replace('/\s+/u', ' ', trim((string) $this->input('full_name_ar'))) ?? trim((string) $this->input('full_name_ar'));
+            $this->merge(['full_name_ar' => $normalizedSpaces]);
+        }
         if ($this->filled('employee_number')) {
             $this->merge(['employee_number' => trim((string) $this->input('employee_number'))]);
         }
@@ -62,7 +68,31 @@ class StoreEmployeeRequest extends FormRequest
     {
         return [
             // بيانات الكادر الأساسية (جدول employees المشترك)
-            'full_name_ar' => 'required|string|max:250',
+            'full_name_ar' => [
+                'required',
+                'string',
+                'max:200',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    $raw = trim((string) $value);
+                    $normalized = ArabicSearchService::normalize($raw);
+                    if ($normalized === '') {
+                        return;
+                    }
+                    $ignoreId = $this->currentRouteEmployeeId();
+                    $exists = Employee::query()
+                        ->when($ignoreId, fn ($q) => $q->where('employee_id', '!=', $ignoreId))
+                        ->when(
+                            DB::getDriverName() === 'pgsql',
+                            fn ($q) => $q->whereRaw('uas_normalize_ar(full_name_ar) = ?', [$normalized]),
+                            fn ($q) => $q->whereRaw('LOWER(TRIM(full_name_ar)) = ?', [mb_strtolower($raw)])
+                        )
+                        ->exists();
+
+                    if ($exists) {
+                        $fail('الاسم مسجل مسبقاً في قاعدة البيانات؛ لا يمكن إضافة أكثر من كادر بنفس الاسم.');
+                    }
+                },
+            ],
             'employee_number' => [
                 'required_unless:staff_type,hourly',
                 'nullable',
@@ -85,9 +115,9 @@ class StoreEmployeeRequest extends FormRequest
             'gender' => 'required|in:male,female,M,F,ذكر,أنثى',
             'phone_number' => 'nullable|string|max:40',
             'address' => 'nullable|string|max:255',
-            'email' => ['nullable', 'string', 'max:180', 'email:filter', 'regex:/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/'],
+            'email' => ['nullable', 'string', 'max:150', 'email:filter', 'regex:/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/'],
             'date_of_birth' => 'nullable|date_format:Y-m-d|after_or_equal:1925-01-01|before:today',
-            'place_of_birth' => 'nullable|string|max:180',
+            'place_of_birth' => 'nullable|string|max:120',
             'first_appointment_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
             'exact_specialization_id' => 'nullable|exists:specializations,specialization_id',
@@ -320,8 +350,19 @@ class StoreEmployeeRequest extends FormRequest
                 }
             }
 
-            // 4. قصر حقل التقدير على مستوى البكالوريوس فقط
+            // 4. قصر حقل التقدير على مستوى البكالوريوس فقط + التحقق من تسلسل المؤهلات وتوافق المسار
             if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
+                $routeEmployeeForQuals = $this->currentRouteEmployeeId() ? Employee::find($this->currentRouteEmployeeId()) : null;
+                $batchErrors = $careerService->validateQualificationBatch(
+                    $data['qualifications'],
+                    $staffType,
+                    $data['job_classification'] ?? null,
+                    $routeEmployeeForQuals
+                );
+                foreach ($batchErrors as $fieldKey => $msg) {
+                    $validator->errors()->add($fieldKey, $msg);
+                }
+
                 $bachelorIds = QualificationLevel::where('level_name_ar', 'like', '%بكالوريوس%')
                     ->pluck('qualification_level_id')
                     ->map(fn ($id) => (int) $id)

@@ -201,7 +201,18 @@ final class ReferenceCacheService
 
     public static function qualificationLevels(): Collection
     {
-        return self::rememberHydrated('qual_levels_arr', QualificationLevel::class, fn () => QualificationLevel::orderBy('level_order')->get());
+        return self::rememberHydrated(
+            'qual_levels_arr',
+            QualificationLevel::class,
+            fn () => QualificationLevel::orderByRaw('level_order ASC NULLS LAST, qualification_level_id ASC')->get()
+        );
+    }
+
+    public static function qualificationLevelsForStaff(?string $staffType, ?string $jobClassification = null): Collection
+    {
+        return self::qualificationLevels()
+            ->filter(fn (QualificationLevel $ql) => $ql->isAllowedForStaff($staffType, $jobClassification))
+            ->values();
     }
 
     public static function qualificationGrades(): Collection

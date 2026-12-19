@@ -347,12 +347,73 @@ window.debouncedArchiveEmpSearch = function (input) {
     }, 200);
 };
 
+window.selectArchiveEmployee = function (emp, rowEl) {
+    if (!emp || !emp.employee_id) return;
+    window.__selectedArchiveEmployee = {
+        employee_id: String(emp.employee_id),
+        full_name_ar: emp.full_name_ar || '',
+        employee_number: emp.employee_number || '',
+        documents_count: emp.documents_count ?? null,
+    };
+
+    document.querySelectorAll('.archive-emp-row').forEach((el) => {
+        el.classList.remove('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+    });
+    if (rowEl) {
+        rowEl.classList.add('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+    }
+
+    const addBtn = document.getElementById('archive-hdr-add');
+    if (addBtn) {
+        setArchiveHeaderBtnState(addBtn, true);
+        addBtn.title = 'إضافة وثيقة لـ ' + (emp.full_name_ar || 'الكادر المحدد');
+    }
+};
+
+window.clearArchiveSelectedEmployee = function () {
+    window.__selectedArchiveEmployee = null;
+    document.querySelectorAll('.archive-emp-row').forEach((el) => {
+        el.classList.remove('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+    });
+    const addBtn = document.getElementById('archive-hdr-add');
+    if (addBtn) {
+        setArchiveHeaderBtnState(addBtn, false);
+        addBtn.title = 'اختر كادراً من الشجرة أولاً لإضافة وثيقة';
+    }
+};
+
+window.openArchiveUploadForSelectedEmp = function () {
+    const emp = window.__selectedArchiveEmployee;
+    if (!emp || !emp.employee_id) {
+        window.showUasToast?.('اختر كادراً من الشجرة أولاً لإضافة وثيقة.', 'warning', 3000);
+        return;
+    }
+
+    const form = document.getElementById('form-direct-upload');
+    if (form) form.reset();
+
+    const hiddenId = document.getElementById('archive_upload_employee_id');
+    const nameEl = document.getElementById('archive_upload_emp_name');
+    const metaEl = document.getElementById('archive_upload_emp_meta');
+    const dateEl = document.getElementById('archive_upload_doc_date');
+
+    if (hiddenId) hiddenId.value = emp.employee_id;
+    if (nameEl) nameEl.textContent = emp.full_name_ar || '—';
+    if (metaEl) {
+        metaEl.textContent = emp.employee_number ? ('الرقم الوظيفي: ' + emp.employee_number) : '';
+        metaEl.classList.toggle('hidden', !emp.employee_number);
+    }
+    if (dateEl && !dateEl.value) {
+        dateEl.value = new Date().toISOString().slice(0, 10);
+    }
+
+    window.openModal?.('directUploadModal');
+};
+
 window.validateArchiveUploadEmp = function () {
     const hiddenId = document.getElementById('archive_upload_employee_id');
-    const errEl = document.getElementById('archive-upload-emp-error');
     if (!hiddenId || !hiddenId.value) {
-        if (errEl) errEl.classList.remove('hidden');
-        document.getElementById('archive-emp-search-input')?.focus();
+        window.showUasToast?.('يرجى اختيار كادر من الشجرة أولاً.', 'error', 3500);
         return false;
     }
     return true;
@@ -524,7 +585,8 @@ async function loadInlineUnitEmployees(box, unitId, page, append) {
         empWrap.className = 'archive-emp-node';
 
         const row = document.createElement('div');
-        row.className = 'flex min-w-0 items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer select-none';
+        row.className = 'archive-emp-row flex min-w-0 items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer select-none transition';
+        row.dataset.employeeId = emp.employee_id || '';
 
         const empBtn = document.createElement('button');
         empBtn.type = 'button';
@@ -532,9 +594,13 @@ async function loadInlineUnitEmployees(box, unitId, page, append) {
         empBtn.textContent = '+';
         empBtn.onclick = (e) => {
             e.stopPropagation();
+            window.selectArchiveEmployee(emp, row);
             toggleInlineEmpDocs(empBtn, emp.employee_id);
         };
-        row.onclick = () => toggleInlineEmpDocs(empBtn, emp.employee_id);
+        row.onclick = () => {
+            window.selectArchiveEmployee(emp, row);
+            toggleInlineEmpDocs(empBtn, emp.employee_id);
+        };
 
         const icon = document.createElement('i');
         icon.className = 'fa-regular fa-user text-primary text-compact shrink-0';
@@ -694,6 +760,7 @@ let archiveDocsRequestId = 0;
 let archiveSearchDebounceTimer = null;
 
 function selectArchiveTreeUnit(unitId) {
+    window.clearArchiveSelectedEmployee();
     const normalized = String(unitId || '');
     const centerRow = normalized
         ? document.querySelector(`#archive-center-tree-list [data-archive-center-row][data-unit-id="${CSS.escape(normalized)}"]`)
@@ -767,6 +834,7 @@ function selectArchiveTreeUnit(unitId) {
     if (statsPanel) {
         const showStats = normalized !== '';
         statsPanel.classList.toggle('lg:flex', showStats);
+        statsPanel.classList.toggle('lg:hidden', !showStats);
         if (!showStats) {
             statsPanel.classList.add('hidden');
             statsPanel.classList.remove('flex');
@@ -1110,8 +1178,23 @@ if (!window.__archiveEventsBound) {
             const row = unitLink.closest('[data-archive-center-row]');
             const unitToggle = row?.querySelector('.archive-toggle-btn');
             const deptToggle = row?.querySelector('.archive-dept-toggle-btn');
+            const unitId = unitLink.dataset.archiveUnitId || '';
+            const unitName = unitLink.dataset.archiveUnitName || '';
             if (unitToggle) window.toggleArchiveUnitNode(unitToggle);
-            else if (deptToggle) window.toggleArchiveDeptEmployees(deptToggle, unitLink.dataset.archiveUnitId || '');
+            else if (deptToggle) window.toggleArchiveDeptEmployees(deptToggle, unitId);
+
+            if (unitId) {
+                const nextUrl = new URL(window.location.href);
+                nextUrl.search = archiveQueryParams(unitId).toString();
+                if (nextUrl.href !== window.location.href) {
+                    const currentState = window.history.state && typeof window.history.state === 'object'
+                        ? window.history.state
+                        : {};
+                    window.history.pushState({ ...currentState, archiveUnitNavigation: true, archiveUnitId: unitId }, '', nextUrl);
+                }
+                selectArchiveTreeUnit(unitId);
+                updateArchiveStats(unitId, unitName);
+            }
             return;
         }
         window.navigateArchiveUnit(unitLink);

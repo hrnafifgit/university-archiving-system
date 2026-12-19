@@ -158,7 +158,7 @@ class AiDataQualityService
         if ($multiQualIds->isNotEmpty()) {
             foreach ($baseScope()->whereIn('employee_id', $multiQualIds)->with([...$unitRelations, 'qualifications.level'])->get() as $emp) {
                 $sortedQuals = $emp->qualifications
-                    ->filter(fn ($q) => $q->level && $q->graduation_date)
+                    ->filter(fn ($q) => $q->level && $q->level->level_order !== null && $q->graduation_date)
                     ->sortBy(fn ($q) => (int) $q->level->level_order)
                     ->values();
                 for ($i = 1; $i < $sortedQuals->count(); $i++) {

@@ -334,6 +334,10 @@ class EmployeeCareerRecordController extends EmployeeOperationController
             ->where('qualification_id', $qualId)
             ->firstOrFail();
 
+        if ($delError = $this->careerProgression->validateQualificationDeletion($employee, $qualification)) {
+            return $this->respondEmployeeValidationError(request(), ['qualification_level_id' => $delError]);
+        }
+
         $old = $qualification->toArray();
 
         DB::transaction(function () use ($qualification, $employee) {

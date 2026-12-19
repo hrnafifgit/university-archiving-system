@@ -194,10 +194,36 @@
                 <label class="{{ $labelCls }}">المؤهل / المستوى العلمي</label>
                 <select name="qualifications[__INDEX__][qualification_level_id]" class="{{ $inputCls }} font-bold qual-level-select" onchange="toggleBachelorGpaField(this); validateFormBusinessRules()">
                     <option value="">-- لم يُحدد --</option>
-                    @foreach($qualLevels as $ql)
-                        <option value="{{ $ql->qualification_level_id }}"
-                                data-level-order="{{ $ql->level_order }}">{{ $ql->level_name_ar }}</option>
-                    @endforeach
+                    @php
+                        $tplQlMap = $qualLevels->keyBy('qualification_level_id');
+                        $tplOrdered = $qualLevels->filter(fn ($ql) => $ql->level_order !== null)->values();
+                        $tplUnordered = $qualLevels->filter(fn ($ql) => $ql->level_order === null)->values();
+                    @endphp
+                    @if($tplOrdered->isNotEmpty())
+                        <optgroup label="مؤهلات جامعية وأكاديمية (متسلسلة)" data-track-group="ordered">
+                            @foreach($tplOrdered as $ql)
+                                @php $pre = $ql->prerequisite_level_id ? $tplQlMap->get($ql->prerequisite_level_id) : null; @endphp
+                                <option value="{{ $ql->qualification_level_id }}"
+                                        data-track="{{ $ql->applicable_track }}"
+                                        data-level-order="{{ $ql->level_order }}"
+                                        data-prereq-id="{{ $ql->prerequisite_level_id ?? '' }}"
+                                        data-prereq-order="{{ $pre?->level_order ?? '' }}"
+                                        data-prereq-name="{{ $pre?->level_name_ar ?? '' }}">{{ $ql->level_name_ar }}@if($pre) (يتطلب: {{ $pre->level_name_ar }})@endif</option>
+                            @endforeach
+                        </optgroup>
+                    @endif
+                    @if($tplUnordered->isNotEmpty())
+                        <optgroup label="مؤهلات عامة / إدارية (غير متسلسلة)" data-track-group="administrative">
+                            @foreach($tplUnordered as $ql)
+                                <option value="{{ $ql->qualification_level_id }}"
+                                        data-track="{{ $ql->applicable_track }}"
+                                        data-level-order=""
+                                        data-prereq-id=""
+                                        data-prereq-order=""
+                                        data-prereq-name="">{{ $ql->level_name_ar }}</option>
+                            @endforeach
+                        </optgroup>
+                    @endif
                 </select>
             </div>
             <div>

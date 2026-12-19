@@ -137,6 +137,9 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
             const added = wrapper.firstElementChild;
             container.appendChild(added);
             initIsoDateInputs(added);
+            if (typeof window.syncQualificationOptionsByTrack === 'function') {
+                window.syncQualificationOptionsByTrack();
+            }
         }
         if (typeof window.validateFormBusinessRules === 'function') {
             window.validateFormBusinessRules({ checkRequired: false });
@@ -275,10 +278,41 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
             contractEndEl.required = isHourly;
         }
 
+        if (typeof window.syncQualificationOptionsByTrack === 'function') {
+            window.syncQualificationOptionsByTrack();
+        }
+
         if (typeof window.validateFormBusinessRules === 'function') {
             window.validateFormBusinessRules({ checkRequired: false });
         }
         saveCreateDraft();
+    };
+
+    window.syncQualificationOptionsByTrack = function () {
+        const staffType = getCurrentStaffType();
+        const jobClassVal = (document.getElementById('job_classification')?.value || '').trim();
+        const isAcademicOnly = staffType === 'academic'
+            || (staffType === 'hourly' && (jobClassVal === 'academic' || jobClassVal === 'أكاديمي'));
+
+        const selects = Array.from(document.querySelectorAll('#appointment_qual_level_id, #qualifications-list .qual-level-select'));
+        selects.forEach(function (sel) {
+            let needsReset = false;
+            Array.from(sel.querySelectorAll('option')).forEach(function (opt) {
+                const track = opt.getAttribute('data-track') || '';
+                const hide = isAcademicOnly && track === 'administrative';
+                opt.hidden = hide;
+                opt.disabled = hide;
+                if (hide && opt.selected && opt.value !== '') {
+                    needsReset = true;
+                }
+            });
+            Array.from(sel.querySelectorAll('optgroup[data-track-group="administrative"]')).forEach(function (og) {
+                og.hidden = isAcademicOnly;
+            });
+            if (needsReset) {
+                sel.value = '';
+            }
+        });
     };
 
     function getCurrentStaffType() {
@@ -399,6 +433,8 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
                     markFieldError(fieldErrors, 'personal', fullNameEl, 'الاسم يحتوي على رموز غير صالحة.');
                 } else if ((val.match(/[\u0600-\u06FFA-Za-z]/g) || []).length < 2) {
                     markFieldError(fieldErrors, 'personal', fullNameEl, 'يرجى إدخال اسم صحيح (حرفان على الأقل).');
+                } else if (fullNameEl.dataset.duplicateName === '1') {
+                    markFieldError(fieldErrors, 'personal', fullNameEl, 'الاسم مسجل مسبقاً في قاعدة البيانات؛ لا يمكن إضافة أكثر من كادر بنفس الاسم.');
                 }
             }
 
@@ -701,19 +737,64 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
             }
         }
 
-        // 3. تواريخ التخرج للمؤهلات
+        // 3. تواريخ التخرج والتسلسل المرن للمؤهلات المرتبة
         if (includesTab('qualifications')) {
-            document.querySelectorAll('#qualifications-list .repeater-row').forEach(function (row) {
+            const qualRows = Array.from(document.querySelectorAll('#qualifications-list .repeater-row'));
+            const orderedSelected = [];
+
+            qualRows.forEach(function (row) {
                 const gradEl = row.querySelector('.qual-grad-date');
                 const parsed = parseStrictDateInput(gradEl, 1950);
                 if (parsed.state === 'malformed') {
                     markFieldError(fieldErrors, 'qualifications', gradEl, 'تاريخ التخرج مكتوب بشكل غير صحيح أو ناقص (يجب أن يبدأ من سنة 1950 فصاعداً).');
-                    return;
-                }
-                if (parsed.state !== 'valid' || !dobValidDate) return;
-
-                if (parsed.date <= dobValidDate) {
+                } else if (parsed.state === 'valid' && dobValidDate && parsed.date <= dobValidDate) {
                     markFieldError(fieldErrors, 'qualifications', gradEl, 'تاريخ التخرج لا يمكن أن يسبق أو يساوي تاريخ الميلاد.');
+                }
+
+                const sel = row.querySelector('.qual-level-select');
+                const opt = sel && sel.selectedIndex > 0 ? sel.options[sel.selectedIndex] : null;
+                const rawOrder = opt ? (opt.getAttribute('data-level-order') || '').trim() : '';
+                if (opt && opt.value && rawOrder !== '') {
+                    orderedSelected.push({
+                        sel: sel,
+                        gradEl: gradEl,
+                        order: parseInt(rawOrder, 10),
+                        name: opt.text.replace(/\s*\(يتطلب:.*\)$/, '').trim(),
+                        prereqId: (opt.getAttribute('data-prereq-id') || '').trim(),
+                        prereqOrder: (opt.getAttribute('data-prereq-order') || '').trim(),
+                        prereqName: (opt.getAttribute('data-prereq-name') || '').trim(),
+                        gradDate: parsed.state === 'valid' ? parsed.date : null,
+                    });
+                }
+            });
+
+            orderedSelected.forEach(function (item) {
+                if (item.prereqId !== '' && item.prereqOrder !== '') {
+                    const preOrd = parseInt(item.prereqOrder, 10);
+                    const hasPrereq = orderedSelected.some(function (other) {
+                        return other.order >= preOrd && other.order < item.order;
+                    });
+                    if (!hasPrereq) {
+                        markFieldError(
+                            fieldErrors,
+                            'qualifications',
+                            item.sel,
+                            'لا يمكن تسجيل مؤهل (' + item.name + ') قبل تسجيل المؤهل المتطلب له (' + (item.prereqName || 'المؤهل السابق') + ' على الأقل).'
+                        );
+                    }
+                }
+
+                if (item.gradDate) {
+                    orderedSelected.forEach(function (other) {
+                        if (other.gradDate && other.order < item.order && item.gradDate < other.gradDate) {
+                            markFieldError(
+                                fieldErrors,
+                                'qualifications',
+                                item.gradEl,
+                                'تاريخ تخرج (' + item.name + ') لا يمكن أن يسبق تاريخ تخرج (' + other.name + ').'
+                            );
+                        }
+                    });
                 }
             });
         }
@@ -1043,6 +1124,203 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
         return false;
     }
 
+    function normalizeArabicName(text) {
+        return String(text || '')
+            .toLowerCase()
+            .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
+            .replace(/[أإآٱ]/g, 'ا')
+            .replace(/ة/g, 'ه')
+            .replace(/ى/g, 'ي')
+            .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function initFullNameSuggestions(mainForm, liveValidate) {
+        const input = document.getElementById('full_name_ar');
+        const dropdown = document.getElementById('full_name_suggestions');
+        const wrapper = document.getElementById('full_name_field_wrapper');
+        if (!input || !dropdown) return;
+
+        const searchUrl = input.dataset.nameSearchUrl || '/employees/search';
+        const excludeId = input.dataset.excludeEmployeeId || '';
+        let timer = null;
+        let controller = null;
+        let lastQuery = '';
+        let lastItems = [];
+
+        function hideDropdown() {
+            dropdown.classList.add('hidden');
+        }
+
+        function setDuplicateFlag(isDup) {
+            const prev = input.dataset.duplicateName === '1';
+            if (isDup) {
+                input.dataset.duplicateName = '1';
+            } else {
+                delete input.dataset.duplicateName;
+            }
+            if (prev !== isDup && typeof liveValidate === 'function') {
+                liveValidate();
+            }
+        }
+
+        function renderSuggestions(items, rawQuery) {
+            const normQuery = normalizeArabicName(rawQuery);
+            let hasExactMatch = false;
+
+            dropdown.textContent = '';
+
+            if (!Array.isArray(items) || items.length === 0) {
+                setDuplicateFlag(false);
+                hideDropdown();
+                return;
+            }
+
+            const header = document.createElement('div');
+            header.className = 'px-3 py-1.5 bg-slate-50 text-2xs font-bold text-slate-500 flex items-center justify-between gap-2';
+            const headerLabel = document.createElement('span');
+            headerLabel.textContent = 'الأسماء المسجلة في النظام (ضمن صلاحياتك):';
+            const countBadge = document.createElement('span');
+            countBadge.className = 'font-mono text-slate-400';
+            countBadge.textContent = String(items.length);
+            header.appendChild(headerLabel);
+            header.appendChild(countBadge);
+            dropdown.appendChild(header);
+
+            items.forEach(function (emp) {
+                const empNorm = emp.normalized_name || normalizeArabicName(emp.full_name_ar);
+                const isExact = normQuery !== '' && empNorm === normQuery;
+                if (isExact) {
+                    hasExactMatch = true;
+                }
+
+                const row = document.createElement('div');
+                row.className = 'px-3 py-2 flex items-center justify-between gap-2 transition ' + (isExact ? 'bg-rose-50/80' : 'hover:bg-slate-50');
+                row.setAttribute('role', 'option');
+                row.setAttribute('aria-selected', 'false');
+
+                const info = document.createElement('div');
+                info.className = 'min-w-0 flex-1';
+
+                const nameRow = document.createElement('div');
+                nameRow.className = 'flex items-center gap-1.5 min-w-0';
+                const nameText = document.createElement('span');
+                nameText.className = 'font-bold truncate ' + (isExact ? 'text-rose-700' : 'text-slate-800');
+                nameText.textContent = emp.full_name_ar || '';
+                nameRow.appendChild(nameText);
+
+                if (isExact) {
+                    const dupBadge = document.createElement('span');
+                    dupBadge.className = 'shrink-0 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-2xs font-bold';
+                    dupBadge.textContent = 'مسجل مسبقاً';
+                    nameRow.appendChild(dupBadge);
+                }
+
+                info.appendChild(nameRow);
+
+                const metaParts = [];
+                if (emp.unit_name) metaParts.push(emp.unit_name);
+                if (emp.staff_type) metaParts.push(emp.staff_type);
+                if (metaParts.length > 0) {
+                    const meta = document.createElement('div');
+                    meta.className = 'text-2xs text-slate-500 truncate mt-0.5';
+                    meta.textContent = metaParts.join(' • ');
+                    info.appendChild(meta);
+                }
+
+                row.appendChild(info);
+
+                if (emp.employee_number) {
+                    const num = document.createElement('span');
+                    num.className = 'font-mono text-2xs text-primary bg-primary/5 border border-primary/20 px-1.5 py-0.5 rounded shrink-0';
+                    num.textContent = emp.employee_number;
+                    row.appendChild(num);
+                }
+
+                dropdown.appendChild(row);
+            });
+
+            setDuplicateFlag(hasExactMatch);
+            dropdown.classList.remove('hidden');
+        }
+
+        input.addEventListener('input', function () {
+            const q = (input.value || '').trim();
+            clearTimeout(timer);
+
+            if (q.length < 2) {
+                if (controller) controller.abort();
+                lastQuery = '';
+                lastItems = [];
+                setDuplicateFlag(false);
+                hideDropdown();
+                return;
+            }
+
+            if (normalizeArabicName(q) !== normalizeArabicName(lastQuery)) {
+                setDuplicateFlag(false);
+            }
+
+            timer = setTimeout(async function () {
+                if (controller) controller.abort();
+                controller = new AbortController();
+
+                const params = new URLSearchParams({ q: q });
+                if (excludeId) params.set('exclude_id', excludeId);
+
+                try {
+                    const res = await fetch(searchUrl + '?' + params.toString(), {
+                        headers: {
+                            Accept: 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        signal: controller.signal,
+                    });
+                    if (!res.ok) {
+                        hideDropdown();
+                        return;
+                    }
+                    const items = await res.json();
+                    lastQuery = q;
+                    lastItems = Array.isArray(items) ? items : [];
+                    if (document.activeElement === input) {
+                        renderSuggestions(lastItems, q);
+                    } else {
+                        const normQ = normalizeArabicName(q);
+                        setDuplicateFlag(lastItems.some((e) => (e.normalized_name || normalizeArabicName(e.full_name_ar)) === normQ));
+                    }
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    hideDropdown();
+                }
+            }, 220);
+        });
+
+        input.addEventListener('focus', function () {
+            const q = (input.value || '').trim();
+            if (q.length >= 2 && lastItems.length > 0 && normalizeArabicName(q) === normalizeArabicName(lastQuery)) {
+                renderSuggestions(lastItems, q);
+            }
+        });
+
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                hideDropdown();
+            }
+        });
+
+        input.addEventListener('blur', function () {
+            setTimeout(hideDropdown, 150);
+        });
+
+        document.addEventListener('click', function (e) {
+            if (!wrapper || !wrapper.contains(e.target)) {
+                hideDropdown();
+            }
+        });
+    }
+
     function initCreateEmployeePage() {
         const mainForm = document.getElementById('main-staff-form');
         if (!mainForm || mainForm.dataset.uasInit === '1') return;
@@ -1170,9 +1448,18 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
 
         document.querySelectorAll('#qualifications-list .qual-level-select').forEach(window.toggleBachelorGpaField);
         document.querySelectorAll('#qualifications-list .qual-univ-select').forEach(window.syncQualRowCountry);
+        const jobClassSel = document.getElementById('job_classification');
+        if (jobClassSel) {
+            jobClassSel.addEventListener('change', () => {
+                window.syncQualificationOptionsByTrack();
+                window.validateFormBusinessRules({ checkRequired: false });
+            });
+        }
+        window.syncQualificationOptionsByTrack();
 
         initIsoDateInputs(mainForm);
         initStaffOcr(mainForm);
+        initFullNameSuggestions(mainForm, liveValidate);
     }
 
     if (!window.__uasEmpCreateBound) {

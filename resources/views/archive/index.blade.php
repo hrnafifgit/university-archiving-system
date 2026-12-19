@@ -74,57 +74,55 @@
     @include('archive.partials._stats_panel')
 
 @if($canManageArchive)
-<x-modal id="directUploadModal" title="أرشفة وثيقة جديدة في المستودع" icon="fa-solid fa-cloud-arrow-up" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-lg">
-        <form method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" onsubmit="return validateArchiveUploadEmp()" data-live-form="archive" data-live-modal="directUploadModal" class="p-3.5 sm:p-4 text-xs space-y-2.5">
+<x-modal id="directUploadModal" title="إضافة وثيقة جديدة" icon="fa-solid fa-cloud-arrow-up" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-lg">
+        <form id="form-direct-upload" method="POST" action="{{ route('archive.store') }}" enctype="multipart/form-data" onsubmit="return validateArchiveUploadEmp()" data-live-form="archive" data-live-modal="directUploadModal" class="p-4 text-xs space-y-3">
             @csrf
-            <div id="archive-upload-emp-picker">
-                <label class="block font-bold mb-1 text-slate-700">الكادر المعني بالوثيقة: <span class="text-rose-600">*</span></label>
-                <input type="hidden" name="employee_id" id="archive_upload_employee_id" value="">
-                <div class="relative">
-                    <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
-                    <input type="search"
-                           id="archive-emp-search-input"
-                           value=""
-                           data-search-url="{{ route('employees.search') }}"
-                           autocomplete="off"
-                           placeholder="ابحث عن الكادر بالاسم أو الرقم الوظيفي..."
-                           oninput="debouncedArchiveEmpSearch(this)"
-                           class="w-full bg-slate-50 border border-slate-300 pr-8 pl-2.5 py-1.5 text-xs focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
-                    <div id="archive-emp-search-results"
-                         class="hidden absolute right-0 left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto no-scrollbar z-50 divide-y divide-slate-100">
-                    </div>
-                </div>
-                <p id="archive-upload-emp-error" class="hidden mt-1 text-compact text-rose-600 font-semibold">يرجى البحث واختيار الكادر المعني من القائمة.</p>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">تصنيف الوثيقة: <span class="text-rose-600">*</span></label>
-                <select name="document_type_id" required class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
-                    @foreach($documentTypes as $dt)
-                        <option value="{{ $dt->document_type_id }}">{{ $dt->type_name_ar }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="block font-bold mb-1 text-slate-700">عنوان وموضوع الوثيقة: <span class="text-rose-600">*</span></label>
-                <input type="text" name="document_title" required placeholder="مثال: شهادة دكتوراه، قرار ترقية، وثيقة هوية..." class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-medium rounded-md">
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">تاريخ الوثيقة:</label>
-                    <input type="date" name="document_date" value="{{ date('Y-m-d') }}" class="w-full bg-slate-50 border border-slate-300 p-2 text-xs focus:outline-none focus:border-primary font-mono rounded-md">
-                </div>
-                <div>
-                    <label class="block font-bold mb-1 text-slate-700">ملف الوثيقة (PDF أو صورة حتى 50MB): <span class="text-rose-600">*</span></label>
-                    <input type="file" name="document_file" required accept="application/pdf,image/*" class="w-full bg-slate-50 border border-slate-300 p-1 text-xs file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded-md file:text-xs text-xs">
+            <input type="hidden" name="employee_id" id="archive_upload_employee_id" value="">
+
+            <div class="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-full bg-white border border-primary/20 text-primary flex items-center justify-center shrink-0">
+                    <i class="fa-regular fa-user text-xs"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                    <div class="text-2xs font-semibold text-slate-500">الكادر المحدد</div>
+                    <div id="archive_upload_emp_name" class="font-bold text-slate-900 truncate">—</div>
+                    <div id="archive_upload_emp_meta" class="text-2xs text-slate-500 truncate"></div>
                 </div>
             </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="min-w-0">
+                    <label for="archive_upload_doc_type" class="block font-bold mb-1 text-slate-700">نوع الوثيقة <span class="text-rose-600">*</span></label>
+                    <select id="archive_upload_doc_type" name="document_type_id" required class="w-full bg-slate-50 border border-slate-300 px-2.5 py-2 text-xs focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
+                        @foreach($documentTypes as $dt)
+                            <option value="{{ $dt->document_type_id }}">{{ $dt->type_name_ar }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="min-w-0">
+                    <label for="archive_upload_doc_title" class="block font-bold mb-1 text-slate-700">عنوان الوثيقة <span class="text-rose-600">*</span></label>
+                    <input type="text" id="archive_upload_doc_title" name="document_title" required placeholder="مثال: شهادة دكتوراه، قرار ترقية..." class="w-full bg-slate-50 border border-slate-300 px-2.5 py-2 text-xs focus:outline-none focus:border-primary focus:bg-white font-medium rounded-md">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="min-w-0">
+                    <label for="archive_upload_doc_date" class="block font-bold mb-1 text-slate-700">تاريخ الوثيقة</label>
+                    <input type="date" id="archive_upload_doc_date" name="document_date" value="{{ date('Y-m-d') }}" class="w-full bg-slate-50 border border-slate-300 px-2.5 py-2 text-xs focus:outline-none focus:border-primary focus:bg-white font-mono rounded-md">
+                </div>
+                <div class="min-w-0">
+                    <label for="archive_upload_doc_file" class="block font-bold mb-1 text-slate-700">ملف الوثيقة (PDF / صورة) <span class="text-rose-600">*</span></label>
+                    <input type="file" id="archive_upload_doc_file" name="document_file" required accept="application/pdf,image/*" class="w-full max-w-full bg-slate-50 border border-slate-300 p-1 text-xs rounded-md file:py-1 file:px-2.5 file:ml-2 file:bg-primary file:text-white file:border-0 file:rounded file:text-2xs-plus file:font-bold file:cursor-pointer">
+                </div>
+            </div>
+
             @if($canManageConfidentialDocs)
-                <div class="flex items-center gap-2 pt-1">
+                <label class="inline-flex items-center gap-2 pt-0.5 text-slate-700 font-semibold cursor-pointer">
                     <input type="checkbox" id="conf_check" name="is_confidential" value="1" class="rounded text-primary border-slate-300">
-                    <label for="conf_check" class="text-slate-700 font-medium cursor-pointer">وثيقة سرية / محمية</label>
-                </div>
+                    <span>وثيقة سرية / محمية</span>
+                </label>
             @endif
+
             <x-modal-footer closeId="directUploadModal" submitLabel="رفع وأرشفة" submitIcon="fa-solid fa-cloud-arrow-up text-xs" />
         </form>
 </x-modal>

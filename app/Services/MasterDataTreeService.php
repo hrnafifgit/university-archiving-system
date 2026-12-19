@@ -628,7 +628,7 @@ class MasterDataTreeService
                 return $this->cappedTreeResponse(collect(), $offset, $limit, $total);
             }
 
-            $qualifications = $qualificationQuery->orderBy('ql.level_order')->offset($bounds['offset'])->limit($bounds['limit'])->get();
+            $qualifications = $qualificationQuery->orderByRaw('ql.level_order ASC NULLS LAST, ql.qualification_level_id ASC')->offset($bounds['offset'])->limit($bounds['limit'])->get();
             $highestSub = $this->highestQualificationSubquery($visibleEmployeeIdsSub);
             $highestCountsByLevel = Str::isUuid($universityId)
                 ? DB::query()

@@ -10,10 +10,17 @@
                     <span class="text-xs text-slate-500">الحقول المشتركة لجميع أنواع الكوادر</span>
                 </div>
                 <div class="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div class="sm:col-span-2">
-                        <label class="{{ $labelCls }}">الاسم <span class="text-rose-600">*</span></label>
-                        <input type="text" id="full_name_ar" name="full_name_ar" required maxlength="250" autocomplete="name" value="{{ $val('full_name_ar') }}" placeholder="الاسم الرباعي واللقب"
+                    <div class="sm:col-span-2 relative" id="full_name_field_wrapper">
+                        <label for="full_name_ar" class="{{ $labelCls }}">الاسم <span class="text-rose-600">*</span></label>
+                        <input type="text" id="full_name_ar" name="full_name_ar" required maxlength="250" autocomplete="off"
+                               data-name-search-url="{{ route('employees.search') }}"
+                               data-exclude-employee-id="{{ $isEdit ? $editEmployee->employee_id : '' }}"
+                               value="{{ $val('full_name_ar') }}" placeholder="الاسم الرباعي واللقب"
                                @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('full_name_ar')])>
+                        <div id="full_name_suggestions"
+                             class="hidden absolute top-full right-0 left-0 mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-md max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs"
+                             role="listbox"
+                             aria-label="الأسماء المسجلة في النظام"></div>
                     </div>
 
                     <div>
@@ -101,11 +108,30 @@
                         <label class="{{ $labelCls }}">المؤهل عند التعيين بالجامعة</label>
                         <select id="appointment_qual_level_id" name="appointment_qual_level_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('appointment_qual_level_id')])>
                             <option value="">-- اختر المؤهل عند التعيين --</option>
-                            @foreach($qualLevels as $ql)
-                                <option value="{{ $ql->qualification_level_id }}"
-                                        data-level-order="{{ $ql->level_order }}"
-                                        @selected((string) $val('appointment_qual_level_id') === (string) $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
-                            @endforeach
+                            @php
+                                $spOrdered = $qualLevels->filter(fn ($ql) => $ql->level_order !== null)->values();
+                                $spUnordered = $qualLevels->filter(fn ($ql) => $ql->level_order === null)->values();
+                            @endphp
+                            @if($spOrdered->isNotEmpty())
+                                <optgroup label="مؤهلات جامعية وأكاديمية (متسلسلة)" data-track-group="ordered">
+                                    @foreach($spOrdered as $ql)
+                                        <option value="{{ $ql->qualification_level_id }}"
+                                                data-track="{{ $ql->applicable_track }}"
+                                                data-level-order="{{ $ql->level_order }}"
+                                                @selected((string) $val('appointment_qual_level_id') === (string) $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
+                            @if($spUnordered->isNotEmpty())
+                                <optgroup label="مؤهلات عامة / إدارية (غير متسلسلة)" data-track-group="administrative">
+                                    @foreach($spUnordered as $ql)
+                                        <option value="{{ $ql->qualification_level_id }}"
+                                                data-track="{{ $ql->applicable_track }}"
+                                                data-level-order=""
+                                                @selected((string) $val('appointment_qual_level_id') === (string) $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
                         </select>
                     </div>
 

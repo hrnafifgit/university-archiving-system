@@ -11,6 +11,7 @@ use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
 use App\Models\OrganizationalUnit;
 use App\Models\University;
+use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use App\Services\CareerProgressionService;
@@ -27,6 +28,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class EmployeeController extends Controller
 {
@@ -112,20 +114,22 @@ class EmployeeController extends Controller
     }
 
     /**
-     * البحث الفوري (AJAX) عن الكادر ضمن النطاق التنظيمي المصرح به
+     * البحث الفوري (AJAX) عن الكادر ضمن النطاق التنظيمي المصرح به،
+     * مع دعم التصفح المتدرج (Scroll Pagination) عند تمرير paginate=1.
      */
     public function search(Request $request)
     {
         $user = $this->currentUser();
         $q = trim((string) ($request->input('q') ?? $request->input('search', '')));
+        $isPaginated = $request->boolean('paginate');
 
-        if ($q === '') {
+        if (! $isPaginated && $q === '') {
             return response()->json([]);
         }
 
         $canViewEmployees = $user && $user->hasPermission('employees.view');
 
-        $items = Employee::visibleTo($user)
+        $query = Employee::visibleTo($user)
             ->approvedOnly()
             ->with([
                 'currentUnitAssignment.organizationalUnit',
@@ -133,24 +137,46 @@ class EmployeeController extends Controller
                 'academicStaff',
                 'administrativeStaff',
                 'hourlyContractor.latestContract',
-            ])
-            ->search($q, $canViewEmployees)
-            ->limit(15)
-            ->get()
-            ->map(function (Employee $emp) use ($canViewEmployees) {
-                $unitName = $emp->current_unit?->unit_name_ar ?? 'غير محدد';
+            ]);
 
-                return [
-                    'id' => $emp->employee_id,
-                    'employee_id' => $emp->employee_id,
-                    'full_name_ar' => $emp->full_name_ar,
-                    'employee_number' => $emp->employee_number,
-                    'national_id_masked' => $canViewEmployees ? EncryptionAtRestService::maskIdentifier($emp->national_id) : null,
-                    'unit_name' => $unitName,
-                    'staff_type' => $emp->staff_type_label,
-                    'text' => $emp->full_name_ar.($emp->employee_number ? ' ('.$emp->employee_number.')' : ''),
-                ];
-            });
+        $excludeId = trim((string) $request->input('exclude_id', ''));
+        if ($excludeId !== '' && Str::isUuid($excludeId)) {
+            $query->where('employees.employee_id', '!=', $excludeId);
+        }
+
+        if ($q !== '') {
+            $query->search($q, $canViewEmployees);
+        }
+
+        $mapEmployee = static function (Employee $emp) use ($canViewEmployees): array {
+            $unitName = $emp->current_unit?->unit_name_ar ?? 'غير محدد';
+
+            return [
+                'id' => $emp->employee_id,
+                'employee_id' => $emp->employee_id,
+                'full_name_ar' => $emp->full_name_ar,
+                'normalized_name' => ArabicSearchService::normalize($emp->full_name_ar),
+                'employee_number' => $emp->employee_number,
+                'national_id_masked' => $canViewEmployees ? EncryptionAtRestService::maskIdentifier($emp->national_id) : null,
+                'unit_name' => $unitName,
+                'staff_type' => $emp->staff_type_label,
+                'text' => $emp->full_name_ar.($emp->employee_number ? ' ('.$emp->employee_number.')' : ''),
+            ];
+        };
+
+        if ($isPaginated) {
+            $query->orderByRaw("EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.status_name_ar IN ('موجود', 'على رأس العمل')) DESC")
+                ->orderBy('full_name_ar');
+
+            $paged = BrowseLimitService::paginate($query, $request, 15);
+            $items = $paged['paginator']->getCollection()->map($mapEmployee)->values();
+
+            return response()->json(array_merge([
+                'items' => $items,
+            ], BrowseLimitService::jsonPaginationMeta($paged)));
+        }
+
+        $items = $query->limit(15)->get()->map($mapEmployee)->values();
 
         return response()->json($items);
     }
@@ -375,18 +401,9 @@ class EmployeeController extends Controller
                 $rankHistoryInputs
             );
         } catch (QueryException $e) {
-            $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
-            $msg = null;
-            if ($sqlState === 'P0001' && preg_match('/ERROR:\s*(.+?)(?:\s*CONTEXT:|$)/us', $e->getMessage(), $m)) {
-                $msg = trim($m[1]);
-            } else {
-                Log::warning('Employee store database constraint failure', [
-                    'sqlstate' => $sqlState,
-                    'error' => $e->getMessage(),
-                ]);
-            }
+            [$field, $message] = $this->resolveDatabaseConstraintError($e, 'store');
 
-            return back()->withInput()->withErrors(['error' => $msg ?: 'تعذر حفظ بيانات الموظف لتعارضها مع قواعد النزاهة في قاعدة البيانات.']);
+            return back()->withInput()->withErrors([$field => $message]);
         }
 
         StaffConstants::clearStatsCache();
@@ -641,18 +658,9 @@ class EmployeeController extends Controller
                 $rankHistoryInputs
             );
         } catch (QueryException $e) {
-            $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
-            $msg = null;
-            if ($sqlState === 'P0001' && preg_match('/ERROR:\s*(.+?)(?:\s*CONTEXT:|$)/us', $e->getMessage(), $m)) {
-                $msg = trim($m[1]);
-            } else {
-                Log::warning('Employee update database constraint failure', [
-                    'sqlstate' => $sqlState,
-                    'error' => $e->getMessage(),
-                ]);
-            }
+            [$field, $message] = $this->resolveDatabaseConstraintError($e, 'update');
 
-            return back()->withInput()->withErrors(['error' => $msg ?: 'تعذر حفظ تعديلات الموظف لتعارضها مع قواعد النزاهة في قاعدة البيانات.']);
+            return back()->withInput()->withErrors([$field => $message]);
         }
 
         StaffConstants::clearStatsCache();
@@ -842,7 +850,15 @@ class EmployeeController extends Controller
         $statuses = ReferenceCacheService::employmentStatuses();
         $positions = ReferenceCacheService::jobPositions();
         $decisionTypes = ReferenceCacheService::decisionTypes();
-        $qualLevels = ReferenceCacheService::qualificationLevels();
+        $empTrackType = $employee->isAcademic() && ! $employee->isAdministrative()
+            ? 'academic'
+            : ($employee->isHourly() ? 'hourly' : ($employee->isAdministrative() ? 'administrative' : 'dual'));
+        $empJobClass = $employee->isHourly() ? $employee->hourlyContractor?->job_classification : null;
+        $qualLevels = ReferenceCacheService::qualificationLevelsForStaff($empTrackType, $empJobClass);
+        $allQualLevelsById = ReferenceCacheService::qualificationLevels()->keyBy('qualification_level_id');
+        $qualLevels->each(function ($ql) use ($allQualLevelsById) {
+            $ql->setRelation('prerequisiteLevel', $ql->prerequisite_level_id ? $allQualLevelsById->get($ql->prerequisite_level_id) : null);
+        });
         $qualificationGrades = ReferenceCacheService::qualificationGrades();
         $docTypes = ReferenceCacheService::documentTypes();
         $universities = ReferenceCacheService::universities();
@@ -1213,5 +1229,107 @@ class EmployeeController extends Controller
                 'is_primary' => true,
             ]);
         }
+    }
+
+    /**
+     * ترجمة أخطاء قيود قاعدة البيانات إلى رسائل عربية واضحة ومبسطة للمستخدم العادي مع توثيق التفاصيل التقنية في السجل.
+     *
+     * @return array{0: string, 1: string} [اسم الحقل, رسالة الخطأ]
+     */
+    private function resolveDatabaseConstraintError(QueryException $e, string $action): array
+    {
+        $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
+        $rawMessage = $e->getMessage();
+
+        if ($sqlState === 'P0001' && preg_match('/ERROR:\s*(.+?)(?:\s*CONTEXT:|$)/us', $rawMessage, $m)) {
+            $clean = trim($m[1]);
+            // إزالة المصطلحات التقنية أو المعرفات البرمجية من رسائل الـ Trigger لتكون مفهومة للمستخدم العادي
+            $clean = preg_replace('/\s*\([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)/i', '', $clean) ?? $clean;
+            $clean = str_replace(
+                ['في جدول employment_records', 'employment_records', 'hourly_contractors'],
+                ['', 'السجل الوظيفي', 'المتعاقدين بالساعات'],
+                $clean
+            );
+            $clean = trim(preg_replace('/\s+/u', ' ', $clean) ?? $clean);
+
+            return ['error', $clean];
+        }
+
+        Log::warning("Employee {$action} database constraint failure", [
+            'sqlstate' => $sqlState,
+            'error' => $rawMessage,
+        ]);
+
+        if ($sqlState === '23505') {
+            $uniqueMap = [
+                'uq_employees_full_name_ar_norm' => ['full_name_ar', 'الاسم مسجل مسبقاً في النظام؛ لا يمكن إضافة أكثر من كادر بنفس الاسم.'],
+                'employees_employee_number_key' => ['employee_number', 'الرقم الوظيفي الذي أدخلته مسجل مسبقاً لكادر آخر؛ يرجى إدخال رقم مختلف.'],
+                'uq_employee_decisions_number' => ['decision_number', 'رقم القرار الإداري مسجل مسبقاً في النظام؛ يرجى التأكد من الرقم أو إدخال رقم قرار مختلف.'],
+                'employee_organizational_units_pkey' => ['organizational_unit_id', 'هذا الكادر مضاف بالفعل لنفس الوحدة التنظيمية في نفس تاريخ المباشرة.'],
+                'employee_decision_members_pkey' => ['decision_number', 'هذا الكادر مرتبط مسبقاً بهذا القرار الإداري.'],
+            ];
+            foreach ($uniqueMap as $constraint => $info) {
+                if (str_contains($rawMessage, $constraint)) {
+                    return $info;
+                }
+            }
+
+            return ['error', 'توجد بيانات مكررة مسجلة مسبقاً في النظام؛ يرجى مراجعة الاسم والرقم الوظيفي ورقم القرار الإداري.'];
+        }
+
+        if ($sqlState === '23514') {
+            $checkMap = [
+                'chk_contractor_contract_dates' => ['contract_end_date', 'تاريخ انتهاء العقد يجب أن يكون مساوياً لتاريخ بدء العقد أو بعده.'],
+                'chk_contractor_contract_end_date_required' => ['contract_end_date', 'تاريخ انتهاء العقد مطلوب للمتعاقد بالساعات.'],
+                'chk_emp_rec_dates' => ['start_date', 'تاريخ انتهاء السجل الوظيفي لا يمكن أن يسبق تاريخ البدء.'],
+                'chk_emp_dec_dates' => ['decision_number', 'تاريخ انتهاء سريان القرار الإداري لا يمكن أن يسبق تاريخ بدئه.'],
+                'chk_hourly_contractors_job_classification' => ['job_classification', 'تصنيف المتعاقد غير صالح؛ يرجى اختيار أكاديمي أو إداري.'],
+                'chk_documents_exclusive_entity' => ['document_file', 'حدث تعارض أثناء ربط الوثيقة المرفقة؛ يرجى إعادة رفعها والمحاولة مرة أخرى.'],
+            ];
+            foreach ($checkMap as $constraint => $info) {
+                if (str_contains($rawMessage, $constraint)) {
+                    return $info;
+                }
+            }
+
+            return ['error', 'إحدى القيم المدخلة غير متوافقة مع شروط النظام (مثل ترتيب التواريخ أو تصنيف الكادر)؛ يرجى مراجعة البيانات.'];
+        }
+
+        if ($sqlState === '23502') {
+            $columnLabels = [
+                'full_name_ar' => ['full_name_ar', 'الاسم'],
+                'employee_number' => ['employee_number', 'الرقم الوظيفي'],
+                'gender' => ['gender', 'الجنس'],
+                'contract_end_date' => ['contract_end_date', 'تاريخ انتهاء العقد'],
+                'contract_start_date' => ['contract_start_date', 'تاريخ بدء العقد'],
+                'start_date' => ['start_date', 'تاريخ المباشرة'],
+                'organizational_unit_id' => ['organizational_unit_id', 'الوحدة التنظيمية'],
+                'document_type_id' => ['document_type_id', 'نوع الوثيقة'],
+                'decision_number' => ['decision_number', 'رقم القرار الإداري'],
+                'qualification_level_id' => ['appointment_qual_level_id', 'المستوى العلمي'],
+            ];
+            if (preg_match('/column "([^"]+)"/i', $rawMessage, $m)) {
+                $col = $m[1];
+                if (isset($columnLabels[$col])) {
+                    return [$columnLabels[$col][0], "الحقل ({$columnLabels[$col][1]}) مطلوب ولا يمكن تركه فارغاً."];
+                }
+            }
+
+            return ['error', 'يوجد حقل إلزامي فارغ؛ يرجى استكمال جميع الحقول المطلوبة ثم المحاولة مرة أخرى.'];
+        }
+
+        if ($sqlState === '23503') {
+            return ['error', 'أحد الخيارات المحددة (مثل الوحدة التنظيمية أو التخصص أو الجامعة أو نوع الوثيقة) لم يعد متاحاً؛ يرجى إعادة اختياره من القائمة.'];
+        }
+
+        if ($sqlState === '22001') {
+            return ['error', 'أحد النصوص المدخلة أطول من الحد المسموح به؛ يرجى اختصاره والمحاولة مرة أخرى.'];
+        }
+
+        if ($sqlState === '22P02') {
+            return ['error', 'إحدى القيم المدخلة مكتوبة بصيغة غير صحيحة (مثل التاريخ أو الرقم)؛ يرجى مراجعة الحقول والمحاولة مرة أخرى.'];
+        }
+
+        return ['error', 'تعذر حفظ بيانات الكادر بسبب تعارض أو نقص في إحدى البيانات المدخلة؛ يرجى مراجعة الحقول الأساسية (الاسم، الرقم الوظيفي، التواريخ، ورقم القرار إن وجد) ثم المحاولة مرة أخرى.'];
     }
 }

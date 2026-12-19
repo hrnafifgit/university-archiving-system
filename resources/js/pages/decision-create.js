@@ -7,6 +7,16 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
 let decisionEmpTimer = null;
 let decisionEmpAbort = null;
 const selectedDecisionEmployees = new Map();
+const empBrowserState = {
+    query: '',
+    nextPage: 1,
+    hasMore: false,
+    loading: false,
+    loadedCount: 0,
+    total: 0,
+    capReached: false,
+    capMessage: null,
+};
 
 function renderSelectedDecisionEmployees() {
     const container = document.getElementById('decision-selected-employees');
@@ -16,14 +26,27 @@ function renderSelectedDecisionEmployees() {
     if (!container) return;
 
     container.innerHTML = '';
+    let idx = 0;
+    const isGroup = selectedDecisionEmployees.size > 1;
     selectedDecisionEmployees.forEach((emp, id) => {
         const chip = document.createElement('span');
         chip.className = 'inline-flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-primary/30 text-primary text-xs font-bold shadow-2xs';
 
+        const leftWrap = document.createElement('span');
+        leftWrap.className = 'inline-flex items-center gap-1.5 min-w-0';
+
+        if (isGroup && idx === 0) {
+            const primaryBadge = document.createElement('span');
+            primaryBadge.className = 'px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-extrabold shrink-0';
+            primaryBadge.textContent = 'رئيسي';
+            leftWrap.appendChild(primaryBadge);
+        }
+
         const label = document.createElement('span');
         label.className = 'truncate';
         label.textContent = emp.full_name_ar + (emp.employee_number ? ' (' + emp.employee_number + ')' : '');
-        chip.appendChild(label);
+        leftWrap.appendChild(label);
+        chip.appendChild(leftWrap);
 
         const removeBtn = document.createElement('button');
         removeBtn.type = 'button';
@@ -43,11 +66,13 @@ function renderSelectedDecisionEmployees() {
         chip.appendChild(hidden);
 
         container.appendChild(chip);
+        idx++;
     });
 
     if (countEl) countEl.textContent = selectedDecisionEmployees.size + ' محدد';
     if (emptyHint) emptyHint.classList.toggle('hidden', selectedDecisionEmployees.size > 0);
     if (errEl && selectedDecisionEmployees.size > 0) errEl.classList.add('hidden');
+    syncDecisionEmpBrowserSelection();
 }
 
 function hydrateInitialDecisionEmployees() {
@@ -68,98 +93,248 @@ function hydrateInitialDecisionEmployees() {
     renderSelectedDecisionEmployees();
 }
 
-function renderDecisionEmpResults(resultsEl, items) {
-    resultsEl.innerHTML = '';
-    if (!Array.isArray(items) || items.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'px-3 py-2 text-xs text-slate-400 text-center font-medium';
-        empty.textContent = 'لا توجد نتائج مطابقة';
-        resultsEl.appendChild(empty);
-        resultsEl.classList.remove('hidden');
+function syncDecisionEmpBrowserSelection() {
+    const listEl = document.getElementById('decision-emp-browser-list');
+    if (!listEl) return;
+    listEl.querySelectorAll('[data-emp-row-id]').forEach((row) => {
+        const empId = row.dataset.empRowId || '';
+        const selected = selectedDecisionEmployees.has(empId);
+        row.setAttribute('aria-selected', selected ? 'true' : 'false');
+        row.classList.toggle('bg-primary/5', selected);
+        row.classList.toggle('hover:bg-primary/10', selected);
+        row.classList.toggle('hover:bg-slate-50', !selected);
+
+        const chk = row.querySelector('[data-emp-row-check]');
+        if (chk) chk.checked = selected;
+
+        const badge = row.querySelector('[data-emp-row-badge]');
+        if (badge) {
+            badge.classList.toggle('hidden', !selected);
+        }
+    });
+}
+
+function toggleDecisionEmployee(emp) {
+    const empId = String(emp?.employee_id || emp?.id || '');
+    if (!empId) return;
+    if (selectedDecisionEmployees.has(empId)) {
+        selectedDecisionEmployees.delete(empId);
+    } else {
+        selectedDecisionEmployees.set(empId, {
+            employee_id: empId,
+            full_name_ar: emp.full_name_ar || '',
+            employee_number: emp.employee_number || '',
+            unit_name: emp.unit_name || '',
+            staff_type: emp.staff_type || '',
+        });
+    }
+    renderSelectedDecisionEmployees();
+}
+
+function buildDecisionEmpRow(emp) {
+    const empId = String(emp.employee_id || emp.id || '');
+    const selected = selectedDecisionEmployees.has(empId);
+
+    const row = document.createElement('div');
+    row.setAttribute('role', 'option');
+    row.setAttribute('tabindex', '0');
+    row.setAttribute('aria-selected', selected ? 'true' : 'false');
+    row.dataset.empRowId = empId;
+    row.className = 'w-full px-3 py-2 text-xs transition flex items-center justify-between gap-2.5 cursor-pointer select-none focus:outline-none focus:bg-primary/10 ' +
+        (selected ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-slate-50');
+
+    const mainWrap = document.createElement('div');
+    mainWrap.className = 'flex items-center gap-2.5 min-w-0 flex-1';
+
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.dataset.empRowCheck = '1';
+    chk.checked = selected;
+    chk.tabIndex = -1;
+    chk.className = 'w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary pointer-events-none shrink-0';
+    mainWrap.appendChild(chk);
+
+    const infoWrap = document.createElement('div');
+    infoWrap.className = 'min-w-0 flex-1';
+
+    const topLine = document.createElement('div');
+    topLine.className = 'flex flex-wrap items-center gap-x-2 gap-y-0.5';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'font-bold text-slate-800 truncate';
+    nameSpan.textContent = emp.full_name_ar || '';
+    topLine.appendChild(nameSpan);
+
+    if (emp.staff_type) {
+        const typeSpan = document.createElement('span');
+        typeSpan.className = 'px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold shrink-0';
+        typeSpan.textContent = emp.staff_type;
+        topLine.appendChild(typeSpan);
+    }
+
+    infoWrap.appendChild(topLine);
+
+    if (emp.unit_name) {
+        const unitLine = document.createElement('div');
+        unitLine.className = 'text-2xs-plus text-slate-500 truncate mt-0.5 flex items-center gap-1';
+        const unitIcon = document.createElement('i');
+        unitIcon.className = 'fa-regular fa-building text-[10px] text-slate-400 shrink-0';
+        unitLine.appendChild(unitIcon);
+        const unitText = document.createElement('span');
+        unitText.className = 'truncate';
+        unitText.textContent = emp.unit_name;
+        unitLine.appendChild(unitText);
+        infoWrap.appendChild(unitLine);
+    }
+
+    mainWrap.appendChild(infoWrap);
+    row.appendChild(mainWrap);
+
+    const metaWrap = document.createElement('div');
+    metaWrap.className = 'flex items-center gap-2 shrink-0';
+
+    if (emp.employee_number) {
+        const numSpan = document.createElement('span');
+        numSpan.className = 'font-mono text-2xs-plus text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded';
+        numSpan.textContent = emp.employee_number;
+        metaWrap.appendChild(numSpan);
+    }
+
+    const addedBadge = document.createElement('span');
+    addedBadge.dataset.empRowBadge = '1';
+    addedBadge.className = 'inline-flex items-center gap-0.5 text-[10px] font-extrabold text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded ' + (selected ? '' : 'hidden');
+    addedBadge.textContent = 'مضاف';
+    metaWrap.appendChild(addedBadge);
+
+    row.appendChild(metaWrap);
+
+    row.addEventListener('click', () => toggleDecisionEmployee(emp));
+    row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleDecisionEmployee(emp);
+        }
+    });
+
+    return row;
+}
+
+function updateDecisionEmpBrowserMeta() {
+    const countEl = document.getElementById('decision-emp-browser-count');
+    const spinnerEl = document.getElementById('decision-emp-scroll-spinner');
+    const capEl = document.getElementById('decision-emp-cap-banner');
+    const hintEl = document.getElementById('decision-emp-scroll-hint');
+    const emptyEl = document.getElementById('decision-emp-browser-empty');
+    const listEl = document.getElementById('decision-emp-browser-list');
+
+    if (spinnerEl) spinnerEl.classList.toggle('hidden', !empBrowserState.loading);
+    if (countEl) {
+        if (empBrowserState.loading && empBrowserState.loadedCount === 0) {
+            countEl.textContent = 'جاري التحميل...';
+        } else if (empBrowserState.total > 0) {
+            countEl.textContent = `عرض ${empBrowserState.loadedCount.toLocaleString('en-US')} من ${empBrowserState.total.toLocaleString('en-US')}`;
+        } else {
+            countEl.textContent = '0 نتيجة';
+        }
+    }
+
+    const isEmpty = !empBrowserState.loading && (listEl?.children.length || 0) === 0;
+    const errorEl = document.getElementById('decision-emp-browser-error');
+    const hasError = errorEl && !errorEl.classList.contains('hidden');
+    if (emptyEl) emptyEl.classList.toggle('hidden', !isEmpty || hasError);
+
+    if (capEl) {
+        const showCap = empBrowserState.capReached && !!empBrowserState.capMessage;
+        capEl.classList.toggle('hidden', !showCap);
+        if (showCap) capEl.textContent = empBrowserState.capMessage;
+    }
+
+    if (hintEl) {
+        hintEl.classList.toggle('hidden', !empBrowserState.hasMore || empBrowserState.loading);
+    }
+}
+
+async function loadDecisionEmpPage(page = 1, rawQuery = null) {
+    const input = document.getElementById('decision-emp-search-input');
+    const listEl = document.getElementById('decision-emp-browser-list');
+    const scrollEl = document.getElementById('decision-emp-scroll-container');
+    const errorEl = document.getElementById('decision-emp-browser-error');
+    const searchUrl = input?.dataset.searchUrl;
+    if (!listEl || !searchUrl) return;
+
+    const q = rawQuery !== null ? rawQuery.trim() : empBrowserState.query;
+    const isReset = page === 1;
+
+    if (!isReset && (empBrowserState.loading || !empBrowserState.hasMore)) {
         return;
     }
 
-    items.forEach((emp) => {
-        const empId = String(emp.employee_id || '');
-        const already = selectedDecisionEmployees.has(empId);
-        const btn = document.createElement('button');
-        btn.type =
-            'button';
-        btn.className =
-            'w-full text-right px-3 py-2 text-xs hover:bg-primary/5 transition flex items-center justify-between gap-2 cursor-pointer ' +
-            (already ? 'bg-primary/5 text-primary' : '');
-
-        const nameWrap = document.createElement('div');
-        nameWrap.className = 'flex flex-wrap items-baseline gap-1.5 min-w-0';
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'font-bold text-slate-800';
-        nameSpan.textContent = emp.full_name_ar || '';
-        nameWrap.appendChild(nameSpan);
-
-        if (emp.unit_name) {
-            const unitSpan = document.createElement('span');
-            unitSpan.className = 'text-2xs-plus font-normal text-slate-500';
-            unitSpan.textContent = '(' + emp.unit_name + ')';
-            nameWrap.appendChild(unitSpan);
-        }
-        btn.appendChild(nameWrap);
-
-        const rightSpan = document.createElement('span');
-        rightSpan.className = 'text-2xs-plus font-mono shrink-0 ' + (already ? 'text-primary font-bold' : 'text-slate-400');
-        rightSpan.textContent = already ? '✓ مضاف' : emp.employee_number || '';
-        btn.appendChild(rightSpan);
-
-        btn.addEventListener('click', () => {
-            if (empId && !selectedDecisionEmployees.has(empId)) {
-                selectedDecisionEmployees.set(empId, emp);
-                renderSelectedDecisionEmployees();
-            }
-            const input = document.getElementById('decision-emp-search-input');
-            if (input) {
-                input.value = '';
-                input.focus();
-            }
-            resultsEl.classList.add('hidden');
-        });
-        resultsEl.appendChild(btn);
-    });
-
-    resultsEl.classList.remove('hidden');
-}
-
-async function fetchDecisionEmpResults(input, q) {
-    const resultsEl = document.getElementById('decision-emp-search-results');
-    const searchUrl = input?.dataset.searchUrl;
-    if (!resultsEl || !searchUrl) return;
-
-    if (decisionEmpAbort) decisionEmpAbort.abort();
+    if (decisionEmpAbort) {
+        decisionEmpAbort.abort();
+    }
     decisionEmpAbort = new AbortController();
+
+    empBrowserState.query = q;
+    empBrowserState.loading = true;
+    if (errorEl) errorEl.classList.add('hidden');
+    if (isReset) {
+        empBrowserState.loadedCount = 0;
+        empBrowserState.total = 0;
+        empBrowserState.hasMore = false;
+        empBrowserState.capReached = false;
+        empBrowserState.capMessage = null;
+        listEl.innerHTML = '';
+        if (scrollEl) scrollEl.scrollTop = 0;
+    }
+    updateDecisionEmpBrowserMeta();
 
     try {
         const url = new URL(searchUrl, window.location.origin);
-        url.searchParams.set('q', q);
+        url.searchParams.set('paginate', '1');
+        url.searchParams.set('page', String(page));
+        if (q !== '') url.searchParams.set('q', q);
+
         const res = await fetch(url.toString(), {
             headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
             signal: decisionEmpAbort.signal,
         });
-        if (!res.ok) return;
-        renderDecisionEmpResults(resultsEl, await res.json());
+        if (!res.ok) {
+            throw new Error('Request failed: ' + res.status);
+        }
+
+        const data = await res.json();
+        const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
+        const frag = document.createDocumentFragment();
+        items.forEach((emp) => {
+            frag.appendChild(buildDecisionEmpRow(emp));
+        });
+        listEl.appendChild(frag);
+
+        empBrowserState.nextPage = Number(data?.nextPage || page + 1);
+        empBrowserState.hasMore = !!data?.hasMore;
+        empBrowserState.loadedCount = Number(data?.loadedCount ?? listEl.children.length);
+        empBrowserState.total = Number(data?.total ?? items.length);
+        empBrowserState.capReached = !!data?.browseCapReached;
+        empBrowserState.capMessage = data?.browseCapMessage || null;
+        empBrowserState.loading = false;
+        updateDecisionEmpBrowserMeta();
     } catch (e) {
-        if (e.name !== 'AbortError') resultsEl.classList.add('hidden');
+        if (e.name === 'AbortError') return;
+        empBrowserState.loading = false;
+        if (errorEl && isReset) errorEl.classList.remove('hidden');
+        updateDecisionEmpBrowserMeta();
     }
 }
 
 window.debouncedDecisionEmpSearch = function (input) {
     clearTimeout(decisionEmpTimer);
     const q = (input?.value || '').trim();
-    const resultsEl = document.getElementById('decision-emp-search-results');
-    if (!resultsEl) return;
-    if (q === '') {
-        resultsEl.classList.add('hidden');
-        resultsEl.innerHTML = '';
-        return;
+    const clearBtn = document.getElementById('decision-emp-search-clear');
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', q === '');
+        clearBtn.classList.toggle('inline-flex', q !== '');
     }
-    decisionEmpTimer = setTimeout(() => fetchDecisionEmpResults(input, q), 200);
+    decisionEmpTimer = setTimeout(() => loadDecisionEmpPage(1, q), 220);
 };
 
 function syncDecisionEndDateRequirement() {
@@ -365,12 +540,39 @@ function initDecisionCreatePage() {
     });
 
     const searchInput = document.getElementById('decision-emp-search-input');
+    const clearBtn = document.getElementById('decision-emp-search-clear');
+    const scrollEl = document.getElementById('decision-emp-scroll-container');
+    const retryBtn = document.getElementById('decision-emp-browser-retry');
+
     if (searchInput) {
         searchInput.addEventListener('input', () => window.debouncedDecisionEmpSearch(searchInput));
-        searchInput.addEventListener('focus', () => {
-            if (searchInput.value.trim() !== '') {
-                window.debouncedDecisionEmpSearch(searchInput);
+        searchInput.addEventListener('search', () => window.debouncedDecisionEmpSearch(searchInput));
+        loadDecisionEmpPage(1, searchInput.value.trim());
+    }
+
+    if (clearBtn && searchInput) {
+        clearBtn.addEventListener('click', () => {
+            clearTimeout(decisionEmpTimer);
+            searchInput.value = '';
+            clearBtn.classList.add('hidden');
+            clearBtn.classList.remove('inline-flex');
+            loadDecisionEmpPage(1, '');
+            searchInput.focus();
+        });
+    }
+
+    if (scrollEl) {
+        scrollEl.addEventListener('scroll', () => {
+            if (empBrowserState.loading || !empBrowserState.hasMore) return;
+            if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 60) {
+                loadDecisionEmpPage(empBrowserState.nextPage);
             }
+        });
+    }
+
+    if (retryBtn) {
+        retryBtn.addEventListener('click', () => {
+            loadDecisionEmpPage(1, searchInput?.value?.trim() || '');
         });
     }
 
@@ -402,13 +604,6 @@ function initDecisionCreatePage() {
 
 if (!window.__uasDecisionCreateBound) {
     window.__uasDecisionCreateBound = true;
-    document.addEventListener('click', (e) => {
-        const picker = document.getElementById('decision-emp-picker');
-        const resultsEl = document.getElementById('decision-emp-search-results');
-        if (picker && resultsEl && !picker.contains(e.target)) {
-            resultsEl.classList.add('hidden');
-        }
-    });
     document.addEventListener('uas:page-load', () => {
         if (!document.getElementById('form-new-decision')) return;
         initDecisionCreatePage();

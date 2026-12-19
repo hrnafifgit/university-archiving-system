@@ -215,9 +215,22 @@ class ReferenceLookupService
 
     public function createQualificationLevel(array $validated, bool $isQuickAdd = false): QualificationLevel
     {
+        $track = (string) ($validated['applicable_track'] ?? QualificationLevel::TRACK_BOTH);
+        $hasOrderKey = array_key_exists('level_order', $validated);
+        $orderValue = null;
+        if ($hasOrderKey) {
+            $orderValue = ($validated['level_order'] !== null && $validated['level_order'] !== '')
+                ? (int) $validated['level_order']
+                : null;
+        } elseif ($track !== QualificationLevel::TRACK_ADMINISTRATIVE) {
+            $orderValue = ((int) QualificationLevel::max('level_order')) + 1;
+        }
+
         $ql = QualificationLevel::create([
             'level_name_ar' => trim((string) $validated['level_name_ar']),
-            'level_order' => $validated['level_order'] ?? ((int) QualificationLevel::max('level_order') + 1),
+            'applicable_track' => $track,
+            'level_order' => $orderValue,
+            'prerequisite_level_id' => ! empty($validated['prerequisite_level_id']) ? (int) $validated['prerequisite_level_id'] : null,
         ]);
 
         if ($isQuickAdd) {

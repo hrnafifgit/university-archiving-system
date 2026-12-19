@@ -5,9 +5,33 @@
             
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <x-form.select name="qualification_level_id" id="edit_qual_level_id" label="المستوى العلمي" required class="font-bold">
-                    @foreach($qualLevels as $ql)
-                        <option value="{{ $ql->qualification_level_id }}">{{ $ql->level_name_ar }}</option>
-                    @endforeach
+                    @php
+                        $eqOrdered = $qualLevels->filter(fn ($ql) => $ql->level_order !== null)->values();
+                        $eqUnordered = $qualLevels->filter(fn ($ql) => $ql->level_order === null)->values();
+                    @endphp
+                    @if($eqOrdered->isNotEmpty())
+                        <optgroup label="مؤهلات جامعية وأكاديمية (متسلسلة)">
+                            @foreach($eqOrdered as $ql)
+                                <option value="{{ $ql->qualification_level_id }}"
+                                        data-track="{{ $ql->applicable_track }}"
+                                        data-level-order="{{ $ql->level_order }}"
+                                        data-prereq-id="{{ $ql->prerequisite_level_id ?? '' }}">
+                                    {{ $ql->level_name_ar }}@if($ql->prerequisiteLevel) (يتطلب: {{ $ql->prerequisiteLevel->level_name_ar }})@endif
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endif
+                    @if($eqUnordered->isNotEmpty())
+                        <optgroup label="مؤهلات عامة / إدارية (غير متسلسلة)">
+                            @foreach($eqUnordered as $ql)
+                                <option value="{{ $ql->qualification_level_id }}"
+                                        data-track="{{ $ql->applicable_track }}"
+                                        data-level-order="">
+                                    {{ $ql->level_name_ar }}
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endif
                 </x-form.select>
 
                 <x-form.select name="specialization_id" id="edit_qual_specialization_id" label="التخصص العلمي الدقيق" placeholder="-- اختر التخصص (إن وجد) --">

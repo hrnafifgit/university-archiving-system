@@ -148,13 +148,28 @@ class AcademicReferenceController extends MasterDataMutationController
     {
         $validated = $request->validate([
             'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar',
-            'level_order' => 'required|integer|min:1|max:50|unique:qualification_levels,level_order',
+            'applicable_track' => 'required|in:academic,administrative,both',
+            'level_order' => [
+                'nullable',
+                'integer',
+                'min:1',
+                'max:50',
+                \Illuminate\Validation\Rule::unique('qualification_levels', 'level_order')->whereNotNull('level_order'),
+            ],
             'prerequisite_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
+        ], [
+            'level_order.unique' => 'هذا الرقم الترتيبي مستخدم بالفعل لمستوى علمي آخر.',
         ]);
+
+        if ($hierError = $this->validateQualificationLevelHierarchyInput($validated)) {
+            return $this->masterLiveError($hierError['message'], [$hierError['field'] => $hierError['message']]);
+        }
 
         $ql = $this->lookups->createQualificationLevel($validated, isQuickAdd: false);
         $ql->update([
-            'prerequisite_level_id' => $validated['prerequisite_level_id'] ?? null,
+            'applicable_track' => $validated['applicable_track'],
+            'level_order' => isset($validated['level_order']) && $validated['level_order'] !== '' ? (int) $validated['level_order'] : null,
+            'prerequisite_level_id' => ! empty($validated['prerequisite_level_id']) ? (int) $validated['prerequisite_level_id'] : null,
         ]);
 
         return $this->masterLiveSuccess('qualification_levels', 'تم إضافة المستوى العلمي بنجاح.');
@@ -165,20 +180,95 @@ class AcademicReferenceController extends MasterDataMutationController
         $ql = QualificationLevel::findOrFail($id);
         $validated = $request->validate([
             'level_name_ar' => 'required|string|max:120|unique:qualification_levels,level_name_ar,'.$ql->qualification_level_id.',qualification_level_id',
-            'level_order' => 'required|integer|min:1|max:50|unique:qualification_levels,level_order,'.$ql->qualification_level_id.',qualification_level_id',
+            'applicable_track' => 'required|in:academic,administrative,both',
+            'level_order' => [
+                'nullable',
+                'integer',
+                'min:1',
+                'max:50',
+                \Illuminate\Validation\Rule::unique('qualification_levels', 'level_order')
+                    ->whereNotNull('level_order')
+                    ->ignore($ql->qualification_level_id, 'qualification_level_id'),
+            ],
             'prerequisite_level_id' => 'nullable|exists:qualification_levels,qualification_level_id|not_in:'.$ql->qualification_level_id,
+        ], [
+            'level_order.unique' => 'هذا الرقم الترتيبي مستخدم بالفعل لمستوى علمي آخر.',
         ]);
 
-        $old = ['level_name_ar' => $ql->level_name_ar];
+        if ($hierError = $this->validateQualificationLevelHierarchyInput($validated, (int) $ql->qualification_level_id)) {
+            return $this->masterLiveError($hierError['message'], [$hierError['field'] => $hierError['message']]);
+        }
+
+        $newOrder = isset($validated['level_order']) && $validated['level_order'] !== '' ? (int) $validated['level_order'] : null;
+        if ($ql->level_order !== null && $newOrder === null) {
+            $childName = QualificationLevel::where('prerequisite_level_id', $ql->qualification_level_id)->value('level_name_ar');
+            if ($childName !== null) {
+                $msg = "لا يمكن إلغاء الترتيب لهذا المستوى لارتباط مستوى آخر به كمتطلب سابق ({$childName}).";
+
+                return $this->masterLiveError($msg, ['level_order' => $msg]);
+            }
+        }
+
+        $old = [
+            'level_name_ar' => $ql->level_name_ar,
+            'level_order' => $ql->level_order,
+            'applicable_track' => $ql->applicable_track,
+            'prerequisite_level_id' => $ql->prerequisite_level_id,
+        ];
         $ql->update([
             'level_name_ar' => $validated['level_name_ar'],
-            'level_order' => $validated['level_order'],
+            'applicable_track' => $validated['applicable_track'],
+            'level_order' => $newOrder,
             'prerequisite_level_id' => array_key_exists('prerequisite_level_id', $validated)
-                ? ($validated['prerequisite_level_id'] ?: null)
+                ? (! empty($validated['prerequisite_level_id']) ? (int) $validated['prerequisite_level_id'] : null)
                 : $ql->prerequisite_level_id,
         ]);
 
         return $this->finishLookupMutation('qualification_levels', 'QUALLEVEL_UPDATE', 'qualification_levels', null, $old, $validated, 'تم تحديث المستوى العلمي بنجاح.', clearRefCache: true);
+    }
+
+    /**
+     * @return array{field: string, message: string}|null
+     */
+    private function validateQualificationLevelHierarchyInput(array $validated, ?int $ignoreId = null): ?array
+    {
+        $order = isset($validated['level_order']) && $validated['level_order'] !== '' ? (int) $validated['level_order'] : null;
+        $prereqId = ! empty($validated['prerequisite_level_id']) ? (int) $validated['prerequisite_level_id'] : null;
+
+        if ($prereqId === null) {
+            return null;
+        }
+
+        if ($order === null) {
+            return [
+                'field' => 'prerequisite_level_id',
+                'message' => 'لا يمكن تحديد مؤهل متطلب سابق لمستوى غير متسلسل (بدون ترتيب).',
+            ];
+        }
+
+        $prereq = QualificationLevel::find($prereqId);
+        if (! $prereq || $prereq->level_order === null) {
+            return [
+                'field' => 'prerequisite_level_id',
+                'message' => 'المؤهل المتطلب السابق يجب أن يكون ضمن المستويات ذات الترتيب التسلسلي.',
+            ];
+        }
+
+        if ((int) $prereq->level_order >= $order) {
+            return [
+                'field' => 'prerequisite_level_id',
+                'message' => "ترتيب المؤهل المتطلب ({$prereq->level_name_ar}: {$prereq->level_order}) يجب أن يكون أصغر من ترتيب المستوى الحالي ({$order}).",
+            ];
+        }
+
+        if ($ignoreId !== null && in_array($ignoreId, $prereq->prerequisiteChainIds(), true)) {
+            return [
+                'field' => 'prerequisite_level_id',
+                'message' => 'لا يمكن ربط هذا المتطلب لأنه يُنشئ حلقة دائرية في سلسلة المؤهلات.',
+            ];
+        }
+
+        return null;
     }
 
     public function destroyQualificationLevel($id)
@@ -187,8 +277,9 @@ class AcademicReferenceController extends MasterDataMutationController
             QualificationLevel::class,
             $id,
             fn ($rec, $id) => Employee::where('appointment_qual_level_id', $id)->exists()
-                || EmployeeQualification::where('qualification_level_id', $id)->exists(),
-            'لا يمكن حذف هذا المستوى العلمي لوجود كوادر أو مؤهلات مرتبطة به.',
+                || EmployeeQualification::where('qualification_level_id', $id)->exists()
+                || QualificationLevel::where('prerequisite_level_id', $id)->exists(),
+            'لا يمكن حذف هذا المستوى العلمي لوجود كوادر أو مؤهلات أو مستويات أخرى تعتمد عليه كمتطلب سابق.',
             'level_name_ar',
             'qualification_levels',
             'QUALLEVEL_DELETE',

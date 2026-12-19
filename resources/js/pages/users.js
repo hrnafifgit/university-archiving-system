@@ -337,10 +337,22 @@
             row.classList.toggle('pointer-events-none', !canManageMasterData);
             row.dataset.masterDataDisabled = canManageMasterData ? '' : '1';
             row.querySelectorAll('.matrix-perm-chk, .matrix-row-toggle').forEach(chk => {
+                if (chk.dataset.matrixLocked === '1') {
+                    chk.disabled = true;
+                    chk.classList.add('opacity-40', 'cursor-not-allowed');
+                    chk.classList.remove('cursor-pointer');
+                    return;
+                }
                 chk.disabled = !canManageMasterData;
-                if (!canManageMasterData) chk.checked = false;
+                if (!canManageMasterData) {
+                    chk.checked = false;
+                    chk.indeterminate = false;
+                    chk.classList.add('opacity-40', 'cursor-not-allowed');
+                    chk.classList.remove('cursor-pointer');
+                }
             });
         });
+        syncMatrixToggles();
     };
 
     window.closeMatrixUnitPickerPanel = function () {
@@ -559,31 +571,71 @@
         return viewChk.checked;
     }
 
+    function isMatrixRowLocked(rowEl) {
+        if (!rowEl) return false;
+        return rowEl.dataset.rowLocked === '1' || rowEl.dataset.masterDataDisabled === '1';
+    }
+
+    function isMatrixChkLocked(chk) {
+        if (!chk) return true;
+        if (chk.dataset.matrixLocked === '1') return true;
+        return isMatrixRowLocked(chk.closest('tr'));
+    }
+
+    function setCheckboxDisabledVisual(chk, isDisabled) {
+        chk.disabled = isDisabled;
+        chk.classList.toggle('opacity-40', isDisabled);
+        chk.classList.toggle('cursor-not-allowed', isDisabled);
+        chk.classList.toggle('cursor-pointer', !isDisabled);
+    }
+
     function syncMatrixToggles() {
-        const allChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk'));
+        const form = document.getElementById('matrix-permissions-form');
+        if (!form) return;
+
+        const allChks = Array.from(form.querySelectorAll('.matrix-perm-chk'));
         if (allChks.length === 0) return;
 
         const rowMap = new Map();
+        const unlockedRowMap = new Map();
         allChks.forEach(c => {
             const row = c.getAttribute('data-row');
-            if (!rowMap.has(row)) rowMap.set(row, []);
+            if (!rowMap.has(row)) {
+                rowMap.set(row, []);
+                unlockedRowMap.set(row, []);
+            }
             rowMap.get(row).push(c);
+            if (!isMatrixChkLocked(c)) {
+                unlockedRowMap.get(row).push(c);
+            }
         });
 
         rowMap.forEach((rowChks, row) => {
+            const rowEl = form.querySelector('tr[data-matrix-row="' + row + '"]');
+            const rowLocked = isMatrixRowLocked(rowEl);
             const hasView = rowHasViewPermission(row);
+
             rowChks.forEach(chk => {
-                if (chk.getAttribute('data-col') === 'view') return;
+                const locked = rowLocked || chk.dataset.matrixLocked === '1';
+                if (locked) {
+                    setCheckboxDisabledVisual(chk, true);
+                    return;
+                }
+
+                if (chk.getAttribute('data-col') === 'view') {
+                    setCheckboxDisabledVisual(chk, false);
+                    if (chk.dataset.defaultTitle) {
+                        chk.title = chk.dataset.defaultTitle;
+                    }
+                    return;
+                }
+
                 if (!hasView) {
                     chk.checked = false;
-                    chk.disabled = true;
-                    chk.classList.add('opacity-40', 'cursor-not-allowed');
-                    chk.classList.remove('cursor-pointer');
+                    setCheckboxDisabledVisual(chk, true);
                     chk.title = 'يتطلب تفعيل صلاحية العرض أولاً';
                 } else {
-                    chk.disabled = false;
-                    chk.classList.remove('opacity-40', 'cursor-not-allowed');
-                    chk.classList.add('cursor-pointer');
+                    setCheckboxDisabledVisual(chk, false);
                     if (chk.dataset.defaultTitle) {
                         chk.title = chk.dataset.defaultTitle;
                     }
@@ -591,87 +643,106 @@
             });
         });
 
-        document.querySelectorAll('#matrix-permissions-form .matrix-row-toggle').forEach(rowToggle => {
+        form.querySelectorAll('.matrix-row-toggle').forEach(rowToggle => {
             const row = rowToggle.getAttribute('data-row');
-            const rowChks = rowMap.get(row) || [];
-            rowToggle.disabled = rowChks.length === 0;
-            rowToggle.checked = rowChks.length > 0 && rowChks.every(c => c.checked);
+            const rowEl = form.querySelector('tr[data-matrix-row="' + row + '"]');
+            const rowLocked = isMatrixRowLocked(rowEl) || rowToggle.dataset.matrixLocked === '1';
+            const rowChks = unlockedRowMap.get(row) || [];
+
+            if (rowLocked || rowChks.length === 0) {
+                const allRowChks = rowMap.get(row) || [];
+                rowToggle.checked = allRowChks.length > 0 && allRowChks.every(c => c.checked);
+                rowToggle.indeterminate = !rowToggle.checked && allRowChks.some(c => c.checked);
+                setCheckboxDisabledVisual(rowToggle, true);
+                return;
+            }
+
+            const checkedCount = rowChks.filter(c => c.checked).length;
+            rowToggle.checked = checkedCount === rowChks.length;
+            rowToggle.indeterminate = checkedCount > 0 && checkedCount < rowChks.length;
+            setCheckboxDisabledVisual(rowToggle, false);
         });
 
-        document.querySelectorAll('#matrix-permissions-form .matrix-col-toggle').forEach(colToggle => {
+        form.querySelectorAll('.matrix-col-toggle').forEach(colToggle => {
             const col = colToggle.getAttribute('data-col');
-            const enabledColChks = allChks.filter(c => c.getAttribute('data-col') === col && !c.disabled);
-            colToggle.disabled = enabledColChks.length === 0;
-            colToggle.checked = enabledColChks.length > 0 && enabledColChks.every(c => c.checked);
+            const eligibleColChks = allChks.filter(
+                c => c.getAttribute('data-col') === col && !isMatrixChkLocked(c) && !c.disabled
+            );
+
+            if (eligibleColChks.length === 0) {
+                colToggle.checked = false;
+                colToggle.indeterminate = false;
+                setCheckboxDisabledVisual(colToggle, true);
+                return;
+            }
+
+            const checkedCount = eligibleColChks.filter(c => c.checked).length;
+            colToggle.checked = checkedCount === eligibleColChks.length;
+            colToggle.indeterminate = checkedCount > 0 && checkedCount < eligibleColChks.length;
+            setCheckboxDisabledVisual(colToggle, false);
         });
 
-    }
-
-    function maybeUpgradeSelfScopeFromSelection(chks) {
-        const scopeSel = document.getElementById('matrix-scope-level');
-        if (!scopeSel || scopeSel.value !== 'self') return;
-        const selfPerms = getUsersConfig().selfPermissions || [];
-        const list = Array.isArray(chks) ? chks : [chks];
-        const hasElevated = list.some(c => c && c.checked && !selfPerms.includes(c.dataset.permCode || ''));
-        if (hasElevated) {
-            scopeSel.value = 'university';
-            toggleMatrixScopeUnit('university');
+        const selectAllBtn = document.getElementById('btn-matrix-select-all');
+        if (selectAllBtn) {
+            const unlockedVisible = allChks.filter(chk => !isMatrixChkLocked(chk) && !chk.closest('tr')?.hidden);
+            const allChecked = unlockedVisible.length > 0 && unlockedVisible.every(c => c.checked);
+            selectAllBtn.disabled = unlockedVisible.length === 0;
+            const labelText = allChecked ? 'إلغاء تحديد الكل' : 'تحديد الكل';
+            const textNodes = Array.from(selectAllBtn.childNodes).filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== '');
+            if (textNodes.length > 0) {
+                textNodes[textNodes.length - 1].textContent = ' ' + labelText + ' ';
+            }
         }
     }
 
-    window.onMatrixPermChange = function (chk) {
+    window.onMatrixPermChange = function () {
         syncMatrixToggles();
-        if (chk && chk.checked) {
-            maybeUpgradeSelfScopeFromSelection([chk]);
-        }
     };
 
     window.toggleMatrixRow = function (rowIdx, checked) {
-        const rowChks = document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-row="' + rowIdx + '"]');
-        if (checked) {
-            rowChks.forEach(c => {
-                c.disabled = false;
+        const rowEl = document.querySelector('#matrix-permissions-form tr[data-matrix-row="' + rowIdx + '"]');
+        if (!rowEl || isMatrixRowLocked(rowEl)) {
+            syncMatrixToggles();
+            return;
+        }
+        const rowChks = Array.from(rowEl.querySelectorAll('.matrix-perm-chk'))
+            .filter(c => !isMatrixChkLocked(c));
+        rowChks.forEach(c => {
+            if (checked) {
+                setCheckboxDisabledVisual(c, false);
                 c.checked = true;
-            });
-        } else {
-            rowChks.forEach(c => { c.checked = false; });
-        }
+            } else {
+                c.checked = false;
+            }
+        });
         syncMatrixToggles();
-        if (checked) {
-            maybeUpgradeSelfScopeFromSelection(Array.from(rowChks));
-        }
     };
 
     window.toggleMatrixCol = function (colKey, checked) {
-        const colChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-col="' + colKey + '"]'));
+        const colChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-col="' + colKey + '"]'))
+            .filter(c => !isMatrixChkLocked(c));
         colChks.forEach(c => {
-            if (colKey === 'view' || !c.disabled) {
+            if (colKey === 'view' || rowHasViewPermission(c.getAttribute('data-row'))) {
                 c.checked = !!checked;
             }
         });
         syncMatrixToggles();
-        if (checked) {
-            maybeUpgradeSelfScopeFromSelection(colChks);
-        }
     };
 
     window.toggleMatrixAll = function () {
         const allChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk'))
-            .filter(chk => !chk.disabled && !chk.closest('tr')?.hidden);
+            .filter(chk => !isMatrixChkLocked(chk) && !chk.closest('tr')?.hidden);
         if (allChks.length === 0) return;
         const shouldCheck = !allChks.every(c => c.checked);
-        if (shouldCheck) {
-            allChks.forEach(c => {
-                c.disabled = false;
+        allChks.forEach(c => {
+            if (shouldCheck) {
+                setCheckboxDisabledVisual(c, false);
                 c.checked = true;
-            });
-        } else {
-            allChks.forEach(c => { c.checked = false; });
-        }
+            } else {
+                c.checked = false;
+            }
+        });
         syncMatrixToggles();
-        if (shouldCheck) {
-            maybeUpgradeSelfScopeFromSelection(allChks);
-        }
     };
 
     window.toggleUsersFilters = function (button) {
@@ -719,7 +790,7 @@
             const modalPortal = document.getElementById('system-modals-portal');
             modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role').forEach(modal => modal.remove());
 
-            ['toolbar-matrix-controls', 'subnav-core-actions', 'panel-matrix'].forEach(id => {
+            ['users-subnav-toolbar', 'panel-matrix'].forEach(id => {
                 const nextEl = doc.getElementById(id);
                 const currEl = document.getElementById(id);
                 if (nextEl && currEl) {
@@ -730,6 +801,7 @@
             window.mountPageModalsToPortal?.();
             window.history.replaceState({}, '', url);
             window.switchUsersTab('matrix');
+            initUsersMatrixUi();
         } catch (e) {
             window.location.href = url;
         }
@@ -921,10 +993,11 @@
             });
         });
 
-        syncMatrixToggles();
         const scopeSel = document.getElementById('matrix-scope-level');
         if (scopeSel) {
-            window.toggleMatrixScopeUnit(scopeSel.value);
+            window.toggleMatrixScopeUnit(scopeSel.value, true, false);
+        } else {
+            syncMatrixToggles();
         }
         syncUserHeaderActions(null);
     }

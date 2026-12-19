@@ -72,16 +72,17 @@ class EmployeeQualification extends Model
 
     public function getIsHighestQualificationAttribute(): bool
     {
-        $myOrder = (int) ($this->level?->level_order ?? 0);
-        if ($myOrder === 0 || ! $this->employee) {
+        $myOrder = $this->level?->level_order;
+        if ($myOrder === null || ! $this->employee) {
             return false;
         }
 
-        $maxOrder = (int) $this->employee->qualifications()
+        $maxOrder = $this->employee->qualifications()
             ->join('qualification_levels', 'qualification_levels.qualification_level_id', '=', 'employee_qualifications.qualification_level_id')
+            ->whereNotNull('qualification_levels.level_order')
             ->max('qualification_levels.level_order');
 
-        return $maxOrder > 0 && $myOrder >= $maxOrder;
+        return $maxOrder !== null && (int) $myOrder >= (int) $maxOrder;
     }
 
     public function documents(): HasMany

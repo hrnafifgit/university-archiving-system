@@ -55,7 +55,7 @@
     @php
         $isUsersMatrixUserMode = $activeTab === 'matrix' && $matrixMode !== 'roles';
     @endphp
-    <x-subnav-toolbar :crud="!$isUsersMatrixUserMode">
+    <x-subnav-toolbar id="users-subnav-toolbar" :crud="!$isUsersMatrixUserMode">
         <x-slot:extra>
             @if($activeTab === 'users' && $users)
                 @if(\App\Models\AppUser::canCurrent('users.update'))

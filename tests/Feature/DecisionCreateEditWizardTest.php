@@ -306,4 +306,71 @@ class DecisionCreateEditWizardTest extends TestCase
             'is_valid' => true,
         ]);
     }
+
+    public function test_decision_employee_browser_paginates_respects_scope_and_keeps_legacy_search_array(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $prefix = 'DECBRW'.Str::upper(Str::random(4));
+        $empA = [];
+        for ($i = 1; $i <= 18; $i++) {
+            $empA[] = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
+                'full_name_ar' => sprintf('%s أحمد %02d', $prefix, $i),
+            ], 'academic');
+        }
+        $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, [
+            'full_name_ar' => sprintf('%s خالد خارج النطاق', $prefix),
+        ], 'academic');
+
+        $facultyAUser = $this->createScopedUser(
+            'faculty',
+            'FACULTY_ADMIN',
+            $org['facultyA']->organizational_unit_id,
+            null,
+            'academic',
+            ['decisions.view', 'decisions.create']
+        );
+        $this->actingAsAppUser($facultyAUser);
+
+        // الواجهة تحتوي على قائمة التصفح والتمرير المتدرج
+        $this->get(route('decisions.create'))
+            ->assertOk()
+            ->assertSee('id="decision-emp-browser"', false)
+            ->assertSee('id="decision-emp-scroll-container"', false)
+            ->assertSee('id="decision-emp-browser-list"', false);
+
+        // الصفحة الأولى: 15 عنصراً ضمن نطاق الكلية أ فقط (ولا يظهر كادر الكلية ب)
+        $p1 = $this->getJson(route('employees.search', [
+            'paginate' => 1,
+            'page' => 1,
+            'q' => $prefix,
+        ]))->assertOk();
+        $p1->assertJsonCount(15, 'items')
+            ->assertJsonPath('hasMore', true)
+            ->assertJsonPath('nextPage', 2)
+            ->assertJsonPath('total', 18)
+            ->assertJsonPath('browseCap', 100);
+        $this->assertNotContains($empB->employee_id, collect($p1->json('items'))->pluck('employee_id')->all());
+
+        // الصفحة الثانية: 3 عناصر متبقية
+        $p2 = $this->getJson(route('employees.search', [
+            'paginate' => 1,
+            'page' => 2,
+            'q' => $prefix,
+        ]))->assertOk();
+        $p2->assertJsonCount(3, 'items')
+            ->assertJsonPath('hasMore', false)
+            ->assertJsonPath('loadedCount', 18);
+
+        // بدون paginate: يعيد مصفوفة مسطحة للحفاظ على توافق شاشة الأرشيف
+        $legacy = $this->getJson(route('employees.search', ['q' => $prefix]))->assertOk();
+        $this->assertIsArray($legacy->json());
+        $this->assertArrayHasKey('employee_id', $legacy->json()[0]);
+        $this->assertNotContains($empB->employee_id, collect($legacy->json())->pluck('employee_id')->all());
+
+        // عند تمرير q فارغة مع paginate=1: يعيد قائمة الكادر ضمن نطاق المستخدم فقط
+        $browse = $this->getJson(route('employees.search', ['paginate' => 1, 'page' => 1]))->assertOk();
+        $browseIds = collect($browse->json('items'))->pluck('employee_id')->all();
+        $this->assertNotEmpty($browseIds);
+        $this->assertNotContains($empB->employee_id, $browseIds);
+    }
 }

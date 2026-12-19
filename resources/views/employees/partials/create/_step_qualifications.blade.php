@@ -27,11 +27,38 @@
                                     <label class="{{ $labelCls }}">المؤهل / المستوى العلمي</label>
                                     <select name="qualifications[{{ $qIdx }}][qualification_level_id]" class="{{ $inputCls }} font-bold qual-level-select" onchange="toggleBachelorGpaField(this); validateFormBusinessRules()">
                                         <option value="">-- لم يُحدد --</option>
-                                        @foreach($qualLevels as $ql)
-                                            <option value="{{ $ql->qualification_level_id }}"
-                                                    data-level-order="{{ $ql->level_order }}"
-                                                    @selected(($qRow['qualification_level_id'] ?? '') == $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
-                                        @endforeach
+                                        @php
+                                            $qlMap = $qualLevels->keyBy('qualification_level_id');
+                                            $sqOrdered = $qualLevels->filter(fn ($ql) => $ql->level_order !== null)->values();
+                                            $sqUnordered = $qualLevels->filter(fn ($ql) => $ql->level_order === null)->values();
+                                        @endphp
+                                        @if($sqOrdered->isNotEmpty())
+                                            <optgroup label="مؤهلات جامعية وأكاديمية (متسلسلة)" data-track-group="ordered">
+                                                @foreach($sqOrdered as $ql)
+                                                    @php $pre = $ql->prerequisite_level_id ? $qlMap->get($ql->prerequisite_level_id) : null; @endphp
+                                                    <option value="{{ $ql->qualification_level_id }}"
+                                                            data-track="{{ $ql->applicable_track }}"
+                                                            data-level-order="{{ $ql->level_order }}"
+                                                            data-prereq-id="{{ $ql->prerequisite_level_id ?? '' }}"
+                                                            data-prereq-order="{{ $pre?->level_order ?? '' }}"
+                                                            data-prereq-name="{{ $pre?->level_name_ar ?? '' }}"
+                                                            @selected(($qRow['qualification_level_id'] ?? '') == $ql->qualification_level_id)>{{ $ql->level_name_ar }}@if($pre) (يتطلب: {{ $pre->level_name_ar }})@endif</option>
+                                                @endforeach
+                                            </optgroup>
+                                        @endif
+                                        @if($sqUnordered->isNotEmpty())
+                                            <optgroup label="مؤهلات عامة / إدارية (غير متسلسلة)" data-track-group="administrative">
+                                                @foreach($sqUnordered as $ql)
+                                                    <option value="{{ $ql->qualification_level_id }}"
+                                                            data-track="{{ $ql->applicable_track }}"
+                                                            data-level-order=""
+                                                            data-prereq-id=""
+                                                            data-prereq-order=""
+                                                            data-prereq-name=""
+                                                            @selected(($qRow['qualification_level_id'] ?? '') == $ql->qualification_level_id)>{{ $ql->level_name_ar }}</option>
+                                                @endforeach
+                                            </optgroup>
+                                        @endif
                                     </select>
                                 </div>
                                 <div>

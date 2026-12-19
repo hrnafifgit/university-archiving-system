@@ -22,7 +22,9 @@
     $prereqOptions = ['' => 'بدون متطلب'];
     foreach ($qualificationLevels ?? [] as $ql) {
         $qualOptions[$ql->qualification_level_id] = $ql->level_name_ar;
-        $prereqOptions[$ql->qualification_level_id] = $ql->level_name_ar;
+        if ($ql->level_order !== null) {
+            $prereqOptions[$ql->qualification_level_id] = "{$ql->level_order} — {$ql->level_name_ar}";
+        }
     }
 
     $countryOptions = ['' => '-- غير محددة --'];
@@ -213,11 +215,12 @@
             'storeRoute' => 'master_data.quallevels.store',
             'rows' => [
                 ['fields' => [
-                    ['type' => 'number', 'name' => 'level_order', 'editId' => 'edit_quallevel_order', 'label' => 'الترتيب', 'required' => true, 'defaultValue' => 1, 'min' => 1, 'max' => 50],
+                    ['type' => 'select', 'name' => 'applicable_track', 'editId' => 'edit_quallevel_track', 'label' => 'المسار المسموح', 'required' => true, 'defaultSelected' => 'both', 'options' => \App\Models\QualificationLevel::TRACK_LABELS],
+                    ['type' => 'number', 'name' => 'level_order', 'editId' => 'edit_quallevel_order', 'label' => 'الترتيب التصاعدي (فارغ = بدون تسلسل)', 'required' => false, 'min' => 1, 'max' => 50, 'placeholder' => 'اختياري'],
                 ]],
                 ['fields' => [['name' => 'level_name_ar', 'editId' => 'edit_quallevel_name_ar', 'label' => 'المستوى بالعربية', 'required' => true]]],
                 ['fields' => [
-                    ['type' => 'select', 'name' => 'prerequisite_level_id', 'editId' => 'edit_quallevel_prereq', 'label' => 'المؤهل المتطلب قبله', 'options' => $prereqOptions],
+                    ['type' => 'select', 'name' => 'prerequisite_level_id', 'editId' => 'edit_quallevel_prereq', 'label' => 'المؤهل المتطلب قبله (للمرتبة فقط)', 'options' => $prereqOptions],
                 ]],
             ],
         ],

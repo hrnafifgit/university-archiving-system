@@ -252,9 +252,10 @@
                                     ? 'صلاحيات الهيكل متاحة فقط لنطاق الجامعة ككل أو النظام الشامل'
                                     : 'تحديد / إلغاء تحديد كافة صلاحيات '.$screenMeta['name']);
                         @endphp
-                        <tr class="grid grid-cols-2 gap-1.5 md:table-row p-2.5 md:p-0 rounded-xl md:rounded-none border border-slate-200 md:border-0 bg-white md:group hover:bg-slate-50/70 transition-colors {{ $loop->even ? 'md:bg-slate-50/30' : '' }}"
+                        <tr class="grid grid-cols-2 gap-1.5 md:table-row p-2.5 md:p-0 rounded-xl md:rounded-none border border-slate-200 md:border-0 bg-white md:group hover:bg-slate-50/70 transition-colors {{ $loop->even ? 'md:bg-slate-50/30' : '' }} {{ $screenKey === 'master_data' && !$canManageMasterDataScope ? 'opacity-55 bg-slate-100 pointer-events-none' : '' }}"
                             data-matrix-row="{{ $rowIndex }}"
                             data-matrix-screen="{{ $screenKey }}"
+                            {{ $isSuperAdminRoleRow ? 'data-row-locked="1"' : '' }}
                             {{ $screenKey === 'master_data' && !$canManageMasterDataScope ? 'data-master-data-disabled="1"' : '' }}>
                             <td class="col-span-2 md:table-cell md:sticky md:right-0 md:z-[1] md:bg-white md:border-l md:border-slate-200 pb-1.5 mb-0.5 border-b border-slate-100 md:border-b-0 md:mb-0 md:py-1.5 md:px-3 font-bold text-slate-800 md:whitespace-nowrap">
                                 <div class="flex items-center justify-between gap-2">
@@ -266,8 +267,9 @@
                                     </div>
                                     <label class="md:hidden inline-flex items-center gap-1.5 bg-primary/5 border border-primary/20 rounded-md px-2 py-1 cursor-pointer shrink-0">
                                         <input type="checkbox"
-                                               class="matrix-row-toggle w-3.5 h-3.5 rounded text-primary border-slate-300 focus:ring-primary cursor-pointer"
+                                               class="matrix-row-toggle w-3.5 h-3.5 rounded text-primary border-slate-300 focus:ring-primary {{ $isSuperAdminRoleRow || ($screenKey === 'master_data' && !$canManageMasterDataScope) ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer' }}"
                                                data-row="{{ $rowIndex }}"
+                                               {{ $isSuperAdminRoleRow ? 'data-matrix-locked="1"' : '' }}
                                                onchange="toggleMatrixRow({{ $rowIndex }}, this.checked)"
                                                {{ $isSuperAdminRoleRow || ($screenKey === 'master_data' && !$canManageMasterDataScope) ? 'disabled' : '' }}
                                                title="{{ $rowToggleTitle }}">
@@ -329,6 +331,7 @@
                                                    data-row="{{ $rowIndex }}"
                                                    data-col="{{ $actionKey }}"
                                                    data-default-title="{{ $defaultTitle }}"
+                                                   {{ $isLockedForSuperAdmin ? 'data-matrix-locked="1"' : '' }}
                                                    onchange="onMatrixPermChange(this)"
                                                    {{ $isChecked ? 'checked' : '' }}
                                                    {{ $isLockedForSuperAdmin || $isDependentDisabled || $isLockedByMasterScope ? 'disabled' : '' }}
@@ -342,8 +345,9 @@
 
                             <td class="hidden md:table-cell py-2.5 px-3 text-center align-middle">
                                 <input type="checkbox"
-                                       class="matrix-row-toggle w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary cursor-pointer"
+                                       class="matrix-row-toggle w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary {{ $isSuperAdminRoleRow || ($screenKey === 'master_data' && !$canManageMasterDataScope) ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer' }}"
                                        data-row="{{ $rowIndex }}"
+                                       {{ $isSuperAdminRoleRow ? 'data-matrix-locked="1"' : '' }}
                                        onchange="toggleMatrixRow({{ $rowIndex }}, this.checked)"
                                        {{ $isSuperAdminRoleRow || ($screenKey === 'master_data' && !$canManageMasterDataScope) ? 'disabled' : '' }}
                                        title="{{ $rowToggleTitle }}">

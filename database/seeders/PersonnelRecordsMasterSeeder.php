@@ -159,22 +159,38 @@ class PersonnelRecordsMasterSeeder extends Seeder
             DB::table('decision_types')->updateOrInsert(['type_name_ar' => $dt['type_name_ar']], $dt);
         }
 
-        // 9. مستويات المؤهلات (Qualification Levels)
+        // 9. مستويات المؤهلات (Qualification Levels):
+        // مستويات إدارية غير متسلسلة (level_order = null) + مستويات جامعية/أكاديمية متسلسلة تصاعدياً
         $qualLevels = [
-            ['level_name_ar' => 'بدون', 'level_order' => 1],
-            ['level_name_ar' => 'يقرأ ويكتب', 'level_order' => 2],
-            ['level_name_ar' => 'دبلوم بعد الإعدادية (قبل الثانوية)', 'level_order' => 3],
-            ['level_name_ar' => 'ثانوية عامة', 'level_order' => 4],
-            ['level_name_ar' => 'دبلوم بعد الثانوية', 'level_order' => 5],
-            ['level_name_ar' => 'بكالوريوس', 'level_order' => 6],
-            ['level_name_ar' => 'دبلوم عالي', 'level_order' => 7],
-            ['level_name_ar' => 'ماجستير', 'level_order' => 8],
-            ['level_name_ar' => 'دكتوراه', 'level_order' => 9],
-            ['level_name_ar' => 'دكتوراه مهنية', 'level_order' => 10],
-            ['level_name_ar' => 'بورد', 'level_order' => 11],
+            ['level_name_ar' => 'بدون', 'level_order' => null, 'applicable_track' => 'administrative', 'prereq_name' => null],
+            ['level_name_ar' => 'يقرأ ويكتب', 'level_order' => null, 'applicable_track' => 'administrative', 'prereq_name' => null],
+            ['level_name_ar' => 'دبلوم بعد الإعدادية (قبل الثانوية)', 'level_order' => null, 'applicable_track' => 'administrative', 'prereq_name' => null],
+            ['level_name_ar' => 'ثانوية عامة', 'level_order' => null, 'applicable_track' => 'administrative', 'prereq_name' => null],
+            ['level_name_ar' => 'دبلوم بعد الثانوية', 'level_order' => null, 'applicable_track' => 'administrative', 'prereq_name' => null],
+            ['level_name_ar' => 'بكالوريوس', 'level_order' => 6, 'applicable_track' => 'both', 'prereq_name' => null],
+            ['level_name_ar' => 'دبلوم عالي', 'level_order' => 7, 'applicable_track' => 'both', 'prereq_name' => 'بكالوريوس'],
+            ['level_name_ar' => 'ماجستير', 'level_order' => 8, 'applicable_track' => 'both', 'prereq_name' => 'بكالوريوس'],
+            ['level_name_ar' => 'دكتوراه', 'level_order' => 9, 'applicable_track' => 'both', 'prereq_name' => 'ماجستير'],
+            ['level_name_ar' => 'دكتوراه مهنية', 'level_order' => 10, 'applicable_track' => 'both', 'prereq_name' => 'ماجستير'],
+            ['level_name_ar' => 'بورد', 'level_order' => 11, 'applicable_track' => 'both', 'prereq_name' => 'ماجستير'],
         ];
         foreach ($qualLevels as $ql) {
-            DB::table('qualification_levels')->updateOrInsert(['level_name_ar' => $ql['level_name_ar']], $ql);
+            DB::table('qualification_levels')->updateOrInsert(
+                ['level_name_ar' => $ql['level_name_ar']],
+                [
+                    'level_order' => $ql['level_order'],
+                    'applicable_track' => $ql['applicable_track'],
+                    'prerequisite_level_id' => null,
+                ]
+            );
+        }
+        $qualIdsByName = DB::table('qualification_levels')->pluck('qualification_level_id', 'level_name_ar');
+        foreach ($qualLevels as $ql) {
+            if (! empty($ql['prereq_name']) && isset($qualIdsByName[$ql['level_name_ar']], $qualIdsByName[$ql['prereq_name']])) {
+                DB::table('qualification_levels')
+                    ->where('qualification_level_id', $qualIdsByName[$ql['level_name_ar']])
+                    ->update(['prerequisite_level_id' => $qualIdsByName[$ql['prereq_name']]]);
+            }
         }
 
         // 9b. تقديرات المؤهلات (Qualification Grades)
