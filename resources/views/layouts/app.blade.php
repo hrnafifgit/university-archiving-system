@@ -158,16 +158,35 @@
         </div>
         @endif
 
+        @php
+            $toolsLandingRoute = $isSystemOwner ? route('users.index') : null;
+            $visibleSidebarTabsCount = collect([
+                $canViewDashboard,
+                $canViewEmployeesNav,
+                $canViewDecisionsNav,
+                $canViewArchiveNav,
+                $canViewMasterNav,
+                $canViewChangesNav,
+                $canViewReportsNav,
+                (bool) $toolsLandingRoute,
+            ])->filter()->count();
+            $showAccountLinksInline = $visibleSidebarTabsCount < 3;
+            $showOperationalAlerts = ! $isSelf || $hasElevatedPerms;
+        @endphp
+
         @include('layouts.partials._sidebar_nav')
 
         <!-- أسفل القائمة الجانبية: الحساب والتنبيهات وتسجيل الخروج -->
         <div id="sidebar-bottom-bar" class="border-t border-gray-200 px-2 py-2 shrink-0 bg-slate-50/70">
             <div id="sidebar-bottom-actions" class="flex items-center justify-around gap-1.5">
-                <x-header-alerts
-                    :profileLink="$profileLink"
-                    :userDisplayName="$userDisplayName"
-                    :footerRoleDisplay="$footerRoleDisplay"
-                    :showOperationalAlerts="(!$isSelf || $hasElevatedPerms)" />
+                @if(! $showAccountLinksInline || $showOperationalAlerts)
+                    <x-header-alerts
+                        :profileLink="$profileLink"
+                        :userDisplayName="$userDisplayName"
+                        :footerRoleDisplay="$footerRoleDisplay"
+                        :showOperationalAlerts="$showOperationalAlerts"
+                        :showAccountButtons="! $showAccountLinksInline" />
+                @endif
 
                 <form method="POST" action="{{ route('logout') }}" class="inline-flex shrink-0">
                     @csrf

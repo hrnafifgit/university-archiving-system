@@ -184,6 +184,9 @@ class EmployeePermissionVisibilityTest extends TestCase
         $profile->assertDontSee('href="'.route('master_data.index').'"', false);
         $profile->assertDontSee('href="'.route('maintenance.backups.index').'"', false);
         $profile->assertDontSee('href="'.route('users.index').'"', false);
+        $profile->assertSee('data-nav-tab="profile"', false);
+        $profile->assertSee('data-nav-tab="account"', false);
+        $profile->assertDontSee('id="header-alerts-popover"', false);
 
         $this->get(route('employees.index'))->assertRedirect(route('profile.self'));
     }

@@ -124,7 +124,7 @@
 
             {{-- 8. أدوات النظام --}}
             @php
-                $toolsLandingRoute = $isSystemOwner ? route('users.index') : null;
+                $toolsLandingRoute = $toolsLandingRoute ?? ($isSystemOwner ? route('users.index') : null);
             @endphp
             @if($toolsLandingRoute)
             <a href="{{ $toolsLandingRoute }}"
@@ -140,5 +140,36 @@
                 <span class="sidebar-text truncate sidebar-full-label">أدوات النظام</span>
                 <span class="sidebar-text truncate sidebar-short-label">الأدوات</span>
             </a>
+            @endif
+
+            {{-- عرض الملف الشخصي وضبط الحساب كتبويبات مباشرة عند وجود أقل من 3 تبويبات --}}
+            @if($showAccountLinksInline ?? false)
+                @if(! empty($loggedEmpId))
+                <a href="{{ route('profile.self') }}"
+                   data-nav-tab="profile"
+                   @if($isOwnProfileRoute) data-nav-active="1" @endif
+                   class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
+                          {{ $isOwnProfileRoute ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
+                   title="الملف الشخصي">
+                    <span class="relative inline-flex items-center justify-center w-7 shrink-0">
+                        <i class="sidebar-icon fa-solid fa-id-badge text-[21px] {{ $isOwnProfileRoute ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }}"></i>
+                    </span>
+                    <span class="sidebar-text truncate sidebar-full-label">الملف الشخصي</span>
+                    <span class="sidebar-text truncate sidebar-short-label">ملفي</span>
+                </a>
+                @endif
+
+                <a href="{{ route('account.show') }}"
+                   data-nav-tab="account"
+                   @if(request()->routeIs('account.*')) data-nav-active="1" @endif
+                   class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
+                          {{ request()->routeIs('account.*') ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
+                   title="ضبط الحساب">
+                    <span class="relative inline-flex items-center justify-center w-7 shrink-0">
+                        <i class="sidebar-icon fa-solid fa-gear text-[21px] {{ request()->routeIs('account.*') ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }}"></i>
+                    </span>
+                    <span class="sidebar-text truncate sidebar-full-label">ضبط الحساب</span>
+                    <span class="sidebar-text truncate sidebar-short-label">الحساب</span>
+                </a>
             @endif
         </nav>
