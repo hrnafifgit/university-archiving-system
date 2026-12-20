@@ -3,8 +3,6 @@
  */
 import { highlightSelectedRow, isInteractiveTarget, previewRowDocument } from '../modules/row-selection.js';
 
-let archiveEmpSearchTimer = null;
-let archiveEmpSearchAbort = null;
 let archiveStatsRequestId = 0;
 
 function getArchivePageConfig() {
@@ -286,65 +284,6 @@ window.openVersionsModal = function (btn) {
     });
 
     window.openModal('manageVersionsModal');
-};
-
-window.debouncedArchiveEmpSearch = function (input) {
-    const hiddenId = document.getElementById('archive_upload_employee_id');
-    if (hiddenId) hiddenId.value = '';
-    clearTimeout(archiveEmpSearchTimer);
-    const q = (input?.value || '').trim();
-    const resultsEl = document.getElementById('archive-emp-search-results');
-    if (!resultsEl) return;
-    if (q === '') {
-        resultsEl.classList.add('hidden');
-        resultsEl.innerHTML = '';
-        return;
-    }
-    archiveEmpSearchTimer = setTimeout(async () => {
-        if (archiveEmpSearchAbort) archiveEmpSearchAbort.abort();
-        archiveEmpSearchAbort = new AbortController();
-        try {
-            const url = new URL(input.dataset.searchUrl, window.location.origin);
-            url.searchParams.set('q', q);
-            const res = await fetch(url.toString(), {
-                headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
-                signal: archiveEmpSearchAbort.signal,
-            });
-            if (!res.ok) return;
-            const items = await res.json();
-            resultsEl.innerHTML = '';
-            if (!Array.isArray(items) || items.length === 0) {
-                const empty = document.createElement('div');
-                empty.className = 'px-3 py-2 text-xs text-slate-400 text-center';
-                empty.textContent = 'لا توجد نتائج مطابقة';
-                resultsEl.appendChild(empty);
-            } else {
-                items.forEach((emp) => {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'w-full text-right px-3 py-2 text-xs hover:bg-primary/5 transition flex items-center justify-between gap-2 cursor-pointer';
-                    const nameSpan = document.createElement('span');
-                    nameSpan.className = 'font-bold text-slate-800';
-                    nameSpan.textContent = emp.full_name_ar || '';
-                    const numSpan = document.createElement('span');
-                    numSpan.className = 'text-2xs-plus font-mono text-slate-400 shrink-0';
-                    numSpan.textContent = emp.employee_number || '';
-                    btn.appendChild(nameSpan);
-                    btn.appendChild(numSpan);
-                    btn.addEventListener('click', () => {
-                        if (hiddenId) hiddenId.value = emp.employee_id;
-                        input.value = emp.full_name_ar + (emp.employee_number ? ' (' + emp.employee_number + ')' : '');
-                        document.getElementById('archive-upload-emp-error')?.classList.add('hidden');
-                        resultsEl.classList.add('hidden');
-                    });
-                    resultsEl.appendChild(btn);
-                });
-            }
-            resultsEl.classList.remove('hidden');
-        } catch (e) {
-            if (e.name !== 'AbortError') resultsEl.classList.add('hidden');
-        }
-    }, 200);
 };
 
 window.selectArchiveEmployee = function (emp, rowEl) {
@@ -757,8 +696,6 @@ async function updateArchiveStats(unitId, unitName) {
 }
 
 let archiveDocsRequestId = 0;
-let archiveSearchDebounceTimer = null;
-
 function selectArchiveTreeUnit(unitId) {
     window.clearArchiveSelectedEmployee();
     const normalized = String(unitId || '');
@@ -893,23 +830,20 @@ window.handleArchiveHeaderSearch = function (query) {
 
     window.filterArchiveTree(query);
 
-    clearTimeout(archiveSearchDebounceTimer);
-    archiveSearchDebounceTimer = setTimeout(() => {
-        const nextUrl = new URL(window.location.href);
-        const trimmed = (query || '').trim();
-        if (trimmed) nextUrl.searchParams.set('search', trimmed);
-        else nextUrl.searchParams.delete('search');
-        nextUrl.searchParams.delete('page');
+    const nextUrl = new URL(window.location.href);
+    const trimmed = (query || '').trim();
+    if (trimmed) nextUrl.searchParams.set('search', trimmed);
+    else nextUrl.searchParams.delete('search');
+    nextUrl.searchParams.delete('page');
 
-        if (nextUrl.href !== window.location.href) {
-            window.history.replaceState(window.history.state || {}, '', nextUrl);
-        }
-        const activeUnitId = nextUrl.searchParams.get('unit_id');
-        const activeLink = activeUnitId
-            ? document.querySelector(`#archive-tree-list a[data-archive-unit-id="${CSS.escape(activeUnitId)}"]`)
-            : null;
-        updateArchiveStats(activeUnitId, activeLink?.dataset.archiveUnitName || '');
-    }, 300);
+    if (nextUrl.href !== window.location.href) {
+        window.history.replaceState(window.history.state || {}, '', nextUrl);
+    }
+    const activeUnitId = nextUrl.searchParams.get('unit_id');
+    const activeLink = activeUnitId
+        ? document.querySelector(`#archive-tree-list a[data-archive-unit-id="${CSS.escape(activeUnitId)}"]`)
+        : null;
+    updateArchiveStats(activeUnitId, activeLink?.dataset.archiveUnitName || '');
 };
 
 window.navigateArchiveUnitFromSelect = function (selectEl) {
@@ -1135,24 +1069,7 @@ window.closeArchiveDocumentInCenter = function () {
 };
 
 /* ---- Stats Panel & Workspace ---- */
-function bindArchiveAutoFilter(scope) {
-    (scope || document).querySelectorAll('input[data-auto-filter]').forEach((input) => {
-        if (input.dataset.archiveFilterBound === '1') return;
-        input.dataset.archiveFilterBound = '1';
-        let timer = null;
-        input.addEventListener('input', () => {
-            clearTimeout(timer);
-            timer = setTimeout(() => {
-                if (input.value !== input.defaultValue && input.form) {
-                    input.form.requestSubmit();
-                }
-            }, 350);
-        });
-    });
-}
-
 function initArchivePage() {
-    bindArchiveAutoFilter(document.getElementById('archive-workspace') || document);
     window.__selectedArchiveRow = null;
     updateArchiveHeaderDocActions(null);
     window.initArchiveScrollIndicator();

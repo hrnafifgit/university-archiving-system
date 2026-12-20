@@ -302,7 +302,10 @@ class AiAnalyticsService
                     ->where('eou.is_primary_unit', '=', true)
                     ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_n WHERE eou_n.employee_id = e.employee_id AND eou_n.is_primary_unit = true AND eou_n.start_date > eou.start_date)');
             })
-            ->leftJoin('organizational_units as ou', 'ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
+            ->leftJoin('organizational_units as ou', function ($join): void {
+                $join->on('ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
+                    ->where('ou.is_active', true);
+            })
             ->leftJoin('academic_staff as ac', 'ac.employee_id', '=', 'e.employee_id')
             ->leftJoin('administrative_staff as ad', 'ad.employee_id', '=', 'e.employee_id')
             ->selectRaw("

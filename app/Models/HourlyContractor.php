@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class HourlyContractor extends Model
 {
-    use HasFactory;
+    use HasFactory, UsesActiveOnlyScope;
 
     protected $table = 'hourly_contractors';
 

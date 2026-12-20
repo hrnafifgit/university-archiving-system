@@ -11,6 +11,7 @@ use App\Models\Employee;
 use App\Models\EmployeeQualification;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
@@ -35,12 +36,18 @@ class ArchiveController extends Controller
     {
         $user = AppUser::current($request);
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
+        $isInactiveView = $request->input('is_active') === '0';
+        if ($isInactiveView && ! $user?->isSuperAdmin()) {
+            abort(403, 'عرض الوثائق المعطلة محصور بمدير النظام.');
+        }
 
         $isListMode = true;
 
         $baseVisibleQuery = Document::visibleTo($user)->respectingConfidentiality($user);
 
-        $filteredBaseQuery = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged);
+        $filteredBaseQuery = $isInactiveView
+            ? Document::withoutGlobalScope(ActiveOnlyScope::class)->where('documents.is_active', false)
+            : $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged);
 
         $documentsActualTotal = 0;
         $documentsCapReached = false;
@@ -538,6 +545,10 @@ class ArchiveController extends Controller
             abort(403, 'تصنيف الوثيقة كسرية محصور بمدير النظام فقط.');
         }
 
+        $this->authorizePolicy($user, 'createDocument', [
+            $employee,
+            $request->boolean('is_confidential'),
+        ]);
         $validated['is_confidential'] = ($user && $user->isSuperAdmin()) && $request->boolean('is_confidential');
 
         if ($user && ! $user->isSuperAdmin()) {
@@ -605,7 +616,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with('employee')->findOrFail($docId);
 
-        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بتعديل بيانات وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بتعديل بيانات وثيقة تخص كادراً خارج نطاق صلاحيتك.', 'update');
 
         $validated = $request->validate([
             'document_type_id' => 'required|exists:document_types,document_type_id',
@@ -748,7 +759,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with('employee')->findOrFail($docId);
 
-        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بترقية وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بترقية وثيقة تخص كادراً خارج نطاق صلاحيتك.', 'createVersion');
 
         $uploadedFile = $request->file('document_file');
         if ($uploadedFile instanceof UploadedFile && ! $uploadedFile->isValid()) {
@@ -836,7 +847,7 @@ class ArchiveController extends Controller
     public function preview(Request $request, $versionId)
     {
         $version = DocumentVersion::with('document.employee')->findOrFail($versionId);
-        $this->authorizeDocumentVersionAccess($request, $version);
+        $this->authorizeDocumentVersionAccess($request, $version, 'view');
 
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
@@ -877,7 +888,7 @@ class ArchiveController extends Controller
     public function download(Request $request, $versionId)
     {
         $version = DocumentVersion::with('document.employee')->findOrFail($versionId);
-        $this->authorizeDocumentVersionAccess($request, $version);
+        $this->authorizeDocumentVersionAccess($request, $version, 'download');
 
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
@@ -918,7 +929,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with('employee')->findOrFail($docId);
 
-        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بتعديل إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بتعديل إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.', 'update');
 
         $version = DocumentVersion::where('document_id', $document->document_id)
             ->where('document_version_id', $versionId)
@@ -992,7 +1003,7 @@ class ArchiveController extends Controller
         $user = AppUser::current($request);
         $document = Document::with(['employee'])->findOrFail($docId);
 
-        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف إصدار وثيقة تخص كادراً خارج نطاق صلاحيتك.', 'delete');
 
         $onlyOneLeft = false;
         $old = null;
@@ -1055,26 +1066,14 @@ class ArchiveController extends Controller
     {
         $this->authorizeSystemOwner();
         $user = AppUser::current($request);
-        $document = Document::with(['employee', 'versions'])->findOrFail($docId);
+        $document = Document::withoutGlobalScope(ActiveOnlyScope::class)
+            ->with(['employee', 'versions'])
+            ->findOrFail($docId);
 
-        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.');
+        $this->authorizeDocumentMutation($user, $document, 'غير مصرح لك بحذف وثيقة تخص كادراً خارج نطاق صلاحيتك.', 'delete');
 
         $empId = $document->employee_id ? (string) $document->employee_id : null;
         $unitId = $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null;
-
-        if ($document->decision_id) {
-            $hasOtherDoc = Document::where('decision_id', $document->decision_id)
-                ->where('document_id', '!=', $document->document_id)
-                ->exists();
-            if (! $hasOtherDoc) {
-                $err = 'لا يمكن حذف الوثيقة الوحيدة المرتبطة بالقرار الإداري؛ يجب أن يحتفظ كل قرار بوثيقة مرفقة واحدة على الأقل.';
-                if ($request->expectsJson()) {
-                    return response()->json(['ok' => false, 'message' => $err], 422);
-                }
-
-                return back()->withErrors(['document' => $err]);
-            }
-        }
 
         $old = [
             'document_title' => $document->document_title,
@@ -1083,17 +1082,10 @@ class ArchiveController extends Controller
             'versions_count' => $document->versions->count(),
         ];
 
-        DB::transaction(function () use ($document) {
-            $lockedDoc = Document::where('document_id', $document->document_id)->lockForUpdate()->firstOrFail();
-            $versions = DocumentVersion::where('document_id', $lockedDoc->document_id)->lockForUpdate()->get();
-            foreach ($versions as $version) {
-                DocumentStorageService::deletePhysicalFileIfUnreferenced($version->storage_key, $version->document_version_id);
-                $version->delete();
-            }
-            $lockedDoc->delete();
-        });
+        $targetActive = ! (bool) $document->is_active;
+        $document->forceFill(['is_active' => $targetActive])->save();
 
-        AuditLogService::log('DOCUMENT_DELETE', 'documents', (string) $docId, $old, null);
+        AuditLogService::log('DOCUMENT_STATUS_TOGGLE', 'documents', (string) $docId, array_merge($old, ['is_active' => ! $targetActive]), array_merge($old, ['is_active' => $targetActive]));
         StaffConstants::clearStatsCache();
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
@@ -1102,9 +1094,16 @@ class ArchiveController extends Controller
             $unitId
         ));
 
-        $msg = 'تم حذف الوثيقة وكافة إصداراتها من المستودع الرقمي بنجاح.';
+        $msg = $targetActive
+            ? 'تمت إعادة تفعيل الوثيقة في المستودع الرقمي بنجاح.'
+            : 'تم تعطيل الوثيقة مع الاحتفاظ بإصداراتها في المستودع الرقمي.';
         if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $msg, 'employee_id' => $empId]);
+            return response()->json([
+                'ok' => true,
+                'message' => $msg,
+                'employee_id' => $empId,
+                'is_active' => $targetActive,
+            ]);
         }
 
         $returnTo = (string) $request->input('return_to', '');
@@ -1120,60 +1119,36 @@ class ArchiveController extends Controller
             ->with('success', $msg);
     }
 
-    private function authorizeDocumentMutation(?AppUser $user, Document $document, string $scopeMessage): void
-    {
+    private function authorizeDocumentMutation(
+        ?AppUser $user,
+        Document $document,
+        string $scopeMessage,
+        string $ability
+    ): void {
         if (! $user) {
             abort(401, 'يجب تسجيل الدخول أولاً.');
         }
 
-        if ($document->employee) {
-            if (! $user->canAccessEmployee($document->employee)) {
-                abort(403, $scopeMessage);
-            }
-        } elseif (! $user->isSuperAdmin()) {
-            abort(403, 'إدارة الوثائق العامة غير المرتبطة بكادر محصور بمدير النظام فقط.');
-        }
-
-        if ($document->is_confidential && ! $user->canAccessConfidentialDocument($document)) {
-            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية.');
-        }
+        $this->authorizePolicy($user, $ability, $document, $scopeMessage);
     }
 
-    private function authorizeDocumentVersionAccess(Request $request, DocumentVersion $version): void
+    private function authorizeDocumentVersionAccess(Request $request, DocumentVersion $version, string $ability): void
     {
         $doc = $version->document;
         if (! $doc) {
             abort(404, 'الوثيقة المرتبطة بهذا الإصدار غير موجودة.');
         }
 
-        $this->authorizeDocumentAccess(AppUser::current($request), $doc);
+        $this->authorizeDocumentAccess(AppUser::current($request), $doc, $ability);
     }
 
-    private function authorizeDocumentAccess(?AppUser $user, Document $doc): void
+    private function authorizeDocumentAccess(?AppUser $user, Document $doc, string $ability = 'view'): void
     {
         if (! $user) {
             abort(401, 'يجب تسجيل الدخول أولاً.');
         }
 
-        $isOwnDocument = $doc->employee_id
-            && $user->employee_id
-            && (string) $doc->employee_id === (string) $user->employee_id;
-
-        if (! $isOwnDocument && ! $user->hasPermission('archive.view')) {
-            abort(403, 'عذراً! ليس لديك صلاحية كافية لعرض أو تنزيل وثائق هذا الموظف (يتطلب صلاحية: archive.view).');
-        }
-
-        if ($doc->employee) {
-            if (! $user->canAccessEmployee($doc->employee)) {
-                abort(403, 'غير مصرح لك بالوصول إلى وثائق تخص كادراً خارج نطاق صلاحيتك.');
-            }
-        } elseif (! $user->hasGlobalUnrestrictedAccess()) {
-            abort(403, 'الوثائق العامة غير المرتبطة بكادر محصورة بالإدارة ذات النطاق العام فقط.');
-        }
-
-        if ($doc->is_confidential && ! $user->canAccessConfidentialDocument($doc)) {
-            abort(403, 'هذه الوثيقة مصنفة كوثيقة سرية ولا يحق الاطلاع عليها إلا لمدير النظام أو صاحب الملف.');
-        }
+        $this->authorizePolicy($user, $ability, $doc, 'غير مصرح لك بالوصول إلى هذه الوثيقة خارج صلاحياتك أو نطاقك.');
     }
 
     private function estimateTotalStorageBytes($filteredDocumentsQuery): int

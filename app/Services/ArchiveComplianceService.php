@@ -269,6 +269,43 @@ class ArchiveComplianceService
         $grouped = [];
         foreach (array_chunk($employeeIds, 2000) as $chunk) {
             $docs = DB::table('documents')
+                ->where('documents.is_active', true)
+                ->where(function ($query): void {
+                    $query->whereNull('documents.decision_id')
+                        ->orWhereExists(function ($related): void {
+                            $related->select(DB::raw(1))
+                                ->from('employee_decisions as active_decision')
+                                ->whereColumn('active_decision.decision_id', 'documents.decision_id')
+                                ->where('active_decision.is_active', true)
+                                ->whereExists(function ($member): void {
+                                    $member->select(DB::raw(1))
+                                        ->from('employee_decision_members as active_member')
+                                        ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_member.employee_id')
+                                        ->whereColumn('active_member.decision_id', 'active_decision.decision_id')
+                                        ->where('active_employee.is_active', true);
+                                });
+                        });
+                })
+                ->where(function ($query): void {
+                    $query->whereNull('documents.contract_id')
+                        ->orWhereExists(function ($related): void {
+                            $related->select(DB::raw(1))
+                                ->from('contractor_contracts as active_contract')
+                                ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_contract.employee_id')
+                                ->whereColumn('active_contract.contract_id', 'documents.contract_id')
+                                ->where('active_employee.is_active', true);
+                        });
+                })
+                ->where(function ($query): void {
+                    $query->whereNull('documents.qualification_id')
+                        ->orWhereExists(function ($related): void {
+                            $related->select(DB::raw(1))
+                                ->from('employee_qualifications as active_qualification')
+                                ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_qualification.employee_id')
+                                ->whereColumn('active_qualification.qualification_id', 'documents.qualification_id')
+                                ->where('active_employee.is_active', true);
+                        });
+                })
                 ->leftJoin('document_types', 'documents.document_type_id', '=', 'document_types.document_type_id')
                 ->leftJoin('document_versions', function ($join) {
                     $join->on('documents.document_id', '=', 'document_versions.document_id')

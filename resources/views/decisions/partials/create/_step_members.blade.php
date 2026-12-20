@@ -50,7 +50,7 @@
 
                 <div id="decision-emp-browser-empty" class="hidden px-4 py-6 text-center text-xs text-slate-500">
                     <i class="fa-solid fa-user-slash text-slate-300 text-lg mb-1.5 block"></i>
-                    لا توجد كوادر مطابقة ضمن نطاقك المصرح به.
+                    <span id="decision-emp-browser-empty-text">لا توجد كوادر مطابقة ضمن نطاقك المصرح به.</span>
                 </div>
 
                 <div id="decision-emp-browser-error" class="hidden px-4 py-5 text-center text-xs text-rose-600 space-y-2">

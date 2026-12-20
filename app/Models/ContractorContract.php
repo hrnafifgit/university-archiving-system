@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 class ContractorContract extends Model
 {
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, UsesActiveOnlyScope;
 
     protected $table = 'contractor_contracts';
 
@@ -50,6 +52,21 @@ class ContractorContract extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(Document::class, 'contract_id', 'contract_id');
+    }
+
+    public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
+    {
+        if (! $user || ! $user->is_active) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        if ($user->isSuperAdmin()) {
+            return $query->whereHas('contractor');
+        }
+
+        return $query
+            ->whereHas('employee', fn (Builder $employeeQuery) => $employeeQuery->visibleTo($user))
+            ->whereHas('contractor');
     }
 
     /**

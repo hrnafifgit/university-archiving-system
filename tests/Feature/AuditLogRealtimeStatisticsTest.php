@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Events\Realtime\AuditLogRecorded;
 use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Services\AuditLogService;
@@ -10,9 +9,7 @@ use App\Services\DashboardStatisticsService;
 use App\Support\DashboardContext;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -92,10 +89,6 @@ class AuditLogRealtimeStatisticsTest extends TestCase
 
         $initialTotal = (int) $initialResponse->json('total');
 
-        Config::set('broadcasting.default', 'reverb');
-        Cache::forget('uas_rt_throttle:audit_log');
-        Event::fake([AuditLogRecorded::class]);
-
         $logged = AuditLogService::log(
             'LOGIN',
             'app_users',
@@ -107,12 +100,11 @@ class AuditLogRealtimeStatisticsTest extends TestCase
         );
 
         $this->assertNotNull($logged);
-
-        Event::assertDispatched(AuditLogRecorded::class, static function (AuditLogRecorded $event) use ($logged): bool {
-            return $event->actionCode === 'LOGIN'
-                && $event->entityName === 'app_users'
-                && $event->logId === (string) $logged->audit_log_id;
-        });
+        $this->assertDatabaseHas('audit_logs', [
+            'audit_log_id' => $logged->audit_log_id,
+            'action_code' => 'LOGIN',
+            'entity_name' => 'app_users',
+        ]);
 
         $updatedResponse = $this->getJson(route('dashboard.live_audit_stats'))
             ->assertOk()

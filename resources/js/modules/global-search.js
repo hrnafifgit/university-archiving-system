@@ -4,7 +4,6 @@
 if (!window.__uasGlobalSearchBound) {
     window.__uasGlobalSearchBound = true;
 
-    let debounceTimer = null;
     let activeAbort = null;
 
     const groupMeta = [
@@ -226,6 +225,7 @@ if (!window.__uasGlobalSearchBound) {
             if (!res.ok) throw new Error('Search HTTP ' + res.status);
             const data = await res.json();
             renderResults(resultsEl, data);
+            wrapper.dataset.searchedQuery = clean;
 
             if (wrapper.id === 'mobile-global-search-wrapper') {
                 const pageInput = document.querySelector('#system-subnav-header input[type="search"]:not([disabled]), #system-subnav-header input[name="search"]:not([disabled])');
@@ -237,11 +237,16 @@ if (!window.__uasGlobalSearchBound) {
                     localBtn.querySelector('span.truncate').textContent = `تصفية الصفحة الحالية: "${clean}"`;
                     localBtn.addEventListener('click', function () {
                         pageInput.value = clean;
+                        pageInput.focus({ preventScroll: true });
                         window.closeMobileGlobalSearch?.();
                         if (pageInput.form) {
                             pageInput.form.requestSubmit();
                         } else {
-                            pageInput.dispatchEvent(new Event('input', { bubbles: true }));
+                            pageInput.dispatchEvent(new KeyboardEvent('keydown', {
+                                key: 'Enter',
+                                bubbles: true,
+                                cancelable: true,
+                            }));
                         }
                     });
                     resultsEl.prepend(localBtn);
@@ -264,9 +269,6 @@ if (!window.__uasGlobalSearchBound) {
         input.focus();
         input.select();
         syncClearAndKbd(wrapper);
-        if (input.value.trim().length >= 2) {
-            performSearch(input.value, wrapper);
-        }
     };
 
     window.closeGlobalSearch = function () {
@@ -278,9 +280,9 @@ if (!window.__uasGlobalSearchBound) {
         if (!input) return;
         const wrapper = input.closest('[data-global-search-wrapper]');
         syncClearAndKbd(wrapper);
-        clearTimeout(debounceTimer);
-        const val = input.value;
-        debounceTimer = setTimeout(() => performSearch(val, wrapper), 200);
+        if (activeAbort) activeAbort.abort();
+        if (wrapper) delete wrapper.dataset.searchedQuery;
+        closeSearchDropdown(wrapper);
     });
 
     document.addEventListener('focusin', function (e) {
@@ -288,7 +290,7 @@ if (!window.__uasGlobalSearchBound) {
         if (!input) return;
         const wrapper = input.closest('[data-global-search-wrapper]');
         syncClearAndKbd(wrapper);
-        if (input.value.trim().length >= 2) {
+        if (wrapper.dataset.searchedQuery === input.value.trim() && input.value.trim().length >= 2) {
             openSearchDropdown(wrapper);
         }
     });
@@ -322,7 +324,20 @@ if (!window.__uasGlobalSearchBound) {
         }
 
         if (!activeWrapper) return;
-        const { dropdown, results } = getWrapperEls(activeWrapper);
+        const { input, dropdown, results } = getWrapperEls(activeWrapper);
+        if (e.key === 'Enter') {
+            const clean = input?.value.trim() || '';
+            if (clean.length < 2) {
+                e.preventDefault();
+                closeSearchDropdown(activeWrapper);
+                return;
+            }
+            if (activeWrapper.dataset.searchedQuery !== clean || dropdown?.classList.contains('hidden')) {
+                e.preventDefault();
+                performSearch(clean, activeWrapper);
+                return;
+            }
+        }
         if (!dropdown || dropdown.classList.contains('hidden')) return;
 
         if (e.key === 'ArrowDown') {

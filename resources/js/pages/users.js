@@ -1,5 +1,4 @@
 (function () {
-    const __empSearchTimers = {};
     function getUsersConfig() { try { return JSON.parse(document.getElementById('users-page-config')?.textContent || '{}'); } catch { return {}; } }
 
     window.setEmployeeSelection = function (prefix, empId, label) {
@@ -30,7 +29,6 @@
     };
 
     window.handleEmployeeSearchInput = function (prefix, rawTerm) {
-        clearTimeout(__empSearchTimers[prefix]);
         const results = document.getElementById(prefix + '_emp_results');
         const term = (rawTerm || '').trim();
         if (!results) return;
@@ -41,7 +39,7 @@
             return;
         }
 
-        __empSearchTimers[prefix] = setTimeout(async () => {
+        (async () => {
             const wrapper = document.getElementById(prefix + '_emp_wrapper');
             const excludeUserId = wrapper ? (wrapper.getAttribute('data-exclude-user-id') || '') : '';
             const params = new URLSearchParams({ q: term });
@@ -98,7 +96,11 @@
             } catch (e) {
                 results.innerHTML = '<div class="p-2.5 text-center text-rose-600">تعذر جلب النتائج</div>';
             }
-        }, 280);
+        })();
+    };
+
+    window.clearEmployeeSearchResults = function (prefix) {
+        document.getElementById(prefix + '_emp_results')?.classList.add('hidden');
     };
 
     function isUnitScopedLevel(scopeVal) {
@@ -807,28 +809,21 @@
         }
     };
 
-    let matrixUserSearchTimer = null;
     let matrixUserSearchAbort = null;
     let matrixUserSearchIndex = -1;
-
-    window.openMatrixUserSearch = function (input) {
-        if (!input) return;
-        fetchMatrixUserResults(input, input.value.trim());
-    };
-
-    window.debouncedMatrixUserSearch = function (input) {
-        clearTimeout(matrixUserSearchTimer);
-        matrixUserSearchTimer = setTimeout(() => {
-            fetchMatrixUserResults(input, input.value.trim());
-        }, 200);
-    };
 
     window.clearMatrixUserSearch = function () {
         const input = document.getElementById('matrix-user-search-input');
         if (!input) return;
         input.value = '';
+        input.dataset.searchedQuery = '';
+        document.getElementById('matrix-user-search-results')?.classList.add('hidden');
         input.focus();
-        fetchMatrixUserResults(input, '');
+    };
+
+    window.handleMatrixUserSearchInput = function () {
+        matrixUserSearchIndex = -1;
+        document.getElementById('matrix-user-search-results')?.classList.add('hidden');
     };
 
     async function fetchMatrixUserResults(input, query) {
@@ -848,6 +843,7 @@
             });
             if (!res.ok) return;
             const items = await res.json();
+            input.dataset.searchedQuery = query;
             renderMatrixUserResults(resultsEl, items);
         } catch (e) {
             if (e.name !== 'AbortError') {
@@ -910,7 +906,24 @@
     }
 
     window.handleMatrixUserSearchKey = function (e) {
+        const input = document.getElementById('matrix-user-search-input');
         const resultsEl = document.getElementById('matrix-user-search-results');
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (!input || !resultsEl) return;
+            const query = input.value.trim();
+            if (input.dataset.searchedQuery !== query || resultsEl.classList.contains('hidden')) {
+                fetchMatrixUserResults(input, query);
+                return;
+            }
+            const firstResult = resultsEl.querySelector('button[data-url]');
+            if (matrixUserSearchIndex >= 0) {
+                resultsEl.querySelectorAll('button[data-url]')[matrixUserSearchIndex]?.click();
+            } else {
+                firstResult?.click();
+            }
+            return;
+        }
         if (!resultsEl || resultsEl.classList.contains('hidden')) return;
         const buttons = resultsEl.querySelectorAll('button[data-url]');
         if (!buttons.length) return;
@@ -921,10 +934,6 @@
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             matrixUserSearchIndex = (matrixUserSearchIndex - 1 + buttons.length) % buttons.length;
-        } else if (e.key === 'Enter' && matrixUserSearchIndex >= 0) {
-            e.preventDefault();
-            buttons[matrixUserSearchIndex].click();
-            return;
         } else if (e.key === 'Escape') {
             resultsEl.classList.add('hidden');
             return;
@@ -1115,7 +1124,7 @@
         }
 
         document.addEventListener('uas:live-form:users', (e) => {
-            const redirectUrl = e?.detail?.data?.redirect_url;
+            const redirectUrl = e?.detail?.redirect_url;
             if (redirectUrl && window.UasPjax && typeof window.UasPjax.navigate === 'function') {
                 window.UasPjax.navigate(redirectUrl);
                 return;

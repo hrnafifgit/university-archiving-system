@@ -26,7 +26,7 @@
         <div class="bg-white border border-slate-200 rounded-lg p-2 px-3 shadow-xs flex flex-wrap items-center justify-between gap-2 shrink-0 print:hidden">
             <form id="decisions-report-filter-form" method="GET" action="{{ route('reports.decisions') }}" class="flex flex-wrap items-center gap-2 text-xs">
                 <div class="relative w-44 sm:w-52 shrink-0">
-                    <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                    <input type="text" name="search" value="{{ request('search') }}" data-search-on-enter
                            placeholder="بحث برقم القرار أو الكادر..."
                            class="w-full bg-slate-50 border border-slate-300 pr-7 pl-2.5 py-1.5 rounded-md text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white font-medium">
                     <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>

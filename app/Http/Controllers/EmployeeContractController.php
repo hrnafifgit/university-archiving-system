@@ -24,6 +24,7 @@ class EmployeeContractController extends EmployeeOperationController
                 'contract_start_date' => 'لا يمكن إضافة عقد متعاقد إلا لكادر من نوع متعاقد.',
             ]);
         }
+        $this->authorizePolicy($this->currentUser(), 'createContract', $employee);
         $validated = $request->validated();
 
         $explicitContractNumber = ! empty($validated['contract_number'])
@@ -126,11 +127,14 @@ class EmployeeContractController extends EmployeeOperationController
      */
     public function updateContract(StoreContractorContractRequest $request, string $id, string $contractId)
     {
+        $user = $this->currentUser();
         $employee = $this->findVisibleEmployeeOrFail($id);
         $this->authorizeStaffTypeAccess('hourly', $employee->hourlyContractor?->job_classification);
-        $contract = ContractorContract::where('employee_id', $employee->employee_id)
+        $contract = ContractorContract::visibleTo($user)
+            ->where('employee_id', $employee->employee_id)
             ->where('contract_id', $contractId)
             ->firstOrFail();
+        $this->authorizePolicy($user, 'update', $contract);
 
         $old = $contract->toArray();
         $validated = $request->validated();
@@ -174,11 +178,14 @@ class EmployeeContractController extends EmployeeOperationController
     public function deleteContract(string $id, string $contractId)
     {
         $this->requireSystemOwnerForDelete();
+        $user = $this->currentUser();
         $employee = $this->findVisibleEmployeeOrFail($id);
         $this->authorizeStaffTypeAccess('hourly', $employee->hourlyContractor?->job_classification);
-        $contract = ContractorContract::where('employee_id', $employee->employee_id)
+        $contract = ContractorContract::visibleTo($user)
+            ->where('employee_id', $employee->employee_id)
             ->where('contract_id', $contractId)
             ->firstOrFail();
+        $this->authorizePolicy($user, 'delete', $contract);
 
         return $this->deleteChildRecordWithFallback(
             $employee,
@@ -195,7 +202,9 @@ class EmployeeContractController extends EmployeeOperationController
      */
     public function printContract(string $id, string $contractId)
     {
+        $user = $this->currentUser();
         $employee = $this->findVisibleEmployeeOrFail($id);
+        $this->authorizePolicy($user, 'printContract', $employee);
         $employee->load([
             'hourlyContractor',
             'currentUnitAssignment.organizationalUnit.parent',
@@ -203,10 +212,12 @@ class EmployeeContractController extends EmployeeOperationController
             'exactSpecialization',
         ]);
 
-        $contract = ContractorContract::with(['documents' => fn ($q) => $q->respectingConfidentiality($user)])
+        $contract = ContractorContract::visibleTo($user)
+            ->with(['documents' => fn ($q) => $q->respectingConfidentiality($user)])
             ->where('employee_id', $employee->employee_id)
             ->where('contract_id', $contractId)
             ->firstOrFail();
+        $this->authorizePolicy($user, 'print', $contract);
 
         return view('employees.contract_print', [
             'employee' => $employee,

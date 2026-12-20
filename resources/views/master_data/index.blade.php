@@ -41,7 +41,7 @@
                 <label for="org-tree-search" class="sr-only">ابحث في البيانات المرجعية</label>
                 <div class="relative w-full md:w-52">
                     <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                    <input id="org-tree-search" type="search" oninput="filterOrgTree(this.value)"
+                    <input id="org-tree-search" type="search" onkeydown="if(event.key==='Enter'){event.preventDefault();filterOrgTree(this.value)}"
                            placeholder="{{ $tab === 'org_units' ? 'بحث في الهيكل...' : 'بحث في البيانات...' }}"
                            class="w-full h-8 bg-slate-50 border border-slate-200 rounded-md pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white">
                 </div>

@@ -182,7 +182,7 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
         $this->post(route('change_requests.process', $accCr->request_id), [
             'action' => 'approved',
             'approval_level' => 'university',
-        ])->assertRedirect()->assertSessionHas('error');
+        ])->assertForbidden();
         $this->assertSame('pending', $accCr->fresh()->status);
 
         // الموارد البشرية ترى طلب المتعاقد الفني المؤجل وتوافق عليه لرفعه للاعتماد النهائي

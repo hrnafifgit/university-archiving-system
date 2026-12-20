@@ -626,7 +626,7 @@ export function appendMessageExtras(bodyWrap, msg, rawText) {
     });
 }
 
-export function createThinkingBlock(initialText = '', expanded = true, isStreaming = false, thinkingSec = null) {
+export function createThinkingBlock(initialText = '', expanded = true, isStreaming = false, thinkingSec = null, modelLabel = '') {
     const card = document.createElement('div');
     card.className = 'gpt-thinking-card' + (expanded ? '' : ' is-collapsed');
 
@@ -638,9 +638,14 @@ export function createThinkingBlock(initialText = '', expanded = true, isStreami
     const iconEl = document.createElement('i');
     iconEl.className = 'fa-solid fa-atom text-compact text-emerald-400' + (isStreaming ? ' animate-spin' : '');
 
+    let currentModel = String(modelLabel || '').trim();
     const labelEl = document.createElement('span');
-    const formatDoneLabel = (sec) => (sec && sec > 0 ? `خطوات التفكير (${sec} ث)` : 'خطوات التفكير');
-    labelEl.textContent = isStreaming ? 'جاري التحليل والتفكير...' : formatDoneLabel(thinkingSec);
+    const formatDoneLabel = (sec) => {
+        const base = sec && sec > 0 ? `خطوات التفكير (${sec} ث)` : 'خطوات التفكير';
+        return currentModel ? `${base} · ${currentModel}` : base;
+    };
+    const formatLiveLabel = () => (currentModel ? `جاري التحليل والتفكير (${currentModel})...` : 'جاري التحليل والتفكير...');
+    labelEl.textContent = isStreaming ? formatLiveLabel() : formatDoneLabel(thinkingSec);
 
     const chevEl = document.createElement('i');
     chevEl.className = 'fa-solid fa-chevron-down gpt-thinking-chevron';
@@ -682,7 +687,10 @@ export function createThinkingBlock(initialText = '', expanded = true, isStreami
         },
         setStreaming(active, sec = null) {
             iconEl.className = 'fa-solid fa-atom text-compact text-emerald-400' + (active ? ' animate-spin' : '');
-            labelEl.textContent = active ? 'جاري التحليل والتفكير...' : formatDoneLabel(sec);
+            labelEl.textContent = active ? formatLiveLabel() : formatDoneLabel(sec);
+        },
+        setModel(model) {
+            currentModel = String(model || '').trim();
         },
         setCollapsed(collapsed) {
             card.classList.toggle('is-collapsed', Boolean(collapsed));

@@ -3,8 +3,8 @@
 namespace App\Services;
 
 use App\Models\AcademicRank;
-use App\Models\AppUser;
 use App\Models\AppointingAuthority;
+use App\Models\AppUser;
 use App\Models\Country;
 use App\Models\DecisionType;
 use App\Models\Document;
@@ -106,7 +106,10 @@ class MasterDataTreeService
             ->whereExists(function ($q) {
                 $q->select(DB::raw(1))
                     ->from('employment_records as er_act')
-                    ->join('employment_statuses as es_act', 'es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                    ->join('employment_statuses as es_act', function ($join): void {
+                        $join->on('es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                            ->where('es_act.is_active', true);
+                    })
                     ->whereColumn('er_act.employee_id', 'e.employee_id')
                     ->whereNull('er_act.end_date')
                     ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
@@ -1082,6 +1085,7 @@ class MasterDataTreeService
                 ->select('source.job_position_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employment_record_id as usage_id'),
             'doc_types' => DB::table('documents as source')
+                ->where('source.is_active', true)
                 ->when(! ($currentUser?->canViewConfidentialDocuments() ?? false), fn ($query) => $query->where('source.is_confidential', false))
                 ->select('source.document_type_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.document_id as usage_id'),
@@ -1089,6 +1093,7 @@ class MasterDataTreeService
                 ->select('source.job_title_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employment_record_id as usage_id'),
             'decision_types' => DB::table('employee_decisions as source')
+                ->where('source.is_active', true)
                 ->join('employee_decision_members as members', 'members.decision_id', '=', 'source.decision_id')
                 ->select('source.decision_type_id as reference_id', 'members.employee_id')
                 ->selectRaw('source.decision_id as usage_id'),
@@ -1170,7 +1175,7 @@ class MasterDataTreeService
                 ->whereIn('er.job_title_id', $ids)
                 ->select('er.job_title_id as reference_id')
                 ->selectRaw('COUNT(*) AS employment_records')
-                ->selectRaw("COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN er.employee_id END) AS current_employees")
+                ->selectRaw("COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id AND es_a.is_active = TRUE WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN er.employee_id END) AS current_employees")
                 ->groupBy('er.job_title_id')
                 ->get()
                 ->keyBy('reference_id');
@@ -1228,6 +1233,7 @@ class MasterDataTreeService
 
         $query = match ($tab) {
             'unit_types' => DB::table('organizational_units')
+                ->where('is_active', true)
                 ->whereIn('unit_type_id', $ids)
                 ->select('unit_type_id as reference_id')
                 ->selectRaw('COUNT(*) AS total')
@@ -1239,7 +1245,7 @@ class MasterDataTreeService
                 ->whereIn('arh.academic_rank_id', $ids)
                 ->select('arh.academic_rank_id as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
-                ->selectRaw("COUNT(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date) AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN arh.employee_id END) AS current_employees")
+                ->selectRaw("COUNT(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date) AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id AND es_a.is_active = TRUE WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN arh.employee_id END) AS current_employees")
                 ->groupBy('arh.academic_rank_id'),
             'grades' => DB::table('administrative_grade_histories as agh')
                 ->join('employees as e', 'e.employee_id', '=', 'agh.employee_id')
@@ -1247,7 +1253,7 @@ class MasterDataTreeService
                 ->whereIn('agh.job_grade_id', $ids)
                 ->select('agh.job_grade_id as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
-                ->selectRaw("COUNT(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM administrative_grade_histories agh_n WHERE agh_n.employee_id = agh.employee_id AND agh_n.start_date > agh.start_date) AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN agh.employee_id END) AS current_employees")
+                ->selectRaw("COUNT(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM administrative_grade_histories agh_n WHERE agh_n.employee_id = agh.employee_id AND agh_n.start_date > agh.start_date) AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id AND es_a.is_active = TRUE WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN agh.employee_id END) AS current_employees")
                 ->groupBy('agh.job_grade_id'),
             'statuses', 'job_positions' => DB::table('employment_records as er')
                 ->join('employees as e', 'e.employee_id', '=', 'er.employee_id')
@@ -1256,9 +1262,46 @@ class MasterDataTreeService
                 ->select(($tab === 'statuses' ? 'er.employment_status_id' : 'er.job_position_id').' as reference_id')
                 ->selectRaw('COUNT(*) AS history_total')
                 ->selectRaw('COUNT(*) FILTER (WHERE er.is_primary = TRUE AND er.end_date IS NULL) AS current_records')
-                ->selectRaw("COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN er.employee_id END) AS current_employees")
+                ->selectRaw("COUNT(DISTINCT CASE WHEN er.is_primary = TRUE AND er.end_date IS NULL AND EXISTS (SELECT 1 FROM employment_records er_a JOIN employment_statuses es_a ON es_a.employment_status_id = er_a.employment_status_id AND es_a.is_active = TRUE WHERE er_a.employee_id = e.employee_id AND er_a.end_date IS NULL AND es_a.status_name_ar IN ('موجود', 'على رأس العمل')) THEN er.employee_id END) AS current_employees")
                 ->groupBy($tab === 'statuses' ? 'er.employment_status_id' : 'er.job_position_id'),
             'doc_types' => DB::table('documents')
+                ->where('documents.is_active', true)
+                ->where(function ($query): void {
+                    $query->whereNull('documents.decision_id')
+                        ->orWhereExists(function ($related): void {
+                            $related->select(DB::raw(1))
+                                ->from('employee_decisions as active_decision')
+                                ->whereColumn('active_decision.decision_id', 'documents.decision_id')
+                                ->where('active_decision.is_active', true)
+                                ->whereExists(function ($member): void {
+                                    $member->select(DB::raw(1))
+                                        ->from('employee_decision_members as active_member')
+                                        ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_member.employee_id')
+                                        ->whereColumn('active_member.decision_id', 'active_decision.decision_id')
+                                        ->where('active_employee.is_active', true);
+                                });
+                        });
+                })
+                ->where(function ($query): void {
+                    $query->whereNull('documents.contract_id')
+                        ->orWhereExists(function ($related): void {
+                            $related->select(DB::raw(1))
+                                ->from('contractor_contracts as active_contract')
+                                ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_contract.employee_id')
+                                ->whereColumn('active_contract.contract_id', 'documents.contract_id')
+                                ->where('active_employee.is_active', true);
+                        });
+                })
+                ->where(function ($query): void {
+                    $query->whereNull('documents.qualification_id')
+                        ->orWhereExists(function ($related): void {
+                            $related->select(DB::raw(1))
+                                ->from('employee_qualifications as active_qualification')
+                                ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_qualification.employee_id')
+                                ->whereColumn('active_qualification.qualification_id', 'documents.qualification_id')
+                                ->where('active_employee.is_active', true);
+                        });
+                })
                 ->join('employee_organizational_units as eua', function ($join) {
                     $join->on('documents.employee_id', '=', 'eua.employee_id')
                         ->where('eua.is_primary_unit', true);
@@ -1282,6 +1325,7 @@ class MasterDataTreeService
                 ->selectRaw('COUNT(DISTINCT documents.employee_id) AS employees')
                 ->groupBy('documents.document_type_id'),
             'decision_types' => DB::table('employee_decisions as ed')
+                ->where('ed.is_active', true)
                 ->join('employee_decision_members as edm', 'edm.decision_id', '=', 'ed.decision_id')
                 ->whereIn('edm.employee_id', $visibleEmployeeIds())
                 ->whereIn('ed.decision_type_id', $ids)

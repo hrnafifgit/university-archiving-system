@@ -9,12 +9,13 @@ use App\Services\Concerns\BuildsScopedEmployeeQueries;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class StatisticsService
 {
     use BuildsScopedEmployeeQueries;
 
-    public const EMPLOYEE_POPULATION_CACHE_VERSION = 2;
+    public const EMPLOYEE_POPULATION_CACHE_VERSION = 3;
 
     public static function clearCache(): void
     {
@@ -141,6 +142,7 @@ class StatisticsService
 
         // توزيع الرتب العلمية عبر يتدرج_برتبة (مقيد بالنطاق المكاني والنوعي)
         $ranksDistribution = DB::table('academic_ranks as ar')
+            ->where('ar.is_active', true)
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
                     ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
@@ -158,6 +160,7 @@ class StatisticsService
 
         // توزيع المؤهلات العلمية (مقيد بالنطاق المكاني والنوعي)
         $qualificationsDistribution = DB::table('qualification_levels as ql')
+            ->where('ql.is_active', true)
             ->leftJoin('employee_qualifications as eq', 'ql.qualification_level_id', '=', 'eq.qualification_level_id')
             ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'eq.employee_id', '=', 'se.employee_id')
             ->select(
@@ -174,7 +177,7 @@ class StatisticsService
         $hasCategoryRestriction = $this->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
 
         $canViewConfidential = (bool) ($filters['can_view_confidential'] ?? false);
-        $viewerEmployeeId = ! empty($filters['viewer_employee_id']) && \Illuminate\Support\Str::isUuid((string) $filters['viewer_employee_id'])
+        $viewerEmployeeId = ! empty($filters['viewer_employee_id']) && Str::isUuid((string) $filters['viewer_employee_id'])
             ? (string) $filters['viewer_employee_id']
             : null;
 
@@ -190,8 +193,50 @@ class StatisticsService
             });
         };
 
+        $applyActiveDocumentRelations = function ($query, string $alias = 'd'): void {
+            $query
+                ->where(function ($sub) use ($alias): void {
+                    $sub->whereNull("{$alias}.decision_id")
+                        ->orWhereExists(function ($related) use ($alias): void {
+                            $related->select(DB::raw(1))
+                                ->from('employee_decisions as active_decision')
+                                ->whereColumn('active_decision.decision_id', "{$alias}.decision_id")
+                                ->where('active_decision.is_active', true)
+                                ->whereExists(function ($member): void {
+                                    $member->select(DB::raw(1))
+                                        ->from('employee_decision_members as active_member')
+                                        ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_member.employee_id')
+                                        ->whereColumn('active_member.decision_id', 'active_decision.decision_id')
+                                        ->where('active_employee.is_active', true);
+                                });
+                        });
+                })
+                ->where(function ($sub) use ($alias): void {
+                    $sub->whereNull("{$alias}.contract_id")
+                        ->orWhereExists(function ($related) use ($alias): void {
+                            $related->select(DB::raw(1))
+                                ->from('contractor_contracts as active_contract')
+                                ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_contract.employee_id')
+                                ->whereColumn('active_contract.contract_id', "{$alias}.contract_id")
+                                ->where('active_employee.is_active', true);
+                        });
+                })
+                ->where(function ($sub) use ($alias): void {
+                    $sub->whereNull("{$alias}.qualification_id")
+                        ->orWhereExists(function ($related) use ($alias): void {
+                            $related->select(DB::raw(1))
+                                ->from('employee_qualifications as active_qualification')
+                                ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_qualification.employee_id')
+                                ->whereColumn('active_qualification.qualification_id', "{$alias}.qualification_id")
+                                ->where('active_employee.is_active', true);
+                        });
+                });
+        };
+
         $docQuery = DB::table('documents as d')
+            ->where('d.is_active', true)
             ->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+        $applyActiveDocumentRelations($docQuery, 'd');
         $applyConfFilter($docQuery, 'd');
         if ($periodStart) {
             $docQuery->where('d.created_at', '>=', $periodStart);
@@ -200,9 +245,11 @@ class StatisticsService
         $totalDocuments = (clone $docQuery)->count();
 
         $documentsByType = DB::table('document_types as dt')
-            ->leftJoin('documents as d', function ($j) use ($scopedEmpIdsSub, $periodStart, $applyConfFilter) {
+            ->leftJoin('documents as d', function ($j) use ($scopedEmpIdsSub, $periodStart, $applyConfFilter, $applyActiveDocumentRelations) {
                 $j->on('dt.document_type_id', '=', 'd.document_type_id');
+                $j->where('d.is_active', true);
                 $j->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+                $applyActiveDocumentRelations($j, 'd');
                 $applyConfFilter($j, 'd');
                 if ($periodStart) {
                     $j->where('d.created_at', '>=', $periodStart);
@@ -219,7 +266,9 @@ class StatisticsService
 
         $versionQuery = DB::table('document_versions as dv')
             ->join('documents as d', 'dv.document_id', '=', 'd.document_id')
+            ->where('d.is_active', true)
             ->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+        $applyActiveDocumentRelations($versionQuery, 'd');
         $applyConfFilter($versionQuery, 'd');
         if ($periodStart) {
             $versionQuery->where('d.created_at', '>=', $periodStart);
@@ -261,16 +310,20 @@ class StatisticsService
 
         $documentsWithoutFilesQuery = DB::table('documents as d')
             ->leftJoin('document_versions as dv', 'd.document_id', '=', 'dv.document_id')
+            ->where('d.is_active', true)
             ->whereNull('dv.document_version_id')
             ->whereIn('d.employee_id', clone $scopedEmpIdsSub);
+        $applyActiveDocumentRelations($documentsWithoutFilesQuery, 'd');
         $applyConfFilter($documentsWithoutFilesQuery, 'd');
         $documentsWithoutFilesCount = $documentsWithoutFilesQuery->count();
 
         $employeesWithDocsCount = (clone $empQuery)
-            ->whereExists(function ($q) use ($applyConfFilter) {
+            ->whereExists(function ($q) use ($applyConfFilter, $applyActiveDocumentRelations) {
                 $q->select(DB::raw(1))
                     ->from('documents as d')
-                    ->whereColumn('d.employee_id', 'e.employee_id');
+                    ->whereColumn('d.employee_id', 'e.employee_id')
+                    ->where('d.is_active', true);
+                $applyActiveDocumentRelations($q, 'd');
                 $applyConfFilter($q, 'd');
             })
             ->distinct()
@@ -329,9 +382,13 @@ class StatisticsService
             })
             ->leftJoin('academic_ranks as ar', 'arh.academic_rank_id', '=', 'ar.academic_rank_id')
             ->whereIn('e.employee_id', clone $scopedEmpIdsSub)
-            ->where(function ($q) {
-                $q->whereNotExists(function ($sub) {
-                    $sub->select(DB::raw(1))->from('documents')->whereColumn('documents.employee_id', 'e.employee_id');
+            ->where(function ($q) use ($applyActiveDocumentRelations) {
+                $q->whereNotExists(function ($sub) use ($applyActiveDocumentRelations) {
+                    $sub->select(DB::raw(1))
+                        ->from('documents')
+                        ->whereColumn('documents.employee_id', 'e.employee_id')
+                        ->where('documents.is_active', true);
+                    $applyActiveDocumentRelations($sub, 'documents');
                 })->orWhereNotExists(function ($sub) {
                     $sub->select(DB::raw(1))->from('employee_qualifications')->whereColumn('employee_qualifications.employee_id', 'e.employee_id');
                 })->orWhereNull('e.national_id')->orWhere('e.national_id', '');
@@ -347,8 +404,8 @@ class StatisticsService
                 'e.national_id',
                 'e.phone_number',
                 $canViewConfidential
-                    ? DB::raw('(SELECT COUNT(*) FROM documents WHERE documents.employee_id = e.employee_id) as doc_count')
-                    : DB::raw('(SELECT COUNT(*) FROM documents WHERE documents.employee_id = e.employee_id AND (documents.is_confidential = FALSE'.($viewerEmployeeId ? " OR documents.employee_id = '{$viewerEmployeeId}'" : '').')) as doc_count'),
+                    ? DB::raw('(SELECT COUNT(*) FROM documents WHERE documents.employee_id = e.employee_id AND documents.is_active = TRUE) as doc_count')
+                    : DB::raw('(SELECT COUNT(*) FROM documents WHERE documents.employee_id = e.employee_id AND documents.is_active = TRUE AND (documents.is_confidential = FALSE'.($viewerEmployeeId ? " OR documents.employee_id = '{$viewerEmployeeId}'" : '').')) as doc_count'),
                 DB::raw('(SELECT COUNT(*) FROM employee_qualifications WHERE employee_qualifications.employee_id = e.employee_id) as qual_count')
             )
             ->limit(10)
@@ -414,7 +471,8 @@ class StatisticsService
             ->values();
 
         // 5. المحور الخامس: القرارات الإدارية (حالة ساري 0/1)
-        $decisionScopeQuery = DB::table('employee_decisions as ed');
+        $decisionScopeQuery = DB::table('employee_decisions as ed')
+            ->where('ed.is_active', true);
         $applyDecisionPopulation = function ($query) use ($scopedEmpIdsSub): void {
             $query->whereExists(function ($sub) use ($scopedEmpIdsSub) {
                 $sub->select(DB::raw(1))
@@ -423,9 +481,7 @@ class StatisticsService
                     ->whereIn('edm.employee_id', clone $scopedEmpIdsSub);
             });
         };
-        if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
-            $applyDecisionPopulation($decisionScopeQuery);
-        }
+        $applyDecisionPopulation($decisionScopeQuery);
         if ($periodStart) {
             $decisionScopeQuery->where('ed.issue_date', '>=', $periodStart->toDateString());
         }
@@ -440,11 +496,10 @@ class StatisticsService
             ->get();
 
         $decisionsByType = DB::table('decision_types as dt')
-            ->leftJoin('employee_decisions as ed', function ($j) use ($unitIds, $hasCategoryRestriction, $rankId, $periodStart, $applyDecisionPopulation) {
+            ->leftJoin('employee_decisions as ed', function ($j) use ($periodStart, $applyDecisionPopulation) {
                 $j->on('dt.decision_type_id', '=', 'ed.decision_type_id');
-                if ($unitIds !== null || $hasCategoryRestriction || $rankId) {
-                    $applyDecisionPopulation($j);
-                }
+                $j->where('ed.is_active', true);
+                $applyDecisionPopulation($j);
                 if ($periodStart) {
                     $j->where('ed.issue_date', '>=', $periodStart->toDateString());
                 }
@@ -653,6 +708,7 @@ class StatisticsService
 
         // 2. الرتبة العلمية الحالية عبر يتدرج_برتبة — ديناميكي من جدول academic_ranks ومقيد بالنطاق
         $rankQuery = DB::table('academic_ranks as ar')
+            ->where('ar.is_active', true)
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('ar.academic_rank_id', '=', 'arh.academic_rank_id')
                     ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
@@ -735,10 +791,15 @@ class StatisticsService
 
         // 4. الدرجة الإدارية الحالية — ديناميكي من جدول job_grades
         $latestGradeSub = DB::table('administrative_grade_histories as agh')
+            ->join('job_grades as active_grade', function ($join): void {
+                $join->on('active_grade.job_grade_id', '=', 'agh.job_grade_id')
+                    ->where('active_grade.is_active', true);
+            })
             ->whereRaw('NOT EXISTS (SELECT 1 FROM administrative_grade_histories agh_n WHERE agh_n.employee_id = agh.employee_id AND agh_n.start_date > agh.start_date)')
             ->select('agh.employee_id', 'agh.job_grade_id');
 
         $payQuery = DB::table('job_grades as jg')
+            ->where('jg.is_active', true)
             ->leftJoinSub($latestGradeSub, 'lg', 'jg.job_grade_id', '=', 'lg.job_grade_id')
             ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'lg.employee_id', '=', 'se.employee_id')
             ->select(
@@ -775,13 +836,17 @@ class StatisticsService
 
         // 5. المؤهل العلمي (مقيد بالنطاق المكاني والنوعي)
         $highestQualifications = DB::table('employee_qualifications as eq')
-            ->join('qualification_levels as ql_h', 'ql_h.qualification_level_id', '=', 'eq.qualification_level_id')
+            ->join('qualification_levels as ql_h', function ($join): void {
+                $join->on('ql_h.qualification_level_id', '=', 'eq.qualification_level_id')
+                    ->where('ql_h.is_active', true);
+            })
             ->selectRaw('DISTINCT ON (eq.employee_id) eq.employee_id, eq.qualification_level_id')
             ->orderBy('eq.employee_id')
             ->orderByDesc('ql_h.level_order')
             ->orderByDesc('eq.graduation_date');
 
         $qualQuery = DB::table('qualification_levels as ql')
+            ->where('ql.is_active', true)
             ->leftJoinSub($highestQualifications, 'highest_qual', 'ql.qualification_level_id', '=', 'highest_qual.qualification_level_id')
             ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'highest_qual.employee_id', '=', 'se.employee_id')
             ->select(
@@ -809,6 +874,7 @@ class StatisticsService
 
         // 6. الحالة الوظيفية — ديناميكي من جدول employment_statuses
         $acadQuery = DB::table('employment_statuses as es')
+            ->where('es.is_active', true)
             ->leftJoin('employment_records as er', function ($j) {
                 $j->on('es.employment_status_id', '=', 'er.employment_status_id')
                     ->where('er.is_primary', true)

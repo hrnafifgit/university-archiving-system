@@ -3,12 +3,13 @@
 namespace App\Models;
 
 use App\Models\Concerns\InvalidatesReferenceCache;
+use App\Models\Concerns\UsesActiveOnlyScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 class JobGrade extends Model
 {
-    use HasUuids, InvalidatesReferenceCache;
+    use HasUuids, InvalidatesReferenceCache, UsesActiveOnlyScope;
 
     protected $table = 'job_grades';
 
@@ -20,7 +21,7 @@ class JobGrade extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['grade_code', 'grade_name_ar'];
+    protected $fillable = ['grade_code', 'grade_name_ar', 'is_active'];
 
-    protected $casts = [];
+    protected $casts = ['is_active' => 'boolean'];
 }

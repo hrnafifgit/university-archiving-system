@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EmployeeUnitAssignment extends Model
 {
+    use UsesActiveOnlyScope;
+
     protected $table = 'employee_organizational_units';
 
     protected $primaryKey = 'employee_id';

@@ -210,13 +210,16 @@ class AuthController extends Controller
             ->first();
 
         if ($user) {
-            if (! $user->is_active) {
+            if (! $user->canAuthenticate()) {
                 AuditLogService::log(
                     'LOGIN_FAILED',
                     'app_users',
                     $user->user_id,
                     null,
-                    ['attempted_username' => $request->username, 'reason' => 'inactive'],
+                    [
+                        'attempted_username' => $request->username,
+                        'reason' => 'inactive',
+                    ],
                     'failure',
                     $user->user_id
                 );
@@ -321,7 +324,7 @@ class AuthController extends Controller
             ->where('is_active', true)
             ->first();
 
-        if (! $user || $user->isLocked()) {
+        if (! $user || ! $user->canAuthenticate() || $user->isLocked()) {
             Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
 
             return redirect()->route('login')->with('error', 'الحساب غير متاح أو مقفل حالياً.');
@@ -349,6 +352,12 @@ class AuthController extends Controller
 
     private function completePasswordVerification(Request $request, AppUser $user)
     {
+        if (! $user->canAuthenticate()) {
+            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
+
+            return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
+        }
+
         if (Hash::needsRehash($user->password_hash)) {
             $user->forceFill(['password_hash' => Hash::make($request->password)])->save();
         }
@@ -449,7 +458,7 @@ class AuthController extends Controller
             }
         }
 
-        if (! $user || $user->isSuperAdmin()) {
+        if (! $user || ! $user->canAuthenticate() || $user->isSuperAdmin()) {
             return back()->with('error', 'تعذر العثور على حساب نشط للدور المحدد.');
         }
 

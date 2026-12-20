@@ -2,6 +2,7 @@
 
 namespace App\Services\Concerns;
 
+use App\Models\OrganizationalUnit;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\DB;
 
@@ -157,6 +158,7 @@ trait BuildsScopedEmployeeQueries
                 FROM employment_records er_retired
                 JOIN employment_statuses es_retired
                     ON es_retired.employment_status_id = er_retired.employment_status_id
+                    AND es_retired.is_active = TRUE
                 WHERE er_retired.employee_id = {$employeeAlias}.employee_id
                     AND es_retired.status_name_ar IN ('بلغ أجل التقاعد', 'متقاعد')
             ))";
@@ -171,16 +173,26 @@ trait BuildsScopedEmployeeQueries
         ?string $selfEmployeeId = null
     ) {
         $query = DB::table('employees as e')
+            ->where('e.is_active', true)
             ->leftJoin('employment_records as er', function ($j) {
                 $j->on('e.employee_id', '=', 'er.employee_id')
                     ->where('er.is_primary', '=', true)
                     ->whereNull('er.end_date');
             })
-            ->leftJoin('employment_statuses as es', 'er.employment_status_id', '=', 'es.employment_status_id')
+            ->leftJoin('employment_statuses as es', function ($join): void {
+                $join->on('er.employment_status_id', '=', 'es.employment_status_id')
+                    ->where('es.is_active', true);
+            })
             ->leftJoin('job_positions as jp', 'er.job_position_id', '=', 'jp.job_position_id')
             ->leftJoin('academic_staff as acs', 'e.employee_id', '=', 'acs.employee_id')
             ->leftJoin('academic_rank_histories as arh', function ($j) {
                 $j->on('acs.employee_id', '=', 'arh.employee_id')
+                    ->whereExists(function ($rankQuery): void {
+                        $rankQuery->select(DB::raw(1))
+                            ->from('academic_ranks as active_rank')
+                            ->whereColumn('active_rank.academic_rank_id', 'arh.academic_rank_id')
+                            ->where('active_rank.is_active', true);
+                    })
                     ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_n WHERE arh_n.employee_id = arh.employee_id AND arh_n.start_date > arh.start_date)');
             })
             ->leftJoin('administrative_staff as adm', 'e.employee_id', '=', 'adm.employee_id')
@@ -363,7 +375,7 @@ trait BuildsScopedEmployeeQueries
         }
 
         $collegeDescendantIds = $collegeId
-            ? \App\Models\OrganizationalUnit::selfAndDescendantIds($collegeId)
+            ? OrganizationalUnit::selfAndDescendantIds($collegeId)
             : null;
 
         if ($collegeDescendantIds !== null && $scopeUnitIds !== null) {

@@ -9,6 +9,7 @@ use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
@@ -52,7 +53,16 @@ class UserController extends Controller
         $usersActualTotal = 0;
         $usersCapReached = false;
         if ($activeTab === 'users') {
-            $query = AppUser::with(['roles', 'directPermissions', 'scopeUnit', 'employee']);
+            $isInactiveView = $request->input('status') === 'inactive';
+            if ($isInactiveView && ! $actingUser?->isSuperAdmin()) {
+                abort(403, 'عرض الحسابات المعطلة محصور بمدير النظام.');
+            }
+
+            $query = AppUser::query();
+            if ($isInactiveView) {
+                $query->withoutGlobalScope(ActiveOnlyScope::class);
+            }
+            $query->with(['roles', 'directPermissions', 'scopeUnit', 'employee']);
 
             if ($actingUser && ! $actingUser->isSuperAdmin()) {
                 $reservedCodes = array_merge(['SUPER_ADMIN'], AppUser::UNIVERSITY_ADMIN_ROLES);
@@ -64,7 +74,12 @@ class UserController extends Controller
                 if ($allowedUnits !== null) {
                     $query->where(function ($uq) use ($allowedUnits) {
                         $uq->whereIn('scope_unit_id', $allowedUnits)
-                            ->orWhereHas('employee.unitAssignments', fn ($ea) => $ea->whereIn('organizational_unit_id', $allowedUnits));
+                            ->orWhereExists(function ($assignmentQuery) use ($allowedUnits): void {
+                                $assignmentQuery->selectRaw('1')
+                                    ->from('employee_organizational_units as user_employee_units')
+                                    ->whereColumn('user_employee_units.employee_id', 'app_users.employee_id')
+                                    ->whereIn('user_employee_units.organizational_unit_id', $allowedUnits);
+                            });
                     });
                 }
             }
@@ -97,7 +112,18 @@ class UserController extends Controller
             $usersCapReached = $pagedUsers['capReached'];
         }
 
-        $rolesQuery = AppRole::orderBy('role_name');
+        $isInactiveRoleView = $activeTab === 'matrix'
+            && $matrixMode === 'roles'
+            && $request->input('status') === 'inactive';
+        if ($isInactiveRoleView && ! $actingUser?->isSuperAdmin()) {
+            abort(403, 'عرض الأدوار المعطلة محصور بمدير النظام.');
+        }
+
+        $rolesQuery = AppRole::query();
+        if ($isInactiveRoleView) {
+            $rolesQuery->withoutGlobalScope(ActiveOnlyScope::class)->where('is_active', false);
+        }
+        $rolesQuery->orderBy('role_name');
         if ($activeTab === 'matrix') {
             $rolesQuery->with('permissions')->withCount('users');
         }
@@ -154,14 +180,10 @@ class UserController extends Controller
 
         $stats = ['total_users' => 0, 'active_users' => 0, 'system_admins' => 0, 'total_roles' => 0];
         if ($activeTab === 'users') {
-            $userCounts = DB::table('app_users')
-                ->selectRaw('COUNT(*) AS total_users')
-                ->selectRaw('SUM(CASE WHEN is_active THEN 1 ELSE 0 END) AS active_users')
-                ->first();
-
+            $activeUsersCount = AppUser::where('app_users.is_active', true)->count();
             $stats = [
-                'total_users' => (int) $userCounts->total_users,
-                'active_users' => (int) $userCounts->active_users,
+                'total_users' => $activeUsersCount,
+                'active_users' => $activeUsersCount,
                 'system_admins' => AppUser::whereHas('roles', fn ($rq) => $rq->where('role_code', 'SUPER_ADMIN'))->count(),
                 'total_roles' => AppRole::count(),
             ];
@@ -912,7 +934,7 @@ class UserController extends Controller
 
     public function toggleStatus($id)
     {
-        $user = AppUser::findOrFail($id);
+        $user = AppUser::withoutGlobalScope(ActiveOnlyScope::class)->findOrFail($id);
         $actingUser = AppUser::current();
 
         if ($user->isSystemOwner()) {
@@ -940,7 +962,7 @@ class UserController extends Controller
         $user->is_active = $targetActive;
         if (! $user->is_active) {
             Cache::forget("user_active_session:{$user->user_id}");
-            Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(7));
+            Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000) + 1, now()->addDays(7));
             Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(7));
         }
         $user->save();
@@ -1121,7 +1143,7 @@ class UserController extends Controller
                 'is_active' => false,
             ])->save();
             Cache::forget("user_active_session:{$user->user_id}");
-            Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(7));
+            Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000) + 1, now()->addDays(7));
             Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(7));
             AppUser::forgetAuthCache((string) $user->user_id);
 

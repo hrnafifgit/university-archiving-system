@@ -299,6 +299,7 @@ class ChangeRequestController extends Controller
         if (! $changeRequest || ($changeRequest->employee && ! $user->canAccessEmployee($changeRequest->employee))) {
             return response()->json(['ok' => false, 'error' => 'الطلب غير موجود أو خارج نطاق صلاحيتك.'], 404);
         }
+        $this->authorizePolicy($user, 'view', $changeRequest);
 
         $employee = $changeRequest->employee;
         $currentUnit = $employee?->current_unit;
@@ -443,6 +444,7 @@ class ChangeRequestController extends Controller
         if (! $changeRequest || ($changeRequest->employee && ! $user->canAccessEmployee($changeRequest->employee))) {
             abort(403, 'غير مصرح لك بمعاينة مرفق هذا الطلب.');
         }
+        $this->authorizePolicy($user, 'view', $changeRequest);
 
         $reqValues = (array) ($changeRequest->requested_values ?? []);
         if (! empty($reqValues['_staged_file']) && is_array($reqValues['_staged_file'])) {
@@ -538,6 +540,7 @@ class ChangeRequestController extends Controller
         $validated = $request->validated();
         $employee = Employee::findOrFail($validated['employee_id']);
 
+        $this->authorizePolicy($user, 'createChangeRequest', $employee);
         if (! $user->canAccessEmployee($employee)) {
             return back()->with('error', 'غير مصرح لك بتقديم طلب تعديل على ملف خارج نطاق صلاحيتك الإدارية.');
         }
@@ -631,6 +634,7 @@ class ChangeRequestController extends Controller
         if (! $changeRequest->employee && ! ($changeRequest->request_type === 'accreditation' && $changeRequest->target_table === 'employees')) {
             abort(404, 'ملف الكادر المرتبط بالطلب غير موجود.');
         }
+        $this->authorizePolicy($user, 'approve', $changeRequest);
 
         // عزل النطاق المكاني وفق الوحدة الفعلية الحالية؛ بينما يُحال عدم تطابق الجهة المختصة أو الفئة الوظيفية إلى محرك الاعتماد لإرجاع رسالة خطأ واضحة
         if ($user->isSelfOnly()) {
@@ -717,6 +721,7 @@ class ChangeRequestController extends Controller
         }
 
         $changeRequest = ChangeRequest::with(['employee', 'approvals'])->findOrFail($id);
+        $this->authorizePolicy($user, 'update', $changeRequest);
         if ($changeRequest->requested_by_user_id !== $user->user_id && ! $user->isSuperAdmin()) {
             abort(403, 'غير مصرح لك بتعديل هذا الطلب.');
         }
@@ -834,6 +839,7 @@ class ChangeRequestController extends Controller
                 'requestedBy.employee',
                 'approvals.approver.employee',
             ])->findOrFail($id);
+        $this->authorizePolicy($user, 'view', $changeRequest);
 
         if ($changeRequest->employee && ! $user->canAccessEmployee($changeRequest->employee)) {
             abort(403, 'غير مصرح لك بعرض أو طباعة طلب تعديل خارج نطاق وحدتك.');
@@ -877,6 +883,7 @@ class ChangeRequestController extends Controller
         }
 
         foreach ($items as $cr) {
+            $this->authorizePolicy($user, 'approve', $cr);
             if (! WorkflowService::userCanAccessChangeRequestTarget($user, $cr)) {
                 abort(403, 'تضمن التحديد طلباً يخص كادراً خارج نطاق صلاحيتك الإدارية.');
             }
@@ -995,7 +1002,7 @@ class ChangeRequestController extends Controller
             }
             $targetDocId = (string) (request()->input('target_record_id') ?? '');
             if ($targetDocId !== '' && Str::isUuid($targetDocId)) {
-                $existingDoc = \App\Models\Document::find($targetDocId);
+                $existingDoc = Document::find($targetDocId);
                 if ($existingDoc && ! $user->canAccessConfidentialDocument($existingDoc)) {
                     abort(403, 'لا تملك صلاحية طلب تعديل وثيقة سرية.');
                 }

@@ -1144,10 +1144,8 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
 
         const searchUrl = input.dataset.nameSearchUrl || '/employees/search';
         const excludeId = input.dataset.excludeEmployeeId || '';
-        let timer = null;
         let controller = null;
         let lastQuery = '';
-        let lastItems = [];
 
         function hideDropdown() {
             dropdown.classList.add('hidden');
@@ -1245,66 +1243,57 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
             dropdown.classList.remove('hidden');
         }
 
-        input.addEventListener('input', function () {
+        async function searchExistingEmployees() {
             const q = (input.value || '').trim();
-            clearTimeout(timer);
 
             if (q.length < 2) {
                 if (controller) controller.abort();
                 lastQuery = '';
-                lastItems = [];
                 setDuplicateFlag(false);
                 hideDropdown();
                 return;
             }
 
-            if (normalizeArabicName(q) !== normalizeArabicName(lastQuery)) {
-                setDuplicateFlag(false);
-            }
+            if (controller) controller.abort();
+            controller = new AbortController();
 
-            timer = setTimeout(async function () {
-                if (controller) controller.abort();
-                controller = new AbortController();
+            const params = new URLSearchParams({ q: q });
+            if (excludeId) params.set('exclude_id', excludeId);
 
-                const params = new URLSearchParams({ q: q });
-                if (excludeId) params.set('exclude_id', excludeId);
-
-                try {
-                    const res = await fetch(searchUrl + '?' + params.toString(), {
-                        headers: {
-                            Accept: 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest',
-                        },
-                        signal: controller.signal,
-                    });
-                    if (!res.ok) {
-                        hideDropdown();
-                        return;
-                    }
-                    const items = await res.json();
-                    lastQuery = q;
-                    lastItems = Array.isArray(items) ? items : [];
-                    if (document.activeElement === input) {
-                        renderSuggestions(lastItems, q);
-                    } else {
-                        const normQ = normalizeArabicName(q);
-                        setDuplicateFlag(lastItems.some((e) => (e.normalized_name || normalizeArabicName(e.full_name_ar)) === normQ));
-                    }
-                } catch (err) {
-                    if (err && err.name === 'AbortError') return;
+            try {
+                const res = await fetch(searchUrl + '?' + params.toString(), {
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    signal: controller.signal,
+                });
+                if (!res.ok) {
                     hideDropdown();
+                    return;
                 }
-            }, 220);
-        });
+                const items = await res.json();
+                lastQuery = q;
+                renderSuggestions(Array.isArray(items) ? items : [], q);
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                hideDropdown();
+            }
+        }
 
-        input.addEventListener('focus', function () {
-            const q = (input.value || '').trim();
-            if (q.length >= 2 && lastItems.length > 0 && normalizeArabicName(q) === normalizeArabicName(lastQuery)) {
-                renderSuggestions(lastItems, q);
+        input.addEventListener('input', function () {
+            if (normalizeArabicName(input.value) !== normalizeArabicName(lastQuery)) {
+                setDuplicateFlag(false);
+                hideDropdown();
             }
         });
 
         input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                searchExistingEmployees();
+                return;
+            }
             if (e.key === 'Escape') {
                 hideDropdown();
             }

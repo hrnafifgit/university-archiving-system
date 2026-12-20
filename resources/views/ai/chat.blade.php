@@ -85,8 +85,10 @@
             </div>
         </header>
 
-        {{-- منطقة الرسائل المقسمة والمرتبة --}}
-        <div id="ai-chat-scroll" class="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+        {{-- منطقة الرسائل المقسمة والمرتبة (بدون شريط تمرير ظاهر + نقاط تنقّل سريعة) --}}
+        <div class="relative flex-1 min-h-0 flex flex-col">
+            <nav id="ai-question-minimap" class="gpt-question-rail hidden" aria-label="التنقل السريع بين الأسئلة"></nav>
+            <div id="ai-chat-scroll" class="flex-1 overflow-y-auto no-scrollbar px-4 py-6 sm:px-6">
             <div id="ai-chat-container" class="mx-auto flex w-full max-w-3xl flex-col gap-6">
 
                 {{-- شاشة البداية: محادثة جديدة --}}
@@ -120,6 +122,7 @@
                 </div>
 
             </div>
+        </div>
         </div>
 
         {{-- صندوق الإدخال السفلي --}}

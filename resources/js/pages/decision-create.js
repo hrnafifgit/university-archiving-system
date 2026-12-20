@@ -4,7 +4,6 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
 /**
  * Decisions create & edit single-page form: employee multi-picker, validation, and OCR integration.
  */
-let decisionEmpTimer = null;
 let decisionEmpAbort = null;
 const selectedDecisionEmployees = new Map();
 const empBrowserState = {
@@ -225,6 +224,7 @@ function updateDecisionEmpBrowserMeta() {
     const capEl = document.getElementById('decision-emp-cap-banner');
     const hintEl = document.getElementById('decision-emp-scroll-hint');
     const emptyEl = document.getElementById('decision-emp-browser-empty');
+    const emptyTextEl = document.getElementById('decision-emp-browser-empty-text');
     const listEl = document.getElementById('decision-emp-browser-list');
 
     if (spinnerEl) spinnerEl.classList.toggle('hidden', !empBrowserState.loading);
@@ -242,6 +242,9 @@ function updateDecisionEmpBrowserMeta() {
     const errorEl = document.getElementById('decision-emp-browser-error');
     const hasError = errorEl && !errorEl.classList.contains('hidden');
     if (emptyEl) emptyEl.classList.toggle('hidden', !isEmpty || hasError);
+    if (emptyTextEl && empBrowserState.query !== '') {
+        emptyTextEl.textContent = 'لا توجد كوادر مطابقة ضمن نطاقك المصرح به.';
+    }
 
     if (capEl) {
         const showCap = empBrowserState.capReached && !!empBrowserState.capMessage;
@@ -259,10 +262,12 @@ async function loadDecisionEmpPage(page = 1, rawQuery = null) {
     const listEl = document.getElementById('decision-emp-browser-list');
     const scrollEl = document.getElementById('decision-emp-scroll-container');
     const errorEl = document.getElementById('decision-emp-browser-error');
+    const emptyText = document.getElementById('decision-emp-browser-empty-text');
     const searchUrl = input?.dataset.searchUrl;
     if (!listEl || !searchUrl) return;
 
     const q = rawQuery !== null ? rawQuery.trim() : empBrowserState.query;
+    if (emptyText) emptyText.textContent = 'لا توجد كوادر مطابقة ضمن نطاقك المصرح به.';
     const isReset = page === 1;
 
     if (!isReset && (empBrowserState.loading || !empBrowserState.hasMore)) {
@@ -326,15 +331,14 @@ async function loadDecisionEmpPage(page = 1, rawQuery = null) {
     }
 }
 
-window.debouncedDecisionEmpSearch = function (input) {
-    clearTimeout(decisionEmpTimer);
+window.searchDecisionEmployees = function (input) {
     const q = (input?.value || '').trim();
     const clearBtn = document.getElementById('decision-emp-search-clear');
     if (clearBtn) {
         clearBtn.classList.toggle('hidden', q === '');
         clearBtn.classList.toggle('inline-flex', q !== '');
     }
-    decisionEmpTimer = setTimeout(() => loadDecisionEmpPage(1, q), 220);
+    loadDecisionEmpPage(1, q);
 };
 
 function syncDecisionEndDateRequirement() {
@@ -543,20 +547,34 @@ function initDecisionCreatePage() {
     const clearBtn = document.getElementById('decision-emp-search-clear');
     const scrollEl = document.getElementById('decision-emp-scroll-container');
     const retryBtn = document.getElementById('decision-emp-browser-retry');
+    const emptyText = document.getElementById('decision-emp-browser-empty-text');
 
     if (searchInput) {
-        searchInput.addEventListener('input', () => window.debouncedDecisionEmpSearch(searchInput));
-        searchInput.addEventListener('search', () => window.debouncedDecisionEmpSearch(searchInput));
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            window.searchDecisionEmployees(searchInput);
+        });
         loadDecisionEmpPage(1, searchInput.value.trim());
     }
 
     if (clearBtn && searchInput) {
         clearBtn.addEventListener('click', () => {
-            clearTimeout(decisionEmpTimer);
             searchInput.value = '';
             clearBtn.classList.add('hidden');
             clearBtn.classList.remove('inline-flex');
-            loadDecisionEmpPage(1, '');
+            decisionEmpAbort?.abort();
+            empBrowserState.query = '';
+            empBrowserState.nextPage = 1;
+            empBrowserState.hasMore = false;
+            empBrowserState.loading = false;
+            empBrowserState.loadedCount = 0;
+            empBrowserState.total = 0;
+            empBrowserState.capReached = false;
+            empBrowserState.capMessage = null;
+            document.getElementById('decision-emp-browser-list')?.replaceChildren();
+            if (emptyText) emptyText.textContent = 'اضغط Enter لإعادة عرض دليل الكوادر.';
+            updateDecisionEmpBrowserMeta();
             searchInput.focus();
         });
     }

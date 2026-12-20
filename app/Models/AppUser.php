@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\Session;
 
 class AppUser extends Model
 {
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, UsesActiveOnlyScope;
 
     protected $table = 'app_users';
 
@@ -309,7 +310,7 @@ class AppUser extends Model
         $request ??= request();
         if ($request && $request->attributes->has('auth_user')) {
             $attr = $request->attributes->get('auth_user');
-            if ($attr instanceof self) {
+            if ($attr instanceof self && $attr->canAuthenticate()) {
                 return $attr;
             }
         }
@@ -324,14 +325,21 @@ class AppUser extends Model
             ->where('is_active', true)
             ->first();
 
-        if ($user) {
+        if ($user?->canAuthenticate()) {
             $user->hydratedAuthPayload();
             if ($request) {
                 $request->attributes->set('auth_user', $user);
             }
+        } else {
+            $user = null;
         }
 
         return $user;
+    }
+
+    public function canAuthenticate(): bool
+    {
+        return (bool) $this->is_active;
     }
 
     public function getDisplayNameAttribute(): string
@@ -381,7 +389,9 @@ class AppUser extends Model
     public function hasRole(string $roleCode): bool
     {
         if ($this->relationLoaded('roles')) {
-            return $this->roles->contains('role_code', $roleCode);
+            return $this->roles->contains(
+                fn (AppRole $role): bool => $role->role_code === $roleCode && (bool) $role->is_active
+            );
         }
 
         return in_array($roleCode, $this->hydratedAuthPayload()['role_codes'], true);
@@ -391,7 +401,7 @@ class AppUser extends Model
     {
         if ($this->relationLoaded('roles') && $this->roles->every(fn ($role): bool => $role->relationLoaded('permissions'))) {
             $perms = [];
-            foreach ($this->roles as $role) {
+            foreach ($this->roles->filter(fn ($role): bool => (bool) ($role->is_active ?? true)) as $role) {
                 $rolePerms = $role->permissions->pluck('permission_code')->all();
                 $perms = array_merge($perms, $rolePerms);
             }
@@ -461,15 +471,15 @@ class AppUser extends Model
             ? StaffConstants::ALL_PERMISSIONS
             : array_merge($this->rolePermissionCodes(), $this->directPermissionCodes());
 
-        $denied = $this->isSystemOwner() ? [] : $this->directDenyPermissionCodes();
+        $denied = $this->directDenyPermissionCodes();
 
         return array_values(array_unique(array_diff($base, $denied)));
     }
 
     public function hasPermission(string $permissionCode): bool
     {
-        if ($this->isSystemOwner()) {
-            return true;
+        if (! $this->is_active) {
+            return false;
         }
 
         if (str_contains($permissionCode, '|')) {
@@ -485,6 +495,10 @@ class AppUser extends Model
 
         if (in_array($permissionCode, $this->directDenyPermissionCodes(), true)) {
             return false;
+        }
+
+        if ($this->isSystemOwner()) {
+            return true;
         }
 
         if ($this->isSuperAdmin()) {
@@ -805,8 +819,16 @@ class AppUser extends Model
      */
     public function canAccessEmployee(Employee $employee): bool
     {
+        if (! $this->is_active) {
+            return false;
+        }
+
         if ($this->isSuperAdmin()) {
             return true;
+        }
+
+        if (! $employee->is_active) {
+            return false;
         }
 
         if (! empty($this->employee_id) && $this->employee_id === $employee->employee_id) {

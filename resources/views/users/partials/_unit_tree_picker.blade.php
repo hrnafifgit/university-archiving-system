@@ -51,8 +51,8 @@
             <input type="text"
                    id="{{ $prefix }}_unit_tree_search"
                    autocomplete="off"
-                   placeholder="ابحث في الهيكل التنظيمي (جامعة، كلية، مركز، قسم...)"
-                   oninput="filterUsersUnitTree('{{ $prefix }}', this.value)"
+                   placeholder="ابحث في الهيكل التنظيمي ثم اضغط Enter..."
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();filterUsersUnitTree('{{ $prefix }}', this.value)}"
                    class="w-full bg-white border border-slate-300 rounded-md pr-7 pl-2.5 py-1 text-xs focus:border-primary focus:outline-none">
             <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-2xs pointer-events-none"></i>
         </div>

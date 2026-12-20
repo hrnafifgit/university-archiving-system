@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Services\AuditLogService;
 use App\Services\ReferenceCacheService;
 use App\Services\ReferenceLookupService;
 use App\Support\StaffConstants;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Schema;
 
 abstract class MasterDataMutationController extends Controller
 {
@@ -113,16 +115,12 @@ abstract class MasterDataMutationController extends Controller
         ?string $successMessage = null
     ): JsonResponse|RedirectResponse {
         $this->authorizeSystemOwner();
-        $record = $modelClass::findOrFail($id);
+        $record = $modelClass::withoutGlobalScope(ActiveOnlyScope::class)->findOrFail($id);
         $name = (string) $record->{$nameColumn};
 
-        if ($table === 'organizational_units') {
+        if (Schema::hasColumn($record->getTable(), 'is_active')) {
             $oldActive = (bool) ($record->is_active ?? true);
             $targetActive = ! $oldActive;
-
-            if (! $targetActive && $inUseCheck($record, $id)) {
-                return $this->masterLiveError($inUseMessage);
-            }
 
             $record->forceFill(['is_active' => $targetActive])->save();
 

@@ -4,7 +4,7 @@
                 <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">الوثائق المؤرشفة ({{ $archivedDocs->count() }})</h2>
                 <div class="flex items-center gap-3">
                     @if($archivedDocs->count() > 2)
-                        <input type="text" id="docSearchInput" onkeyup="filterDocsTable(this.value)" placeholder="بحث في الوثائق..." class="px-2.5 py-1 text-xs border border-slate-300 rounded focus:border-primary focus:outline-hidden w-44">
+                        <input type="text" id="docSearchInput" onkeydown="if(event.key==='Enter'){event.preventDefault();filterDocsTable(this.value)}" placeholder="بحث في الوثائق ثم اضغط Enter..." class="px-2.5 py-1 text-xs border border-slate-300 rounded focus:border-primary focus:outline-hidden w-44">
                     @endif
                     @if($archivedDocs->count() > 0 && ($canDownloadDocsZip ?? false))
                         <a href="{{ route('employees.documents.zip', $employee->employee_id) }}" class="text-slate-600 hover:text-primary font-bold text-xs">تنزيل ZIP</a>

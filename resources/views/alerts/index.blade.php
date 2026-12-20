@@ -19,7 +19,7 @@
                 <input type="hidden" name="tab" value="{{ $activeTab ?? 'all' }}">
                 <div class="relative w-full md:w-52">
                     <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                    <input type="search" name="search" value="{{ $searchQuery }}" data-auto-filter data-auto-filter-delay="650"
+                    <input type="search" name="search" value="{{ $searchQuery }}" data-search-on-enter
                            placeholder="ابحث في الإشعارات..."
                            class="w-full h-8 bg-slate-50 border border-slate-200 pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white rounded-md">
                 </div>

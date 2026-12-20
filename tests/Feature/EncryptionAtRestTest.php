@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\DocumentVersion;
 use App\Models\Employee;
 use App\Services\BackupIntegrityService;
 use App\Services\DocumentStorageService;
@@ -10,11 +11,22 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class EncryptionAtRestTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_document_path_resolution_never_falls_back_to_public_disk(): void
+    {
+        Storage::fake('public');
+        $storageKey = 'archives/private-resolution-'.Str::uuid().'/document.pdf';
+        Storage::disk('public')->put($storageKey, 'public-file');
+        $version = new DocumentVersion(['storage_key' => $storageKey]);
+
+        $this->assertNull(DocumentStorageService::resolvePhysicalPath($version));
+    }
 
     public function test_uploaded_document_is_encrypted_on_disk_and_decrypted_on_preview_download_and_integrity_check(): void
     {

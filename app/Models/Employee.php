@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Services\ArabicSearchService;
 use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Employee extends Model
 {
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, UsesActiveOnlyScope;
 
     protected $table = 'employees';
 
@@ -414,9 +415,15 @@ class Employee extends Model
 
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
-        if (! $user) {
+        if (! $user || ! $user->is_active) {
             return $query->whereRaw('1 = 0');
         }
+
+        if ($user->isSuperAdmin()) {
+            return $query;
+        }
+
+        $query->where('employees.is_active', true);
 
         if ($user->isSelfOnly() || ($user->data_domain ?? 'all') === 'self') {
             return $user->employee_id
@@ -424,33 +431,31 @@ class Employee extends Model
                 : $query->whereRaw('1 = 0');
         }
 
-        if (! $user->isSuperAdmin()) {
-            $domain = (string) ($user->data_domain ?? 'all');
-            $staffTypes = $user->effectiveStaffTypes();
+        $domain = (string) ($user->data_domain ?? 'all');
+        $staffTypes = $user->effectiveStaffTypes();
 
-            if ($domain === 'dispatched') {
-                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('currentEmployment.employmentStatus', fn (Builder $sq) => $sq->where('status_name_ar', 'like', 'موفد%'));
-            } elseif ($domain === 'contractor') {
-                $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('hourlyContractor');
-            } elseif ($domain === 'academic_and_contractor') {
-                $applyDomainFilter = fn (Builder $domQ) => $domQ->where(function (Builder $sub): void {
-                    $sub->whereHas('academicStaff')->orWhereHas('hourlyContractor');
+        if ($domain === 'dispatched') {
+            $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('currentEmployment.employmentStatus', fn (Builder $sq) => $sq->where('status_name_ar', 'like', 'موفد%'));
+        } elseif ($domain === 'contractor') {
+            $applyDomainFilter = fn (Builder $domQ) => $domQ->whereHas('hourlyContractor');
+        } elseif ($domain === 'academic_and_contractor') {
+            $applyDomainFilter = fn (Builder $sub): Builder => $sub->where(function (Builder $nested): void {
+                $nested->whereHas('academicStaff')->orWhereHas('hourlyContractor');
+            });
+        } elseif (! in_array('all', $staffTypes, true)) {
+            $applyDomainFilter = fn (Builder $domQ) => $this->applyCategoryFilterToEloquent($domQ, $staffTypes);
+        } else {
+            $applyDomainFilter = null;
+        }
+
+        if ($applyDomainFilter !== null) {
+            if ($user->employee_id) {
+                $query->where(function (Builder $sub) use ($user, $applyDomainFilter) {
+                    $sub->where('employees.employee_id', $user->employee_id)
+                        ->orWhere($applyDomainFilter);
                 });
-            } elseif (! in_array('all', $staffTypes, true)) {
-                $applyDomainFilter = fn (Builder $domQ) => $this->applyCategoryFilterToEloquent($domQ, $staffTypes);
             } else {
-                $applyDomainFilter = null;
-            }
-
-            if ($applyDomainFilter !== null) {
-                if ($user->employee_id) {
-                    $query->where(function (Builder $sub) use ($user, $applyDomainFilter) {
-                        $sub->where('employees.employee_id', $user->employee_id)
-                            ->orWhere($applyDomainFilter);
-                    });
-                } else {
-                    $applyDomainFilter($query);
-                }
+                $applyDomainFilter($query);
             }
         }
 

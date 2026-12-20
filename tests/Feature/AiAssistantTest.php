@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AdministrativeStaff;
 use App\Models\AiChatSession;
+use App\Models\AppPermission;
 use App\Models\AppUser;
 use App\Models\ContractorContract;
 use App\Models\Employee;
@@ -25,6 +26,7 @@ class AiAssistantTest extends TestCase
     {
         return $this->createScopedUser('university', 'FACULTY_ADMIN', null, null, 'all', [
             'ai_assistant.view', 'dashboard.view', 'employees.view', 'decisions.view', 'archive.view', 'reports.view',
+            'master_data.view', 'audit_logs.view',
         ]);
     }
 
@@ -51,6 +53,75 @@ class AiAssistantTest extends TestCase
 
         $this->assertGreaterThan(0, (int) $response->json('total_employees'));
         $this->assertGreaterThan(0, (int) $response->json('colleges_count'));
+    }
+
+    public function test_internal_ai_bridge_requires_ai_and_operation_permissions(): void
+    {
+        $user = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, null, 'self', ['ai_assistant.view']);
+        config(['services.ai.secret' => 'test-ai-secret']);
+        $headers = [
+            'X-AI-Internal-Secret' => 'test-ai-secret',
+            'X-AI-User-Id' => (string) $user->user_id,
+        ];
+
+        $this->withHeaders($headers)->getJson('/api/internal/ai/summary')
+            ->assertForbidden()
+            ->assertJsonPath('required_permission', 'reports.view');
+
+        $reportsView = AppPermission::where('permission_code', 'reports.view')->firstOrFail();
+        $user->directPermissions()->syncWithoutDetaching([$reportsView->permission_id]);
+        AppUser::forgetAuthCache((string) $user->user_id);
+
+        $this->withHeaders($headers)->getJson('/api/internal/ai/summary')
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+    }
+
+    public function test_sensitive_ai_routes_require_their_operation_permission(): void
+    {
+        $user = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, null, 'self', ['ai_assistant.view']);
+        $deniedCodes = [
+            'reports.view',
+            'employees.view',
+            'archive.view',
+            'reports.export',
+            'change_requests.view',
+        ];
+        $denyPermissions = [];
+        foreach (AppPermission::whereIn('permission_code', $deniedCodes)->get() as $permission) {
+            $denyPermissions[$permission->permission_id] = [
+                'effect' => 'deny',
+                'expires_at' => null,
+            ];
+        }
+        $user->directPermissions()->syncWithoutDetaching($denyPermissions);
+        AppUser::forgetAuthCache((string) $user->user_id);
+
+        config(['services.ai.secret' => 'test-ai-secret']);
+        $headers = [
+            'X-AI-Internal-Secret' => 'test-ai-secret',
+            'X-AI-User-Id' => (string) $user->user_id,
+        ];
+        $routes = [
+            ['GET', '/api/internal/ai/reports/matrix', 'reports.view'],
+            ['GET', '/api/internal/ai/employees/search', 'employees.view'],
+            ['GET', '/api/internal/ai/employees/documents', 'archive.view'],
+            ['GET', '/api/internal/ai/archive/documents/search', 'archive.view'],
+            ['GET', '/api/internal/ai/archive/document-link', 'archive.view'],
+            ['GET', '/api/internal/ai/archive/document', 'archive.view'],
+            ['POST', '/api/internal/ai/reports/export-link', 'reports.export'],
+            ['POST', '/api/internal/ai/reports/export-table', 'reports.export'],
+            ['GET', '/api/internal/ai/quality/naming', 'reports.view'],
+            ['GET', '/api/internal/ai/change-requests/pending', 'change_requests.view'],
+        ];
+
+        foreach ($routes as [$method, $uri, $permission]) {
+            $response = $method === 'POST'
+                ? $this->withHeaders($headers)->postJson($uri)
+                : $this->withHeaders($headers)->getJson($uri);
+            $response->assertForbidden()
+                ->assertJsonPath('required_permission', $permission);
+        }
     }
 
     public function test_extended_internal_ai_endpoints_return_expected_structures(): void

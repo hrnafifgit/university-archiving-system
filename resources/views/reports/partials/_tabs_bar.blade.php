@@ -31,7 +31,7 @@
                         <input type="hidden" name="staff_type" value="{{ request('staff_type', '') }}">
                         <div class="relative w-full md:w-52">
                             <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter data-auto-filter-delay="650"
+                            <input type="text" name="search" value="{{ request('search') }}" data-search-on-enter
                                    placeholder="بحث بالاسم أو الرقم..."
                                    class="w-full h-8 bg-slate-50 border border-slate-200 pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white rounded-md">
                         </div>
@@ -39,7 +39,7 @@
                         <input type="hidden" name="contract_status" value="{{ request('contract_status', 'all') }}">
                         <div class="relative w-full md:w-52">
                             <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                            <input type="text" name="search" value="{{ request('search') }}" data-auto-filter data-auto-filter-delay="650"
+                            <input type="text" name="search" value="{{ request('search') }}" data-search-on-enter
                                    placeholder="بحث بالاسم أو العقد..."
                                    class="w-full h-8 bg-slate-50 border border-slate-200 pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white rounded-md">
                         </div>

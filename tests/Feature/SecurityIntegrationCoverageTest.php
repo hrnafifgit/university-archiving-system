@@ -127,6 +127,91 @@ class SecurityIntegrationCoverageTest extends TestCase
         $this->assertTrue($user->hasPermission($extraPerm->permission_code));
     }
 
+    public function test_direct_permission_deny_overrides_super_admin_and_is_removed_from_effective_permissions(): void
+    {
+        $user = $this->createScopedUser('university', 'SUPER_ADMIN');
+        $employeesView = AppPermission::where('permission_code', 'employees.view')->firstOrFail();
+
+        $user->directPermissions()->syncWithoutDetaching([
+            $employeesView->permission_id => [
+                'effect' => 'deny',
+                'expires_at' => null,
+            ],
+        ]);
+        $user = $user->fresh(['roles.permissions', 'directPermissions']);
+
+        $this->assertFalse($user->hasPermission('employees.view'));
+        $this->assertNotContains('employees.view', $user->effectivePermissions());
+    }
+
+    public function test_inactive_super_admin_has_no_permissions(): void
+    {
+        $user = $this->createScopedUser('university', 'SUPER_ADMIN');
+        $user->forceFill(['is_active' => false])->save();
+        $user = $user->fresh(['roles.permissions', 'directPermissions']);
+
+        $this->assertFalse($user->hasPermission('employees.view'));
+        $this->assertFalse($user->hasPermission('employees.view|dashboard.view'));
+    }
+
+    public function test_sensitive_web_read_routes_require_permissions(): void
+    {
+        $user = $this->createScopedUser('university', 'HR_MANAGER');
+        $deniedCodes = [
+            'employees.view',
+            'employees.export',
+            'archive.view',
+            'reports.view',
+            'dashboard.view',
+            'decisions.view',
+            'change_requests.view',
+            'employees.update',
+            'change_requests.approve',
+            'archive.update',
+            'decisions.update',
+        ];
+        $denyPermissions = [];
+        foreach (AppPermission::whereIn('permission_code', $deniedCodes)->get() as $permission) {
+            $denyPermissions[$permission->permission_id] = [
+                'effect' => 'deny',
+                'expires_at' => null,
+            ];
+        }
+        $user->directPermissions()->syncWithoutDetaching($denyPermissions);
+        AppUser::forgetAuthCache((string) $user->user_id);
+        $this->actingAsAppUser($user->fresh(['roles.permissions', 'directPermissions']));
+
+        $employeeId = (string) Str::uuid();
+        $documentId = (string) Str::uuid();
+        $versionId = (string) Str::uuid();
+
+        $this->getJson(route('employees.show', $employeeId))->assertForbidden();
+        $this->getJson(route('employees.live_sections', $employeeId))->assertForbidden();
+        $this->getJson(route('employees.documents.zip', $employeeId))->assertForbidden();
+        $this->getJson(route('archive.viewer_meta', $documentId))->assertForbidden();
+        $this->getJson(route('archive.preview', $versionId))->assertForbidden();
+        $this->getJson(route('archive.download', $versionId))->assertForbidden();
+        $this->getJson(route('alerts.index'))->assertForbidden();
+        $this->getJson(route('alerts.summary'))->assertForbidden();
+        $this->postJson(route('alerts.dismiss'), ['alert_key' => 'test'])->assertForbidden();
+        $this->postJson(route('alerts.reset'))->assertForbidden();
+        $this->postJson(route('alerts.status.update', (string) Str::uuid()), ['status' => 'open'])->assertForbidden();
+        $this->getJson(route('activity_notifications.index'))->assertForbidden();
+        $this->getJson(route('activity_notifications.summary'))->assertForbidden();
+        $this->postJson(route('activity_notifications.mark_read'), ['tab' => 'employees'])->assertForbidden();
+    }
+
+    public function test_inactive_loaded_role_grants_neither_role_membership_nor_permissions(): void
+    {
+        $user = $this->createScopedUser('university', 'HR_MANAGER');
+        $role = $user->roles->firstOrFail();
+        $role->forceFill(['is_active' => false])->save();
+        $user = $user->fresh(['roles.permissions', 'directPermissions']);
+
+        $this->assertFalse($user->hasRole('HR_MANAGER'));
+        $this->assertFalse($user->hasPermission('employees.view'));
+    }
+
     public function test_monthly_alerts_scan_command_persists_alerts_without_duplicates(): void
     {
         $org = $this->createOrgHierarchy();

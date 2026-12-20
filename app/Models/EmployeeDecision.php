@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -13,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 
 class EmployeeDecision extends Model
 {
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, UsesActiveOnlyScope;
 
     protected $table = 'employee_decisions';
 
@@ -33,6 +34,7 @@ class EmployeeDecision extends Model
         'effective_end_date',
         'is_valid',
         'statement',
+        'is_active',
     ];
 
     protected $casts = [
@@ -40,6 +42,7 @@ class EmployeeDecision extends Model
         'effective_start_date' => 'date',
         'effective_end_date' => 'date',
         'is_valid' => 'boolean',
+        'is_active' => 'boolean',
     ];
 
     public const STATUS_ACTIVE = 'active';
@@ -125,15 +128,22 @@ class EmployeeDecision extends Model
 
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
-        if (! $user) {
+        if (! $user || ! $user->is_active) {
             return $query->whereRaw('1 = 0');
         }
 
-        if ($user->hasGlobalUnrestrictedAccess()) {
+        if ($user->isSuperAdmin()) {
             return $query;
         }
 
-        return $query->whereHas('employees', fn (Builder $eq) => $eq->visibleTo($user));
+        $query->where('employee_decisions.is_active', true);
+
+        return $query->whereHas('employees', function (Builder $employeeQuery) use ($user): void {
+            $employeeQuery->where('employees.is_active', true);
+            if (! $user->hasGlobalUnrestrictedAccess()) {
+                $employeeQuery->visibleTo($user);
+            }
+        });
     }
 
     /**

@@ -348,21 +348,27 @@ class TenPhaseSecurityRemediationTest extends TestCase
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
     }
 
-    public function test_change_request_process_rejects_approver_with_only_ended_unit_assignment(): void
+    public function test_change_request_process_rejects_approver_when_latest_assignment_is_outside_scope(): void
     {
         $org = $this->createOrgHierarchy();
-        $facultyAdminA = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
+        $facultyAdminA = $this->createScopedUser(
+            'faculty',
+            'FACULTY_ADMIN',
+            $org['facultyA']->organizational_unit_id,
+            null,
+            'all',
+            ['change_requests.approve']
+        );
+        $this->assertTrue($facultyAdminA->hasPermission('change_requests.approve'));
         $superAdmin = $this->actingAsSuperAdmin();
 
-        // الموظف نُقل فعلياً إلى الكلية B بعد انتهاء تكليفه التاريخي في الكلية A
+        // The schema models transfers by the latest primary assignment; it has no assignment end_date.
         $emp = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id);
         EmployeeUnitAssignment::create([
             'employee_id' => $emp->employee_id,
             'organizational_unit_id' => $org['deptA1']->organizational_unit_id,
-            'assignment_type' => 'primary',
             'is_primary_unit' => true,
-            'start_date' => now()->subYear()->toDateString(),
-            'end_date' => now()->subDay()->toDateString(),
+            'start_date' => '2023-01-01',
         ]);
 
         $cr = ChangeRequest::create([
@@ -377,6 +383,7 @@ class TenPhaseSecurityRemediationTest extends TestCase
             'submitted_at' => now(),
         ]);
 
+        $this->assertFalse(WorkflowService::userCanAccessChangeRequestTarget($facultyAdminA, $cr));
         $this->actingAsAppUser($facultyAdminA);
         $this->post(route('change_requests.process', $cr->request_id), [
             'action' => 'approved',

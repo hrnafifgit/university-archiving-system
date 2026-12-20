@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Services\DocumentStorageService;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
 
 class DocumentVersion extends Model
 {
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, UsesActiveOnlyScope;
 
     protected $table = 'document_versions';
 

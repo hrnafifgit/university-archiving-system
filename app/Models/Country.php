@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\InvalidatesReferenceCache;
+use App\Models\Concerns\UsesActiveOnlyScope;
 use Illuminate\Database\Eloquent\Model;
 
 class Country extends Model
 {
-    use InvalidatesReferenceCache;
+    use InvalidatesReferenceCache, UsesActiveOnlyScope;
 
     protected $table = 'countries';
 
@@ -15,7 +16,7 @@ class Country extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['country_name_ar'];
+    protected $fillable = ['country_name_ar', 'is_active'];
 
-    protected $casts = [];
+    protected $casts = ['is_active' => 'boolean'];
 }

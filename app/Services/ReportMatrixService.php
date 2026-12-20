@@ -184,9 +184,16 @@ class ReportMatrixService
         $query = DB::table('employee_organizational_units as eou')
             ->join('employees as e', 'eou.employee_id', '=', 'e.employee_id')
             ->join('organizational_units as ou', 'eou.organizational_unit_id', '=', 'ou.organizational_unit_id')
+            ->where('ou.is_active', true)
             ->leftJoin('unit_types as ou_ut', 'ou.unit_type_id', '=', 'ou_ut.unit_type_id')
-            ->leftJoin('organizational_units as parent', 'ou.parent_unit_id', '=', 'parent.organizational_unit_id')
-            ->leftJoin('organizational_units as grandparent', 'parent.parent_unit_id', '=', 'grandparent.organizational_unit_id')
+            ->leftJoin('organizational_units as parent', function ($join): void {
+                $join->on('ou.parent_unit_id', '=', 'parent.organizational_unit_id')
+                    ->where('parent.is_active', true);
+            })
+            ->leftJoin('organizational_units as grandparent', function ($join): void {
+                $join->on('parent.parent_unit_id', '=', 'grandparent.organizational_unit_id')
+                    ->where('grandparent.is_active', true);
+            })
             ->whereIn('e.employee_id', $population)
             ->where('eou.is_primary_unit', true)
             ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_n WHERE eou_n.employee_id = e.employee_id AND eou_n.is_primary_unit = true AND eou_n.start_date > eou.start_date)');
@@ -524,21 +531,18 @@ class ReportMatrixService
         return $this->rememberMatrix('legal_star1_'.($collegeId ?? 'all'), $scopeUnitIds, function () use ($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain, $canViewConfidential, $viewerEmployeeId) {
             $statsService = app(StatisticsService::class);
             $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
-            $hasCategoryRestriction = $statsService->hasCategoryRestriction($allowedStaffTypes, $dataDomain);
             $scopedEmpIds = $statsService
                 ->buildScopedEmployeeQuery($unitIds, $allowedStaffTypes, $dataDomain)
                 ->select('e.employee_id');
 
-            $isRestricted = $unitIds !== null || $hasCategoryRestriction;
-            $applyScope = function ($query, string $alias = 'ed') use ($isRestricted, $scopedEmpIds) {
-                if ($isRestricted) {
-                    $query->whereExists(function ($q) use ($alias, $scopedEmpIds) {
-                        $q->select(DB::raw(1))
-                            ->from('employee_decision_members as edm')
-                            ->whereColumn('edm.decision_id', "{$alias}.decision_id")
-                            ->whereIn('edm.employee_id', clone $scopedEmpIds);
-                    });
-                }
+            $applyScope = function ($query, string $alias = 'ed') use ($scopedEmpIds) {
+                $query->where("{$alias}.is_active", true);
+                $query->whereExists(function ($q) use ($alias, $scopedEmpIds) {
+                    $q->select(DB::raw(1))
+                        ->from('employee_decision_members as edm')
+                        ->whereColumn('edm.decision_id', "{$alias}.decision_id")
+                        ->whereIn('edm.employee_id', clone $scopedEmpIds);
+                });
 
                 return $query;
             };
@@ -557,16 +561,9 @@ class ReportMatrixService
 
             // 2. أنواع القرارات (بديل الدرجة الحالية)
             $typeItems = DB::table('decision_types as dt')
-                ->leftJoin('employee_decisions as ed', function ($j) use ($isRestricted, $scopedEmpIds) {
+                ->leftJoin('employee_decisions as ed', function ($j) use ($applyScope) {
                     $j->on('dt.decision_type_id', '=', 'ed.decision_type_id');
-                    if ($isRestricted) {
-                        $j->whereExists(function ($q) use ($scopedEmpIds) {
-                            $q->select(DB::raw(1))
-                                ->from('employee_decision_members as edm')
-                                ->whereColumn('edm.decision_id', 'ed.decision_id')
-                                ->whereIn('edm.employee_id', clone $scopedEmpIds);
-                        });
-                    }
+                    $applyScope($j);
                 })
                 ->select('dt.type_name_ar as name', DB::raw('COUNT(ed.decision_id) as total'))
                 ->groupBy('dt.decision_type_id', 'dt.type_name_ar')
@@ -587,10 +584,30 @@ class ReportMatrixService
 
             // 4. توثيق القرارات بالملفات (بديل الحالة بكشف الراتب)
             $docConfidentialSql = $canViewConfidential
-                ? '1 = 1'
+                ? 'd.is_active = TRUE'
                 : ($viewerEmployeeId
-                    ? '(d.is_confidential = false OR d.employee_id = ?)'
-                    : 'd.is_confidential = false');
+                    ? '(d.is_active = TRUE AND (d.is_confidential = false OR d.employee_id = ?))'
+                    : '(d.is_active = TRUE AND d.is_confidential = false)');
+            $docConfidentialSql .= '
+                AND (d.employee_id IS NULL OR EXISTS (
+                    SELECT 1 FROM employees active_employee
+                    WHERE active_employee.employee_id = d.employee_id
+                        AND active_employee.is_active = TRUE
+                ))
+                AND (d.contract_id IS NULL OR EXISTS (
+                    SELECT 1 FROM contractor_contracts active_contract
+                    JOIN employees active_contract_employee
+                        ON active_contract_employee.employee_id = active_contract.employee_id
+                        AND active_contract_employee.is_active = TRUE
+                    WHERE active_contract.contract_id = d.contract_id
+                ))
+                AND (d.qualification_id IS NULL OR EXISTS (
+                    SELECT 1 FROM employee_qualifications active_qualification
+                    JOIN employees active_qualification_employee
+                        ON active_qualification_employee.employee_id = active_qualification.employee_id
+                        AND active_qualification_employee.is_active = TRUE
+                    WHERE active_qualification.qualification_id = d.qualification_id
+                ))';
             $docBindings = (! $canViewConfidential && $viewerEmployeeId) ? [$viewerEmployeeId] : [];
             $docLinkBase = $applyScope(DB::table('employee_decisions as ed'))
                 ->selectRaw(
@@ -614,6 +631,7 @@ class ReportMatrixService
                 })
                 ->join('employee_decision_members as edm', 'eou.employee_id', '=', 'edm.employee_id')
                 ->join('employee_decisions as ed', 'edm.decision_id', '=', 'ed.decision_id')
+                ->where('ed.is_active', true)
                 ->whereIn('eou.employee_id', clone $scopedEmpIds)
                 ->when($unitIds !== null, fn ($q) => $q->whereIn('eou.organizational_unit_id', $unitIds))
                 ->select('ou.unit_name_ar as name', DB::raw('COUNT(DISTINCT ed.decision_id) as total'))
@@ -624,6 +642,7 @@ class ReportMatrixService
 
             // 6. فئة الكادر المشمول بالقرارات (بديل الحالة شؤون أكاديمية)
             $decisionStaffCategories = DB::table('employee_decisions as ed_cat')
+                ->where('ed_cat.is_active', true)
                 ->leftJoin('employee_decision_members as edm', function ($j) use ($scopedEmpIds) {
                     $j->on('ed_cat.decision_id', '=', 'edm.decision_id')
                         ->whereIn('edm.employee_id', clone $scopedEmpIds);
@@ -693,6 +712,46 @@ class ReportMatrixService
             $statsService = app(StatisticsService::class);
             $unitIds = $statsService->resolveUnitFilter($collegeId, $scopeUnitIds);
 
+            $applyActiveDocumentRelations = function ($query, string $alias = 'd'): void {
+                $query
+                    ->where(function ($sub) use ($alias): void {
+                        $sub->whereNull("{$alias}.decision_id")
+                            ->orWhereExists(function ($related) use ($alias): void {
+                                $related->select(DB::raw(1))
+                                    ->from('employee_decisions as active_decision')
+                                    ->whereColumn('active_decision.decision_id', "{$alias}.decision_id")
+                                    ->where('active_decision.is_active', true)
+                                    ->whereExists(function ($member): void {
+                                        $member->select(DB::raw(1))
+                                            ->from('employee_decision_members as active_member')
+                                            ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_member.employee_id')
+                                            ->whereColumn('active_member.decision_id', 'active_decision.decision_id')
+                                            ->where('active_employee.is_active', true);
+                                    });
+                            });
+                    })
+                    ->where(function ($sub) use ($alias): void {
+                        $sub->whereNull("{$alias}.contract_id")
+                            ->orWhereExists(function ($related) use ($alias): void {
+                                $related->select(DB::raw(1))
+                                    ->from('contractor_contracts as active_contract')
+                                    ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_contract.employee_id')
+                                    ->whereColumn('active_contract.contract_id', "{$alias}.contract_id")
+                                    ->where('active_employee.is_active', true);
+                            });
+                    })
+                    ->where(function ($sub) use ($alias): void {
+                        $sub->whereNull("{$alias}.qualification_id")
+                            ->orWhereExists(function ($related) use ($alias): void {
+                                $related->select(DB::raw(1))
+                                    ->from('employee_qualifications as active_qualification')
+                                    ->join('employees as active_employee', 'active_employee.employee_id', '=', 'active_qualification.employee_id')
+                                    ->whereColumn('active_qualification.qualification_id', "{$alias}.qualification_id")
+                                    ->where('active_employee.is_active', true);
+                            });
+                    });
+            };
+
             $applyDocVisibility = function ($query, string $alias = 'd') use ($canViewConfidential, $viewerEmployeeId): void {
                 if (! $canViewConfidential) {
                     $query->where(function ($sub) use ($alias, $viewerEmployeeId) {
@@ -704,7 +763,9 @@ class ReportMatrixService
                 }
             };
 
-            $scopedDocQuery = DB::table('documents as d');
+            $scopedDocQuery = DB::table('documents as d')
+                ->where('d.is_active', true);
+            $applyActiveDocumentRelations($scopedDocQuery, 'd');
             $scopedEmpIds = $statsService
                 ->buildScopedEmployeeQuery($unitIds, $allowedStaffTypes, $dataDomain)
                 ->select('e.employee_id');
@@ -725,9 +786,11 @@ class ReportMatrixService
 
             // 2. أنواع الوثائق (بديل الدرجة الحالية)
             $typeItems = DB::table('document_types as dt')
-                ->leftJoin('documents as d', function ($j) use ($scopedEmpIds, $applyDocVisibility) {
+                ->leftJoin('documents as d', function ($j) use ($scopedEmpIds, $applyDocVisibility, $applyActiveDocumentRelations) {
                     $j->on('dt.document_type_id', '=', 'd.document_type_id');
+                    $j->where('d.is_active', true);
                     $j->whereIn('d.employee_id', clone $scopedEmpIds);
+                    $applyActiveDocumentRelations($j, 'd');
                     $applyDocVisibility($j, 'd');
                 })
                 ->select('dt.type_name_ar as name', DB::raw('COUNT(d.document_id) as total'))
@@ -765,6 +828,7 @@ class ReportMatrixService
                         ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('eou', 'eou.employee_id'));
                 })
                 ->join('documents as d', 'eou.employee_id', '=', 'd.employee_id')
+                ->where('d.is_active', true)
                 ->whereIn('d.employee_id', clone $scopedEmpIds)
                 ->tap(fn ($q) => $applyDocVisibility($q, 'd'))
                 ->when($unitIds !== null, fn ($q) => $q->whereIn('ou.organizational_unit_id', $unitIds))

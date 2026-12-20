@@ -18,6 +18,32 @@ class DocumentViewerAndComplianceTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_visible_to_applies_confidentiality_without_an_explicit_scope_call(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $employee = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
+        $documentType = DocumentType::firstOrCreate(
+            ['type_name_ar' => 'وثيقة سرية لاختبار النطاق'],
+            ['applies_to' => 'employee', 'is_required_by_default' => false]
+        );
+        $document = Document::create([
+            'employee_id' => $employee->employee_id,
+            'document_type_id' => $documentType->document_type_id,
+            'document_title' => 'وثيقة سرية',
+            'is_confidential' => true,
+        ]);
+        $archiveUser = $this->createScopedUser('university', 'ARCHIVE_OFFICER');
+
+        $this->assertFalse(
+            Document::query()->visibleTo($archiveUser)->whereKey($document->document_id)->exists()
+        );
+
+        $systemOwner = $this->actingAsSuperAdmin();
+        $this->assertTrue(
+            Document::query()->visibleTo($systemOwner)->whereKey($document->document_id)->exists()
+        );
+    }
+
     public function test_compliance_statistics_include_approved_inactive_staff_and_exclude_unapproved_staff(): void
     {
         $org = $this->createOrgHierarchy();
@@ -34,7 +60,7 @@ class DocumentViewerAndComplianceTest extends TestCase
             'submitted_at' => now(),
         ]);
 
-        $retiredStatusId = EmploymentStatus::where('status_code', 'RETIRED')->value('employment_status_id');
+        $retiredStatusId = EmploymentStatus::where('status_name_ar', 'بلغ أجل التقاعد')->value('employment_status_id');
         EmploymentRecord::where('employee_id', $retiredEmployee->employee_id)
             ->update(['employment_status_id' => $retiredStatusId]);
 
@@ -55,13 +81,11 @@ class DocumentViewerAndComplianceTest extends TestCase
         $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id);
 
         $docType = DocumentType::firstOrCreate(
-            ['type_code' => 'PERSONAL_ID'],
+            ['type_name_ar' => 'البطاقة الشخصية'],
             [
                 'document_type_id' => Str::uuid()->toString(),
-                'type_name_ar' => 'البطاقة الشخصية',
                 'applies_to' => 'employee',
                 'is_required_by_default' => true,
-                'is_active' => true,
             ]
         );
 
@@ -91,6 +115,9 @@ class DocumentViewerAndComplianceTest extends TestCase
 
         // 1. مسؤول الأرشيف الجامعي محجوب عن الوثيقة السرية، بينما مدير النظام وصاحب العلاقة يريان كل الإصدارات
         $univAdmin = $this->createScopedUser('university', 'ARCHIVE_OFFICER');
+        $this->assertFalse(
+            Document::query()->visibleTo($univAdmin)->whereKey($doc->document_id)->exists()
+        );
         $this->actingAsAppUser($univAdmin);
 
         $this->getJson(route('archive.viewer_meta', $doc->document_id))
@@ -105,12 +132,22 @@ class DocumentViewerAndComplianceTest extends TestCase
             ->assertJsonPath('versions.1.version_number', 1);
 
         $archiveHtml = $this->get(route('archive.index'))->assertStatus(200)->getContent();
-        $this->assertStringContainsString('data-doc="{&quot;', $archiveHtml);
+        $this->assertStringContainsString('archive-folder-explorer', $archiveHtml);
         $this->assertStringNotContainsString('@json($doc)', $archiveHtml);
+
+        $archiveRows = $this->getJson(route('archive.index', ['ajax' => 1]))
+            ->assertOk()
+            ->assertJsonStructure(['html', 'mobile_html'])
+            ->json('html');
+        $this->assertStringContainsString('data-doc="{&quot;', $archiveRows);
+        $this->assertStringContainsString('بطاقة الهوية - د. اختبار', $archiveRows);
 
         $ownerSelf = $this->createScopedUser('self', 'EMPLOYEE_SELF');
         $ownerSelf->employee_id = $doc->employee_id;
         $ownerSelf->save();
+        $this->assertTrue(
+            Document::query()->visibleTo($ownerSelf)->whereKey($doc->document_id)->exists()
+        );
         $this->actingAsAppUser($ownerSelf);
 
         $this->getJson(route('archive.viewer_meta', $doc->document_id))
@@ -138,12 +175,12 @@ class DocumentViewerAndComplianceTest extends TestCase
         $empB = $this->createEmployeeInUnit($org['deptB1']->organizational_unit_id, ['full_name_ar' => 'كادر كلية أخرى ب']);
 
         $idType = DocumentType::firstOrCreate(
-            ['type_code' => 'PERSONAL_ID'],
-            ['document_type_id' => Str::uuid()->toString(), 'type_name_ar' => 'الهوية', 'applies_to' => 'employee', 'is_required_by_default' => true, 'is_active' => true]
+            ['type_name_ar' => 'الهوية'],
+            ['applies_to' => 'employee', 'is_required_by_default' => true, 'is_active' => true]
         );
         $photoType = DocumentType::firstOrCreate(
-            ['type_code' => 'PHOTO'],
-            ['document_type_id' => Str::uuid()->toString(), 'type_name_ar' => 'صورة', 'applies_to' => 'employee', 'is_required_by_default' => false, 'is_active' => true]
+            ['type_name_ar' => 'صورة'],
+            ['applies_to' => 'employee', 'is_required_by_default' => false, 'is_active' => true]
         );
 
         // كادر أ لديه هوية ممسوحة + صورة ممسوحة = 50%
@@ -166,17 +203,15 @@ class DocumentViewerAndComplianceTest extends TestCase
             ->assertSee('data-archive-all-units', false)
             ->assertSee('data-archive-unit-link', false)
             ->assertSee('archive-inline-preview')
-            ->assertSee('archive-document-list')
+            ->assertSee('archive-center-tree-list')
             ->assertDontSee('archive-document-list-toggle')
             ->assertDontSee('archive-inline-preview-back')
             ->assertDontSee('archive-sidebar')
             ->assertDontSee('name="type_id"', false)
             ->assertSee('archive-stats-panel')
             ->assertDontSee('archive-stats-collapse-btn')
-            ->assertSee('archive-scroll-container')
-            ->assertSee('overflow-x-auto overflow-y-auto no-scrollbar', false)
-            ->assertSee('archive-doc-row', false)
-            ->assertSee('الهوية')
+            ->assertSee('archive-tree-container')
+            ->assertSee('overflow-y-auto no-scrollbar', false)
             ->assertSee('data-search-text=', false)
             ->assertDontSee('عرض الأرشيف')
             ->assertDontSee('الاكتمال')
@@ -186,8 +221,16 @@ class DocumentViewerAndComplianceTest extends TestCase
         $this->get(route('archive.index', ['view' => 'tree']))
             ->assertStatus(200)
             ->assertSee('archive-folder-explorer')
-            ->assertSee('archive-scroll-container')
-            ->assertSee('archive-doc-row', false);
+            ->assertSee('archive-tree-container');
+
+        $archiveRows = $this->getJson(route('archive.index', [
+            'ajax' => 1,
+            'unit_id' => $org['facultyA']->organizational_unit_id,
+        ]))
+            ->assertOk()
+            ->json('html');
+        $this->assertStringContainsString('archive-doc-row', $archiveRows);
+        $this->assertStringContainsString('الهوية', $archiveRows);
 
         $this->getJson(route('archive.unit_employees', $org['facultyA']->organizational_unit_id))
             ->assertStatus(200)

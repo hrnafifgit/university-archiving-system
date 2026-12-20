@@ -107,8 +107,9 @@
         </div>
         <div class="relative">
             <input type="text" id="{{ $prefix }}_emp_search" autocomplete="off"
-                   placeholder="ابحث بالاسم أو الرقم الوظيفي (حرفان على الأقل)..."
-                   oninput="handleEmployeeSearchInput('{{ $prefix }}', this.value)"
+                   placeholder="ابحث بالاسم أو الرقم الوظيفي ثم اضغط Enter..."
+                   oninput="clearEmployeeSearchResults('{{ $prefix }}')"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();handleEmployeeSearchInput('{{ $prefix }}', this.value)}"
                    class="w-full bg-white border border-slate-300 rounded pr-7 pl-2.5 py-1.5 text-xs focus:border-primary focus:outline-none">
             <i class="fa-solid fa-search absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-compact pointer-events-none"></i>
         </div>

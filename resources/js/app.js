@@ -259,8 +259,6 @@ if (!window.__uasCoreBound) {
         }
     });
 
-    const autoFilterTimers = new WeakMap();
-
     function submitAutoFilterForm(input) {
         if (!input || !input.form) return;
         if (typeof input.form.requestSubmit === 'function') {
@@ -270,30 +268,11 @@ if (!window.__uasCoreBound) {
         }
     }
 
-    document.addEventListener('input', function (e) {
-        const input = e.target instanceof Element ? e.target.closest('input[data-auto-filter]') : null;
-        if (!input) return;
-
-        clearTimeout(autoFilterTimers.get(input));
-        const requestedDelay = Number(input.getAttribute('data-auto-filter-delay'));
-        const delay = Number.isFinite(requestedDelay) && requestedDelay >= 200
-            ? requestedDelay
-            : 650;
-        const timer = window.setTimeout(function () {
-            if (input.value === input.defaultValue) return;
-            const currentUrl = new URL(window.location.href);
-            const currentSearch = currentUrl.searchParams.get(input.name) || '';
-            if (input.value !== currentSearch) submitAutoFilterForm(input);
-        }, delay);
-        autoFilterTimers.set(input, timer);
-    });
-
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Enter') return;
-        const input = e.target instanceof Element ? e.target.closest('input[data-auto-filter]') : null;
+        const input = e.target instanceof Element ? e.target.closest('input[data-search-on-enter]') : null;
         if (!input) return;
 
-        clearTimeout(autoFilterTimers.get(input));
         if (input.form) {
             e.preventDefault();
             submitAutoFilterForm(input);

@@ -6,6 +6,7 @@ use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\OrganizationalUnit;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\UserAccessPolicyService;
@@ -413,7 +414,10 @@ class RoleManagementController extends Controller
             abort(403, 'حذف الأدوار محصور بمدير النظام فقط.');
         }
 
-        $role = AppRole::with('permissions')->withCount('users')->findOrFail($roleId);
+        $role = AppRole::withoutGlobalScope(ActiveOnlyScope::class)
+            ->with('permissions')
+            ->withCount('users')
+            ->findOrFail($roleId);
 
         // حماية أمنية أساسية لمنع قفل النظام عن مديره الوحيد
         if ($role->role_code === 'SUPER_ADMIN') {
@@ -424,26 +428,22 @@ class RoleManagementController extends Controller
             );
         }
 
-        if ($role->users_count > 0) {
-            return $this->liveErrorResponse(
-                request(),
-                "لا يمكن حذف الدور [{$role->role_name}] لارتباطه بـ ({$role->users_count}) مستخدمين؛ قم بتغيير أدوارهم أولاً.",
-                route('users.index', ['tab' => 'matrix', 'mode' => 'roles', 'role_id' => $role->role_id])
-            );
-        }
-
         $roleName = $role->role_name;
         $roleCode = $role->role_code;
+        $targetActive = ! (bool) $role->is_active;
 
         DB::beginTransaction();
         try {
-            $role->permissions()->detach();
-            $role->delete();
+            $role->forceFill(['is_active' => $targetActive])->save();
+            foreach ($role->users as $user) {
+                AppUser::forgetAuthCache((string) $user->user_id);
+            }
 
-            AuditLogService::log('DELETE_APP_ROLE', 'app_roles', $roleId, [
+            AuditLogService::log('TOGGLE_APP_ROLE', 'app_roles', $roleId, [
                 'role_code' => $roleCode,
                 'role_name' => $roleName,
-            ], null);
+                'is_active' => ! $targetActive,
+            ], ['is_active' => $targetActive]);
 
             DB::commit();
 
@@ -454,9 +454,14 @@ class RoleManagementController extends Controller
 
             return $this->liveSuccessResponse(
                 request(),
-                "تم حذف الدور [{$roleName}] بنجاح.",
+                $targetActive
+                    ? "تم إعادة تفعيل الدور [{$roleName}] بنجاح."
+                    : "تم تعطيل الدور [{$roleName}] بنجاح.",
                 route('users.index', ['tab' => 'matrix', 'mode' => 'roles']),
-                ['deleted_role_id' => (string) $roleId]
+                [
+                    'role_id' => (string) $roleId,
+                    'is_active' => $targetActive,
+                ]
             );
         } catch (\Exception $e) {
             DB::rollBack();

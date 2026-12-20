@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Document extends Model
 {
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, UsesActiveOnlyScope;
 
     protected $table = 'documents';
 
@@ -33,11 +34,13 @@ class Document extends Model
         'document_title',
         'document_date',
         'is_confidential',
+        'is_active',
     ];
 
     protected $casts = [
         'document_date' => 'date',
         'is_confidential' => 'boolean',
+        'is_active' => 'boolean',
     ];
 
     public function employee(): BelongsTo
@@ -78,15 +81,25 @@ class Document extends Model
 
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
-        if (! $user) {
+        if (! $user || ! $user->is_active) {
             return $query->whereRaw('1 = 0');
         }
 
-        if ($user->hasGlobalUnrestrictedAccess()) {
-            return $query;
+        if ($user->isSuperAdmin()) {
+            return $query->respectingConfidentiality($user);
         }
 
-        return $query->whereHas('employee', fn ($q) => $q->visibleTo($user));
+        $query->where('documents.is_active', true);
+
+        if ($user->hasGlobalUnrestrictedAccess()) {
+            return $query
+                ->whereHas('employee', fn (Builder $employeeQuery) => $employeeQuery->where('employees.is_active', true))
+                ->respectingConfidentiality($user);
+        }
+
+        return $query
+            ->whereHas('employee', fn (Builder $employeeQuery) => $employeeQuery->visibleTo($user))
+            ->respectingConfidentiality($user);
     }
 
     /**

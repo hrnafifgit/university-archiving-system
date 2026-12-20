@@ -25,7 +25,7 @@
                     <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                     <input id="archive-tree-search" type="search"
                            value="{{ request('search', '') }}"
-                           oninput="handleArchiveHeaderSearch(this.value)"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();handleArchiveHeaderSearch(this.value)}"
                            placeholder="بحث في الأرشيف..."
                            class="w-full h-8 bg-slate-50 border border-slate-200 rounded-md pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white">
                 </div>

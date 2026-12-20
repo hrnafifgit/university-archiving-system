@@ -446,15 +446,9 @@ function initIndividualSidebar() {
     const searchForm = document.getElementById('emp-sidebar-search-form');
     if (searchForm && searchInput && searchForm.dataset.uasInit !== '1') {
         searchForm.dataset.uasInit = '1';
-        let searchTimer = null;
         searchForm.addEventListener('submit', (e) => {
             e.preventDefault();
-            clearTimeout(searchTimer);
             refreshSidebarList(searchInput.value);
-        });
-        searchInput.addEventListener('input', () => {
-            clearTimeout(searchTimer);
-            searchTimer = setTimeout(() => refreshSidebarList(searchInput.value), 250);
         });
     }
 }

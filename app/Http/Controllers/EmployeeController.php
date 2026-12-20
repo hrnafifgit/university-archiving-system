@@ -10,7 +10,9 @@ use App\Models\Employee;
 use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
 use App\Models\OrganizationalUnit;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Models\University;
+use App\Services\ActivityNotificationService;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
@@ -32,7 +34,9 @@ use Illuminate\Support\Str;
 
 class EmployeeController extends Controller
 {
-    public function __construct(private readonly EmployeeOnboardingService $onboarding) {}
+    public function __construct(
+        private readonly EmployeeOnboardingService $onboarding
+    ) {}
 
     /**
      * دليل وسجلات الكادر مع دعم الفلاتر الشاملة والبحث السريع وصلاحيات النطاق
@@ -47,9 +51,16 @@ class EmployeeController extends Controller
                 : redirect()->route('account.show');
         }
 
-        $isArchivedView = $request->boolean('archived');
+        $isInactiveView = $request->input('is_active') === '0';
+        if ($isInactiveView && ! $user?->isSuperAdmin()) {
+            abort(403, 'عرض ملفات الكادر المعطلة محصور بمدير النظام.');
+        }
 
-        $query = Employee::visibleTo($user)
+        $isArchivedView = $request->boolean('archived');
+        $query = ($isInactiveView
+            ? Employee::withoutGlobalScope(ActiveOnlyScope::class)
+                ->where('employees.is_active', false)
+            : Employee::visibleTo($user))
             ->approvedOnly()
             ->withCount('documents')
             ->with([
@@ -72,7 +83,7 @@ class EmployeeController extends Controller
         $this->applyDirectoryFilters($query, $request);
 
         $paged = BrowseLimitService::paginate(
-            $query->orderByRaw("EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.status_name_ar IN ('موجود', 'على رأس العمل')) DESC")
+            $query->orderByRaw("EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id AND es.is_active = TRUE WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.status_name_ar IN ('موجود', 'على رأس العمل')) DESC")
                 ->orderBy('full_name_ar'),
             $request,
             15
@@ -165,7 +176,7 @@ class EmployeeController extends Controller
         };
 
         if ($isPaginated) {
-            $query->orderByRaw("EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.status_name_ar IN ('موجود', 'على رأس العمل')) DESC")
+            $query->orderByRaw("EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id AND es.is_active = TRUE WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.status_name_ar IN ('موجود', 'على رأس العمل')) DESC")
                 ->orderBy('full_name_ar');
 
             $paged = BrowseLimitService::paginate($query, $request, 15);
@@ -414,7 +425,7 @@ class EmployeeController extends Controller
         $empName = $employee->full_name_ar;
         $profileUrl = route('employees.show', $employee->employee_id, false);
 
-        \App\Services\ActivityNotificationService::recordAndBroadcast(
+        ActivityNotificationService::recordAndBroadcast(
             tab: 'employees',
             actorUserId: $actorId,
             unitId: $unitId ? (string) $unitId : null,
@@ -424,7 +435,7 @@ class EmployeeController extends Controller
             actionCode: 'EMPLOYEE_CREATED',
             targetUrl: $profileUrl,
         );
-        \App\Services\ActivityNotificationService::recordAndBroadcast(
+        ActivityNotificationService::recordAndBroadcast(
             tab: 'dashboard',
             actorUserId: $actorId,
             unitId: $unitId ? (string) $unitId : null,
@@ -671,7 +682,7 @@ class EmployeeController extends Controller
         $empName = $updatedEmployee->full_name_ar;
         $profileUrl = route('employees.show', $updatedEmployee->employee_id, false);
 
-        \App\Services\ActivityNotificationService::recordAndBroadcast(
+        ActivityNotificationService::recordAndBroadcast(
             tab: 'employees',
             actorUserId: $actorId,
             unitId: $unitId ? (string) $unitId : null,
@@ -681,7 +692,7 @@ class EmployeeController extends Controller
             actionCode: 'EMPLOYEE_UPDATED',
             targetUrl: $profileUrl,
         );
-        \App\Services\ActivityNotificationService::recordAndBroadcast(
+        ActivityNotificationService::recordAndBroadcast(
             tab: 'dashboard',
             actorUserId: $actorId,
             unitId: $unitId ? (string) $unitId : null,
@@ -801,6 +812,7 @@ class EmployeeController extends Controller
         $employee = $isOwnProfile
             ? Employee::findOrFail($id)
             : $this->findVisibleEmployeeOrFail($id);
+        $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية لعرض ملف هذا الموظف ضمن نطاقك.');
 
         $visibleDocsScope = fn ($q) => $q->respectingConfidentiality($user);
 
@@ -900,14 +912,14 @@ class EmployeeController extends Controller
             'is_active_record' => (bool) $employee->is_active_record,
         ];
 
-        DB::transaction(function () use ($employee) {
-            $employee->forceFill(['is_active' => false])->save();
-
+        DB::transaction(function () use ($employee): void {
             if ($employee->isHourly()) {
                 $yesterday = now()->subDay()->toDateString();
                 ContractorContract::where('employee_id', $employee->employee_id)
                     ->whereDate('contract_end_date', '>=', now()->toDateString())
                     ->update(['contract_end_date' => $yesterday]);
+
+                $employee->forceFill(['is_active' => false])->save();
 
                 return;
             }
@@ -917,6 +929,8 @@ class EmployeeController extends Controller
                 ->update([
                     'end_date' => now()->toDateString(),
                 ]);
+
+            $employee->forceFill(['is_active' => false])->save();
         });
 
         AuditLogService::log('EMPLOYEE_ARCHIVE', 'employees', $employee->employee_id, $old, [
@@ -951,7 +965,7 @@ class EmployeeController extends Controller
     {
         $user = $this->authorizeSystemOwner();
 
-        $employee = $this->findVisibleEmployeeOrFail($id);
+        $employee = Employee::withoutGlobalScope(ActiveOnlyScope::class)->findOrFail($id);
         $old = [
             'is_active' => (bool) $employee->is_active,
             'is_active_record' => (bool) $employee->is_active_record,
@@ -993,7 +1007,7 @@ class EmployeeController extends Controller
     public function toggleActive($id)
     {
         $this->authorizeSystemOwner();
-        $employee = $this->findVisibleEmployeeOrFail($id);
+        $employee = Employee::withoutGlobalScope(ActiveOnlyScope::class)->findOrFail($id);
 
         return $employee->is_active
             ? $this->destroy($id)
@@ -1013,7 +1027,12 @@ class EmployeeController extends Controller
             'action' => 'required|in:archive,restore',
         ]);
 
-        $employees = Employee::whereIn('employee_id', $validated['employee_ids'])->get();
+        $activeFlag = $validated['action'] === 'restore';
+        $employeeQuery = Employee::query();
+        if ($activeFlag) {
+            $employeeQuery->withoutGlobalScope(ActiveOnlyScope::class);
+        }
+        $employees = $employeeQuery->whereIn('employee_id', $validated['employee_ids'])->get();
         if ($employees->isEmpty()) {
             if ($request->expectsJson()) {
                 return response()->json(['ok' => false, 'message' => 'لم يتم العثور على أي كوادر مطابقة للتحديد.'], 422);
@@ -1023,15 +1042,11 @@ class EmployeeController extends Controller
         }
 
         $empIds = $employees->pluck('employee_id')->all();
-        if ($user && Employee::visibleTo($user)->whereIn('employee_id', $empIds)->count() !== count($empIds)) {
+        if (! $activeFlag && $user && Employee::visibleTo($user)->whereIn('employee_id', $empIds)->count() !== count($empIds)) {
             abort(403, 'تضمن التحديد كادراً خارج نطاق وحدتك التنظيمية.');
         }
 
-        $activeFlag = $validated['action'] === 'restore';
-
-        DB::transaction(function () use ($employees, $empIds, $activeFlag) {
-            Employee::whereIn('employee_id', $empIds)->update(['is_active' => $activeFlag]);
-
+        DB::transaction(function () use ($employees, $empIds, $activeFlag): void {
             if (! $activeFlag) {
                 $hourlyIds = $employees->filter(fn (Employee $emp) => $emp->isHourly())->pluck('employee_id')->all();
                 $permanentIds = $employees->reject(fn (Employee $emp) => $emp->isHourly())->pluck('employee_id')->all();
@@ -1047,10 +1062,18 @@ class EmployeeController extends Controller
                         ->whereDate('contract_end_date', '>=', now()->toDateString())
                         ->update(['contract_end_date' => $yesterday]);
                 }
-            } else {
-                foreach ($employees as $emp) {
-                    $this->reactivateEmployeeRecords($emp);
-                }
+
+                Employee::whereIn('employee_id', $empIds)->update(['is_active' => false]);
+
+                return;
+            }
+
+            Employee::withoutGlobalScope(ActiveOnlyScope::class)
+                ->whereIn('employee_id', $empIds)
+                ->update(['is_active' => true]);
+
+            foreach ($employees as $emp) {
+                $this->reactivateEmployeeRecords($emp);
             }
         });
 

@@ -27,6 +27,10 @@ class EmployeeDocumentController extends EmployeeOperationController
         if ($request->boolean('is_confidential') && (! $user || ! $user->isSuperAdmin())) {
             abort(403, 'تصنيف الوثيقة كسرية محصور بمدير النظام فقط.');
         }
+        $this->authorizePolicy($user, 'createDocument', [
+            $employee,
+            $request->boolean('is_confidential'),
+        ]);
 
         $docPayload = [
             'document_type_id' => $validated['document_type_id'] ?? null,
@@ -101,6 +105,7 @@ class EmployeeDocumentController extends EmployeeOperationController
         if ($user && ! $user->canAccessConfidentialDocument($document)) {
             abort(403, 'غير مصرح لك بحذف وثيقة سرية.');
         }
+        $this->authorizePolicy($user, 'delete', $document);
 
         DocumentStorageService::deleteDocument($document);
         StaffConstants::clearStatsCache();
@@ -128,6 +133,7 @@ class EmployeeDocumentController extends EmployeeOperationController
         $employee = $isOwnProfile
             ? Employee::findOrFail($id)
             : $this->findVisibleEmployeeOrFail($id);
+        $this->authorizePolicy($user, 'downloadArchive', $employee);
 
         $bundle = DocumentStorageService::buildEmployeeArchiveZip($employee, $user);
 

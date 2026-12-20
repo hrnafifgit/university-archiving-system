@@ -62,7 +62,7 @@ class SystemFixesRegressionTest extends TestCase
             'action' => 'approved',
             'approval_level' => 'university',
             'notes' => 'محاولة اعتماد متعاقد من الشؤون الأكاديمية',
-        ])->assertRedirect()->assertSessionHas('error');
+        ])->assertStatus(403);
 
         $this->actingAsAppUser($hrManager);
         $this->post(route('change_requests.process', $cr->request_id), [

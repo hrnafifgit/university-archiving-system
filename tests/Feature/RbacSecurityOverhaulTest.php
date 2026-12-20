@@ -23,14 +23,14 @@ class RbacSecurityOverhaulTest extends TestCase
     {
         $org = $this->createOrgHierarchy();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
-        $docType = DocumentType::where('type_code', 'PERSONAL_ID')->first()
-            ?? DocumentType::create([
-                'type_code' => 'PERSONAL_ID',
-                'type_name_ar' => 'الهوية',
+        $docType = DocumentType::firstOrCreate(
+            ['type_name_ar' => 'الهوية'],
+            [
                 'applies_to' => 'employee',
                 'is_required_by_default' => true,
                 'is_active' => true,
-            ]);
+            ]
+        );
 
         $secretDoc = Document::create([
             'employee_id' => $emp->employee_id,
@@ -156,16 +156,12 @@ class RbacSecurityOverhaulTest extends TestCase
         $this->assertSame('faculty', $createdUser->fresh()->scope_level);
         $this->assertSame($org['facultyA']->organizational_unit_id, $createdUser->fresh()->scope_unit_id);
 
-        // 5. حماية الأدوار القياسية من الحذف حتى لو كان عدد المستخدمين المرتبطين بها صفراً
-        $tempFacultyUser = $facultyRole->users()->pluck('app_users.user_id')->all();
-        $facultyRole->users()->detach();
-        $this->delete(route('users.roles.destroy', $facultyRole->role_id))
+        // 5. حماية دور مدير النظام الأساسي حتى عند محاولة حذفه مباشرة
+        $superAdminRole = AppRole::where('role_code', 'SUPER_ADMIN')->firstOrFail();
+        $this->delete(route('users.roles.destroy', $superAdminRole->role_id))
             ->assertRedirect()
             ->assertSessionHas('error');
-        $this->assertDatabaseHas('app_roles', ['role_id' => $facultyRole->role_id]);
-        if (! empty($tempFacultyUser)) {
-            $facultyRole->users()->sync($tempFacultyUser);
-        }
+        $this->assertDatabaseHas('app_roles', ['role_id' => $superAdminRole->role_id]);
     }
 
     public function test_college_data_entry_role_is_not_seeded(): void

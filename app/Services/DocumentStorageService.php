@@ -262,14 +262,8 @@ class DocumentStorageService
             return null;
         }
 
-        foreach (['local', 'public'] as $disk) {
-            if (Storage::disk($disk)->exists($version->storage_key)) {
-                return Storage::disk($disk)->path($version->storage_key);
-            }
-        }
-
-        if (Storage::disk('local')->exists('public/'.$version->storage_key)) {
-            return Storage::disk('local')->path('public/'.$version->storage_key);
+        if (Storage::disk('local')->exists($version->storage_key)) {
+            return Storage::disk('local')->path($version->storage_key);
         }
 
         return null;

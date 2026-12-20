@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\InvalidatesReferenceCache;
+use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class QualificationLevel extends Model
 {
-    use InvalidatesReferenceCache;
+    use InvalidatesReferenceCache, UsesActiveOnlyScope;
 
     public const TRACK_ACADEMIC = 'academic';
 
@@ -36,11 +37,13 @@ class QualificationLevel extends Model
         'level_order',
         'prerequisite_level_id',
         'applicable_track',
+        'is_active',
     ];
 
     protected $casts = [
         'level_order' => 'integer',
         'prerequisite_level_id' => 'integer',
+        'is_active' => 'boolean',
     ];
 
     public function prerequisiteLevel(): BelongsTo

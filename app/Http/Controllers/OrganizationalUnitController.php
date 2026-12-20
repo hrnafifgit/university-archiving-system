@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AppUser;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Models\UnitType;
 use App\Services\AuditLogService;
 use Illuminate\Http\Request;
@@ -49,7 +50,7 @@ class OrganizationalUnitController extends MasterDataMutationController
 
     public function updateUnit(Request $request, $id)
     {
-        $unit = OrganizationalUnit::findOrFail($id);
+        $unit = OrganizationalUnit::withoutGlobalScope(ActiveOnlyScope::class)->findOrFail($id);
         if ($request->filled('unit_type')) {
             $request->merge(['unit_type' => strtolower(trim((string) $request->input('unit_type')))]);
         }

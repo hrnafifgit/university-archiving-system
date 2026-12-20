@@ -148,10 +148,14 @@ class AiDataQualityService
         }
 
         // 6. التسلسل الزمني للمؤهلات العلمية (مقيد بموظفين لديهم مؤهلان فأكثر)
-        $multiQualIds = DB::table('employee_qualifications')
-            ->whereIn('employee_id', $baseScope()->select('employee_id'))
-            ->select('employee_id')
-            ->groupBy('employee_id')
+        $multiQualIds = DB::table('employee_qualifications as qualification')
+            ->join('qualification_levels as level', function ($join): void {
+                $join->on('level.qualification_level_id', '=', 'qualification.qualification_level_id')
+                    ->where('level.is_active', true);
+            })
+            ->whereIn('qualification.employee_id', $baseScope()->select('employee_id'))
+            ->select('qualification.employee_id')
+            ->groupBy('qualification.employee_id')
             ->havingRaw('COUNT(*) >= 2')
             ->limit(200)
             ->pluck('employee_id');

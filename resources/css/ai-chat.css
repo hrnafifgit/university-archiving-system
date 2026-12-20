@@ -425,3 +425,98 @@ html, body {
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
     transform: translate(-50%, -115%);
 }
+
+/* إخفاء شريط التمرير الجانبي تماماً مع بقاء التمرير فعّالاً */
+#ai-chat-scroll,
+.no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+#ai-chat-scroll::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+/* شريط النقاط الجانبي للتنقل السريع بين الأسئلة */
+.gpt-question-rail {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-height: 70%;
+    padding: 10px 6px;
+    border-radius: 9999px;
+    background: rgba(23, 23, 23, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(6px);
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+.gpt-question-rail::-webkit-scrollbar {
+    display: none;
+}
+.gpt-question-dot {
+    position: relative;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border-radius: 9999px;
+    border: none;
+    background-color: #525252;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+.gpt-question-dot:hover {
+    background-color: #d4d4d4;
+    transform: scale(1.45);
+}
+.gpt-question-dot.is-active {
+    background-color: #10a37f;
+    transform: scale(1.35);
+    box-shadow: 0 0 0 3px rgba(16, 163, 127, 0.22);
+}
+.gpt-question-dot::after {
+    content: attr(data-preview);
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    max-width: 240px;
+    width: max-content;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid #3f3f46;
+    color: #f8fafc;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.gpt-question-dot:hover::after {
+    opacity: 1;
+}
+@media (max-width: 767px) {
+    .gpt-question-rail {
+        left: 6px;
+        padding: 6px 4px;
+        gap: 8px;
+    }
+    .gpt-question-dot::after {
+        display: none;
+    }
+}

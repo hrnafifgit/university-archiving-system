@@ -70,7 +70,7 @@ class WorkflowAutoRoutingAndFormsTest extends TestCase
         $this->actingAsAppUser($hrManager);
         $this->post(route('change_requests.process', $cr->request_id), [
             'action' => 'approved',
-        ])->assertRedirect()->assertSessionHas('error');
+        ])->assertForbidden();
 
         // Archive Officer can preview both concise details metadata and the staged PDF attachment before approving.
         $this->actingAsAppUser($archiveOfficer);

@@ -9,6 +9,7 @@ use App\Models\Document;
 use App\Models\Employee;
 use App\Models\EmployeeDecision;
 use App\Models\OrganizationalUnit;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
 use App\Services\AuditLogService;
@@ -19,6 +20,7 @@ use App\Services\ReferenceCacheService;
 use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
+use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -33,13 +35,22 @@ class DecisionController extends Controller
     public function index(Request $request)
     {
         $user = AppUser::current($request);
+        $isInactiveView = $request->input('is_active') === '0';
+        if ($isInactiveView && ! $user?->isSuperAdmin()) {
+            abort(403, 'عرض القرارات المعطلة محصور بمدير النظام.');
+        }
 
-        $decisionsQuery = EmployeeDecision::with([
-            'employees' => fn ($q) => $q->visibleTo($user),
-            'type',
-            'documents' => fn ($q) => $q->respectingConfidentiality($user)->with('currentVersion'),
-        ])
-            ->visibleTo($user);
+        $decisionsQuery = ($isInactiveView
+            ? EmployeeDecision::withoutGlobalScope(ActiveOnlyScope::class)->where('employee_decisions.is_active', false)
+            : EmployeeDecision::query())
+            ->with([
+                'employees' => fn ($q) => $q->visibleTo($user),
+                'type',
+                'documents' => fn ($q) => $q->respectingConfidentiality($user)->with('currentVersion'),
+            ]);
+        if (! $isInactiveView) {
+            $decisionsQuery->visibleTo($user);
+        }
 
         if ($request->filled('search')) {
             $this->applyDecisionSearchFilter($decisionsQuery, (string) $request->input('search'), $user);
@@ -168,6 +179,7 @@ class DecisionController extends Controller
             'type',
             'documents' => fn ($q) => $q->respectingConfidentiality($user)->with(['documentType', 'currentVersion']),
         ])->findOrFail($id);
+        $this->authorizePolicy($user, 'update', $decision);
 
         $existingMembers = $decision->employees;
         if ($existingMembers->isEmpty()) {
@@ -268,9 +280,9 @@ class DecisionController extends Controller
                 $normalized = str_replace('/', '-', $val);
                 try {
                     if (preg_match('/^\d{2}-\d{2}-\d{4}$/', $normalized)) {
-                        $fields[$dateKey] = \Carbon\Carbon::createFromFormat('d-m-Y', $normalized)->format('Y-m-d');
+                        $fields[$dateKey] = Carbon::createFromFormat('d-m-Y', $normalized)->format('Y-m-d');
                     } else {
-                        $fields[$dateKey] = \Carbon\Carbon::parse($normalized)->format('Y-m-d');
+                        $fields[$dateKey] = Carbon::parse($normalized)->format('Y-m-d');
                     }
                 } catch (\Throwable) {
                     // ignore unparseable OCR date
@@ -365,6 +377,8 @@ class DecisionController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorizePolicy($this->currentUser(), 'create', EmployeeDecision::class);
+
         if ($request->has('decision_number')) {
             $trimmedNumber = trim((string) $request->input('decision_number'));
             $request->merge(['decision_number' => $trimmedNumber !== '' ? $trimmedNumber : null]);
@@ -415,6 +429,7 @@ class DecisionController extends Controller
         $members = Employee::whereIn('employee_id', $memberIds)->get();
         foreach ($members as $member) {
             $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بإصدار قرار إداري لكادر خارج نطاق وحدتك الإدارية.');
+            $this->authorizePolicy($this->currentUser(), 'createDecision', $member);
         }
         $employee = $members->first();
 
@@ -567,7 +582,11 @@ class DecisionController extends Controller
 
     public function update(Request $request, $id)
     {
-        $decision = EmployeeDecision::with('employees')->findOrFail($id);
+        $user = $this->currentUser();
+        $decision = EmployeeDecision::withoutGlobalScope(ActiveOnlyScope::class)
+            ->with('employees')
+            ->findOrFail($id);
+        $this->authorizePolicy($user, 'update', $decision);
         $existingMembers = $decision->employees;
 
         if ($existingMembers->isEmpty()) {
@@ -618,6 +637,7 @@ class DecisionController extends Controller
             $members = Employee::whereIn('employee_id', $validated['employee_ids'])->get();
             foreach ($members as $member) {
                 $this->authorizeEmployeeScope($request, $member, 'غير مصرح لك بربط قرار بكادر خارج نطاق وحدتك الإدارية.');
+                $this->authorizePolicy($user, 'createDecision', $member);
             }
             $memberIds = $validated['employee_ids'];
         }
@@ -754,6 +774,7 @@ class DecisionController extends Controller
     {
         $this->authorizeSystemOwner();
         $decision = EmployeeDecision::with('employees')->findOrFail($id);
+        $this->authorizePolicy($this->currentUser(), 'delete', $decision);
         $members = $decision->employees;
 
         if ($members->isEmpty()) {
@@ -768,16 +789,16 @@ class DecisionController extends Controller
         }
 
         $empId = $members->first()?->employee_id;
-        $oldValid = (bool) $decision->is_valid;
-        $targetValid = ! $oldValid;
+        $oldActive = (bool) $decision->is_active;
+        $targetActive = ! $oldActive;
 
-        $decision->forceFill(['is_valid' => $targetValid])->save();
+        $decision->forceFill(['is_active' => $targetActive])->save();
 
         AuditLogService::log('DECISION_STATUS_TOGGLE', 'employee_decisions', $decision->decision_id, [
             'decision_number' => $decision->decision_number,
             'employee_id' => $empId,
-            'is_valid' => $oldValid,
-        ], ['is_valid' => $targetValid]);
+            'is_active' => $oldActive,
+        ], ['is_active' => $targetActive]);
         StaffConstants::clearStatsCache();
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
@@ -785,9 +806,9 @@ class DecisionController extends Controller
             $this->currentUser()?->user_id ? (string) $this->currentUser()->user_id : null
         ));
 
-        $msg = $targetValid ? 'تم تفعيل سريان القرار الإداري بنجاح.' : 'تم إيقاف سريان القرار الإداري مع الاحتفاظ بسجله.';
+        $msg = $targetActive ? 'تم تفعيل سريان القرار الإداري بنجاح.' : 'تم إيقاف سريان القرار الإداري مع الاحتفاظ بسجله.';
         if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'is_valid' => $targetValid, 'message' => $msg]);
+            return response()->json(['ok' => true, 'is_active' => $targetActive, 'message' => $msg]);
         }
 
         if ($request->input('redirect_to') === 'employee' && $empId) {

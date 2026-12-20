@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\InvalidatesReferenceCache;
+use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Services\ReferenceCacheService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\DB;
  */
 class OrganizationalUnit extends Model
 {
-    use HasFactory, HasUuids, InvalidatesReferenceCache;
+    use HasFactory, HasUuids, InvalidatesReferenceCache, UsesActiveOnlyScope;
 
     protected $table = 'organizational_units';
 

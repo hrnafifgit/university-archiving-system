@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\InvalidatesReferenceCache;
+use App\Models\Concerns\UsesActiveOnlyScope;
 use Illuminate\Database\Eloquent\Model;
 
 class EmploymentStatus extends Model
 {
-    use InvalidatesReferenceCache;
+    use InvalidatesReferenceCache, UsesActiveOnlyScope;
 
     public const ACTIVE_STATUS_NAMES = ['موجود', 'على رأس العمل'];
 
@@ -21,9 +22,10 @@ class EmploymentStatus extends Model
 
     protected $fillable = [
         'status_name_ar',
+        'is_active',
     ];
 
-    protected $casts = [];
+    protected $casts = ['is_active' => 'boolean'];
 
     public static function defaultActive(): ?self
     {

@@ -2,11 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\AcademicRank;
 use App\Models\AppRole;
 use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Models\ChangeRequest;
 use App\Models\EmployeeUnitAssignment;
+use App\Models\JobGrade;
+use App\Models\QualificationLevel;
 use App\Services\Concerns\BuildsScopedEmployeeQueries;
 use App\Support\DashboardContext;
 use App\Support\StaffConstants;
@@ -710,34 +713,35 @@ class DashboardStatisticsService
         $canUsers = $context->can('users');
         $canRoles = $context->can('roles');
         $data = $this->rememberModule($context, 'users_roles', true, function () use ($context, $canUsers, $canRoles): array {
-            $scopedUserQuery = DB::table('app_users as u');
+            $scopedUserQuery = DB::table('app_users as u')
+                ->where('u.is_active', true);
             if ($context->effectiveUnitIds !== null) {
                 $unitIds = $context->effectiveUnitIds;
                 if (empty($unitIds)) {
                     $scopedUserQuery->whereRaw('1 = 0');
                 } else {
-                    $scopedEmpIds = $this->buildScopedEmployeeQuery($unitIds, $context->allowedStaffTypes, $context->dataDomain)
-                        ->select('e.employee_id');
-                    $scopedUserQuery->where(function ($q) use ($unitIds, $scopedEmpIds) {
+                    $scopedUserQuery->where(function ($q) use ($unitIds) {
                         $q->whereIn('u.scope_unit_id', $unitIds)
-                            ->orWhereIn('u.employee_id', clone $scopedEmpIds);
+                            ->orWhereExists(function ($employeeAssignmentQuery) use ($unitIds): void {
+                                $employeeAssignmentQuery->selectRaw('1')
+                                    ->from('employee_organizational_units as user_employee_units')
+                                    ->whereColumn('user_employee_units.employee_id', 'u.employee_id')
+                                    ->whereIn('user_employee_units.organizational_unit_id', $unitIds);
+                            });
                     });
                 }
             }
 
             $userStats = (clone $scopedUserQuery)->selectRaw('
                 COUNT(*) as total_users,
-                SUM(CASE WHEN u.is_active THEN 1 ELSE 0 END) as active_users,
-                SUM(CASE WHEN NOT u.is_active THEN 1 ELSE 0 END) as inactive_users
+                COUNT(*) as active_users
             ')->first();
 
             $totalUsers = (int) ($userStats->total_users ?? 0);
             $activeUsers = (int) ($userStats->active_users ?? 0);
-            $inactiveUsers = (int) ($userStats->inactive_users ?? 0);
 
             $statusItems = collect([
                 (object) ['name' => 'حسابات نشطة', 'total' => $activeUsers],
-                (object) ['name' => 'حسابات معطلة', 'total' => $inactiveUsers],
             ]);
 
             $scopeItems = (clone $scopedUserQuery)
@@ -753,6 +757,7 @@ class DashboardStatisticsService
             $scopedUserIdsSub = (clone $scopedUserQuery)->select('u.user_id');
 
             $roleDistItems = DB::table('app_roles as r')
+                ->where('r.is_active', true)
                 ->leftJoin('user_roles as ur', function ($j) use ($scopedUserIdsSub) {
                     $j->on('r.role_id', '=', 'ur.role_id')
                         ->whereIn('ur.user_id', clone $scopedUserIdsSub);
@@ -764,6 +769,7 @@ class DashboardStatisticsService
                 ->get();
 
             $rolePermCountItems = DB::table('app_roles as r')
+                ->where('r.is_active', true)
                 ->leftJoin('role_permissions as rp', 'r.role_id', '=', 'rp.role_id')
                 ->select('r.role_name as name', DB::raw('COUNT(rp.permission_id) as total'))
                 ->groupBy('r.role_id', 'r.role_name')
@@ -797,6 +803,7 @@ class DashboardStatisticsService
                 ->get();
 
             $roleScopeItems = DB::table('app_roles as r')
+                ->where('r.is_active', true)
                 ->selectRaw("COALESCE(NULLIF(r.default_scope_level, ''), 'university') as scope_key, COUNT(*) as total")
                 ->groupBy('scope_key')
                 ->orderByDesc('total')
@@ -828,7 +835,6 @@ class DashboardStatisticsService
                 'counts' => [
                     'totalUsers' => $totalUsers,
                     'activeUsers' => $activeUsers,
-                    'inactiveUsers' => $inactiveUsers,
                     'totalRoles' => $totalRoles,
                     'directPermUsers' => $directPermUsers,
                 ],
@@ -856,15 +862,6 @@ class DashboardStatisticsService
                 icon: 'fa-solid fa-user-gear',
                 iconBg: 'bg-primary/10 text-primary',
                 valueClass: 'text-slate-900',
-                href: $href,
-                moduleKey: 'users_roles',
-            );
-            $expanded[] = $this->makeCard(
-                label: 'حسابات معطلة',
-                value: $counts['inactiveUsers'],
-                icon: 'fa-solid fa-user-slash',
-                iconBg: 'bg-rose-500/10 text-rose-700',
-                valueClass: 'text-rose-700',
                 href: $href,
                 moduleKey: 'users_roles',
             );
@@ -939,6 +936,7 @@ class DashboardStatisticsService
     {
         $data = $this->rememberModule($context, 'master_data', false, function () use ($context): array {
             $unitBase = DB::table('organizational_units as ou')
+                ->where('ou.is_active', true)
                 ->leftJoin('unit_types as ut', 'ou.unit_type_id', '=', 'ut.unit_type_id');
             if ($context->effectiveUnitIds !== null) {
                 if (empty($context->effectiveUnitIds)) {
@@ -950,7 +948,7 @@ class DashboardStatisticsService
 
             $agg = (clone $unitBase)->selectRaw("
                 COUNT(*) as total_units,
-                SUM(CASE WHEN ou.is_active THEN 1 ELSE 0 END) as active_units,
+                COUNT(*) as active_units,
                 SUM(CASE WHEN COALESCE(ut.is_top_branch, false) = true OR LOWER(COALESCE(ut.scope_level, '')) = 'faculty' THEN 1 ELSE 0 END) as branch_units,
                 SUM(CASE WHEN LOWER(COALESCE(ut.scope_level, '')) = 'department' THEN 1 ELSE 0 END) as dept_units
             ")->first();
@@ -962,24 +960,25 @@ class DashboardStatisticsService
                 ->get();
 
             $byActive = (clone $unitBase)
-                ->select(DB::raw("CASE WHEN ou.is_active THEN 'وحدات نشطة' ELSE 'وحدات معطلة' END as name"), DB::raw('COUNT(*) as total'))
-                ->groupBy('ou.is_active')
+                ->select(DB::raw("'وحدات نشطة' as name"), DB::raw('COUNT(*) as total'))
                 ->orderByDesc('total')
                 ->get();
 
             $catalogCounts = collect([
-                (object) ['name' => 'الرتب العلمية', 'total' => DB::table('academic_ranks')->count()],
-                (object) ['name' => 'المستويات العلمية', 'total' => DB::table('qualification_levels')->count()],
+                (object) ['name' => 'الرتب العلمية', 'total' => AcademicRank::count()],
+                (object) ['name' => 'المستويات العلمية', 'total' => QualificationLevel::count()],
                 (object) ['name' => 'المناصب الوظيفية', 'total' => DB::table('job_positions')->count()],
                 (object) ['name' => 'المسميات الوظيفية', 'total' => DB::table('job_titles')->count()],
                 (object) ['name' => 'أنواع القرارات', 'total' => DB::table('decision_types')->count()],
                 (object) ['name' => 'أنواع الوثائق', 'total' => DB::table('document_types')->count()],
                 (object) ['name' => 'التخصصات', 'total' => DB::table('specializations')->count()],
-                (object) ['name' => 'الدرجات الوظيفية', 'total' => DB::table('job_grades')->count()],
+                (object) ['name' => 'الدرجات الوظيفية', 'total' => JobGrade::count()],
             ]);
 
             $topBranchChildren = DB::table('organizational_units as child')
+                ->where('child.is_active', true)
                 ->join('organizational_units as parent', 'child.parent_unit_id', '=', 'parent.organizational_unit_id')
+                ->where('parent.is_active', true)
                 ->when($context->effectiveUnitIds !== null && ! empty($context->effectiveUnitIds), fn ($q) => $q->whereIn('child.organizational_unit_id', $context->effectiveUnitIds))
                 ->select('parent.unit_name_ar as name', DB::raw('COUNT(*) as total'))
                 ->groupBy('parent.organizational_unit_id', 'parent.unit_name_ar')

@@ -4,6 +4,7 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
 (function () {
     const container = document.getElementById('ai-chat-container');
     const scrollBox = document.getElementById('ai-chat-scroll');
+    const questionRail = document.getElementById('ai-question-minimap');
     const emptyState = document.getElementById('ai-empty-state');
     const form = document.getElementById('ai-page-form');
     const input = document.getElementById('ai-page-input');
@@ -149,6 +150,48 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
         }
     }
 
+    function updateActiveQuestionDot() {
+        if (!questionRail || !scrollBox) return;
+        const userRows = Array.from(container.querySelectorAll('.gpt-user-row'));
+        const dots = Array.from(questionRail.querySelectorAll('.gpt-question-dot'));
+        if (!userRows.length || !dots.length) return;
+        const viewTop = scrollBox.scrollTop + scrollBox.clientHeight * 0.35;
+        let activeIdx = 0;
+        userRows.forEach((row, idx) => {
+            if (row.offsetTop <= viewTop) activeIdx = idx;
+        });
+        dots.forEach((dot, idx) => {
+            dot.classList.toggle('is-active', idx === activeIdx);
+        });
+    }
+
+    function refreshQuestionRail() {
+        if (!questionRail) return;
+        const userRows = Array.from(container.querySelectorAll('.gpt-user-row'));
+        questionRail.innerHTML = '';
+        if (userRows.length < 2) {
+            questionRail.classList.add('hidden');
+            return;
+        }
+        questionRail.classList.remove('hidden');
+        userRows.forEach((row, idx) => {
+            const bubbleText = String(row.querySelector('.gpt-user-bubble')?.textContent || '').trim().replace(/\s+/g, ' ');
+            const preview = `${idx + 1}. ${bubbleText.slice(0, 52)}${bubbleText.length > 52 ? '…' : ''}`;
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'gpt-question-dot';
+            dot.setAttribute('data-preview', preview);
+            dot.setAttribute('aria-label', `الانتقال إلى السؤال ${idx + 1}`);
+            dot.addEventListener('click', () => {
+                row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            questionRail.appendChild(dot);
+        });
+        updateActiveQuestionDot();
+    }
+
+    scrollBox?.addEventListener('scroll', updateActiveQuestionDot, { passive: true });
+
     function rerunSessionFromIndex(msgIdx, newContent) {
         if (busy) return;
         const session = sessions.find((s) => String(s.id) === String(activeSessionId));
@@ -157,6 +200,7 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
         container.innerHTML = '';
         if (emptyState) container.appendChild(emptyState);
         session.messages.forEach((m) => renderMessageNode(m));
+        refreshQuestionRail();
         submitQuestion(newContent, false);
     }
 
@@ -289,7 +333,7 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
                     </div>`;
             } else {
                 if (msg.thinking && String(msg.thinking).trim().length > 0) {
-                    const tb = createThinkingBlock(String(msg.thinking), false, false, msg.thinking_sec || null);
+                    const tb = createThinkingBlock(String(msg.thinking), false, false, msg.thinking_sec || null, msg.model_used || '');
                     bodyWrap.appendChild(tb.card);
                 }
                 const textDiv = document.createElement('div');
@@ -303,6 +347,7 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
         }
 
         container.appendChild(row);
+        if (msg.role === 'user') refreshQuestionRail();
         scrollBox.scrollTop = scrollBox.scrollHeight;
         return row;
     }
@@ -494,12 +539,13 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
     }
 
     function renderRetryNode(question, errorMsg = '') {
+        container.querySelectorAll('.gpt-retry-row').forEach((el) => el.remove());
         if (emptyState) {
             emptyState.classList.add('hidden');
             emptyState.style.display = 'none';
         }
         const row = document.createElement('div');
-        row.className = 'gpt-assistant-row items-center';
+        row.className = 'gpt-assistant-row gpt-retry-row items-center';
 
         const avatar = document.createElement('div');
         avatar.className = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-rose-500/35 bg-[#2a1f22] text-rose-400';
@@ -878,6 +924,7 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
                 if (finalThinking) {
                     thinkingBlock.card.classList.remove('hidden');
                     thinkingBlock.setText(finalThinking);
+                    if (data.model_used) thinkingBlock.setModel(data.model_used);
                     thinkingBlock.setStreaming(false, thinkingSec);
                 } else {
                     thinkingBlock.card.remove();
@@ -960,7 +1007,9 @@ import { appendMessageExtras, createThinkingBlock } from '../modules/ai-chat/ren
         updateSendState();
     });
 
-    sidebarSearch?.addEventListener('input', () => {
+    sidebarSearch?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
         sidebarQuery = sidebarSearch.value || '';
         renderSidebarHistory();
     });

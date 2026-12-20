@@ -252,17 +252,23 @@ class AiDecisionSupportService
                     ->where('eou.is_primary_unit', '=', true)
                     ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_n WHERE eou_n.employee_id = e.employee_id AND eou_n.is_primary_unit = true AND eou_n.start_date > eou.start_date)');
             })
-            ->leftJoin('organizational_units as ou', 'ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
+            ->leftJoin('organizational_units as ou', function ($join): void {
+                $join->on('ou.organizational_unit_id', '=', 'eou.organizational_unit_id')
+                    ->where('ou.is_active', true);
+            })
             ->leftJoin('academic_staff as ac', 'ac.employee_id', '=', 'e.employee_id')
             ->leftJoin('administrative_staff as ad', 'ad.employee_id', '=', 'e.employee_id')
-            ->leftJoin('qualification_levels as ql', 'ql.qualification_level_id', '=', 'e.appointment_qual_level_id')
+            ->leftJoin('qualification_levels as ql', function ($join): void {
+                $join->on('ql.qualification_level_id', '=', 'e.appointment_qual_level_id')
+                    ->where('ql.is_active', true);
+            })
             ->select([
                 'e.employee_id',
                 'e.date_of_birth',
                 DB::raw("COALESCE(ou.unit_name_ar, 'غير منسب') as unit_name"),
                 DB::raw('eou.organizational_unit_id as has_unit'),
                 DB::raw('CASE WHEN ac.employee_id IS NOT NULL AND ad.employee_id IS NOT NULL THEN 1 ELSE 0 END as is_dual'),
-                DB::raw("CASE WHEN ql.level_name_ar LIKE '%دكتوراه%' OR ql.level_name_ar LIKE '%ماجستير%' OR EXISTS (SELECT 1 FROM employee_qualifications eq JOIN qualification_levels eql ON eql.qualification_level_id = eq.qualification_level_id WHERE eq.employee_id = e.employee_id AND (eql.level_name_ar LIKE '%دكتوراه%' OR eql.level_name_ar LIKE '%ماجستير%')) THEN 1 ELSE 0 END as has_higher_qual"),
+                DB::raw("CASE WHEN ql.level_name_ar LIKE '%دكتوراه%' OR ql.level_name_ar LIKE '%ماجستير%' OR EXISTS (SELECT 1 FROM employee_qualifications eq JOIN qualification_levels eql ON eql.qualification_level_id = eq.qualification_level_id AND eql.is_active = TRUE WHERE eq.employee_id = e.employee_id AND (eql.level_name_ar LIKE '%دكتوراه%' OR eql.level_name_ar LIKE '%ماجستير%')) THEN 1 ELSE 0 END as has_higher_qual"),
             ])
             ->get();
 

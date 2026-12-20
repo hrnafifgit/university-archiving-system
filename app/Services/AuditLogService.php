@@ -274,12 +274,48 @@ class AuditLogService
             );
 
             return $record;
-        } catch (\Exception $e) {
-            // سجل التدقيق لا ينبغي أن يعطل العملية الرئيسية في حال حدوث استثناء عابر
-            Log::warning('فشل تسجيل حركة التدقيق: '.$e->getMessage());
+        } catch (\Throwable $e) {
+            $normalizedAction = strtoupper(trim($actionCode));
+            $normalizedEntity = strtolower(trim($entityName));
+            $context = [
+                'action_code' => $normalizedAction,
+                'entity_name' => $normalizedEntity,
+                'entity_id' => $entityId,
+                'user_id' => $userId ?? ($explicitUserId ?? Session::get('logged_user_id')),
+                'action_result' => $actionResult,
+                'ip_address' => Request::ip(),
+                'old_values' => self::redactSensitiveData($oldValues),
+                'new_values' => self::redactSensitiveData($newValues),
+                'exception' => $e,
+            ];
+            Log::error('فشل تسجيل حركة التدقيق.', $context);
+
+            if (self::isCriticalSecurityAction($normalizedAction, $normalizedEntity)) {
+                throw $e;
+            }
 
             return null;
         }
+    }
+
+    private static function isCriticalSecurityAction(string $actionCode, string $entityName): bool
+    {
+        return in_array($actionCode, [
+            'LOGIN',
+            'LOGIN_SUCCESS',
+            'LOGIN_FAILED',
+            'QUICK_ROLE_LOGIN',
+            'LOGOUT',
+            'SESSION_REPLACED',
+            'UPDATE_ROLE_PERMISSIONS',
+            'UPDATE_USER_DIRECT_PERMISSIONS',
+            'CREATE_APP_ROLE',
+            'UPDATE_APP_ROLE',
+            'DELETE_APP_ROLE',
+            'DOCUMENT_DOWNLOAD',
+            'AI_DOCUMENT_DOWNLOAD',
+            'EMPLOYEE_ARCHIVE_ZIP_DOWNLOAD',
+        ], true) || in_array($entityName, ['user_permissions', 'role_permissions'], true);
     }
 
     /**

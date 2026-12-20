@@ -9,6 +9,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 
 abstract class Controller
 {
@@ -33,6 +34,15 @@ abstract class Controller
         }
 
         return $user;
+    }
+
+    protected function authorizePolicy(
+        ?AppUser $user,
+        string $ability,
+        mixed $arguments,
+        string $message = 'غير مصرح لك بتنفيذ هذه العملية.'
+    ): void {
+        abort_unless($user && Gate::forUser($user)->allows($ability, $arguments), 403, $message);
     }
 
     /**

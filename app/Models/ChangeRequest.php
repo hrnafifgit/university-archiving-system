@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
 use App\Services\WorkflowService;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ChangeRequest extends Model
 {
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, UsesActiveOnlyScope;
 
     protected $table = 'change_requests';
 
@@ -474,8 +475,15 @@ class ChangeRequest extends Model
 
     public function scopeVisibleTo(Builder $query, ?AppUser $user): Builder
     {
-        if (! $user) {
+        if (! $user || ! $user->is_active) {
             return $query->whereRaw('1 = 0');
+        }
+
+        if (! $user->isSuperAdmin()) {
+            $query->where(function (Builder $employeeQuery): void {
+                $employeeQuery->whereNull('employee_id')
+                    ->orWhereHas('employee', fn (Builder $employee) => $employee->where('employees.is_active', true));
+            });
         }
 
         if ($user->hasGlobalUnrestrictedAccess()) {
@@ -548,6 +556,7 @@ class ChangeRequest extends Model
                 }
             });
         };
+        $hourlyAcademicSql = "LOWER(COALESCE(requested_values->>'job_classification', 'administrative')) IN ('academic', 'أكاديمي', 'اكاديمي', 'تدريس')";
 
         if ($user->hasRole('LEGAL_AFFAIRS') && ! $user->isSuperAdmin()) {
             return $query->where(function ($q) use ($user, $unitIds, $applyUnitScope, $applyDeferredStaffTypeScope) {
@@ -573,24 +582,40 @@ class ChangeRequest extends Model
         }
 
         if ($user->hasRole('HR_MANAGER')) {
-            return $query->where(function ($q) use ($user, $applyUnitScope) {
+            return $query->where(function ($q) use ($user, $applyUnitScope, $hourlyAcademicSql) {
                 $q->where('requested_by_user_id', $user->user_id)
                     ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user))
-                    ->orWhere(function ($sub) use ($applyUnitScope) {
+                    ->orWhere(function ($sub) use ($applyUnitScope, $hourlyAcademicSql) {
                         $sub->whereNull('employee_id')
-                            ->whereRaw("requested_values->>'staff_type' = 'administrative'");
+                            ->where(function ($typeQuery) use ($hourlyAcademicSql) {
+                                $typeQuery
+                                    ->whereRaw("requested_values->>'staff_type' = 'administrative'")
+                                    ->orWhere(function ($hourlyQuery) use ($hourlyAcademicSql) {
+                                        $hourlyQuery
+                                            ->whereRaw("requested_values->>'staff_type' = 'hourly'")
+                                            ->whereRaw("NOT ({$hourlyAcademicSql})");
+                                    });
+                            });
                         $applyUnitScope($sub);
                     });
             });
         }
 
         if ($user->hasRole('ACADEMIC_AFFAIRS_MANAGER')) {
-            return $query->where(function ($q) use ($user, $applyUnitScope) {
+            return $query->where(function ($q) use ($user, $applyUnitScope, $hourlyAcademicSql) {
                 $q->where('requested_by_user_id', $user->user_id)
                     ->orWhereHas('employee', fn ($eq) => $eq->visibleTo($user))
-                    ->orWhere(function ($sub) use ($applyUnitScope) {
+                    ->orWhere(function ($sub) use ($applyUnitScope, $hourlyAcademicSql) {
                         $sub->whereNull('employee_id')
-                            ->whereRaw("requested_values->>'staff_type' IN ('academic', 'dual')");
+                            ->where(function ($typeQuery) use ($hourlyAcademicSql) {
+                                $typeQuery
+                                    ->whereRaw("requested_values->>'staff_type' IN ('academic', 'dual')")
+                                    ->orWhere(function ($hourlyQuery) use ($hourlyAcademicSql) {
+                                        $hourlyQuery
+                                            ->whereRaw("requested_values->>'staff_type' = 'hourly'")
+                                            ->whereRaw($hourlyAcademicSql);
+                                    });
+                            });
                         $applyUnitScope($sub);
                     });
             });

@@ -153,17 +153,17 @@
                            id="global-search-input"
                            data-global-search-input
                            autocomplete="off"
-                           placeholder="بحث... (Ctrl+K)"
+                           placeholder="بحث... ثم اضغط Enter (Ctrl+K)"
                            aria-label="بحث شامل"
                            class="w-full bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-slate-200 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-lg pr-7 pl-2.5 py-1.5 text-xs font-medium focus:outline-none transition-colors shadow-2xs">
                 </div>
-                {{-- قائمة النتائج الفورية المنسدلة أسفل حقل البحث مباشرة --}}
+                {{-- نتائج البحث المنسدلة أسفل الحقل --}}
                 <div id="header-global-search-dropdown"
                      data-global-search-dropdown
                      class="hidden fixed top-24 right-3 sm:right-64 w-80 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
                     <div class="overflow-y-auto p-2.5 space-y-2.5 text-xs divide-y divide-slate-100 max-h-[64vh]" data-global-search-results></div>
                     <div class="bg-slate-50 border-t border-slate-200 px-3 py-1.5 flex items-center justify-between text-2xs text-slate-500 shrink-0 select-none">
-                        <span>التنقل ↑↓ والفتح بـ <kbd class="px-1 bg-white border border-slate-300 rounded font-mono text-micro">Enter</kbd></span>
+                        <span>Enter للبحث، ثم ↑↓ للتنقل وEnter للفتح</span>
                         <span>إغلاق <kbd class="px-1 bg-white border border-slate-300 rounded font-mono text-micro">Esc</kbd></span>
                     </div>
                 </div>

@@ -152,7 +152,7 @@ if (!window.__uasPjaxInitialized) {
         );
     }
 
-    async function pjaxNavigate(url, pushHistory = true) {
+    async function pjaxNavigate(url, pushHistory = true, focusTarget = null) {
         if (USE_FULL_PAGE_NAVIGATION_TRIAL) {
             window.location.assign(url);
             return;
@@ -226,6 +226,27 @@ if (!window.__uasPjaxInitialized) {
             ]);
 
             document.getElementById('system-main-container')?.scrollTo({ top: 0 });
+            if (focusTarget) {
+                let input = focusTarget.id ? document.getElementById(focusTarget.id) : null;
+                if (!input && focusTarget.formId && focusTarget.name) {
+                    const form = document.getElementById(focusTarget.formId);
+                    input = Array.from(form?.elements || []).find((field) =>
+                        field instanceof HTMLInputElement && field.name === focusTarget.name
+                    ) || null;
+                }
+                if (!input && focusTarget.name) {
+                    input = Array.from(document.querySelectorAll('input')).find((field) =>
+                        field.name === focusTarget.name
+                    ) || null;
+                }
+                if (input instanceof HTMLInputElement) {
+                    input.focus({ preventScroll: true });
+                    if (Number.isInteger(focusTarget.selectionStart)) {
+                        const position = Math.min(focusTarget.selectionStart, input.value.length);
+                        input.setSelectionRange(position, position);
+                    }
+                }
+            }
         } catch (err) {
             if (err && err.name === 'AbortError') return;
             window.location.href = url;
@@ -502,7 +523,16 @@ if (!window.__uasPjaxInitialized) {
 
             e.preventDefault();
             actionUrl.search = params.toString();
-            pjaxNavigate(actionUrl.toString(), true);
+            const activeInput = document.activeElement;
+            const focusTarget = activeInput instanceof HTMLInputElement && activeInput.form === form
+                ? {
+                    id: activeInput.id,
+                    name: activeInput.name,
+                    formId: form.id,
+                    selectionStart: activeInput.selectionStart,
+                }
+                : null;
+            pjaxNavigate(actionUrl.toString(), true, focusTarget);
         });
     }
 }

@@ -3,12 +3,13 @@
 namespace App\Models;
 
 use App\Models\Concerns\InvalidatesReferenceCache;
+use App\Models\Concerns\UsesActiveOnlyScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 class AcademicRank extends Model
 {
-    use HasUuids, InvalidatesReferenceCache;
+    use HasUuids, InvalidatesReferenceCache, UsesActiveOnlyScope;
 
     protected $table = 'academic_ranks';
 
@@ -24,7 +25,10 @@ class AcademicRank extends Model
         'rank_name_ar',
         'rank_order',
         'min_qualification_level_id',
+        'is_active',
     ];
 
-    protected $casts = [];
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
 }

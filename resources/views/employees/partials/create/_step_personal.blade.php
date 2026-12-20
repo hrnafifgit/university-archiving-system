@@ -15,7 +15,7 @@
                         <input type="text" id="full_name_ar" name="full_name_ar" required maxlength="250" autocomplete="off"
                                data-name-search-url="{{ route('employees.search') }}"
                                data-exclude-employee-id="{{ $isEdit ? $editEmployee->employee_id : '' }}"
-                               value="{{ $val('full_name_ar') }}" placeholder="الاسم الرباعي واللقب"
+                               value="{{ $val('full_name_ar') }}" placeholder="الاسم الرباعي واللقب (اضغط Enter للتحقق)"
                                @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('full_name_ar')])>
                         <div id="full_name_suggestions"
                              class="hidden absolute top-full right-0 left-0 mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-md max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs"

@@ -31,9 +31,12 @@ class EnsureDesktopAuthenticated
             ->where('is_active', true)
             ->first();
 
-        if (! $user || $user->isLocked()) {
+        if (! $user || ! $user->canAuthenticate() || $user->isLocked()) {
+            Cache::forget("user_active_session:{$userId}");
             $this->setPostgresAuditUser(null);
             AppUser::clearSessionState();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
 
             return $this->unauthenticated(
                 $request,

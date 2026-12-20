@@ -509,11 +509,12 @@ class UserAccessPolicyService
             $uidStr = (string) $uid;
             AppUser::forgetAuthCache($uidStr);
 
-            Cache::put("user_session_invalid_before:{$uidStr}", $nowMs, now()->addDays(30));
+            Cache::put("user_session_invalid_before:{$uidStr}", $nowMs + 1, now()->addDays(30));
             Cache::put("user_session_invalid_reason:{$uidStr}", $reason, now()->addDays(30));
 
             if ($uidStr === $currentLoggedId) {
                 Session::put('logged_session_issued_at', $nowMs + 1);
+
                 continue;
             }
 

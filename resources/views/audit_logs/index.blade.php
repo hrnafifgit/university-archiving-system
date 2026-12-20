@@ -21,7 +21,7 @@
             <form id="audit-filter-form" method="GET" action="{{ route('audit_logs.index') }}" class="m-0">
                 <div class="relative w-full md:w-52">
                     <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                    <input type="text" name="search" value="{{ request('search') }}" data-auto-filter
+                    <input type="text" name="search" value="{{ request('search') }}" data-search-on-enter
                         placeholder="بحث بالرمز، الكيان، IP..."
                         class="w-full h-8 text-xs pr-8 pl-2 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-primary focus:bg-white font-medium text-slate-800 placeholder-slate-400">
                 </div>
