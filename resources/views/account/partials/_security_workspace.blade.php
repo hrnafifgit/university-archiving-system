@@ -8,7 +8,7 @@
     {{-- 1. بطاقة بيانات الحساب الرئيسية --}}
     <div class="bg-white border border-slate-200 rounded-xl px-4 py-3.5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-3.5 min-w-0">
-            <div class="w-11 h-11 rounded-xl bg-primary/10 text-primary border border-primary/15 flex items-center justify-center text-base shrink-0">
+            <div class="uas-page-icon w-11 h-11 rounded-xl flex items-center justify-center text-base shrink-0">
                 <i class="fa-solid fa-user-shield"></i>
             </div>
             <div class="min-w-0 space-y-1">
@@ -22,7 +22,7 @@
                         <i class="fa-solid fa-building-columns text-slate-400 text-2xs"></i>
                         <span>{{ $user->scopeUnit?->unit_name_ar ?? 'نطاق الجامعة' }}</span>
                     </span>
-                    <span class="text-slate-300">|</span>
+                    <span class="w-1 h-1 rounded-full bg-slate-300 shrink-0" aria-hidden="true"></span>
                     <span class="inline-flex items-center gap-1.5">
                         <i class="fa-regular fa-clock text-slate-400 text-2xs"></i>
                         <span>آخر دخول:</span>
@@ -51,7 +51,7 @@
 
             {{-- بطاقة تحديث كلمة المرور --}}
             <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden shrink-0">
-                <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2">
+                <div class="uas-card-head border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-lock text-primary"></i>
                         <span>تحديث كلمة المرور</span>
@@ -168,7 +168,7 @@
 
             {{-- بطاقة الأدوار والصلاحيات --}}
             <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col lg:flex-1 lg:min-h-0">
-                <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
+                <div class="uas-card-head border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-user-tag text-primary"></i>
                         <span>الأدوار والصلاحيات</span>
@@ -214,7 +214,7 @@
         {{-- العمود الأيسر: سجل آخر العمليات --}}
         <div class="lg:col-span-7 flex flex-col lg:min-h-0">
             <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col flex-1 min-h-0">
-                <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
+                <div class="uas-card-head border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-clock-rotate-left text-primary"></i>
                         <span>آخر النشاطات والعمليات</span>

@@ -108,7 +108,7 @@
                                         <i class="fa-solid fa-file-waveform"></i>
                                         <span>إدراج وثيقة المؤهل (OCR)</span>
                                     </button>
-                                    <span class="text-2xs text-slate-500">يستخرج بيانات المؤهل ويُدرج الشهادة في الوثائق تلقائياً</span>
+                                    <x-hint icon="fa-solid fa-wand-magic-sparkles" text="يستخرج بيانات المؤهل ويُدرج الشهادة في الوثائق تلقائياً" />
                                 </div>
                                 <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="qualification"></div>
                             </div>

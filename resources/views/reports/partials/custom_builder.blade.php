@@ -109,7 +109,7 @@
                                 <x-button type="button" variant="link-primary" size="inline" class="text-compact" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = true); updateColumnsCount();">
                                     تحديد الكل
                                 </x-button>
-                                <span class="text-slate-300">|</span>
+                                <span class="w-1 h-1 rounded-full bg-slate-300 shrink-0" aria-hidden="true"></span>
                                 <x-button type="button" variant="link-muted" size="inline" class="text-compact text-slate-500 hover:text-dark hover:underline font-semibold" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = false); updateColumnsCount();">
                                     إلغاء التحديد
                                 </x-button>

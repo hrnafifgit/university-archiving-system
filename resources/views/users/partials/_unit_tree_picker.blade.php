@@ -21,7 +21,7 @@
            value="{{ $selectedUnitId }}">
 
     {{-- شريط الوحدة المختارة + البحث السريع --}}
-    <div class="px-2.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-col gap-1.5">
+    <div class="px-2.5 py-2 uas-card-head border-b border-slate-200 flex flex-col gap-1.5">
         <div class="flex items-center justify-between gap-2 text-xs">
             <div class="flex items-center gap-1.5 min-w-0">
                 <i class="fa-solid fa-sitemap text-primary text-xs shrink-0"></i>

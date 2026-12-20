@@ -8,7 +8,7 @@
             <!-- على الشاشات الصغيرة تنطوي خارج الشاشة وتنزلق بالسهم الجانبي، وعلى الحواسيب تظل ثابتة بأناقة -->
             <div id="emp-sidebar" 
                  class="fixed inset-y-0 right-0 z-40 md:z-auto w-72 max-w-[85vw] bg-white border-l border-slate-300 shadow-2xl flex flex-col min-h-0 print:hidden transition-transform duration-300 ease-in-out md:static md:w-64 lg:w-72 md:border md:shadow-xs md:rounded-xs md:transform-none md:transition-none translate-x-full md:translate-x-0 overflow-hidden shrink-0">
-                <div class="p-1 px-1.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-1">
+                <div class="p-1 px-1.5 border-b border-slate-200 uas-card-head flex items-center justify-between gap-1">
                     <!-- زر السهم الجانبي لطي وإغلاق القائمة على شاشات الهاتف -->
                     <x-button type="button" variant="ghost" size="none" onclick="closeEmpDrawer()"
                             class="md:hidden hover:text-primary p-1 rounded hover:bg-slate-200 text-xs shrink-0"

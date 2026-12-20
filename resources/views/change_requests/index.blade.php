@@ -216,24 +216,24 @@
             </div>
 
             {{-- معاينة الوثيقة المرفقة عند وجودها --}}
-            <div id="modalAttachmentWrap" class="hidden border border-indigo-200 bg-indigo-50/50 rounded-md p-2.5 space-y-2">
+            <div id="modalAttachmentWrap" class="hidden border border-primary/20 bg-primary-surface/50 rounded-md p-2.5 space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2 min-w-0">
-                        <i class="fa-solid fa-file-shield text-indigo-700 shrink-0"></i>
-                        <span class="font-bold text-indigo-950 truncate" id="modalAttachmentName">الوثيقة المرفقة</span>
+                        <i class="fa-solid fa-file-shield text-primary shrink-0"></i>
+                        <span class="font-bold text-primary-dark truncate" id="modalAttachmentName">الوثيقة المرفقة</span>
                     </div>
                     <a id="modalAttachmentOpenLink" href="#" target="_blank" rel="noopener"
-                       class="px-2.5 py-1 rounded bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-2xs inline-flex items-center gap-1 shrink-0">
+                       class="px-2.5 py-1 rounded bg-primary hover:bg-primary-dark text-white font-bold text-2xs inline-flex items-center gap-1 shrink-0">
                         <i class="fa-solid fa-eye text-2xs"></i>
                         <span>فتح ومعاينة الوثيقة</span>
                     </a>
                 </div>
-                <div id="modalAttachmentPreviewBox" class="hidden rounded border border-indigo-200 bg-white overflow-hidden"></div>
+                <div id="modalAttachmentPreviewBox" class="hidden rounded border border-primary/20 bg-white overflow-hidden"></div>
             </div>
 
             {{-- سجل الاعتمادات السابقة في التسلسل --}}
             <div id="modalPrevApprovalsWrap" class="hidden border border-slate-200 rounded-md overflow-hidden">
-                <div class="bg-slate-50 px-3 py-1.5 font-bold text-slate-700 border-b border-slate-200">الموافقات السابقة في المسار</div>
+                <div class="uas-card-head px-3 py-1.5 font-bold text-slate-700 border-b border-slate-200">الموافقات السابقة في المسار</div>
                 <div id="modalPrevApprovals" class="p-2.5 space-y-1 max-h-24 overflow-y-auto overflow-x-hidden no-scrollbar bg-white text-compact"></div>
             </div>
 

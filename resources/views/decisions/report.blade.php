@@ -178,13 +178,13 @@
                 padding: 2px 3px !important;
                 font-size: 8px !important;
                 line-height: 1.25 !important;
-                border: 1px solid #64748b !important;
+                border: 1px solid #6f746c !important;
             }
             #reports-workspace thead th {
-                background-color: #e2e8f0 !important;
-                color: #0f172a !important;
+                background-color: #e3e3dc !important;
+                color: #172019 !important;
                 font-weight: 800 !important;
-                border-color: #334155 !important;
+                border-color: #3d433c !important;
             }
         }
     </style>

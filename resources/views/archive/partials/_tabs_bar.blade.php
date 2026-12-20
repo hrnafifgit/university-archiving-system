@@ -9,6 +9,7 @@
     @section('subnav_actions')
         <x-subnav-toolbar extra-align="start">
             <x-slot:extra>
+                <nav id="archive-breadcrumb" class="uas-crumbs hidden lg:inline-flex items-center gap-1 min-w-0 max-w-[34rem] overflow-x-auto no-scrollbar me-1" aria-label="مسار التنقل"></nav>
                 <x-subnav-action id="archive-hdr-versions" onclick="versionsSelectedArchiveDoc()" :disabled="true"
                                  icon="fa-solid fa-layer-group" label="إصدارات" title="سجل الإصدارات" />
                 @if($canCreateArchiveTab)
@@ -30,6 +31,11 @@
                            class="w-full h-8 bg-slate-50 border border-slate-200 rounded-md pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white">
                 </div>
             </x-slot:search>
+
+            <x-slot:filter>
+                <x-subnav-action id="archive-missing-filter" onclick="toggleArchiveMissingOnly(this)" aria-pressed="false"
+                                 icon="fa-solid fa-triangle-exclamation" label="الناقصة" title="عرض الملفات الناقصة فقط" />
+            </x-slot:filter>
 
             @if($canDeleteArchiveTab)
                 <x-slot:delete>

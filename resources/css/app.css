@@ -2,23 +2,66 @@
 @import '../../public/vendor/fonts/cairo/cairo.css';
 @import './layout.css';
 @import './fontawesome.css';
+@import './archive-ux.css';
+@import './theme.css';
 @theme {
     --breakpoint-xs: 30rem;
-    --color-primary: #14532d;
-    --color-primary-dark: #052e16;
-    --color-primary-light: #15803d;
-    --color-primary-surface: #f0fdf4;
-    --color-gold: #15803d;
-    --color-gold-light: #16a34a;
-    --color-dark: #1e293b;
-    --color-muted: #64748b;
+
+    /* نظام «رِواق» 2.0 — هوية جامعة إب: زمرّدي مؤسسي عميق + نحاسي ذهبي + محايدات ورقية دافئة */
+    --color-primary: #0e5638;
+    --color-primary-dark: #093d28;
+    --color-primary-light: #17804f;
+    --color-primary-surface: #e7f3ec;
+    --color-gold: #14b8a6;
+    --color-gold-light: #5eead4;
+    --color-ink: #0b281b;
+    --color-canvas: #f4f4ee;
+    --color-dark: #161d18;
+    --color-muted: #697067;
+    --color-paper: #fbfbf8;
+    --color-line: #e6e6df;
+    --color-brass: #0f766e;
+    --color-mint: #d9eee2;
+
+    /* محايدات حجرية دافئة تحل محل slate/gray في كامل الواجهات */
+    --color-slate-50: #f7f7f4;
+    --color-slate-100: #efefe9;
+    --color-slate-200: #e3e3dc;
+    --color-slate-300: #d0d0c6;
+    --color-slate-400: #9da197;
+    --color-slate-500: #6f746c;
+    --color-slate-600: #535951;
+    --color-slate-700: #3d433c;
+    --color-slate-800: #283029;
+    --color-slate-900: #172019;
+    --color-slate-950: #0d130f;
+    --color-gray-50: #f7f7f4;
+    --color-gray-100: #efefe9;
+    --color-gray-200: #e3e3dc;
+    --color-gray-300: #d0d0c6;
+    --color-gray-400: #9da197;
+    --color-gray-500: #6f746c;
+    --color-gray-600: #535951;
+    --color-gray-700: #3d433c;
+    --color-gray-800: #283029;
+    --color-gray-900: #172019;
+
     --font-sans: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
     --font-cairo: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
-    --radius-sm: 0.35rem;
-    --radius-md: 0.45rem;
-    --radius-lg: 0.6rem;
-    --radius-xl: 1.15rem;
-    --radius-2xl: 1.5rem;
+    --radius-sm: 0.45rem;
+    --radius: 0.55rem;
+    --radius-md: 0.65rem;
+    --radius-lg: 0.85rem;
+    --radius-xl: 1.1rem;
+    --radius-2xl: 1.45rem;
+
+    --shadow-2xs: 0 1px 0 rgb(23 32 25 / 0.04);
+    --shadow-xs: 0 1px 2px rgb(23 32 25 / 0.06);
+    --shadow-sm: 0 1px 2px rgb(23 32 25 / 0.05), 0 2px 6px -2px rgb(23 32 25 / 0.07);
+    --shadow: 0 2px 4px -1px rgb(23 32 25 / 0.06), 0 6px 14px -4px rgb(23 32 25 / 0.09);
+    --shadow-lg: 0 8px 18px -6px rgb(23 32 25 / 0.12), 0 18px 36px -12px rgb(23 32 25 / 0.14);
+    --shadow-xl: 0 14px 28px -10px rgb(23 32 25 / 0.16), 0 28px 56px -18px rgb(23 32 25 / 0.18);
+    --shadow-2xl: 0 28px 64px -18px rgb(9 40 27 / 0.34);
 
     /* سلم الخطوط التفاعلي الموحد للنظام */
     --text-nano: 0.53125rem;
@@ -160,6 +203,7 @@
     display: none;
 }
 
+
 .uas-search-cap-active {
     border-color: #e11d48 !important;
     background-color: rgba(255, 241, 242, 0.45) !important;
@@ -170,4 +214,60 @@
 .uas-search-cap-active:focus {
     border-color: #be123c !important;
     box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.24) !important;
+}
+
+/* ============================================================================
+ * تلميحات ui-polish.js (.uas-tip) وموجة الضغط (.uas-ripple)
+ * ============================================================================ */
+.uas-tip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 99999;
+    max-width: min(280px, calc(100vw - 16px));
+    padding: 0.35rem 0.6rem;
+    border-radius: var(--radius-sm, 0.45rem);
+    background-color: var(--color-ink, #0b281b);
+    color: #ffffff;
+    font-size: var(--text-2xs, 0.75rem);
+    font-weight: 600;
+    line-height: 1.4;
+    word-break: break-word;
+    pointer-events: none;
+    box-shadow: var(--shadow-lg);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(3px);
+    transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+}
+
+.uas-tip.is-visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.uas-ripple-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.uas-ripple {
+    position: absolute;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0.14;
+    transform: scale(0);
+    animation: uasRipple 600ms ease-out forwards;
+    pointer-events: none;
+}
+
+@keyframes uasRipple {
+    to {
+        transform: scale(1);
+        opacity: 0;
+    }
 }

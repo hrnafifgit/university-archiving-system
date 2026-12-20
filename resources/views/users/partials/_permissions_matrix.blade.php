@@ -78,7 +78,7 @@
             <input type="hidden" name="scope_configured" value="1">
 
             {{-- شريط تحكم موحد ومدمج في سطر واحد لاستغلال المساحة القصوى --}}
-            <div class="bg-slate-50/90 border-b border-slate-200 px-3 py-1.5 text-xs shrink-0 select-none">
+            <div class="uas-card-head border-b border-slate-200 px-3 py-1.5 text-xs shrink-0 select-none">
                 @php
                     $isMatrixUnitScoped = $currentScopeLevel !== 'self';
                     $matrixScopeMode = $isMatrixUnitScoped ? 'unit' : 'self';
@@ -186,7 +186,7 @@
                  onclick="if(event.target === this) closeMatrixUnitPickerPanel()"
                  class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-3 sm:p-4">
                 <div class="w-full max-w-lg max-h-[85vh] rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-                    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0">
+                    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 uas-card-head border-b border-slate-200 shrink-0">
                         <div class="flex items-center gap-2 text-xs font-extrabold text-slate-800">
                             <i class="fa-solid fa-sitemap text-primary"></i>
                             <span>اختيار الوحدة التنظيمية للنطاق</span>

@@ -11,7 +11,7 @@
     $severityMeta = [
         'danger' => ['label' => 'عاجل', 'dot' => 'bg-rose-600', 'badge' => 'text-rose-700 border-rose-200 bg-rose-50'],
         'warning' => ['label' => 'تحذير', 'dot' => 'bg-amber-500', 'badge' => 'text-amber-800 border-amber-200 bg-amber-50'],
-        'info' => ['label' => 'معلومة', 'dot' => 'bg-sky-600', 'badge' => 'text-sky-800 border-sky-200 bg-sky-50'],
+        'info' => ['label' => 'معلومة', 'dot' => 'bg-primary-light', 'badge' => 'text-primary-dark border-primary/20 bg-primary-surface'],
     ];
 
     $dangerCount = (int) ($severityCounts['danger'] ?? 0);
@@ -31,20 +31,17 @@
     {{-- الترويسة الرئيسية وإجراءات إدارة الإشعارات --}}
     <div class="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20">
+            <div class="uas-page-icon w-10 h-10 rounded-xl flex items-center justify-center shrink-0">
                 <i class="fa-regular fa-bell text-base"></i>
             </div>
             <div class="min-w-0">
-                <h1 class="text-sm sm:text-base font-extrabold text-slate-900">مركز الإشعارات والتنبيهات التشغيلية</h1>
-                <div class="text-compact text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span>الفورية: <strong class="font-mono text-primary">{{ $totalActiveCount }}</strong></span>
-                    <span class="text-slate-300">•</span>
-                    <span>الدورية المفتوحة: <strong class="font-mono text-amber-700">{{ $persistedOpenCount ?? 0 }}</strong></span>
-                    <span class="text-slate-300">•</span>
-                    <span>المخفية: <strong class="font-mono text-slate-700">{{ $dismissedCount }}</strong></span>
+                <h1 class="sr-only">مركز الإشعارات والتنبيهات التشغيلية</h1>
+                <div class="text-compact flex flex-wrap items-center gap-1.5">
+                    <span class="uas-meta uas-meta--primary" title="التنبيهات الفورية"><i class="fa-solid fa-bolt"></i> <strong class="font-mono">{{ $totalActiveCount }}</strong></span>
+                    <span class="uas-meta uas-meta--gold" title="الدورية المفتوحة"><i class="fa-solid fa-calendar-check"></i> <strong class="font-mono">{{ $persistedOpenCount ?? 0 }}</strong></span>
+                    <span class="uas-meta" title="المخفية"><i class="fa-regular fa-eye-slash"></i> <strong class="font-mono">{{ $dismissedCount }}</strong></span>
                     @if($scannedAt !== '')
-                        <span class="text-slate-300">•</span>
-                        <span>آخر فحص: <strong class="font-mono text-slate-700" dir="ltr">{{ $scannedAt }}</strong></span>
+                        <span class="uas-meta" title="آخر فحص"><i class="fa-solid fa-satellite-dish"></i> <strong class="font-mono" dir="ltr">{{ $scannedAt }}</strong></span>
                     @endif
                 </div>
             </div>
@@ -89,7 +86,7 @@
                 <div class="text-compact font-bold text-slate-500">إجمالي النشطة</div>
                 <div class="text-lg font-black font-mono text-slate-900 mt-0.5">{{ $totalActiveCount }}</div>
             </div>
-            <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <span class="uas-page-icon w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
                 <i class="fa-regular fa-bell text-xs"></i>
             </span>
         </a>
@@ -117,12 +114,12 @@
         </a>
 
         <a href="{{ route('alerts.index', ['category' => $selectedCategory, 'severity' => 'info', 'search' => $searchQuery]) }}"
-           class="bg-white border {{ $selectedSeverity === 'info' ? 'border-sky-400 ring-1 ring-sky-200' : 'border-slate-200 hover:border-slate-300' }} rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 transition">
+           class="bg-white border {{ $selectedSeverity === 'info' ? 'border-primary/40 ring-1 ring-primary/20' : 'border-slate-200 hover:border-slate-300' }} rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 transition">
             <div class="min-w-0">
                 <div class="text-compact font-bold text-slate-500">معلومات ومهام</div>
-                <div class="text-lg font-black font-mono text-sky-700 mt-0.5">{{ $infoCount }}</div>
+                <div class="text-lg font-black font-mono text-primary mt-0.5">{{ $infoCount }}</div>
             </div>
-            <span class="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+            <span class="w-8 h-8 rounded-lg bg-primary-surface text-primary-light flex items-center justify-center shrink-0">
                 <i class="fa-solid fa-circle-info text-xs"></i>
             </span>
         </a>
@@ -131,14 +128,19 @@
     {{-- التنبيهات الدورية المحفوظة (جدول alerts) --}}
     @if(($activeTab ?? 'all') !== 'live')
         <div class="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div class="px-4 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div class="px-4 py-2.5 uas-card-head border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
                 <div class="flex items-center gap-2">
                     <span class="w-7 h-7 rounded-md bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
                         <i class="fa-solid fa-calendar-check text-xs"></i>
                     </span>
                     <div>
                         <h2 class="text-xs sm:text-sm font-extrabold text-slate-900">التنبيهات الدورية والمتابعة (السجل الشهري)</h2>
-                        <p class="text-2xs text-slate-500">مفتوح: {{ (int) ($persistedStatusCounts['open'] ?? 0) }} • قيد المعالجة: {{ (int) ($persistedStatusCounts['in_progress'] ?? 0) }} • تمت المعالجة: {{ (int) ($persistedStatusCounts['resolved'] ?? 0) }} • متجاهل: {{ (int) ($persistedStatusCounts['dismissed'] ?? 0) }}</p>
+                        <p class="mt-1 text-2xs flex flex-wrap items-center gap-1">
+                            <span class="uas-meta uas-meta--gold" title="مفتوح"><i class="fa-regular fa-folder-open"></i> {{ (int) ($persistedStatusCounts['open'] ?? 0) }}</span>
+                            <span class="uas-meta" title="قيد المعالجة"><i class="fa-solid fa-spinner"></i> {{ (int) ($persistedStatusCounts['in_progress'] ?? 0) }}</span>
+                            <span class="uas-meta uas-meta--primary" title="تمت المعالجة"><i class="fa-solid fa-check"></i> {{ (int) ($persistedStatusCounts['resolved'] ?? 0) }}</span>
+                            <span class="uas-meta" title="متجاهل"><i class="fa-regular fa-eye-slash"></i> {{ (int) ($persistedStatusCounts['dismissed'] ?? 0) }}</span>
+                        </p>
                     </div>
                 </div>
 
@@ -316,7 +318,7 @@
 
                 <div class="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
                     @if(!empty($alert['url']) && $alert['url'] !== '#')
-                        <x-button :href="$alert['url']" variant="primary-soft" size="sm" class="px-3" icon="fa-solid fa-arrow-up-left-from-square text-2xs">
+                        <x-button :href="$alert['url']" variant="primary-soft" size="sm" class="px-3" icon="fa-solid fa-arrow-up-right-from-square text-2xs">
                             فتح
                         </x-button>
                     @endif

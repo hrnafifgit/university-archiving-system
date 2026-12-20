@@ -481,7 +481,283 @@ window.filterArchiveTree = function (query) {
     });
 };
 
-async function toggleInlineEmpDocs(btn, employeeId) {
+/* ---- ملف الكادر داخل الشجرة: الاكتمال، المجموعات، الخط الزمني، الوثائق الناقصة ---- */
+const ARX_GROUPS = [
+    { key: 'decisions', title: 'المسار الوظيفي والقرارات', icon: 'fa-solid fa-stamp', timeline: true },
+    { key: 'qualifications', title: 'المؤهلات العلمية', icon: 'fa-solid fa-graduation-cap' },
+    { key: 'identity', title: 'الهوية والسيرة', icon: 'fa-regular fa-id-card' },
+    { key: 'other', title: 'وثائق أخرى', icon: 'fa-regular fa-folder-open' },
+];
+const ARX_PILLAR_ICONS = {
+    personal_id: 'fa-regular fa-id-card',
+    photo: 'fa-regular fa-image',
+    qualification_doc: 'fa-solid fa-graduation-cap',
+    decision_doc: 'fa-solid fa-stamp',
+};
+const ARX_PILLAR_TYPE_HINTS = {
+    personal_id: ['بطاقة', 'هوية', 'جواز'],
+    photo: ['صورة'],
+    qualification_doc: ['شهادة', 'مؤهل'],
+    decision_doc: ['تعيين', 'قرار'],
+};
+
+function arxEl(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+}
+
+function arxIcon(iconClass) {
+    const i = document.createElement('i');
+    i.className = iconClass;
+    i.setAttribute('aria-hidden', 'true');
+    return i;
+}
+
+function arxTone(pct) {
+    if (pct >= 80) return 'arx-tone-ok';
+    if (pct >= 50) return 'arx-tone-mid';
+    return 'arx-tone-low';
+}
+
+function arxMeter(pct, extraClass) {
+    const value = Math.max(0, Math.min(100, Number(pct) || 0));
+    const meter = arxEl('span', 'arx-meter ' + (extraClass || '') + ' ' + arxTone(value));
+    const fill = document.createElement('i');
+    fill.style.width = value + '%';
+    meter.appendChild(fill);
+    return meter;
+}
+
+function arxInitial(name) {
+    const clean = String(name || '').trim().replace(/^(أ\.\s*د\.|د\.|أ\.|م\.)\s*/u, '');
+    return clean.charAt(0) || '؟';
+}
+
+function arxIsDesktop() {
+    return window.matchMedia('(min-width: 1024px)').matches;
+}
+
+function arxSortByDate(docs, ascending) {
+    return docs.slice().sort((a, b) => {
+        const da = a.document_date || '';
+        const db = b.document_date || '';
+        if (!da && !db) return 0;
+        if (!da) return 1;
+        if (!db) return -1;
+        return ascending ? da.localeCompare(db) : db.localeCompare(da);
+    });
+}
+
+window.openArchiveDocRow = function (row) {
+    if (!row) return;
+    let doc = null;
+    try {
+        doc = JSON.parse(row.dataset.doc || 'null');
+    } catch (_) {
+        doc = null;
+    }
+    if (!doc) return;
+    window.selectArchiveRow(row);
+    window.openArchiveDocumentInCenter(doc, row);
+};
+
+function arxBuildDocRow(d, group) {
+    const row = arxEl('div', 'archive-doc-row');
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.dataset.previewUrl = d.preview_url || '';
+    row.dataset.downloadUrl = d.download_url || '';
+    row.dataset.updateUrl = d.update_url || '';
+    row.dataset.upgradeUrl = d.upgrade_url || '';
+    row.dataset.deleteUrl = d.delete_url || '';
+    row.dataset.doc = JSON.stringify(d);
+    row.dataset.viewer = d.viewer ? JSON.stringify(d.viewer) : 'null';
+
+    const title = d.display_title || d.document_title || 'وثيقة بدون عنوان';
+    row.title = d.document_title || title;
+
+    row.onclick = (event) => {
+        window.selectArchiveRow(row, event);
+        if (arxIsDesktop()) window.openArchiveDocRow(row);
+    };
+    row.ondblclick = (event) => window.previewSelectedArchiveRow(row, event);
+    row.onkeydown = (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            window.openArchiveDocRow(row);
+        }
+    };
+
+    const ic = arxEl('span', 'arx-doc-ic' + (d.has_file ? '' : ' arx-paper'));
+    ic.appendChild(arxIcon(group.icon));
+    row.appendChild(ic);
+
+    const main = arxEl('span', 'arx-doc-main');
+    main.appendChild(arxEl('span', 'arx-doc-title', title));
+    const subParts = [];
+    if (d.type_name) subParts.push(d.type_name);
+    if (!d.has_file) subParts.push('ورقية فقط');
+    if ((d.versions_count || 0) > 1) subParts.push(d.versions_count + ' إصدارات');
+    if (d.is_confidential) subParts.push('سرية');
+    if (subParts.length) main.appendChild(arxEl('span', 'arx-doc-sub', subParts.join(' · ')));
+    row.appendChild(main);
+
+    if (d.document_date) {
+        const dateText = group.timeline ? d.document_date.slice(0, 4) : d.document_date;
+        const dateEl = arxEl('span', 'arx-doc-date', dateText);
+        dateEl.title = d.document_date;
+        row.appendChild(dateEl);
+    }
+
+    const eye = arxEl('button', 'arx-eye');
+    eye.type = 'button';
+    eye.title = 'معاينة الوثيقة';
+    eye.setAttribute('aria-label', 'معاينة الوثيقة');
+    eye.appendChild(arxIcon('fa-regular fa-eye'));
+    eye.onclick = (event) => {
+        event.stopPropagation();
+        window.openArchiveDocRow(row);
+    };
+    row.appendChild(eye);
+
+    return row;
+}
+
+function arxOpenUploadForPillar(employee, pillar, rowEl) {
+    window.selectArchiveEmployee(employee, rowEl);
+    window.openArchiveUploadForSelectedEmp();
+
+    const select = document.getElementById('archive_upload_doc_type');
+    const hints = ARX_PILLAR_TYPE_HINTS[pillar.key] || [];
+    if (select) {
+        const options = Array.from(select.options);
+        for (const hint of hints) {
+            const match = options.find((opt) => opt.textContent.includes(hint));
+            if (match) {
+                select.value = match.value;
+                break;
+            }
+        }
+    }
+    const titleInput = document.getElementById('archive_upload_doc_title');
+    if (titleInput && !titleInput.value) titleInput.value = pillar.label;
+}
+
+function arxBuildMissing(pillars, employee, empRow) {
+    const pending = pillars.filter((p) => p.state !== 'scanned');
+    const wrap = arxEl('div', 'arx-missing-wrap');
+    if (pending.length === 0) {
+        const ok = arxEl('div', 'arx-all-good');
+        ok.appendChild(arxIcon('fa-solid fa-circle-check'));
+        ok.appendChild(document.createTextNode('الوثائق الأساسية مكتملة ومؤرشفة إلكترونياً'));
+        wrap.appendChild(ok);
+        return wrap;
+    }
+
+    const title = arxEl('div', 'arx-group-title arx-warn');
+    title.appendChild(arxIcon('fa-solid fa-triangle-exclamation'));
+    title.appendChild(document.createTextNode('وثائق أساسية ناقصة'));
+    wrap.appendChild(title);
+
+    const list = arxEl('div', 'arx-list');
+    const canUpload = !!getArchivePageConfig().canManageArchive;
+    pending.forEach((pillar) => {
+        const card = arxEl('div', 'arx-missing');
+        const ic = arxEl('span', 'arx-doc-ic');
+        ic.appendChild(arxIcon(ARX_PILLAR_ICONS[pillar.key] || 'fa-regular fa-file'));
+        card.appendChild(ic);
+        const main = arxEl('span', 'arx-doc-main');
+        main.appendChild(arxEl('span', 'arx-doc-title', pillar.label));
+        main.appendChild(arxEl('span', 'arx-doc-sub', pillar.state === 'paper_only' ? 'ورقية فقط — تحتاج نسخة ممسوحة' : 'غير مرفوعة'));
+        card.appendChild(main);
+        if (canUpload) {
+            const btn = arxEl('button', 'arx-upload-btn');
+            btn.type = 'button';
+            btn.appendChild(arxIcon('fa-solid fa-arrow-up-from-bracket'));
+            btn.appendChild(document.createTextNode('رفع'));
+            btn.onclick = (event) => {
+                event.stopPropagation();
+                arxOpenUploadForPillar(employee, pillar, empRow);
+            };
+            card.appendChild(btn);
+        }
+        list.appendChild(card);
+    });
+    wrap.appendChild(list);
+    return wrap;
+}
+
+function arxRenderEmployeeFile(docsBox, payload, empSummary, empRow) {
+    docsBox.innerHTML = '';
+    const docs = payload.documents || [];
+    const compliance = payload.compliance || null;
+    const employee = Object.assign({}, empSummary || {}, payload.employee || {});
+
+    const file = arxEl('div', 'arx-file');
+
+    if (compliance) {
+        const head = arxEl('div', 'arx-file-head');
+        const progress = arxEl('div', 'arx-progress');
+        const label = arxEl('div', 'arx-progress-label');
+        label.appendChild(arxEl('span', '', 'اكتمال الوثائق الأساسية'));
+        label.appendChild(arxEl('span', '', compliance.scanned_pillars + ' من ' + compliance.total_pillars));
+        progress.appendChild(label);
+        progress.appendChild(arxMeter(compliance.completion_pct));
+        head.appendChild(progress);
+        head.appendChild(arxEl('span', 'arx-doc-date', docs.length + ' وثيقة'));
+        if (employee.profile_url) {
+            const link = arxEl('a', 'text-compact font-bold text-primary hover:underline shrink-0', 'الملف الشخصي');
+            link.href = employee.profile_url;
+            link.onclick = (event) => event.stopPropagation();
+            head.appendChild(link);
+        }
+        file.appendChild(head);
+    }
+
+    const grouped = {};
+    docs.forEach((d) => {
+        const key = ARX_GROUPS.some((g) => g.key === d.group) ? d.group : 'other';
+        (grouped[key] = grouped[key] || []).push(d);
+    });
+
+    const buildGroup = (group) => {
+        const items = grouped[group.key] || [];
+        if (items.length === 0) return null;
+        const section = arxEl('div', 'arx-group');
+        const title = arxEl('div', 'arx-group-title');
+        title.appendChild(arxIcon(group.icon));
+        title.appendChild(document.createTextNode(group.title + ' (' + items.length + ')'));
+        section.appendChild(title);
+        const list = arxEl('div', 'arx-list' + (group.timeline ? ' arx-timeline' : ''));
+        arxSortByDate(items, !!group.timeline).forEach((d) => list.appendChild(arxBuildDocRow(d, group)));
+        section.appendChild(list);
+        return section;
+    };
+
+    const primaryCol = arxEl('div', 'arx-col');
+    const secondaryCol = arxEl('div', 'arx-col');
+    const decisions = buildGroup(ARX_GROUPS[0]);
+    if (decisions) primaryCol.appendChild(decisions);
+    ARX_GROUPS.slice(1).forEach((g) => {
+        const section = buildGroup(g);
+        if (section) secondaryCol.appendChild(section);
+    });
+    if (compliance) primaryCol.appendChild(arxBuildMissing(compliance.pillars || [], employee, empRow));
+
+    if (docs.length === 0) {
+        secondaryCol.appendChild(arxEl('div', 'py-1 text-compact text-slate-400 italic', 'لا توجد وثائق مؤرشفة لهذا الكادر.'));
+    }
+
+    const cols = [primaryCol, secondaryCol].filter((c) => c.childElementCount > 0);
+    const body = arxEl('div', 'arx-file-body' + (cols.length > 1 ? ' arx-two' : ''));
+    cols.forEach((c) => body.appendChild(c));
+    file.appendChild(body);
+    docsBox.appendChild(file);
+}
+
+async function toggleInlineEmpDocs(btn, employeeId, empSummary) {
     if (!btn) return;
     const empNode = btn.closest('.archive-emp-node');
     const docsBox = empNode?.querySelector('.archive-emp-docs');
@@ -489,6 +765,7 @@ async function toggleInlineEmpDocs(btn, employeeId) {
 
     const isHidden = docsBox.classList.contains('hidden');
     docsBox.classList.toggle('hidden', !isHidden);
+    empNode.classList.toggle('arx-open', isHidden);
     btn.textContent = isHidden ? '−' : '+';
 
     if (isHidden && docsBox.dataset.loaded !== '1') {
@@ -502,60 +779,7 @@ async function toggleInlineEmpDocs(btn, employeeId) {
         }
         const payload = await res.json();
         docsBox.dataset.loaded = '1';
-        docsBox.innerHTML = '';
-
-        const docs = payload.documents || [];
-        if (docs.length === 0) {
-            docsBox.innerHTML = '<div class="py-1 text-compact text-slate-400 italic">لا توجد وثائق مؤرشفة لهذا الكادر.</div>';
-            return;
-        }
-
-        docs.forEach((d) => {
-            const dRow = document.createElement('div');
-            dRow.className = 'archive-doc-row flex min-w-0 items-center gap-2 px-2.5 py-2 lg:py-1 rounded-md border border-slate-100 bg-slate-50/50 hover:bg-slate-50 text-compact cursor-pointer select-none transition';
-            dRow.dataset.previewUrl = d.preview_url || '';
-            dRow.dataset.downloadUrl = d.download_url || '';
-            dRow.dataset.updateUrl = d.update_url || '';
-            dRow.dataset.upgradeUrl = d.upgrade_url || '';
-            dRow.dataset.deleteUrl = d.delete_url || '';
-            dRow.dataset.doc = JSON.stringify(d);
-            dRow.dataset.viewer = d.viewer ? JSON.stringify(d.viewer) : 'null';
-            dRow.onclick = (event) => window.selectArchiveRow(dRow, event);
-            dRow.ondblclick = (event) => window.previewSelectedArchiveRow(dRow, event);
-
-            const left = document.createElement('div');
-            left.className = 'min-w-0 flex items-center gap-1.5 flex-1';
-            left.innerHTML = '<i class="fa-regular fa-file-lines text-primary/70 shrink-0"></i>';
-            const t = document.createElement('span');
-            t.className = 'min-w-0 flex-1 font-semibold text-slate-800 truncate';
-            t.textContent = d.document_title || 'وثيقة بدون عنوان';
-            t.title = d.document_title || 'وثيقة بدون عنوان';
-            left.appendChild(t);
-
-            if (d.type_name) {
-                const badge = document.createElement('span');
-                badge.className = 'hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded bg-white border border-slate-200 text-2xs text-slate-500 font-semibold';
-                badge.textContent = d.type_name;
-                dRow.appendChild(left);
-                dRow.appendChild(badge);
-            } else {
-                dRow.appendChild(left);
-            }
-
-            const previewButton = document.createElement('button');
-            previewButton.type = 'button';
-            previewButton.className = 'shrink-0 px-2.5 py-1 lg:py-0.5 rounded bg-white border border-slate-200 text-primary hover:bg-primary hover:text-white font-bold transition cursor-pointer';
-            previewButton.textContent = 'معاينة';
-            previewButton.title = 'معاينة الوثيقة';
-            previewButton.onclick = (event) => {
-                event.stopPropagation();
-                window.selectArchiveRow(dRow);
-                window.openArchiveDocumentInCenter(d);
-            };
-
-            dRow.appendChild(previewButton);
-            docsBox.appendChild(dRow);
-        });
+        arxRenderEmployeeFile(docsBox, payload, empSummary, empNode.querySelector('.archive-emp-row'));
     }
 }
 
@@ -581,47 +805,53 @@ async function loadInlineUnitEmployees(box, unitId, page, append) {
     }
 
     payload.data.forEach((emp) => {
-        const empWrap = document.createElement('div');
-        empWrap.className = 'archive-emp-node';
+        const empWrap = arxEl('div', 'archive-emp-node');
 
-        const row = document.createElement('div');
-        row.className = 'archive-emp-row flex min-w-0 items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer select-none transition';
+        const row = arxEl('div', 'archive-emp-row flex min-w-0 items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-50 cursor-pointer select-none transition');
         row.dataset.employeeId = emp.employee_id || '';
 
-        const empBtn = document.createElement('button');
+        const empBtn = arxEl('button', 'archive-emp-toggle-btn w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary flex items-center justify-center text-compact font-mono leading-none cursor-pointer shrink-0 rounded-sm', '+');
         empBtn.type = 'button';
-        empBtn.className = 'archive-emp-toggle-btn w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary flex items-center justify-center text-compact font-mono leading-none cursor-pointer shrink-0 rounded-sm';
-        empBtn.textContent = '+';
         empBtn.onclick = (e) => {
             e.stopPropagation();
             window.selectArchiveEmployee(emp, row);
-            toggleInlineEmpDocs(empBtn, emp.employee_id);
+            toggleInlineEmpDocs(empBtn, emp.employee_id, emp);
         };
         row.onclick = () => {
             window.selectArchiveEmployee(emp, row);
-            toggleInlineEmpDocs(empBtn, emp.employee_id);
+            toggleInlineEmpDocs(empBtn, emp.employee_id, emp);
         };
 
-        const icon = document.createElement('i');
-        icon.className = 'fa-regular fa-user text-primary text-compact shrink-0';
+        const hasCompletion = typeof emp.completion_pct === 'number';
+        const avatar = arxEl('span', 'arx-avatar' + (hasCompletion && emp.completion_pct < 50 ? ' arx-muted' : ''), arxInitial(emp.full_name_ar));
+        avatar.setAttribute('aria-hidden', 'true');
 
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'min-w-0 flex-1 font-bold text-slate-800 truncate';
-        nameSpan.textContent = emp.full_name_ar;
+        const nameSpan = arxEl('span', 'min-w-0 flex-1 font-bold text-slate-800 truncate', emp.full_name_ar);
         nameSpan.title = emp.full_name_ar;
 
-        const metaSpan = document.createElement('span');
-        metaSpan.className = 'text-2xs text-slate-400 font-normal shrink-0 whitespace-nowrap';
-        metaSpan.textContent = '(' + emp.documents_count + ' وثيقة)';
+        const metaSpan = arxEl('span', 'text-2xs text-slate-400 font-normal shrink-0 whitespace-nowrap', emp.documents_count + ' وثيقة');
         metaSpan.title = emp.employee_number || '';
 
         row.appendChild(empBtn);
-        row.appendChild(icon);
+        row.appendChild(avatar);
         row.appendChild(nameSpan);
         row.appendChild(metaSpan);
 
-        const docsBox = document.createElement('div');
-        docsBox.className = 'archive-emp-docs hidden mr-1 pr-1 py-1 space-y-1';
+        if (hasCompletion) {
+            const missing = Number(emp.missing_count) || 0;
+            const pill = missing > 0
+                ? arxEl('span', 'arx-pill ' + (emp.completion_pct >= 50 ? 'arx-warn' : 'arx-bad'), 'ناقص ' + missing)
+                : arxEl('span', 'arx-pill arx-good', 'مكتمل');
+            if (missing > 0 && Array.isArray(emp.missing_labels)) pill.title = 'ناقص: ' + emp.missing_labels.join('، ');
+            row.appendChild(pill);
+
+            const pct = arxEl('span', 'arx-unit-pct');
+            pct.appendChild(arxMeter(emp.completion_pct, 'arx-sm'));
+            pct.appendChild(document.createTextNode(emp.completion_pct + '%'));
+            row.appendChild(pct);
+        }
+
+        const docsBox = arxEl('div', 'archive-emp-docs hidden mr-1 pr-1');
         docsBox.dataset.loaded = '0';
 
         empWrap.appendChild(row);
@@ -1037,9 +1267,87 @@ window.navigateArchiveUnit = async function (link, pushHistory = true, unitIdOve
     ]);
 };
 
-window.openArchiveDocumentInCenter = function (doc) {
+function arxPreviewSiblings(row) {
+    if (!row || !row.isConnected) return [];
+    const scope = row.closest('.archive-emp-docs');
+    return scope ? Array.from(scope.querySelectorAll('.archive-doc-row')) : [row];
+}
+
+function arxUpdatePreviewHeader(doc, row) {
+    const viewer = doc.viewer || {};
+    const titleEl = document.getElementById('archive-inline-preview-title');
+    const metaEl = document.getElementById('archive-inline-preview-meta');
+    const navEl = document.getElementById('archive-inline-preview-nav');
+    const posEl = document.getElementById('archive-inline-preview-pos');
+    const headerDownload = document.getElementById('archive-inline-preview-header-download');
+
+    if (titleEl) {
+        const title = doc.display_title || viewer.title || doc.document_title || 'معاينة الوثيقة';
+        titleEl.textContent = title;
+        titleEl.title = doc.document_title || title;
+    }
+
+    if (metaEl) {
+        metaEl.innerHTML = '';
+        const parts = [
+            ['النوع', viewer.typeName || doc.type_name],
+            ['التاريخ', doc.document_date],
+            ['الإصدار', viewer.versionNumber ? String(viewer.versionNumber) : ''],
+            ['الكادر', viewer.employeeName || doc.employee?.full_name_ar],
+        ].filter(([, value]) => value);
+        parts.forEach(([label, value]) => {
+            const item = document.createElement('span');
+            item.appendChild(document.createTextNode(label + ': '));
+            const strong = document.createElement('b');
+            strong.dir = 'auto';
+            strong.textContent = value;
+            item.appendChild(strong);
+            metaEl.appendChild(item);
+        });
+        metaEl.classList.toggle('hidden', parts.length === 0);
+    }
+
+    const downloadUrl = viewer.downloadUrl || doc.download_url || '';
+    if (headerDownload) {
+        headerDownload.href = downloadUrl || '#';
+        headerDownload.classList.toggle('hidden', !downloadUrl);
+        headerDownload.classList.toggle('inline-flex', !!downloadUrl);
+    }
+
+    document.querySelectorAll('.archive-doc-row.arx-current').forEach((el) => el.classList.remove('arx-current'));
+    window.__arxPreviewRow = row && row.isConnected ? row : null;
+    const siblings = arxPreviewSiblings(window.__arxPreviewRow);
+    if (navEl) {
+        if (window.__arxPreviewRow && siblings.length > 1) {
+            const index = siblings.indexOf(window.__arxPreviewRow);
+            if (posEl) posEl.textContent = (index + 1) + ' من ' + siblings.length;
+            navEl.querySelector('[data-arx-step="-1"]').disabled = index <= 0;
+            navEl.querySelector('[data-arx-step="1"]').disabled = index >= siblings.length - 1;
+            navEl.classList.remove('hidden');
+        } else {
+            navEl.classList.add('hidden');
+        }
+    }
+    if (window.__arxPreviewRow) {
+        window.__arxPreviewRow.classList.add('arx-current');
+        window.__arxPreviewRow.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+window.stepArchivePreview = function (step) {
+    const current = window.__arxPreviewRow;
+    const siblings = arxPreviewSiblings(current);
+    const index = siblings.indexOf(current);
+    const next = siblings[index + step];
+    if (index < 0 || !next) return;
+    window.openArchiveDocRow(next);
+    next.focus({ preventScroll: true });
+};
+
+window.openArchiveDocumentInCenter = function (doc, row) {
     const preview = document.getElementById('archive-inline-preview');
     const treeContainer = document.getElementById('archive-tree-container');
+    const centerPanel = document.getElementById('archive-center-panel');
     const iframe = document.getElementById('archive-inline-preview-iframe');
     const imageWrap = document.getElementById('archive-inline-preview-image-wrap');
     const image = document.getElementById('archive-inline-preview-image');
@@ -1070,11 +1378,18 @@ window.openArchiveDocumentInCenter = function (doc) {
         download.classList.remove('inline-flex');
     }
 
-    treeContainer.classList.add('hidden');
+    // على الحاسوب: تبقى الشجرة ظاهرة والمعاينة بجانبها؛ على الجوال: تحل المعاينة محل القائمة
+    if (centerPanel && arxIsDesktop()) {
+        centerPanel.classList.add('arx-split');
+    } else {
+        treeContainer.classList.add('hidden');
+    }
     preview.classList.remove('hidden');
     preview.classList.add('flex');
     const listToggleLabel = document.getElementById('archive-document-list-toggle-label');
     if (listToggleLabel) listToggleLabel.textContent = 'قائمة الوثائق';
+
+    arxUpdatePreviewHeader(doc, row);
 
     if (!hasFile || !previewUrl) {
         message.textContent = 'هذه الوثيقة مقيدة في الأرشيف بدون نسخة إلكترونية مرفقة حالياً.';
@@ -1112,12 +1427,14 @@ window.toggleArchiveDocumentList = function () {
 window.closeArchiveDocumentInCenter = function () {
     const preview = document.getElementById('archive-inline-preview');
     const treeContainer = document.getElementById('archive-tree-container');
+    const centerPanel = document.getElementById('archive-center-panel');
     const iframe = document.getElementById('archive-inline-preview-iframe');
     const image = document.getElementById('archive-inline-preview-image');
     const placeholder = document.getElementById('archive-inline-preview-placeholder');
     const message = document.getElementById('archive-inline-preview-message');
     const download = document.getElementById('archive-inline-preview-download');
     if (!preview || !treeContainer) return;
+    centerPanel?.classList.remove('arx-split');
     preview.classList.add('hidden');
     preview.classList.remove('flex');
     treeContainer.classList.remove('hidden');
@@ -1130,9 +1447,48 @@ window.closeArchiveDocumentInCenter = function () {
         download.classList.add('hidden');
         download.classList.remove('inline-flex');
     }
+    document.querySelectorAll('.archive-doc-row.arx-current').forEach((el) => el.classList.remove('arx-current'));
+    window.__arxPreviewRow = null;
+    document.getElementById('archive-inline-preview-nav')?.classList.add('hidden');
+    document.getElementById('archive-inline-preview-meta')?.classList.add('hidden');
+    const headerDownload = document.getElementById('archive-inline-preview-header-download');
+    headerDownload?.classList.add('hidden');
+    headerDownload?.classList.remove('inline-flex');
+    const titleEl = document.getElementById('archive-inline-preview-title');
+    if (titleEl) titleEl.textContent = 'معاينة الوثيقة';
     const listToggleLabel = document.getElementById('archive-document-list-toggle-label');
     if (listToggleLabel) listToggleLabel.textContent = 'قائمة الوثائق';
 };
+
+function bindArchivePreviewKeys() {
+    if (window.__arxPreviewKeysBound) return;
+    window.__arxPreviewKeysBound = true;
+
+    document.addEventListener('click', (event) => {
+        const stepBtn = event.target.closest?.('#archive-inline-preview-nav [data-arx-step]');
+        if (stepBtn && !stepBtn.disabled) window.stepArchivePreview(Number(stepBtn.dataset.arxStep));
+    });
+
+    document.addEventListener('keydown', (event) => {
+        const preview = document.getElementById('archive-inline-preview');
+        if (!preview || preview.classList.contains('hidden')) return;
+        const target = event.target;
+        if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+        if (document.querySelector('[data-modal-backdrop]:not(.hidden), dialog[open]')) return;
+        // الاتجاه من اليمين لليسار: السهم الأيسر = التالي، الأيمن = السابق
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+            if (!window.__arxPreviewRow) return;
+            event.preventDefault();
+            window.stepArchivePreview(1);
+        } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+            if (!window.__arxPreviewRow) return;
+            event.preventDefault();
+            window.stepArchivePreview(-1);
+        } else if (event.key === 'Escape' && preview.closest('#archive-center-panel')?.classList.contains('arx-split')) {
+            window.closeArchiveDocumentInCenter();
+        }
+    });
+}
 
 /* ---- Stats Panel & Workspace ---- */
 function bindArchiveAutoFilter(scope) {
@@ -1152,6 +1508,7 @@ function bindArchiveAutoFilter(scope) {
 }
 
 function initArchivePage() {
+    bindArchivePreviewKeys();
     bindArchiveAutoFilter(document.getElementById('archive-workspace') || document);
     window.__selectedArchiveRow = null;
     updateArchiveHeaderDocActions(null);

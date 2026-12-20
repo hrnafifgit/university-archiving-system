@@ -132,7 +132,7 @@
 
     {{-- حزم النسخ الاحتياطي --}}
     <div class="bg-white border border-slate-200 rounded-lg shadow-xs md:overflow-hidden md:flex-1 flex flex-col md:min-h-[220px]">
-        <div class="bg-slate-50 border-b border-slate-200 px-3 py-2 flex items-center justify-between text-xs shrink-0">
+        <div class="uas-card-head border-b border-slate-200 px-3 py-2 flex items-center justify-between text-xs shrink-0">
             <span class="font-bold text-slate-800">النسخ المحفوظة ({{ count($backups) }})</span>
         </div>
 

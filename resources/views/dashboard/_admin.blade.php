@@ -13,16 +13,16 @@
             $execCharts = match ($mod['key']) {
                 'employees' => [],
                 'reports' => [
-                    ['canvasId' => 'exec-' . $mod['key'] . '-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#94a3b8'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-' . $mod['key'] . '-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#0e5638', '#17804f', '#9da197'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'archive' => [
-                    ['canvasId' => 'exec-archive-chart', 'key' => 'academicStatus', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#86efac', '#cbd5e1', '#64748b'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-archive-chart', 'key' => 'academicStatus', 'type' => 'doughnut', 'color' => ['#0e5638', '#17804f', '#dfb662', '#d0d0c6', '#6f746c'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'decisions' => [
-                    ['canvasId' => 'exec-decisions-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#14532d', '#64748b', '#cbd5e1'], 'options' => ['circumference' => 180, 'rotation' => 270, 'cutout' => '64%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-decisions-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#0e5638', '#6f746c', '#d0d0c6'], 'options' => ['circumference' => 180, 'rotation' => 270, 'cutout' => '64%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'change_requests' => [
-                    ['canvasId' => 'exec-change_requests-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#14532d', '#15803d', '#86efac', '#94a3b8'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
+                    ['canvasId' => 'exec-change_requests-chart', 'key' => 'gender', 'type' => 'doughnut', 'color' => ['#0e5638', '#17804f', '#dfb662', '#9da197'], 'options' => ['cutout' => '72%', 'plugins' => ['legend' => ['display' => false], 'datalabels' => ['display' => false]]]],
                 ],
                 'users_roles', 'master_data', 'audit_logs' => [],
                 default => [],
@@ -57,7 +57,7 @@
                     'canvasId' => $prefix . 'chart-gender',
                     'key' => $firstKey,
                     'type' => 'doughnut',
-                    'color' => ['#14532d', '#15803d', '#86efac', '#cbd5e1', '#64748b'],
+                    'color' => ['#0e5638', '#17804f', '#dfb662', '#d0d0c6', '#6f746c'],
                 ];
             }
             if ($secondKey) {
@@ -65,7 +65,7 @@
                     'canvasId' => $prefix . 'chart-rank',
                     'key' => $secondKey,
                     'type' => 'bar',
-                    'color' => ['#14532d', '#15803d', '#86efac', '#94a3b8', '#cbd5e1', '#64748b', '#475569'],
+                    'color' => ['#0e5638', '#17804f', '#dfb662', '#9da197', '#d0d0c6', '#6f746c', '#535951'],
                     'options' => $key === 'archive' ? ['indexAxis' => 'y'] : [],
                 ];
             }
@@ -75,7 +75,7 @@
                     'canvasId' => $prefix . 'chart-third',
                     'key' => $thirdKey,
                     'type' => $isTrend ? 'line' : 'bar',
-                    'color' => $isTrend ? '#14532d' : ['#14532d', '#15803d', '#86efac', '#94a3b8', '#cbd5e1'],
+                    'color' => $isTrend ? '#0e5638' : ['#0e5638', '#17804f', '#dfb662', '#9da197', '#d0d0c6'],
                     'options' => $isTrend ? ['fill' => true, 'tension' => 0.35] : [],
                 ];
             }
@@ -95,7 +95,7 @@
                     'canvasId' => $prefix . $spec['canvas'],
                     'key' => $spec['key'],
                     'type' => $spec['type'] ?? 'bar',
-                    'color' => $spec['color'] ?? '#15803d',
+                    'color' => $spec['color'] ?? '#17804f',
                     'options' => $spec['options'] ?? [],
                 ];
             }
@@ -106,7 +106,7 @@
                         'canvasId' => $prefix . $blk['canvas'],
                         'key' => $blk['key'],
                         'type' => $blk['chartType'] ?? 'bar',
-                        'color' => $blk['chartColor'] ?? '#15803d',
+                        'color' => $blk['chartColor'] ?? '#17804f',
                         'options' => $blk['chartOptions'] ?? [],
                     ];
                 }

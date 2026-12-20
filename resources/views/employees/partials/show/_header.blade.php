@@ -1,9 +1,9 @@
         {{-- 1. ترويسة السيرة الذاتية (متجانسة مع هوية النظام بدون ألوان داكنة متنافرة) --}}
-        <div class="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b-2 border-b-gold">
+        <div class="uas-profile-hero px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div class="flex items-center gap-4 min-w-0">
                 @if($canManage)
                     <a href="{{ route('employees.edit', $employee->employee_id) }}" title="تحديث الصورة والبيانات"
-                       class="relative w-14 h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-pointer hover:border-primary transition">
+                       class="uas-avatar relative w-16 h-16 rounded-2xl overflow-hidden bg-white flex items-center justify-center text-primary shrink-0 cursor-pointer hover:border-primary transition">
                         @if($employee->photoDocument?->currentVersion)
                             <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-contain" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                             <span class="w-full h-full items-center justify-center" style="display: none;">
@@ -16,7 +16,7 @@
                         @endif
                     </a>
                 @else
-                    <div class="relative w-14 h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0">
+                    <div class="uas-avatar relative w-16 h-16 rounded-2xl overflow-hidden bg-white flex items-center justify-center text-primary shrink-0">
                         @if($employee->photoDocument?->currentVersion)
                             <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-contain" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                             <span class="w-full h-full items-center justify-center" style="display: none;">
@@ -32,23 +32,19 @@
 
                 <div class="min-w-0 space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
-                        <h1 class="text-base sm:text-lg font-extrabold text-slate-900">{{ $employee->full_name_ar }}</h1>
+                        <h1 class="text-lg sm:text-xl font-black text-slate-900">{{ $employee->full_name_ar }}</h1>
                         @if($employee->employee_number)
-                            <span class="text-xs font-bold text-primary border border-primary/30 px-2 py-0.5 rounded">
-                                {{ $employee->employee_number }}
-                            </span>
+                            <span class="uas-meta uas-meta--primary text-xs" title="الرقم الوظيفي"><i class="fa-solid fa-hashtag"></i> {{ $employee->employee_number }}</span>
                         @endif
                         @if(! $employee->is_active)
-                            <span class="text-2xs font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">معطّل (نشط = 0)</span>
+                            <span class="uas-meta uas-meta--danger text-2xs" title="ملف معطّل (نشط = 0)"><i class="fa-solid fa-ban"></i> معطّل</span>
                         @endif
                     </div>
-                    <p class="text-xs text-slate-600 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span class="font-bold text-primary">{{ $acadRank?->rank_name_ar ?? $curr?->jobTitle?->title_name_ar ?? $employee->staff_type_label }}</span>
-                        <span class="text-slate-300">|</span>
-                        <span>{{ $currUnit?->hierarchyPath() ?: 'غير محدد' }}</span>
+                    <p class="text-xs flex flex-wrap items-center gap-1.5">
+                        <span class="uas-meta uas-meta--gold" title="الرتبة / المسمى"><i class="fa-solid fa-graduation-cap"></i> {{ $acadRank?->rank_name_ar ?? $curr?->jobTitle?->title_name_ar ?? $employee->staff_type_label }}</span>
+                        <span class="uas-meta max-w-full" title="الوحدة التنظيمية"><i class="fa-solid fa-sitemap"></i> <span class="truncate">{{ $currUnit?->hierarchyPath() ?: 'غير محدد' }}</span></span>
                         @if($curr?->employmentStatus?->status_name_ar)
-                            <span class="text-slate-300">|</span>
-                            <span class="font-semibold text-slate-800">{{ $curr->employmentStatus->status_name_ar }}</span>
+                            <span class="uas-meta" title="الحالة الوظيفية"><i class="fa-solid fa-circle-check"></i> {{ $curr->employmentStatus->status_name_ar }}</span>
                         @endif
                     </p>
                 </div>

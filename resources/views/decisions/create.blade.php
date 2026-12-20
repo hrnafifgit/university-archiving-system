@@ -12,10 +12,10 @@
     $preselectedEmployees = is_array($preselectedEmployees ?? null) ? $preselectedEmployees : [];
     $existingDocuments = $existingDocuments ?? collect();
 
-    $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
+    $inputCls = 'w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:bg-white focus:outline-none';
     $labelCls = 'block text-xs font-bold text-slate-700 mb-1';
-    $cardCls = 'bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden';
-    $cardHeaderCls = 'bg-slate-50/90 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2';
+    $cardCls = 'bg-white border border-slate-200 rounded-2xl overflow-hidden';
+    $cardHeaderCls = 'uas-card-head border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2';
 
     $primaryMemberId = $preselectedEmployees[0]['employee_id'] ?? null;
     $backUrl = (! empty($redirectTo) && $redirectTo === 'employee' && $primaryMemberId)
@@ -92,12 +92,16 @@
             @else
                 <div class="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2.5">
-                        <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                        <span class="uas-page-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
                             <i class="fa-solid fa-gavel"></i>
                         </span>
                         <div>
-                            <h1 class="text-sm font-black text-slate-900 leading-tight">إصدار قرار إداري رسمي</h1>
-                            <p class="text-2xs-plus text-slate-500">أدخل بيانات القرار وحدد الكوادر المعنية وأرفق الوثيقة الرسمية في نموذج واحد متكامل.</p>
+                            <h1 class="text-sm font-black text-slate-900 leading-tight flex items-center gap-1.5">إصدار قرار إداري رسمي <x-hint text="أدخل بيانات القرار وحدد الكوادر المعنية وأرفق الوثيقة الرسمية في نموذج واحد متكامل." /></h1>
+                            <div class="mt-1 flex flex-wrap gap-1.5 text-2xs">
+                                <span class="uas-meta"><i class="fa-solid fa-users"></i> الكوادر</span>
+                                <span class="uas-meta"><i class="fa-solid fa-file-lines"></i> البيانات</span>
+                                <span class="uas-meta"><i class="fa-solid fa-paperclip"></i> المرفق</span>
+                            </div>
                         </div>
                     </div>
                 </div>

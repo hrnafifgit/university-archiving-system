@@ -117,7 +117,7 @@
                     justify-content: space-between !important;
                     padding: 0 0 1.8mm 0 !important;
                     margin: 0 !important;
-                    border-bottom: 1.5px solid #334155 !important;
+                    border-bottom: 1.5px solid #3d433c !important;
                 }
                 #reports-workspace .star1-print-sheet > div:first-child img {
                     width: 10.5mm !important;
@@ -176,7 +176,7 @@
                     overflow: hidden !important;
                     display: flex !important;
                     flex-direction: column !important;
-                    border: 0.75px solid #cbd5e1 !important;
+                    border: 0.75px solid #d0d0c6 !important;
                     border-radius: 2mm !important;
                     background: #ffffff !important;
                     page-break-inside: avoid !important;
@@ -543,26 +543,26 @@
                 padding: 2px 2px !important;
                 font-size: 7.5px !important;
                 line-height: 1.25 !important;
-                border: 1px solid #64748b !important;
+                border: 1px solid #6f746c !important;
             }
             #roster-19-wrapper thead th {
-                background-color: #e2e8f0 !important;
-                color: #0f172a !important;
+                background-color: #e3e3dc !important;
+                color: #172019 !important;
                 font-weight: 800 !important;
-                border-color: #334155 !important;
+                border-color: #3d433c !important;
             }
             #custom-builder-wrapper th,
             #custom-builder-wrapper td {
                 padding: 2.5px 4px !important;
                 font-size: 8.5px !important;
                 line-height: 1.3 !important;
-                border: 1px solid #64748b !important;
+                border: 1px solid #6f746c !important;
             }
             #custom-builder-wrapper thead th {
-                background-color: #e2e8f0 !important;
-                color: #0f172a !important;
+                background-color: #e3e3dc !important;
+                color: #172019 !important;
                 font-weight: 800 !important;
-                border-color: #334155 !important;
+                border-color: #3d433c !important;
             }
         @else
             @page {

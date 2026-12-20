@@ -167,7 +167,7 @@
         tbodyClass="divide-y divide-slate-100 font-medium text-slate-700">
         <x-slot:filters>
             {{-- لوحة التصفية المتقدمة القابلة للطي --}}
-            <div id="audit-adv-filters" class="hidden px-3 py-2 border-b border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs shrink-0">
+            <div id="audit-adv-filters" class="hidden px-3 py-2 border-b border-slate-200 uas-card-head grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs shrink-0">
                 <div class="min-w-0">
                     <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نوع العملية</label>
                     <select name="action_code" form="audit-filter-form" onchange="this.form.requestSubmit()" class="w-full text-xs py-1 px-2 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-primary font-medium text-slate-700">
@@ -221,7 +221,7 @@
         </x-button>
     </x-slot:headerActions>
     <x-slot:subheader>
-        <div id="auditMetaStrip" class="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-compact text-slate-600 shrink-0">
+        <div id="auditMetaStrip" class="uas-card-head border-b border-slate-200 px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-compact text-slate-600 shrink-0">
             <span>معرف السجل: <strong id="auditMetaEntityId" class="font-mono text-slate-800" dir="ltr">—</strong></span>
             <span>عنوان IP: <strong id="auditMetaIp" class="font-mono text-slate-800" dir="ltr">—</strong></span>
             <span>التوقيت: <strong id="auditMetaTime" class="font-mono text-slate-800" dir="ltr">—</strong></span>

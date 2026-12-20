@@ -43,21 +43,7 @@ class ArchiveComplianceService
     public function analyze(?AppUser $user, array $filters = [], int $perPage = 25, bool $paginate = true): array
     {
         $page = max(1, (int) ($filters['page'] ?? 1));
-        $cacheFilters = $filters;
-        unset($cacheFilters['page']);
-        $version = (int) Cache::get('uas_stats_version', 1);
-        $cacheKey = 'uas_v'.$version.'_archive_comp_'.md5(json_encode([
-            $user?->user_id,
-            $user?->scope_level,
-            $user?->scope_unit_id,
-            $user?->data_domain,
-            $user?->effectiveStaffTypes(),
-            $cacheFilters,
-        ]));
-
-        $computed = Cache::remember($cacheKey, 180, function () use ($user, $filters) {
-            return $this->computeComplianceDataset($user, $filters);
-        });
+        $computed = $this->cachedDataset($user, $filters);
 
         $allRows = $computed['all_rows'];
         $allIds = array_column($allRows, 'employee_id');
@@ -86,6 +72,70 @@ class ArchiveComplianceService
             'rows' => $allRows,
             'paginator' => $paginator,
         ];
+    }
+
+    /**
+     * تقييم ركائز الاكتمال لمجموعة كوادر دفعة واحدة (استعلام واحد للوثائق).
+     *
+     * @param  array<int, string>  $employeeIds
+     * @return array<string, array<string, mixed>>
+     */
+    public function evaluateEmployees(array $employeeIds, ?AppUser $viewer = null): array
+    {
+        $ids = array_values(array_unique(array_map('strval', $employeeIds)));
+        $docs = $this->loadBatchedDocuments($ids, $viewer);
+
+        $result = [];
+        foreach ($ids as $id) {
+            $result[$id] = $this->evaluateEmployeeDocs($docs[$id] ?? []);
+        }
+
+        return $result;
+    }
+
+    /**
+     * مجموع نسب الاكتمال وعدد الكوادر لكل وحدة تنظيمية أساسية (قبل التجميع على الشجرة).
+     *
+     * @return array<string, array{sum: int, count: int}>
+     */
+    public function completionTotalsByPrimaryUnit(?AppUser $user): array
+    {
+        $computed = $this->cachedDataset($user, []);
+
+        $totals = [];
+        foreach ($computed['all_rows'] as $row) {
+            $unitId = $row['primary_unit_id'] ?? null;
+            if (empty($unitId)) {
+                continue;
+            }
+            $totals[$unitId]['sum'] = ($totals[$unitId]['sum'] ?? 0) + (int) $row['completion_pct'];
+            $totals[$unitId]['count'] = ($totals[$unitId]['count'] ?? 0) + 1;
+        }
+
+        return $totals;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{summary: array<string, int>, unit_breakdown: array<int, array<string, mixed>>, all_rows: array<int, array<string, mixed>>}
+     */
+    private function cachedDataset(?AppUser $user, array $filters): array
+    {
+        $cacheFilters = $filters;
+        unset($cacheFilters['page']);
+        $version = (int) Cache::get('uas_stats_version', 1);
+        $cacheKey = 'uas_v'.$version.'_archive_comp2_'.md5(json_encode([
+            $user?->user_id,
+            $user?->scope_level,
+            $user?->scope_unit_id,
+            $user?->data_domain,
+            $user?->effectiveStaffTypes(),
+            $cacheFilters,
+        ]));
+
+        return Cache::remember($cacheKey, 180, function () use ($user, $filters) {
+            return $this->computeComplianceDataset($user, $filters);
+        });
     }
 
     /**
@@ -191,6 +241,7 @@ class ArchiveComplianceService
                 'employee_id' => $emp->employee_id,
                 'employee_number' => $emp->employee_number,
                 'full_name_ar' => $emp->full_name_ar,
+                'primary_unit_id' => $unitId,
                 'staff_type_label' => 'غير محدد',
                 'unit_name' => $unitName,
                 'sub_unit_name' => $subUnitName,

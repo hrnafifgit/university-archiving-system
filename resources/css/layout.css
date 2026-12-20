@@ -6,9 +6,9 @@
     --uas-radius-sm: 0.5rem;
     --uas-radius-md: 0.7rem;
     --uas-radius-lg: 0.95rem;
-    --uas-border-subtle: #e2e8f0;
-    --uas-border-control: #cbd5e1;
-    --uas-focus-ring: 0 0 0 2px rgba(21, 83, 45, 0.18);
+    --uas-border-subtle: var(--color-slate-200);
+    --uas-border-control: var(--color-slate-300);
+    --uas-focus-ring: 0 0 0 3px rgba(20, 83, 45, 0.16);
 }
 
 html.uas-app-root {
@@ -42,7 +42,7 @@ body.uas-app-shell {
     line-height: 1.5;
     font-feature-settings: "locl" 0, "numr" 0, "tnum" 1;
     font-variant-numeric: tabular-nums lining-nums;
-    background-color: #ffffff !important;
+    background-color: var(--color-canvas);
 }
 
 /* توحيد أسلوب الأرقام في الجداول ليكون متطابقاً دون تباين */
@@ -56,11 +56,7 @@ body.uas-app-shell table th {
     font-feature-settings: "tnum" 1, "locl" 0, "numr" 0;
 }
 
-/* توحيد مبدأ القالب: خلفية بيضاء متصلة وحدود خطية رفيعة بدون ظلال */
-body.uas-app-shell,
-#system-main-container {
-    background-color: #ffffff !important;
-}
+/* لوحة العمل: خلفية حجرية دافئة تبرز البطاقات البيضاء (انظر theme.css) */
 #system-main-container {
     contain: layout style;
     -webkit-overflow-scrolling: touch;
@@ -69,30 +65,9 @@ body.uas-app-shell,
     -webkit-overflow-scrolling: touch;
 }
 #system-top-progress {
-    background: linear-gradient(90deg, #15803d, #14532d, #16a34a, #15803d);
+    background: linear-gradient(90deg, #d6ab4f, #1f7a45, #b8892b, #1f7a45);
     width: 100%;
     transform: scaleX(0);
-}
-#system-main-container .shadow-xs,
-#system-main-container .shadow-2xs,
-#system-main-container .shadow-sm,
-#system-main-container .shadow {
-    box-shadow: none !important;
-}
-#system-main-container .border,
-#system-main-container .border-slate-200,
-#system-main-container .border-slate-100 {
-    border-color: #cbd5e1 !important;
-}
-#system-main-container .bg-slate-50,
-#system-main-container .bg-slate-50\/50,
-#system-main-container .bg-slate-50\/60,
-#system-main-container .bg-slate-50\/30 {
-    background-color: #ffffff !important;
-}
-#system-main-container table:not(.matrix-table) thead:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) tr:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) th:not([class*="bg-"]):not([class*="text-white"]) {
-    border-bottom: 1px solid #94a3b8 !important;
-    background-color: #ffffff !important;
 }
 
 #system-main-container :where(h2, h3):not(#star1-container *):not(#report-preview-container *) {
@@ -250,8 +225,8 @@ body.uas-app-shell .text-xs {
     #sidebar-toggle-btn {
         width: 2.25rem !important;
         height: 1.25rem !important;
-        border: 1px solid #e2e8f0 !important;
-        background-color: #f8fafc !important;
+        border: 1px solid rgb(255 255 255 / 0.14) !important;
+        background-color: rgb(255 255 255 / 0.08) !important;
     }
     #sidebar-toggle-icon {
         transform: rotate(0deg);
@@ -326,8 +301,8 @@ body.uas-app-shell .text-xs {
         grid-template-columns: repeat(var(--summary-card-count, 4), minmax(0, 1fr)) !important;
     }
     .dashboard-summary-grid.dashboard-summary-compact .dashboard-stat-card {
-        min-height: 4.1rem;
-        padding: 0.45rem 0.65rem;
+        min-height: 4.9rem;
+        padding: 0.75rem 0.9rem 0.65rem;
     }
 }
 
@@ -345,10 +320,10 @@ body.uas-app-shell .text-xs {
 
 /* Dashboard statistics: restrained, readable, and consistent across screen and print */
 .dashboard-summary-grid .dashboard-stat-card {
-    min-height: 4.5rem;
-    padding: 0.55rem 0.75rem;
+    min-height: 5.25rem;
+    padding: 0.85rem 1rem 0.75rem;
     border-radius: 0.7rem;
-    border-color: #e2e8f0 !important;
+    border-color: var(--color-slate-200) !important;
     background: #ffffff;
     transition: border-color 160ms ease, background-color 160ms ease;
 }
@@ -356,19 +331,19 @@ body.uas-app-shell .text-xs {
 #system-main-container .dashboard-summary-grid .dashboard-stat-card,
 #system-main-container .dashboard-unified-card,
 #system-main-container [data-dashboard-density="detailed"] .dashboard-matrix-card {
-    border: 1px solid #e2e8f0 !important;
+    border: 1px solid var(--color-slate-200) !important;
     border-radius: 0.7rem;
     background: #ffffff;
 }
 
 #system-main-container .dashboard-summary-grid.dashboard-summary-compact .dashboard-stat-card {
-    min-height: 3.75rem;
-    padding: 0.4rem 0.55rem;
+    min-height: 4.6rem;
+    padding: 0.75rem 0.85rem 0.6rem;
 }
 
 #system-main-container .dashboard-summary-grid .dashboard-stat-card:hover,
 #system-main-container .dashboard-unified-card:hover {
-    border-color: #cbd5e1 !important;
+    border-color: var(--color-slate-300) !important;
     background: #ffffff;
 }
 
@@ -382,7 +357,7 @@ body.uas-app-shell .text-xs {
 }
 
 .star1-print-sheet .dashboard-matrix-card {
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--color-slate-200);
     border-radius: 0.7rem;
     background: #ffffff;
     overflow: visible;
@@ -403,7 +378,7 @@ body.uas-app-shell .text-xs {
 }
 
 .star1-print-sheet .dashboard-matrix-table th {
-    background: #285642 !important;
+    background: #124a32 !important;
     color: #ffffff !important;
     border-right: 1px solid rgb(255 255 255 / 18%);
 }
@@ -417,7 +392,7 @@ body.uas-app-shell .text-xs {
 }
 
 .star1-print-sheet .dashboard-matrix-table tbody tr {
-    color: #334155;
+    color: var(--color-slate-700);
 }
 
 .star1-print-sheet .dashboard-matrix-table:not(.dashboard-matrix-table-plain) tbody tr:last-child td {
@@ -520,19 +495,19 @@ body.uas-app-shell textarea {
 #lazy-reference-list .org-tree-root-list {
     margin-right: 0.25rem;
     padding-right: 0.75rem;
-    border-right: 1px solid #64748b;
+    border-right: 1px solid var(--color-slate-500);
 }
 #org-tree-list .dept-list,
 #lazy-reference-list .dept-list {
-    border-right-color: #94a3b8 !important;
+    border-right-color: var(--color-slate-400) !important;
 }
 #org-tree-list .dept-list .dept-list,
 #lazy-reference-list .dept-list .dept-list {
-    border-right-color: #cbd5e1 !important;
+    border-right-color: var(--color-slate-300) !important;
 }
 #org-tree-list .dept-list .dept-list .dept-list,
 #lazy-reference-list .dept-list .dept-list .dept-list {
-    border-right-color: #e2e8f0 !important;
+    border-right-color: var(--color-slate-200) !important;
 }
 #org-tree-list .org-root-row,
 #org-tree-list .org-dept-row,
@@ -553,25 +528,25 @@ body.uas-app-shell textarea {
     top: 50%;
     right: -0.75rem;
     width: 0.75rem;
-    border-top: 1px solid #94a3b8;
+    border-top: 1px solid var(--color-slate-400);
     transform: translateY(-50%);
     pointer-events: none;
 }
 #org-tree-list .org-root-row::before,
 #lazy-reference-list .org-root-row::before {
-    border-top-color: #64748b;
+    border-top-color: var(--color-slate-500);
 }
 #org-tree-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
 #org-tree-list .dept-list .dept-list > .dept-empty-node::before,
 #lazy-reference-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
 #lazy-reference-list .dept-list .dept-list > .dept-empty-node::before {
-    border-top-color: #cbd5e1;
+    border-top-color: var(--color-slate-300);
 }
 #org-tree-list .dept-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
 #org-tree-list .dept-list .dept-list .dept-list > .dept-empty-node::before,
 #lazy-reference-list .dept-list .dept-list .dept-list > .org-dept-node > .org-dept-row::before,
 #lazy-reference-list .dept-list .dept-list .dept-list > .dept-empty-node::before {
-    border-top-color: #e2e8f0;
+    border-top-color: var(--color-slate-200);
 }
 
 @media print {

@@ -177,30 +177,41 @@
 @endphp
 
 @if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || $isDecisionsNavActive || request()->routeIs('alerts.*'))
-<div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 py-1.5 md:px-4 shrink-0 select-none print:hidden">
+<div id="system-subnav-header" class="uas-topbar relative z-10 px-3 py-2 md:px-5 md:py-2.5 shrink-0 select-none print:hidden">
     <div id="system-subnav-content">
         <div class="flex flex-wrap {{ count($subnavItems) > 1 ? 'items-start' : 'items-center' }} justify-between gap-1.5 md:gap-2">
             @if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive)
                 <div class="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0 max-w-full">
                     @if(!empty($subnavItems))
-                        <div class="flex flex-col gap-0.5 min-w-0 max-w-full">
+                        <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 max-w-full">
                             @if(count($subnavItems) > 1)
-                                <h2 class="text-sm md:text-base font-extrabold text-slate-900 leading-tight px-1 truncate">{{ $subnavTitle }}</h2>
+                                <h2 class="flex items-center gap-2.5 text-sm md:text-base font-black text-slate-900 leading-tight px-0.5 min-w-0 shrink-0">
+                                    <span class="uas-topbar-icon w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0" aria-hidden="true"><i class="fa-solid {{ $subnavIcon }} text-[13px]"></i></span>
+                                    <span class="flex flex-col min-w-0">
+                                        <span class="uas-topbar-eyebrow hidden md:block text-micro font-semibold leading-none mb-1">جامعة إب <b>/</b></span>
+                                        <span class="truncate">{{ $subnavTitle }}</span>
+                                    </span>
+                                </h2>
                             @endif
-                            <nav class="flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar" aria-label="التنقل الفرعي">
+                            <nav class="uas-tabs flex items-center gap-1 p-1 rounded-2xl overflow-x-auto no-scrollbar max-w-full" aria-label="التنقل الفرعي">
                                 @foreach($subnavItems as $item)
                                     <a @if(!empty($item['id'])) id="{{ $item['id'] }}" @endif
                                        href="{{ $item['url'] }}"
-                                       class="py-1.5 px-1 border-b-2 font-bold transition inline-flex items-center justify-center whitespace-nowrap shrink-0 text-xs md:text-[13px] leading-none {{ $item['active'] ? 'border-primary text-primary' : 'border-transparent text-slate-500 hover:text-primary hover:border-slate-300' }}">
+                                       @if($item['active']) aria-current="page" @endif
+                                       class="uas-tab px-3.5 py-2 rounded-xl font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 text-xs md:text-[13px] leading-none {{ $item['active'] ? 'is-active' : '' }}">
+                                        <i class="fa-solid {{ $item['icon'] }} text-[11px] opacity-70 hidden sm:inline" aria-hidden="true"></i>
                                         <span>{{ $item['label'] }}</span>
                                     </a>
                                 @endforeach
                             </nav>
                         </div>
                     @elseif($isMasterNavActive || $isChangesNavActive)
-                        <div class="inline-flex items-center gap-2 px-1 md:px-2.5 py-1 text-primary font-extrabold text-xs md:text-sm whitespace-nowrap">
-                            <i class="fa-solid {{ $subnavIcon }} text-slate-500"></i>
-                            <span>{{ $subnavTitle }}</span>
+                        <div class="inline-flex items-center gap-2.5 px-0.5 py-0.5 text-slate-900 font-black text-sm md:text-base whitespace-nowrap">
+                            <span class="uas-topbar-icon w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0" aria-hidden="true"><i class="fa-solid {{ $subnavIcon }} text-[13px]"></i></span>
+                            <span class="flex flex-col leading-tight">
+                                <span class="uas-topbar-eyebrow hidden md:block text-micro font-semibold leading-none mb-1">جامعة إب <b>/</b></span>
+                                <span>{{ $subnavTitle }}</span>
+                            </span>
                         </div>
                     @endif
                 </div>
@@ -222,11 +233,11 @@
         @endif
 
         @if($isMatricesActive)
-            <div id="submenu-reports-matrices" class="border-t border-slate-100 py-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div id="submenu-reports-matrices" class="border-t border-slate-200/70 mt-1.5 pt-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
                 @foreach($matrixHeaderItems as $mCode => $mMeta)
                     <a href="{{ route('reports.index', ['type' => 'matrices', 'matrix' => $mCode]) }}"
-                       class="px-2 py-1 rounded-md font-bold transition inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 {{ $activeMatrixCode === $mCode ? 'bg-gold/15 text-dark border border-gold/50' : 'text-slate-600 hover:bg-slate-100 hover:text-primary border border-transparent' }}">
-                        <i class="fa-solid {{ $mMeta['icon'] }} text-xs {{ $activeMatrixCode === $mCode ? 'text-gold' : 'text-slate-500' }}"></i>
+                       class="uas-chip px-3 py-1.5 rounded-xl font-bold inline-flex flex-col items-center justify-center gap-1 whitespace-nowrap shrink-0 {{ $activeMatrixCode === $mCode ? 'is-active' : '' }}">
+                        <i class="fa-solid {{ $mMeta['icon'] }} text-xs"></i>
                         <span class="text-micro-plus leading-tight">{{ $mMeta['label'] }}</span>
                     </a>
                 @endforeach

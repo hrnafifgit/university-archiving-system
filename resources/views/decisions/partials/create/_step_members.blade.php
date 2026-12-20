@@ -33,7 +33,7 @@
 
         {{-- قائمة الكوادر القابلة للتصفح والتحديد (تمرير متدرج ضمن النطاق والصلاحيات) --}}
         <div id="decision-emp-browser" class="border border-slate-200 rounded-lg bg-white overflow-hidden">
-            <div class="bg-slate-50/90 border-b border-slate-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="uas-card-head border-b border-slate-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span class="font-bold text-slate-700 inline-flex items-center gap-1.5">
                     <i class="fa-solid fa-list-ul text-slate-400 text-2xs-plus"></i>
                     <span>دليل الكوادر المتاحة ضمن نطاقك</span>
@@ -81,7 +81,7 @@
         <div class="space-y-1.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-bold text-slate-700">قائمة الكوادر المدرجة بالقرار</span>
-                <span class="text-2xs text-slate-500">الكادر الأول يُعتمد كطرف رئيسي في القرارات الجماعية</span>
+                <x-hint text="الكادر الأول يُعتمد كطرف رئيسي في القرارات الجماعية" />
             </div>
             <div id="decision-selected-employees" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 min-h-[42px] p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 empty:hidden"></div>
             <div id="decision-emp-empty-hint" class="p-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50/50 text-center text-xs text-slate-500">

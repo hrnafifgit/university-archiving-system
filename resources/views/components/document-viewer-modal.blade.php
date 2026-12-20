@@ -37,7 +37,7 @@
         </div>
 
         {{-- شريط الأدوات والتحقق الرقمي --}}
-        <div class="bg-slate-50 border-b border-slate-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <div class="uas-card-head border-b border-slate-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
             <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                 <span id="doc-viewer-checksum-wrap"
                       class="hidden items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-mono text-2xs-plus"

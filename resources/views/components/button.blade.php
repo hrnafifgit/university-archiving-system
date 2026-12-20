@@ -11,9 +11,9 @@
 @php
     $variants = [
         'primary' => 'bg-primary hover:bg-primary-dark text-white border border-transparent',
-        'primary-soft' => 'bg-primary/10 hover:bg-primary text-primary hover:text-white border border-primary/20',
-        'secondary' => 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-300',
-        'subtle' => 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300',
+        'primary-soft' => 'bg-primary-surface hover:bg-primary text-primary hover:text-white border border-primary/15',
+        'secondary' => 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200 hover:border-slate-300',
+        'subtle' => 'bg-slate-100 hover:bg-slate-200/80 text-slate-700 hover:text-slate-900 border border-slate-200/80',
         'muted-soft' => 'bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-primary border border-slate-200',
         'success' => 'bg-emerald-700 hover:bg-emerald-800 text-white border border-transparent',
         'success-soft' => 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200',
@@ -40,17 +40,18 @@
         'inline' => 'p-0 text-xs gap-1 rounded',
         '2xs' => 'px-1.5 py-0.5 text-2xs rounded gap-1',
         'xs' => 'px-2 py-1 text-compact rounded gap-1',
-        'sm' => 'px-2.5 py-1.5 text-xs rounded-md gap-1.5',
-        'md' => 'px-3.5 py-1.5 text-xs sm:text-sm rounded-lg gap-1.5',
-        'lg' => 'px-4 py-2 text-sm rounded-lg gap-2',
+        'sm' => 'px-3 py-1.5 text-xs rounded-lg gap-1.5',
+        'md' => 'px-4 py-2 text-xs sm:text-sm rounded-xl gap-1.5',
+        'lg' => 'px-5 py-2.5 text-sm rounded-2xl gap-2',
         'icon-xs' => 'p-1 px-1.5 text-xs rounded gap-0',
-        'icon-sm' => 'w-7 h-7 text-xs rounded-md gap-0',
-        'icon-md' => 'w-8 h-8 text-xs rounded-lg gap-0',
+        'icon-sm' => 'w-7 h-7 text-xs rounded-lg gap-0',
+        'icon-md' => 'w-8 h-8 text-xs rounded-xl gap-0',
     ];
 
     $variantCls = $variants[$variant] ?? $variants['primary'];
     $sizeCls = $sizes[$size] ?? $sizes['sm'];
-    $baseCls = "uas-btn inline-flex items-center justify-center font-bold transition cursor-pointer whitespace-nowrap select-none disabled:opacity-60 disabled:cursor-not-allowed {$variantCls} {$sizeCls}";
+    $variantKey = array_key_exists($variant, $variants) ? $variant : 'primary';
+    $baseCls = "uas-btn uas-btn--{$variantKey} inline-flex items-center justify-center font-bold cursor-pointer whitespace-nowrap select-none disabled:opacity-60 disabled:cursor-not-allowed {$variantCls} {$sizeCls}";
 @endphp
 
 @if($href)

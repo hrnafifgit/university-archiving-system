@@ -6,8 +6,8 @@
                     <div class="flex items-center gap-2">
                         <i class="fa-solid fa-sitemap text-primary"></i>
                         <h2 class="text-sm font-extrabold text-slate-800">2. الجهة المعين فيها والوضع الوظيفي</h2>
+                        <x-hint text="ربط الكادر بالكلية أو الوحدة الإدارية وحالته الوظيفية" />
                     </div>
-                    <span class="text-xs text-slate-500">ربط الكادر بالكلية أو الوحدة الإدارية وحالته الوظيفية</span>
                 </div>
                 <div class="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
@@ -98,7 +98,7 @@
                             <i class="fa-solid fa-file-signature"></i>
                             <span>إدراج وثيقة قرار التعيين / المباشرة (OCR)</span>
                         </button>
-                        <span class="text-2xs text-slate-500">يقرأ القرار ويملأ بيانات التعيين والجهة ويُدرجه تلقائياً</span>
+                        <x-hint icon="fa-solid fa-wand-magic-sparkles" text="يقرأ القرار ويملأ بيانات التعيين والجهة ويُدرجه تلقائياً" />
                     </div>
                     <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                 </div>

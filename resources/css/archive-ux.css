@@ -1,0 +1,118 @@
+/* ============================================================================
+ * واجهة الأرشيف: مؤشرات الاكتمال، بطاقة الكادر، مجموعات الوثائق، المعاينة الجانبية
+ * (CSS عادي بأسماء arx- حتى لا يعتمد على توليد أصناف Tailwind)
+ * ============================================================================ */
+:root {
+    --arx-ok: #2e9b57;
+    --arx-mid: #d99a26;
+    --arx-low: #d1483f;
+    --arx-track: #e9eee8;
+    --arx-line: #d5e6da;
+}
+
+/* --- شريط الاكتمال --- */
+.arx-meter { display: block; height: 4px; border-radius: 4px; background: var(--arx-track); overflow: hidden; margin-top: 4px; }
+.arx-meter > i { display: block; height: 100%; border-radius: 4px; transition: width .5s ease; }
+.arx-meter.arx-sm { width: 56px; margin-top: 0; height: 5px; }
+.arx-tone-ok > i, .arx-meter > i.arx-tone-ok { background: var(--arx-ok); }
+.arx-tone-mid > i, .arx-meter > i.arx-tone-mid { background: var(--arx-mid); }
+.arx-tone-low > i, .arx-meter > i.arx-tone-low { background: var(--arx-low); }
+.bg-primary .arx-meter, a.bg-primary .arx-meter { background: rgba(255, 255, 255, .22); }
+.bg-primary .arx-meter > i { background: #9fe0b5 !important; }
+
+.arx-unit-pct { display: none; align-items: center; gap: 6px; font-size: var(--text-2xs); font-weight: 700; color: #475569; white-space: nowrap; flex-shrink: 0; }
+@media (min-width: 1024px) { .arx-unit-pct { display: inline-flex; } }
+
+/* --- صف الكادر --- */
+.arx-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--color-primary, #14532d); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; flex-shrink: 0; }
+.arx-avatar.arx-muted { background: #7a8b80; }
+.arx-pill { flex-shrink: 0; border-radius: 999px; padding: 0 8px; font-size: var(--text-2xs); font-weight: 700; line-height: 1.6; border: 1px solid; white-space: nowrap; }
+.arx-pill.arx-warn { background: #fff4e5; color: #b45309; border-color: #f2c98b; }
+.arx-pill.arx-bad { background: #fdecea; color: #b42318; border-color: #f3c1bb; }
+.arx-pill.arx-good { background: #e8f5ec; color: #1f7a45; border-color: #b9dfc6; }
+.archive-emp-node.arx-open > .archive-emp-row { background: #f7fbf8; box-shadow: inset 0 0 0 1px #b9d6c1; }
+
+/* --- ملف الكادر المفتوح --- */
+.arx-file { border: 1.5px solid #9cc9aa; border-radius: 12px; background: #fff; overflow: hidden; margin: 4px 0 8px; }
+.arx-file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; background: #fbfdfb; border-bottom: 1px solid #e2e8e1; }
+.arx-file-head .arx-progress { flex: 1; min-width: 160px; }
+.arx-progress-label { display: flex; justify-content: space-between; font-size: var(--text-2xs); font-weight: 700; color: #334155; }
+.arx-progress .arx-meter { height: 7px; }
+.arx-file-body { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 10px 12px 12px; }
+@media (min-width: 1280px) { .arx-file-body.arx-two { grid-template-columns: 1.1fr 1fr; } }
+.arx-split .arx-file-body.arx-two { grid-template-columns: 1fr; }
+.arx-group-title { display: flex; align-items: center; gap: 6px; font-size: var(--text-2xs); font-weight: 700; color: #64748b; margin-bottom: 6px; }
+.arx-group-title.arx-warn { color: #b45309; }
+.arx-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.arx-list { display: flex; flex-direction: column; gap: 4px; }
+
+/* --- صف الوثيقة --- */
+.arx-file .archive-doc-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid #e2e8e1; border-radius: 9px; background: #fff; cursor: pointer; transition: background .15s, border-color .15s; }
+.arx-file .archive-doc-row:hover { background: #f6faf7; border-color: #cfe3d4; }
+.arx-file .archive-doc-row:focus-visible { outline: 2px solid #1f7a45; outline-offset: 1px; }
+.arx-file .archive-doc-row.arx-current { background: #e8f2ea; border-color: #9cc9aa; }
+.arx-doc-ic { width: 26px; height: 26px; border-radius: 7px; background: #e8f2ea; color: #1f7a45; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 12px; }
+.arx-doc-ic.arx-paper { background: #f1f5f9; color: #64748b; }
+.arx-doc-main { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.35; }
+.arx-doc-title { font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-compact); }
+.arx-doc-sub { font-size: var(--text-2xs); color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arx-doc-date { font-size: var(--text-2xs); color: #64748b; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.arx-eye { flex-shrink: 0; width: 26px; height: 26px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: #1f7a45; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: .35; transition: opacity .15s, background .15s; }
+.archive-doc-row:hover .arx-eye, .archive-doc-row.arx-current .arx-eye, .arx-eye:focus-visible { opacity: 1; }
+.arx-eye:hover { background: #fff; border-color: #cfe3d4; }
+
+/* --- الخط الزمني للقرارات --- */
+.arx-timeline { position: relative; padding-right: 18px; }
+.arx-timeline::before { content: ""; position: absolute; right: 5px; top: 12px; bottom: 12px; width: 2px; background: var(--arx-line); }
+.arx-timeline .archive-doc-row { position: relative; }
+.arx-timeline .archive-doc-row::before { content: ""; position: absolute; right: -18px; top: 50%; margin-top: -6px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2.5px solid #1f7a45; }
+.arx-timeline .archive-doc-row.arx-current::before { background: #1f7a45; }
+
+/* --- الوثائق الناقصة --- */
+.arx-missing { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1.5px dashed #e9b36a; border-radius: 9px; background: #fffbf4; }
+.arx-missing .arx-doc-ic { background: #fff4e5; color: #c2620a; }
+.arx-missing .arx-doc-sub { color: #c2620a; }
+.arx-upload-btn { margin-right: auto; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-2xs); font-weight: 700; color: #fff; background: #c2620a; border: 0; border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+.arx-upload-btn:hover { background: #a45208; }
+.arx-all-good { font-size: var(--text-2xs); color: #1f7a45; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+
+/* --- المعاينة الجانبية (شاشات الحاسوب) --- */
+.arx-preview-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-2xs); color: #cbd5e1; }
+.arx-preview-meta b { color: #fff; font-weight: 700; }
+.arx-preview-nav { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-2xs); color: #cbd5e1; font-variant-numeric: tabular-nums; }
+.arx-preview-nav button { width: 26px; height: 26px; border-radius: 6px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .15); color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.arx-preview-nav button:disabled { opacity: .35; cursor: default; }
+@media (min-width: 1024px) {
+    #archive-center-panel.arx-split { flex-direction: row; }
+    #archive-center-panel.arx-split > #archive-tree-container { display: flex !important; flex: 1 1 54%; min-width: 0; }
+    #archive-center-panel.arx-split > #archive-inline-preview { order: 2; flex: 0 0 46%; max-width: 46%; min-height: 0; border-right: 1px solid #e2e8f0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .arx-meter > i { transition: none; }
+}
+
+/* ============================================================================
+ * «رِواق» 2.0 — لمسات الأرشيف (تجميل فقط؛ الأصناف التي يبدّلها JS تبقى كما هي)
+ * ============================================================================ */
+#archive-tree-list [data-archive-unit-row].bg-primary {
+    background-image: linear-gradient(180deg, #13704a 0%, var(--color-primary) 60%, #0b4a30 100%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 8px 16px -10px rgb(9 61 40 / 0.6);
+}
+#archive-tree-list [data-archive-unit-row]:not(.bg-primary):hover .archive-unit-count {
+    background-color: var(--color-primary-surface);
+    color: var(--color-primary);
+}
+#archive-center-panel .archive-toggle-btn:hover,
+#archive-center-panel .archive-dept-toggle-btn:hover {
+    background-color: var(--color-primary-surface);
+}
+#archive-center-panel [data-archive-center-row].bg-primary\/10 {
+    box-shadow: inset 0 0 0 1px rgb(14 86 56 / 0.12), 0 6px 14px -12px rgb(9 61 40 / 0.5);
+}
+#archive-stats-panel .uas-stat::before {
+    inset-inline-start: 0.75rem;
+}
+.arx-file {
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgb(22 29 24 / 0.04), 0 10px 24px -18px rgb(9 61 40 / 0.4);
+}

@@ -12,11 +12,11 @@
 @php
     $resolvedTag = $tag ?? ($href !== null ? 'a' : 'button');
     $variantClass = match ($variant) {
-        'primary' => 'bg-primary hover:bg-primary-dark text-white border-primary shadow-2xs',
-        'primary-soft' => 'bg-primary/10 hover:bg-primary/15 text-primary border-primary/30',
-        'danger' => 'bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200',
-        'active' => 'bg-primary text-white border-primary shadow-2xs',
-        default => 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200',
+        'primary' => 'bg-primary hover:bg-primary-dark text-white border-primary-dark/40',
+        'primary-soft' => 'bg-primary-surface hover:bg-primary/15 text-primary border-primary/25',
+        'danger' => 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200 hover:border-rose-300',
+        'active' => 'bg-primary text-white border-primary-dark/40',
+        default => 'bg-white hover:bg-white text-slate-700 hover:text-primary border-slate-200 hover:border-primary/30',
     };
     $displayClass = $disabled
         ? ($hideOnMobileWhenDisabled ? 'hidden md:inline-flex opacity-40 pointer-events-none' : 'inline-flex opacity-40 pointer-events-none')
@@ -27,7 +27,8 @@
     $sizeClass = $isIconOnly && !$hasBadge && !$hasSlot
         ? 'w-7 md:w-8 px-0'
         : 'px-2 md:px-2.5 gap-1 md:gap-1.5';
-    $baseClass = "relative h-7 md:h-8 {$sizeClass} rounded-md font-bold transition flex-row items-center justify-center border shrink-0 whitespace-nowrap {$displayClass} {$variantClass}";
+    $variantKey = in_array($variant, ['primary', 'primary-soft', 'danger', 'active'], true) ? $variant : 'secondary';
+    $baseClass = "uas-action uas-action--{$variantKey} relative h-7 md:h-8 {$sizeClass} rounded-lg md:rounded-xl font-bold flex-row items-center justify-center border shrink-0 whitespace-nowrap {$displayClass} {$variantClass}";
 @endphp
 
 @if($resolvedTag === 'a')
@@ -47,7 +48,7 @@
             @endif
         @endif
         @if($hasBadge)
-            <span class="px-1 min-w-[16px] h-4 rounded-full bg-primary text-white font-mono text-[10px] leading-4 text-center">{{ $badge }}</span>
+            <span class="px-1 min-w-[16px] h-4 rounded-full bg-gold text-white font-mono text-[10px] leading-4 text-center shadow-xs">{{ $badge }}</span>
         @endif
         {{ $slot }}
     </a>
@@ -67,7 +68,7 @@
             @endif
         @endif
         @if($hasBadge)
-            <span class="px-1 min-w-[16px] h-4 rounded-full bg-primary text-white font-mono text-[10px] leading-4 text-center">{{ $badge }}</span>
+            <span class="px-1 min-w-[16px] h-4 rounded-full bg-gold text-white font-mono text-[10px] leading-4 text-center shadow-xs">{{ $badge }}</span>
         @endif
         {{ $slot }}
     </button>

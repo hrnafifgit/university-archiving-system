@@ -17,11 +17,20 @@
 
     @include('archive.partials._folder_tree')
 
-    <div id="archive-center-panel" class="flex-1 min-w-0 min-h-0 bg-white border border-slate-200 shadow-xs flex flex-col rounded-lg h-full overflow-hidden relative">
+    <div id="archive-center-panel" class="flex-1 min-w-0 min-h-0 bg-white border border-slate-200 shadow-xs flex flex-col rounded-2xl h-full overflow-hidden relative">
 
         <div id="archive-inline-preview" class="hidden flex-1 min-h-[60vh] lg:min-h-0 flex-col relative bg-slate-800">
             <div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 text-white border-b border-white/10 shrink-0">
-                <span class="text-xs font-bold text-slate-200 truncate">معاينة الوثيقة</span>
+                <div class="min-w-0 flex-1">
+                    <div id="archive-inline-preview-title" class="text-xs font-bold text-white truncate">معاينة الوثيقة</div>
+                    <div id="archive-inline-preview-meta" class="arx-preview-meta hidden"></div>
+                </div>
+                <div id="archive-inline-preview-nav" class="arx-preview-nav hidden" aria-label="التنقل بين الوثائق">
+                    <button type="button" data-arx-step="-1" title="الوثيقة السابقة" aria-label="الوثيقة السابقة"><i class="fa-solid fa-chevron-right text-2xs"></i></button>
+                    <span id="archive-inline-preview-pos"></span>
+                    <button type="button" data-arx-step="1" title="الوثيقة التالية" aria-label="الوثيقة التالية"><i class="fa-solid fa-chevron-left text-2xs"></i></button>
+                </div>
+                <a id="archive-inline-preview-header-download" href="#" class="hidden shrink-0 w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 border border-white/15 items-center justify-center" title="تنزيل الملف" aria-label="تنزيل الملف"><i class="fa-solid fa-download text-2xs"></i></a>
                 <button type="button"
                         onclick="closeArchiveDocumentInCenter()"
                         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white text-compact font-bold border border-white/15 cursor-pointer transition shrink-0"

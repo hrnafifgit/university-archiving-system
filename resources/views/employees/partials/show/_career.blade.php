@@ -149,7 +149,7 @@
 
                 <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                     @if($initRank?->academicRank)
-                        <div class="bg-slate-50 border-b border-slate-200 px-3 py-1.5 text-2xs-plus font-bold text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                        <div class="uas-card-head border-b border-slate-200 px-3 py-1.5 text-2xs-plus font-bold text-slate-600 flex flex-wrap items-center justify-between gap-2">
                             <span>رتبة التعيين الأولى (مشتقة من أقدم سجل): <strong class="text-primary">{{ $initRank->academicRank->rank_name_ar }}</strong></span>
                             <span class="font-mono">{{ $initRank->start_date?->format('Y-m-d') ?? '—' }}</span>
                         </div>

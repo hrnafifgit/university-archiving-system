@@ -532,7 +532,7 @@ function makeBarOptions(xTicksOverrides = {}) {
             y: {
                 beginAtZero: true,
                 ticks: { font: { size: 8 }, precision: 0 },
-                grid: { color: '#e2e8f0', borderDash: [3, 3] },
+                grid: { color: '#e3e3dc', borderDash: [3, 3] },
                 border: { display: false },
             },
             x: {
@@ -554,7 +554,7 @@ function renderStar1Charts(m) {
             datasets: [
                 {
                     data: m.gender?.data || [],
-                    backgroundColor: ['#14532d', '#16a34a', '#94a3b8'],
+                    backgroundColor: ['#0e5638', '#4f8a6c', '#9da197'],
                     borderWidth: 2,
                     borderColor: '#ffffff',
                     borderRadius: 4,
@@ -581,19 +581,19 @@ function renderStar1Charts(m) {
     });
 
     const star1Bars = [
-        { id: 'chart-rank', key: 'ranks', color: '#15803d', maxBarThickness: 28, ticks: {} },
-        { id: 'chart-appointment', key: 'position', color: '#6366f1', maxBarThickness: 28, ticks: {} },
+        { id: 'chart-rank', key: 'ranks', color: '#17804f', maxBarThickness: 28, ticks: {} },
+        { id: 'chart-appointment', key: 'position', color: '#3e6b55', maxBarThickness: 28, ticks: {} },
         {
             id: 'chart-payroll',
             key: 'payroll',
-            color: '#10b981',
+            color: '#c79a43',
             maxBarThickness: 28,
             ticks: { maxRotation: 35, font: { size: 8, weight: '600' } },
         },
         {
             id: 'chart-qualification',
             key: 'qualifications',
-            color: '#16a34a',
+            color: '#4f8a6c',
             maxBarThickness: 24,
             ticks: { maxRotation: 40, font: { size: 7.5, weight: '600' } },
         },
@@ -637,7 +637,7 @@ function renderStar1Charts(m) {
                 x: {
                     beginAtZero: true,
                     ticks: { font: { size: 8 }, precision: 0 },
-                    grid: { color: '#e2e8f0', borderDash: [3, 3] },
+                    grid: { color: '#e3e3dc', borderDash: [3, 3] },
                     border: { display: false },
                 },
                 y: {
@@ -698,7 +698,7 @@ function initMatricesCharts() {
                     y: {
                         beginAtZero: true,
                         ticks: { stepSize: 1, font: { size: 10, weight: 'bold' } },
-                        grid: { color: '#e2e8f0' },
+                        grid: { color: '#e3e3dc' },
                     },
                     x: {
                         ticks: { font: { size: 9, weight: 'bold' }, maxRotation: 45, minRotation: 20 },

@@ -1,6 +1,6 @@
 import { escapeHtml } from '../dom-utils.js';
 
-export const PALETTE = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#06b6d4', '#ec4899', '#94a3b8'];
+export const PALETTE = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#06b6d4', '#ec4899', '#9da197'];
 
 export { escapeHtml };
 

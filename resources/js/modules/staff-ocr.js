@@ -187,14 +187,14 @@ function renderStatus(box, mode, message, slotId, ocrText) {
     if (!statusEl) return;
 
     statusEl.innerHTML = '';
-    statusEl.classList.remove('hidden', 'text-sky-700', 'text-emerald-700', 'text-rose-700');
+    statusEl.classList.remove('hidden', 'text-primary', 'text-emerald-700', 'text-rose-700');
     statusEl.classList.add('inline-flex');
 
     const oldPreview = box.querySelector('[data-ocr-text-preview]');
     if (oldPreview) oldPreview.remove();
 
     if (mode === 'loading') {
-        statusEl.classList.add('text-sky-700');
+        statusEl.classList.add('text-primary');
         statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>جارٍ قراءة الوثيقة وتعبئة الحقول...</span>';
         return;
     }

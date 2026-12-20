@@ -47,7 +47,7 @@
     {{-- المهام المجدولة (تُعرض عند وجود مهام مسجلة) --}}
     @if(count($scheduledTasks) > 0)
     <div class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
-        <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+        <div class="px-3 py-2 uas-card-head border-b border-slate-200 flex items-center justify-between text-xs">
             <span class="font-bold text-slate-800 flex items-center gap-1.5">
                 <i class="fa-regular fa-clock text-primary"></i> المهام المجدولة
             </span>
@@ -88,7 +88,7 @@
 
     {{-- المهام الفاشلة --}}
     <div class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
-        <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="px-3 py-2 uas-card-head border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span class="font-bold text-slate-800 flex items-center gap-1.5">
                 <i class="fa-solid fa-triangle-exclamation {{ $queueStats['failed_jobs_count'] > 0 ? 'text-rose-600' : 'text-slate-400' }}"></i>
                 <span>المهام الفاشلة</span>

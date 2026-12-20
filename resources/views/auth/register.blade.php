@@ -9,32 +9,47 @@
     <link rel="preload" href="{{ asset('vendor/fonts/cairo/cairo-font-1.woff2') }}" as="font" type="font/woff2" crossorigin>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="bg-slate-50/80 min-h-screen flex items-center justify-center p-2 sm:p-3">
+<body class="uas-auth min-h-screen">
 
-    <div class="w-full max-w-2xl bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+  <div class="min-h-[100dvh] grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
 
-        {{-- ترويسة نظيفة مطابقة لواجهة الدخول --}}
-        <div class="pt-3.5 pb-2.5 px-4 text-center bg-white border-b border-slate-100 select-none">
-            <x-university-logo class="h-10 w-auto max-w-[160px] mx-auto mb-1" imgClass="h-full w-auto object-contain" fallbackSize="text-xl text-primary" />
-            <p class="text-xs font-bold text-primary">إنشاء حساب جديد</p>
+    @include('auth.partials._brand')
+
+    <main class="relative flex items-center justify-center px-4 py-8 sm:px-8 lg:px-10">
+    <x-flash-messages top="top-3" />
+
+    <div class="w-full max-w-2xl">
+        <div class="mb-6">
+            <span class="uas-auth-step inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold">
+                <i class="fa-solid fa-user-plus text-[10px]"></i>
+                نظام الأرشفة الجامعي
+            </span>
+            <h2 class="mt-3 text-[1.75rem] leading-tight font-black text-slate-900">إنشاء حساب جديد</h2>
+            <p class="mt-1.5 text-sm text-slate-500">أدخل بياناتك وسيُراجع طلبك قبل التفعيل.</p>
         </div>
 
-        <x-flash-messages top="top-3" />
+    <div class="uas-auth-card rounded-3xl overflow-hidden">
 
-        <form id="register-form" method="POST" action="{{ route('register.post') }}" class="p-4 sm:p-5 space-y-2.5">
+        <form id="register-form" method="POST" action="{{ route('register.post') }}" class="p-5 sm:p-8 space-y-4">
             @csrf
 
-            <div class="rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 text-[11px] leading-snug text-slate-600 flex items-center gap-2">
-                <i class="fa-solid fa-circle-info text-primary shrink-0"></i>
+            <div class="rounded-2xl border border-gold/30 bg-gold/10 px-4 py-3 text-[11px] leading-relaxed text-slate-700 flex items-start gap-2.5">
+                <i class="fa-solid fa-circle-info text-gold shrink-0 mt-0.5"></i>
                 <span>يُنشأ الحساب في حالة «قيد المراجعة» ولا يتفعل الدخول إلا بعد اعتماد إدارة النظام؛ وإن وُجد لك سجل وظيفي مسبق فراجع الإدارة لتفعيله.</span>
             </div>
 
             @php
-                $inputCls = 'w-full h-8 bg-white border border-slate-200 rounded-lg px-2.5 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition';
-                $labelCls = 'block text-[11px] font-bold text-slate-700 mb-1';
+                $inputCls = 'w-full h-11 bg-slate-50/80 border border-slate-200 rounded-xl px-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white';
+                $labelCls = 'block text-[11px] font-bold text-slate-700 mb-1.5';
             @endphp
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+            <div class="flex items-center gap-2 pt-1">
+                <span class="uas-auth-step w-6 h-6 rounded-lg inline-flex items-center justify-center text-[11px] font-black">١</span>
+                <span class="text-xs font-extrabold text-slate-800">البيانات الشخصية والوظيفية</span>
+                <span class="flex-1 h-px bg-slate-200"></span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                 <div class="sm:col-span-2">
                     <label for="full_name_ar" class="{{ $labelCls }}">الاسم الكامل <span class="text-rose-600">*</span></label>
                     <input type="text" id="full_name_ar" name="full_name_ar" required maxlength="200" autocomplete="name" value="{{ old('full_name_ar') }}" placeholder="الاسم الرباعي واللقب"
@@ -98,7 +113,13 @@
                 </div>
             </div>
 
-            <div class="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="flex items-center gap-2 pt-2">
+                <span class="uas-auth-step w-6 h-6 rounded-lg inline-flex items-center justify-center text-[11px] font-black">٢</span>
+                <span class="text-xs font-extrabold text-slate-800">بيانات الدخول</span>
+                <span class="flex-1 h-px bg-slate-200"></span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                     <label for="username" class="{{ $labelCls }}">اسم المستخدم <span class="text-rose-600">*</span></label>
                     <input type="text" id="username" name="username" required minlength="3" maxlength="50" dir="ltr" autocomplete="username" spellcheck="false" value="{{ old('username') }}"
@@ -120,17 +141,17 @@
                 </div>
             </div>
 
-            <div class="pt-1 space-y-2">
+            <div class="pt-2 space-y-2">
                 <x-button type="submit"
                         id="register-submit-btn"
                         variant="primary"
                         size="md"
-                        class="w-full py-2 rounded-lg text-xs sm:text-sm"
+                        class="w-full h-12 rounded-2xl text-sm"
                         icon="fa-solid fa-user-plus text-white/90 text-xs">
                     إنشاء الحساب
                 </x-button>
 
-                <div class="pt-2 text-center border-t border-slate-100">
+                <div class="pt-3 text-center border-t border-slate-200">
                     <a href="{{ route('login') }}" class="text-[11px] font-bold text-slate-500 hover:text-primary transition inline-flex items-center gap-1">
                         <span>لديك حساب بالفعل؟ تسجيل الدخول</span>
                     </a>
@@ -138,6 +159,9 @@
             </div>
         </form>
     </div>
+    </div>
+    </main>
+  </div>
 
     <script nonce="{{ $cspNonce ?? '' }}">
         document.getElementById('register-form')?.addEventListener('submit', function () {

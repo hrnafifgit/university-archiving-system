@@ -1,0 +1,984 @@
+﻿/* ============================================================================
+ * نظام التصميم «رِواق» 2.0 — Riwaq Design Language · جامعة إب
+ * ----------------------------------------------------------------------------
+ * الفكرة: مساحة عمل هادئة كقاعة جامعية؛ ورق دافئ، حبر زمرّدي عميق، ولمسات نحاسية
+ * تُستخدم للتمييز فقط (العنصر النشط، المؤشرات، الإشارات المهمة).
+ *
+ * قواعد السلامة البرمجية:
+ * - الرموز الأساسية (الألوان، الزوايا، الظلال) معرّفة في @theme داخل app.css.
+ * - قواعد @layer components تتراجع أمام أصناف Tailwind، فلا تتعارض مع الحالات
+ *   التي تضيفها ملفات JS (hidden، opacity-40، pointer-events-none، is-active...).
+ * - لا تغيّر أي قاعدة هنا خاصية display لعنصر تتحكم به ملفات JS.
+ * - لا تُستهدف المعرّفات إلا للتجميل (ظل، حواف، خلفية) دون تغيير السلوك.
+ * ============================================================================ */
+
+:root {
+    /* السطوح */
+    --uas-paper: var(--color-paper, #fbfbf8);
+    --uas-line: var(--color-line, #e6e6df);
+    --uas-line-strong: var(--color-slate-300);
+
+    /* الشريط الجانبي */
+    --uas-rail-from: #0d3b28;
+    --uas-rail-to: #082417;
+    --uas-rail-text: rgb(226 240 231 / 0.72);
+    --uas-rail-icon: #8fb7a0;
+    --uas-rail-line: rgb(255 255 255 / 0.07);
+
+    /* الأعماق */
+    --uas-card-shadow: 0 0 0 1px rgb(22 29 24 / 0.02), 0 1px 2px rgb(22 29 24 / 0.04), 0 4px 14px -6px rgb(22 29 24 / 0.08);
+    --uas-card-shadow-hover: 0 0 0 1px rgb(14 86 56 / 0.08), 0 2px 4px rgb(22 29 24 / 0.05), 0 16px 32px -14px rgb(9 61 40 / 0.22);
+    --uas-pop-shadow: 0 0 0 1px rgb(22 29 24 / 0.06), 0 10px 24px -10px rgb(22 29 24 / 0.22), 0 28px 60px -24px rgb(9 40 27 / 0.32);
+
+    /* الحركة والتركيز */
+    --uas-ring: 0 0 0 3px rgb(23 128 79 / 0.18);
+    --uas-ring-danger: 0 0 0 3px rgb(225 29 72 / 0.16);
+    --uas-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --uas-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+    /* التدرجات المميزة */
+    --uas-grad-primary: linear-gradient(180deg, #13704a 0%, var(--color-primary) 55%, #0b4a30 100%);
+    --uas-grad-brass: linear-gradient(135deg, var(--color-gold-light), var(--color-gold));
+}
+
+/* ============================================================================
+ * 1) الأساسيات والمكوّنات
+ * ============================================================================ */
+@layer components {
+
+    ::selection {
+        background-color: rgb(94 234 212 / 0.34);
+        color: var(--color-ink);
+    }
+
+    :where(a, button, [role="button"], summary, [tabindex]):focus-visible {
+        outline: 2px solid var(--color-primary-light);
+        outline-offset: 2px;
+        border-radius: var(--radius-md);
+    }
+
+    :where(body.uas-app-shell) :where(*) {
+        scrollbar-width: thin;
+        scrollbar-color: var(--color-slate-300) transparent;
+    }
+
+    :where(#system-main-container) :where(h1) {
+        letter-spacing: -0.005em;
+    }
+
+    /* ------------------------------------------------------------------
+     * حقول الإدخال
+     * ------------------------------------------------------------------ */
+    :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]), select, textarea) {
+        transition: border-color 140ms ease, box-shadow 160ms ease, background-color 140ms ease;
+    }
+
+    :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]), select, textarea):hover:not(:disabled):not(:focus) {
+        border-color: var(--color-slate-400);
+    }
+
+    :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]), select, textarea):focus {
+        outline: none;
+        border-color: var(--color-primary-light);
+        box-shadow: var(--uas-ring);
+        background-color: #ffffff;
+    }
+
+    :where(input, select, textarea)[aria-invalid="true"] {
+        box-shadow: var(--uas-ring-danger);
+    }
+
+    :where(input, select, textarea):disabled {
+        cursor: not-allowed;
+    }
+
+    :where(input[type="checkbox"], input[type="radio"]) {
+        accent-color: var(--color-primary);
+    }
+
+    :where(input[type="file"])::file-selector-button {
+        transition: background-color 140ms ease, filter 140ms ease;
+    }
+
+    :where(input[type="file"]):hover::file-selector-button {
+        filter: brightness(1.08);
+    }
+
+    :where(select) {
+        cursor: pointer;
+    }
+
+    /* ------------------------------------------------------------------
+     * الجداول داخل مساحة العمل
+     * (أصناف Tailwind في القوالب تتقدم؛ هذه مجرد قاعدة هادئة موحدة)
+     * ------------------------------------------------------------------ */
+    #system-main-container table tbody tr,
+    #system-modals-portal table tbody tr {
+        transition: background-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    #system-main-container table:not(.matrix-table):not(.dashboard-matrix-table) tbody tr:hover {
+        background-color: rgb(23 128 79 / 0.04);
+    }
+
+    #system-main-container table thead th {
+        letter-spacing: 0;
+        font-weight: 800;
+    }
+
+    #system-main-container table :where(tbody td) {
+        border-color: var(--uas-line);
+    }
+
+    /* رؤوس الجداول على الشاشة: خلفية ورقية هادئة فقط حين لا يحدد القالب لوناً
+       (تُستثنى النماذج الرسمية المعدة للطباعة) */
+    @media screen {
+        #system-main-container table:not(.matrix-table):not(.dashboard-matrix-table):not(#a4-paper table):not(#report-preview-container table):not(#star1-container table) thead:not([class*="bg-"]) tr:not([class*="bg-"]) th:not([class*="bg-"]) {
+            background-color: var(--uas-paper);
+        }
+    }
+
+    /* ------------------------------------------------------------------
+     * الأزرار الموحدة <x-button>
+     * ------------------------------------------------------------------ */
+    .uas-btn {
+        position: relative;
+        letter-spacing: 0;
+        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 180ms ease, transform 140ms var(--uas-ease), filter 140ms ease;
+    }
+
+    .uas-btn:not(:disabled):active {
+        transform: translateY(0.5px) scale(0.982);
+    }
+
+    .uas-btn--primary {
+        background-image: var(--uas-grad-primary);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.12), 0 1px 2px rgb(9 61 40 / 0.24), 0 8px 16px -10px rgb(9 61 40 / 0.65);
+    }
+
+    .uas-btn--primary:not(:disabled):hover {
+        filter: brightness(1.07) saturate(1.05);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -1px 0 rgb(0 0 0 / 0.12), 0 2px 4px rgb(9 61 40 / 0.22), 0 14px 24px -12px rgb(9 61 40 / 0.7);
+    }
+
+    .uas-btn--success {
+        background-image: linear-gradient(180deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0) 60%);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(9 61 40 / 0.22), 0 6px 14px -8px rgb(9 61 40 / 0.55);
+    }
+
+    .uas-btn--danger,
+    .uas-btn--warning,
+    .uas-btn--warning-dark,
+    .uas-btn--info,
+    .uas-btn--dark {
+        background-image: linear-gradient(180deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0) 60%);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(22 29 24 / 0.2), 0 6px 14px -10px rgb(22 29 24 / 0.5);
+    }
+
+    .uas-btn--secondary,
+    .uas-btn--bordered-icon,
+    .uas-btn--danger-outline {
+        box-shadow: 0 1px 2px rgb(22 29 24 / 0.05), inset 0 -1px 0 rgb(22 29 24 / 0.03);
+    }
+
+    .uas-btn--secondary:not(:disabled):hover,
+    .uas-btn--bordered-icon:not(:disabled):hover {
+        box-shadow: 0 3px 8px -3px rgb(22 29 24 / 0.14);
+    }
+
+    .uas-btn--primary-soft:not(:disabled):hover {
+        box-shadow: 0 8px 16px -10px rgb(9 61 40 / 0.55);
+    }
+
+    /* مؤشر انشغال اختياري: يُفعَّل بوضع aria-busy="true" على الزر */
+    .uas-btn[aria-busy="true"] {
+        color: transparent !important;
+        pointer-events: none;
+    }
+
+    .uas-btn[aria-busy="true"]::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: 1em;
+        height: 1em;
+        border-radius: 999px;
+        border: 2px solid rgb(255 255 255 / 0.55);
+        border-top-color: #ffffff;
+        animation: uas-spin 700ms linear infinite;
+    }
+
+    /* ------------------------------------------------------------------
+     * الشريط الجانبي (Rail): حبر زمرّدي عميق بإضاءة نحاسية
+     * ------------------------------------------------------------------ */
+    .uas-rail {
+        position: relative;
+        isolation: isolate;
+        background:
+            radial-gradient(120% 40% at 100% 0%, rgb(94 234 212 / 0.16), transparent 62%),
+            radial-gradient(130% 45% at 0% 100%, rgb(23 128 79 / 0.32), transparent 66%),
+            linear-gradient(180deg, var(--uas-rail-from) 0%, var(--uas-rail-to) 100%);
+        color: #ffffff;
+        border-inline-start: 1px solid rgb(0 0 0 / 0.18);
+    }
+
+    /* نقش هندسي خافت (شبكة معيّنات) في أعلى وأسفل الشريط */
+    .uas-rail::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        opacity: 0.06;
+        background-image:
+            linear-gradient(45deg, rgb(255 255 255 / 0.9) 1px, transparent 1px),
+            linear-gradient(-45deg, rgb(255 255 255 / 0.9) 1px, transparent 1px);
+        background-size: 22px 22px;
+        mask-image: linear-gradient(180deg, #000 0%, transparent 34%, transparent 72%, #000 100%);
+        -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 34%, transparent 72%, #000 100%);
+        pointer-events: none;
+        border-radius: inherit;
+    }
+
+    .uas-rail-head {
+        border-bottom: 1px solid var(--uas-rail-line);
+    }
+
+    .uas-rail-logo {
+        background: #ffffff;
+        border-radius: 0.95rem;
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5) inset, 0 0 0 3px rgb(94 234 212 / 0.16), 0 10px 20px -8px rgb(0 0 0 / 0.55);
+        padding: 0.2rem;
+        transition: transform 280ms var(--uas-ease-spring), box-shadow 200ms ease;
+    }
+
+    a:hover > .uas-rail-logo {
+        transform: rotate(-4deg) scale(1.04);
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.6) inset, 0 0 0 4px rgb(94 234 212 / 0.28), 0 12px 22px -8px rgb(0 0 0 / 0.6);
+    }
+
+    .uas-rail-brand {
+        color: #ffffff;
+    }
+
+    .uas-rail-brand-tag {
+        background: rgb(94 234 212 / 0.18);
+        color: var(--color-gold-light);
+        box-shadow: inset 0 0 0 1px rgb(94 234 212 / 0.25);
+    }
+
+    .uas-rail #sidebar-search-box {
+        border-bottom-color: var(--uas-rail-line);
+    }
+
+    .uas-rail #global-search-input {
+        background-color: rgb(255 255 255 / 0.07);
+        border-color: rgb(255 255 255 / 0.12);
+        color: #ffffff;
+    }
+
+    .uas-rail #global-search-input::placeholder {
+        color: rgb(226 240 231 / 0.5);
+    }
+
+    .uas-rail #global-search-input:focus {
+        background-color: rgb(255 255 255 / 0.12);
+        border-color: rgb(94 234 212 / 0.6);
+        box-shadow: 0 0 0 3px rgb(94 234 212 / 0.18);
+    }
+
+    .uas-nav-link {
+        position: relative;
+        color: var(--uas-rail-text);
+        transition: background-color 180ms ease, color 180ms ease, box-shadow 200ms ease;
+    }
+
+    .uas-nav-link .uas-nav-icon {
+        color: var(--uas-rail-icon);
+        transition: color 180ms ease, transform 280ms var(--uas-ease-spring), filter 200ms ease;
+    }
+
+    .uas-nav-link:hover {
+        background-color: rgb(255 255 255 / 0.07);
+        color: #ffffff;
+    }
+
+    .uas-nav-link:hover .uas-nav-icon {
+        color: #ffffff;
+        transform: translateY(-1.5px) scale(1.06);
+    }
+
+    .uas-nav-link:active .uas-nav-icon {
+        transform: scale(0.94);
+    }
+
+    .uas-nav-link.is-active {
+        background:
+            radial-gradient(90% 120% at 50% 0%, rgb(94 234 212 / 0.18), transparent 70%),
+            linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.06));
+        color: #ffffff;
+        font-weight: 800;
+        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.1), 0 10px 20px -12px rgb(0 0 0 / 0.65);
+    }
+
+    .uas-nav-link.is-active .uas-nav-icon {
+        color: var(--color-gold-light);
+        filter: drop-shadow(0 0 8px rgb(94 234 212 / 0.45));
+    }
+
+    .uas-nav-link.is-active::before {
+        content: "";
+        position: absolute;
+        inset-inline-start: -0.5rem;
+        top: 22%;
+        bottom: 22%;
+        width: 3px;
+        border-radius: 999px;
+        background: var(--uas-grad-brass);
+        box-shadow: 0 0 14px rgb(94 234 212 / 0.65);
+    }
+
+    .uas-rail [data-nav-dot],
+    .uas-rail [data-nav-badge] {
+        --tw-ring-color: var(--uas-rail-from);
+    }
+
+    .uas-rail [data-nav-dot]:not(.hidden) {
+        animation: uas-pulse-dot 2.4s ease-in-out infinite;
+    }
+
+    .uas-rail-foot {
+        border-top: 1px solid var(--uas-rail-line);
+        background: linear-gradient(180deg, rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.2));
+    }
+
+    .uas-rail-btn {
+        background-color: rgb(255 255 255 / 0.07);
+        border: 1px solid rgb(255 255 255 / 0.12);
+        color: rgb(226 240 231 / 0.86);
+        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 160ms var(--uas-ease);
+    }
+
+    .uas-rail-btn:hover {
+        background-color: rgb(255 255 255 / 0.14);
+        border-color: rgb(255 255 255 / 0.2);
+        color: #ffffff;
+    }
+
+    .uas-rail-btn:active {
+        transform: scale(0.95);
+    }
+
+    .uas-rail-btn.uas-rail-btn--danger:hover {
+        background-color: rgb(225 29 72 / 0.22);
+        border-color: rgb(251 113 133 / 0.45);
+        color: #ffe4e6;
+    }
+
+    /* ------------------------------------------------------------------
+     * الشريط العلوي للأقسام
+     * ------------------------------------------------------------------ */
+    .uas-topbar {
+        background-color: rgb(251 251 248 / 0.8);
+        backdrop-filter: saturate(1.5) blur(14px);
+        -webkit-backdrop-filter: saturate(1.5) blur(14px);
+        border-bottom: 1px solid var(--uas-line);
+        box-shadow: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 10px 24px -22px rgb(22 29 24 / 0.45);
+    }
+
+    .uas-topbar-icon {
+        background: var(--uas-grad-primary);
+        color: #ffffff;
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 0 0 3px rgb(23 128 79 / 0.1), 0 6px 12px -6px rgb(9 61 40 / 0.65);
+    }
+
+    .uas-topbar-eyebrow {
+        color: var(--color-slate-500);
+    }
+
+    .uas-topbar-eyebrow b {
+        color: var(--color-gold);
+        font-weight: 800;
+    }
+
+    .uas-tabs {
+        background-color: rgb(239 239 233 / 0.9);
+        border: 1px solid var(--uas-line);
+        box-shadow: inset 0 1px 2px rgb(22 29 24 / 0.05);
+    }
+
+    .uas-tab {
+        position: relative;
+        color: var(--color-slate-600);
+        transition: background-color 180ms ease, color 180ms ease, box-shadow 200ms ease;
+    }
+
+    .uas-tab:hover {
+        color: var(--color-primary);
+        background-color: rgb(255 255 255 / 0.65);
+    }
+
+    .uas-tab.is-active {
+        background-color: #ffffff;
+        color: var(--color-primary);
+        box-shadow: 0 0 0 1px rgb(22 29 24 / 0.04), 0 1px 2px rgb(22 29 24 / 0.08), 0 4px 10px -4px rgb(22 29 24 / 0.14);
+    }
+
+    .uas-tab.is-active i {
+        opacity: 1;
+        color: var(--color-gold);
+    }
+
+    .uas-chip {
+        color: var(--color-slate-600);
+        border: 1px solid transparent;
+        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 160ms var(--uas-ease);
+    }
+
+    .uas-chip:hover {
+        background-color: #ffffff;
+        border-color: var(--uas-line);
+        color: var(--color-primary);
+        transform: translateY(-1px);
+    }
+
+    .uas-chip.is-active {
+        background: linear-gradient(180deg, rgb(94 234 212 / 0.2), rgb(94 234 212 / 0.1));
+        border-color: rgb(20 184 166 / 0.45);
+        color: var(--color-dark);
+        box-shadow: 0 4px 10px -6px rgb(138 100 32 / 0.45);
+    }
+
+    .uas-chip.is-active i {
+        color: var(--color-gold);
+    }
+
+    /* أزرار شريط الأدوات العلوي <x-subnav-action> */
+    .uas-action {
+        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 180ms ease, transform 140ms var(--uas-ease);
+    }
+
+    .uas-action:not(:disabled):active {
+        transform: scale(0.96);
+    }
+
+    .uas-action--primary,
+    .uas-action--active {
+        background-image: var(--uas-grad-primary);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(9 61 40 / 0.2), 0 8px 14px -9px rgb(9 61 40 / 0.65);
+    }
+
+    .uas-action--secondary {
+        box-shadow: 0 1px 2px rgb(22 29 24 / 0.05);
+    }
+
+    .uas-action--secondary:not(:disabled):hover {
+        box-shadow: 0 4px 10px -6px rgb(22 29 24 / 0.2);
+    }
+
+    /* ------------------------------------------------------------------
+     * البطاقات والإحصاءات
+     * ------------------------------------------------------------------ */
+    .uas-card {
+        background: #ffffff;
+        border: 1px solid var(--uas-line);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--uas-card-shadow);
+    }
+
+    .uas-stat {
+        position: relative;
+        overflow: hidden;
+        isolation: isolate;
+    }
+
+    .uas-stat::before {
+        content: "";
+        position: absolute;
+        inset-inline-start: 1rem;
+        top: 0;
+        height: 3px;
+        width: 1.75rem;
+        border-radius: 0 0 3px 3px;
+        background: var(--uas-grad-brass);
+        transition: width 360ms var(--uas-ease);
+    }
+
+    .uas-stat::after {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset-inline-end: -2.5rem;
+        bottom: -2.5rem;
+        width: 7rem;
+        height: 7rem;
+        border-radius: 999px;
+        background: radial-gradient(circle, rgb(23 128 79 / 0.08), transparent 70%);
+        transition: transform 420ms var(--uas-ease);
+        pointer-events: none;
+    }
+
+    .uas-stat:hover::before {
+        width: calc(100% - 2rem);
+    }
+
+    .uas-stat:hover::after {
+        transform: scale(1.35);
+    }
+
+    .uas-stat-icon {
+        background: linear-gradient(160deg, #ffffff, var(--color-primary-surface));
+        color: var(--color-primary-light);
+        box-shadow: inset 0 0 0 1px rgb(14 86 56 / 0.12), 0 4px 10px -6px rgb(9 61 40 / 0.35);
+        transition: transform 280ms var(--uas-ease-spring);
+    }
+
+    .uas-stat:hover .uas-stat-icon {
+        transform: rotate(-6deg) scale(1.05);
+    }
+
+    .uas-card-head {
+        background: linear-gradient(180deg, #ffffff, var(--uas-paper));
+    }
+
+    .uas-icon-chip {
+        background: linear-gradient(160deg, #ffffff, var(--color-primary-surface));
+        color: var(--color-primary-light);
+        box-shadow: inset 0 0 0 1px rgb(14 86 56 / 0.1);
+    }
+
+    .uas-panel-head {
+        border-bottom: 1px solid var(--uas-line);
+    }
+
+    .uas-meter {
+        background-color: var(--color-slate-100);
+        box-shadow: inset 0 1px 1px rgb(22 29 24 / 0.06);
+    }
+
+    .uas-meter > span,
+    .uas-meter > div {
+        background-image: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
+        transition: width 600ms var(--uas-ease);
+    }
+
+    /* ------------------------------------------------------------------
+     * النوافذ المنبثقة والتنبيهات والحالات الفارغة
+     * ------------------------------------------------------------------ */
+    .uas-modal-backdrop {
+        background-color: rgb(8 28 19 / 0.48);
+        backdrop-filter: blur(4px) saturate(1.1);
+        -webkit-backdrop-filter: blur(4px) saturate(1.1);
+    }
+
+    .uas-modal-panel {
+        box-shadow: var(--uas-pop-shadow);
+    }
+
+    .uas-modal-head {
+        background:
+            radial-gradient(120% 140% at 100% 0%, rgb(94 234 212 / 0.2), transparent 55%),
+            var(--uas-grad-primary);
+    }
+
+    .uas-toast {
+        box-shadow: var(--uas-pop-shadow);
+        backdrop-filter: blur(10px) saturate(1.2);
+        -webkit-backdrop-filter: blur(10px) saturate(1.2);
+        animation: uas-toast-in 340ms var(--uas-ease-spring) both;
+    }
+
+    .uas-empty-icon {
+        position: relative;
+        background: radial-gradient(circle at 30% 25%, #ffffff, var(--color-slate-100));
+        box-shadow: inset 0 0 0 1px var(--color-slate-200), 0 10px 22px -14px rgb(22 29 24 / 0.4);
+    }
+
+    .uas-empty-icon::after {
+        content: "";
+        position: absolute;
+        inset: -6px;
+        border-radius: 1.3rem;
+        border: 1px dashed var(--color-slate-300);
+        opacity: 0.75;
+        pointer-events: none;
+    }
+
+    .uas-popover {
+        box-shadow: var(--uas-pop-shadow);
+    }
+
+    .uas-kbd {
+        background: #ffffff;
+        border: 1px solid var(--color-slate-300);
+        border-bottom-width: 2px;
+        color: var(--color-slate-600);
+    }
+
+    .uas-rail .uas-kbd {
+        background: rgb(255 255 255 / 0.08);
+        border-color: rgb(255 255 255 / 0.16);
+        color: rgb(226 240 231 / 0.7);
+    }
+
+    .uas-status-pill {
+        background: rgb(255 255 255 / 0.75);
+        border: 1px solid var(--uas-line);
+    }
+}
+
+/* ============================================================================
+ * 2) هيكل التطبيق (Shell) — خارج الطبقات لأنه يمس المعرّفات الثابتة فقط
+ *    بخصائص جمالية لا تغيّر العرض/الإخفاء.
+ * ============================================================================ */
+body.uas-app-shell {
+    background-color: var(--color-canvas);
+    background-image:
+        radial-gradient(60rem 22rem at 100% -6rem, rgb(23 128 79 / 0.07), transparent 70%),
+        radial-gradient(40rem 18rem at 0% 0%, rgb(94 234 212 / 0.09), transparent 70%);
+    background-attachment: fixed;
+}
+
+body.uas-app-shell #system-main-shell,
+body.uas-app-shell #system-main-container,
+body.uas-app-shell #system-role-footer {
+    background-color: transparent;
+}
+
+/* الشريط الجانبي العائم على سطح المكتب */
+@media (min-width: 1024px) {
+    #system-sidebar-slot {
+        padding: 0.55rem 0.55rem 0.55rem 0;
+    }
+    #system-sidebar.uas-rail {
+        border-radius: 1.35rem;
+        border-inline-start: 0;
+        box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 18px 40px -20px rgb(8 36 23 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.06);
+    }
+}
+
+#system-top-progress {
+    background: linear-gradient(90deg, var(--color-gold-light), var(--color-primary-light), var(--color-gold), var(--color-primary-light));
+    box-shadow: 0 0 10px rgb(94 234 212 / 0.55);
+}
+
+#mobile-top-header {
+    background-color: rgb(251 251 248 / 0.88);
+}
+
+#system-role-footer {
+    border-top-color: var(--uas-line);
+}
+
+#uas-realtime-status [data-rt-dot] {
+    box-shadow: 0 0 0 3px rgb(0 0 0 / 0.04);
+}
+
+/* البحث الشامل كلوحة أوامر */
+[data-global-search-dropdown] {
+    box-shadow: var(--uas-pop-shadow);
+    border-color: var(--uas-line);
+}
+
+/* ============================================================================
+ * 3) البطاقات داخل مساحة العمل (تحسين تلقائي لكل البطاقات البيضاء القائمة)
+ * ============================================================================ */
+#system-main-container :is(div, section, aside, article, form, details).bg-white.border:is(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
+    border-color: var(--uas-line);
+    box-shadow: var(--uas-card-shadow);
+}
+
+#system-main-container a.bg-white.border:is(.rounded-lg, .rounded-xl, .rounded-2xl) {
+    border-color: var(--uas-line);
+    box-shadow: var(--uas-card-shadow);
+    transition: box-shadow 220ms var(--uas-ease), transform 220ms var(--uas-ease), border-color 200ms ease;
+}
+
+#system-main-container a.bg-white.border:is(.rounded-lg, .rounded-xl, .rounded-2xl):hover {
+    border-color: rgb(14 86 56 / 0.28);
+    box-shadow: var(--uas-card-shadow-hover);
+    transform: translateY(-2px);
+}
+
+#system-main-container .dashboard-summary-grid .dashboard-stat-card,
+#system-main-container .dashboard-unified-card {
+    border-radius: var(--radius-xl);
+    box-shadow: var(--uas-card-shadow);
+    transition: box-shadow 220ms var(--uas-ease), transform 220ms var(--uas-ease), border-color 200ms ease;
+}
+
+#system-main-container .dashboard-summary-grid .dashboard-stat-card:hover {
+    box-shadow: var(--uas-card-shadow-hover);
+    transform: translateY(-2px);
+}
+
+/* توحيد حواف اللوحات البيضاء الرئيسية (شرائط التصفية والبطاقات) لكل الصفحات بما فيها القوالب الجزئية */
+#system-main-container :is(div, section, aside, form).bg-white.border.shadow-xs.rounded-lg {
+    border-radius: var(--radius-xl);
+}
+
+/* بطاقة الترحيب في لوحة المؤشرات: نقش هندسي خافت على الطرف */
+#system-main-container .uas-dash-hero {
+    isolation: isolate;
+    background-image:
+        radial-gradient(28rem 10rem at 0% 0%, rgb(94 234 212 / 0.12), transparent 70%),
+        linear-gradient(90deg, rgb(231 243 236 / 0.0), rgb(231 243 236 / 0.55));
+}
+
+#system-main-container .uas-dash-hero::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 16rem;
+    opacity: 0.35;
+    background-image:
+        conic-gradient(from 45deg at 50% 50%, transparent 0 25%, rgb(14 86 56 / 0.35) 0 26%, transparent 0 50%, rgb(14 86 56 / 0.35) 0 51%, transparent 0 75%, rgb(14 86 56 / 0.35) 0 76%, transparent 0);
+    background-size: 28px 28px;
+    mask-image: linear-gradient(90deg, #000, transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000, transparent);
+    pointer-events: none;
+}
+
+/* أشرطة التوزيع داخل لوحات المؤشرات (تشمل ما يولّده JS) */
+#system-main-container [data-dashboard-panel] .h-full.rounded-full.bg-primary,
+#system-main-container [data-dashboard-panel] .rounded-t-md.bg-primary {
+    background-image: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
+}
+
+#system-main-container [data-dashboard-panel] .rounded-t-md.bg-primary {
+    background-image: linear-gradient(0deg, var(--color-primary), var(--color-primary-light));
+}
+
+/* ============================================================================
+ * 4) الحركة
+ * ============================================================================ */
+@keyframes uas-enter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes uas-pop {
+    from { opacity: 0; transform: translateY(10px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes uas-toast-in {
+    from { opacity: 0; transform: translateX(-14px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes uas-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes uas-pulse-dot {
+    0%, 100% { box-shadow: 0 0 0 0 rgb(244 63 94 / 0.55); }
+    50% { box-shadow: 0 0 0 5px rgb(244 63 94 / 0); }
+}
+
+@keyframes uas-float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+}
+
+/* دخول ناعم لمحتوى الصفحة عند كل تنقل (PJAX يستبدل الحاوية فيعيد الحركة) */
+#system-main-container > :not(script):not(template):not(#uas-toast-container) {
+    animation: uas-enter 380ms var(--uas-ease) both;
+}
+
+#system-main-container > :nth-child(2) { animation-delay: 40ms; }
+#system-main-container > :nth-child(3) { animation-delay: 80ms; }
+#system-main-container > :nth-child(n + 4) { animation-delay: 110ms; }
+
+/* ظهور متتابع لبطاقات المؤشرات */
+#system-main-container .dashboard-summary-grid > * {
+    animation: uas-enter 420ms var(--uas-ease) both;
+}
+#system-main-container .dashboard-summary-grid > :nth-child(2) { animation-delay: 50ms; }
+#system-main-container .dashboard-summary-grid > :nth-child(3) { animation-delay: 100ms; }
+#system-main-container .dashboard-summary-grid > :nth-child(4) { animation-delay: 150ms; }
+#system-main-container .dashboard-summary-grid > :nth-child(n + 5) { animation-delay: 190ms; }
+
+[data-modal-backdrop]:not(.hidden) > .uas-modal-panel {
+    animation: uas-pop 240ms var(--uas-ease) both;
+}
+
+/* ============================================================================
+ * 5) صفحات الدخول (تسجيل الدخول، إنشاء حساب، التحقق بخطوتين)
+ * ============================================================================ */
+.uas-auth {
+    min-height: 100dvh;
+    background-color: var(--color-canvas);
+    background-image:
+        radial-gradient(50rem 30rem at 0% 100%, rgb(23 128 79 / 0.08), transparent 70%),
+        radial-gradient(40rem 24rem at 30% -10%, rgb(94 234 212 / 0.12), transparent 70%);
+}
+
+.uas-auth-brand {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    color: #ffffff;
+    background:
+        radial-gradient(90% 60% at 85% 8%, rgb(94 234 212 / 0.26), transparent 60%),
+        radial-gradient(80% 70% at 8% 96%, rgb(23 128 79 / 0.55), transparent 65%),
+        linear-gradient(160deg, #11492f 0%, #0a2d1d 55%, #061b11 100%);
+}
+
+@media (min-width: 1024px) {
+    .uas-auth-brand {
+        margin: 0.75rem;
+        border-radius: 1.75rem;
+        box-shadow: 0 30px 70px -30px rgb(6 27 17 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.08);
+    }
+}
+
+/* نقش هندسي مستوحى من الزخرفة الإسلامية (نجوم متكررة) مرسوم بالكامل بـ CSS */
+.uas-auth-pattern {
+    position: absolute;
+    inset: -20%;
+    z-index: -1;
+    opacity: 0.09;
+    background-image:
+        conic-gradient(from 45deg at 50% 50%, transparent 0 25%, rgb(255 255 255 / 0.9) 0 26%, transparent 0 50%, rgb(255 255 255 / 0.9) 0 51%, transparent 0 75%, rgb(255 255 255 / 0.9) 0 76%, transparent 0),
+        radial-gradient(circle at 50% 50%, transparent 0 34%, rgb(94 234 212 / 0.9) 35% 36%, transparent 37%);
+    background-size: 46px 46px, 46px 46px;
+    transform: rotate(-8deg);
+    mask-image: radial-gradient(70% 60% at 60% 40%, #000 30%, transparent 80%);
+    -webkit-mask-image: radial-gradient(70% 60% at 60% 40%, #000 30%, transparent 80%);
+    pointer-events: none;
+}
+
+/* حلقات ضوئية تتحرك ببطء خلف العنوان */
+.uas-auth-orb {
+    position: absolute;
+    z-index: -1;
+    border-radius: 999px;
+    pointer-events: none;
+}
+
+.uas-auth-orb--a {
+    width: 24rem;
+    height: 24rem;
+    inset-inline-end: -7rem;
+    top: 16%;
+    border: 1px solid rgb(94 234 212 / 0.22);
+    box-shadow: inset 0 0 70px rgb(94 234 212 / 0.08);
+    animation: uas-float 9s ease-in-out infinite;
+}
+
+.uas-auth-orb--b {
+    width: 15rem;
+    height: 15rem;
+    inset-inline-end: 1.5rem;
+    top: 30%;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    animation: uas-float 12s ease-in-out infinite reverse;
+}
+
+.uas-auth-logo {
+    background: #ffffff;
+    border-radius: 1.15rem;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5) inset, 0 0 0 5px rgb(94 234 212 / 0.14), 0 18px 40px -16px rgb(0 0 0 / 0.6);
+}
+
+.uas-auth-feature {
+    background: rgb(255 255 255 / 0.06);
+    border: 1px solid rgb(255 255 255 / 0.1);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    transition: background-color 200ms ease, transform 240ms var(--uas-ease), border-color 200ms ease;
+}
+
+.uas-auth-feature:hover {
+    background: rgb(255 255 255 / 0.1);
+    border-color: rgb(94 234 212 / 0.3);
+    transform: translateX(-3px);
+}
+
+.uas-auth-feature i {
+    color: var(--color-gold-light);
+}
+
+.uas-auth-feature-icon {
+    background: rgb(94 234 212 / 0.14);
+    box-shadow: inset 0 0 0 1px rgb(94 234 212 / 0.25);
+}
+
+.uas-auth-card {
+    background: rgb(255 255 255 / 0.94);
+    border: 1px solid var(--uas-line);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(22 29 24 / 0.04), 0 30px 60px -30px rgb(9 61 40 / 0.35);
+}
+
+.uas-auth-field input,
+.uas-auth-field select {
+    height: 2.875rem;
+}
+
+.uas-auth-field .uas-auth-field-icon {
+    transition: color 160ms ease;
+}
+
+.uas-auth-field:focus-within .uas-auth-field-icon {
+    color: var(--color-primary-light);
+}
+
+.uas-auth-divider {
+    background: linear-gradient(90deg, transparent, var(--color-slate-200), transparent);
+}
+
+.uas-auth-step {
+    background: var(--color-primary-surface);
+    color: var(--color-primary);
+    box-shadow: inset 0 0 0 1px rgb(14 86 56 / 0.15);
+}
+
+/* ============================================================================
+ * 6) الحركة المخفّضة والطباعة
+ * ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+    #system-main-container > *,
+    #system-main-container .dashboard-summary-grid > *,
+    [data-modal-backdrop] > .uas-modal-panel,
+    .uas-toast,
+    .uas-auth-orb,
+    .uas-rail [data-nav-dot] {
+        animation: none !important;
+    }
+    .uas-btn,
+    .uas-action,
+    .uas-chip,
+    .uas-nav-link,
+    .uas-nav-link .uas-nav-icon,
+    .uas-auth-feature,
+    .uas-rail-logo,
+    .uas-stat-icon,
+    #system-main-container a.bg-white.border,
+    #system-main-container .dashboard-stat-card {
+        transition: none !important;
+        transform: none !important;
+    }
+}
+
+@media print {
+    body.uas-app-shell {
+        background-image: none !important;
+    }
+    #system-main-container > *,
+    #system-main-container .dashboard-summary-grid > * {
+        animation: none !important;
+    }
+    #system-main-container :is(div, section, aside, article, form, details).bg-white.border,
+    #system-main-container .dashboard-stat-card {
+        box-shadow: none !important;
+    }
+    .uas-stat::before,
+    .uas-stat::after {
+        display: none !important;
+    }
+}

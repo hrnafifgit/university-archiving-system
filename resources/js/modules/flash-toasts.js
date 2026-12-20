@@ -43,8 +43,8 @@ window.showUasToast = function (message, type = 'success', duration = 3500) {
             icon: 'fa-solid fa-circle-exclamation text-amber-600',
         },
         info: {
-            border: 'border-sky-200 border-r-4 border-r-sky-600',
-            icon: 'fa-solid fa-circle-info text-sky-600',
+            border: 'border-primary/20 border-r-4 border-r-primary-light',
+            icon: 'fa-solid fa-circle-info text-primary-light',
         },
     }[type] || {
         border: 'border-emerald-200 border-r-4 border-r-emerald-600',

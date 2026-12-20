@@ -10,6 +10,7 @@ import './modules/quick-add';
 import './modules/infinite-scroll';
 import './modules/doc-viewer';
 import './modules/global-search';
+import './modules/ui-polish';
 import { initPjaxShell } from './modules/pjax';
 
 window.openModal = function (id, trigger = null) {
@@ -303,7 +304,7 @@ if (!window.__uasCoreBound) {
     function renderAlertTone(severity) {
         if (severity === 'danger') return { dot: 'bg-rose-600', text: 'text-rose-800' };
         if (severity === 'warning') return { dot: 'bg-amber-500', text: 'text-amber-800' };
-        return { dot: 'bg-sky-600', text: 'text-slate-800' };
+        return { dot: 'bg-primary-light', text: 'text-slate-800' };
     }
 
     function renderAlertsState(data) {

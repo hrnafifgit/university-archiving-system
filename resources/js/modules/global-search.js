@@ -11,7 +11,7 @@ if (!window.__uasGlobalSearchBound) {
         { key: 'employees', label: 'الكوادر والهيئة', icon: 'fa-solid fa-user-tie text-primary' },
         { key: 'decisions', label: 'القرارات الإدارية', icon: 'fa-solid fa-file-signature text-amber-600' },
         { key: 'documents', label: 'الوثائق والأرشيف', icon: 'fa-solid fa-file-shield text-emerald-600' },
-        { key: 'units', label: 'الوحدات التنظيمية', icon: 'fa-solid fa-sitemap text-indigo-600' },
+        { key: 'units', label: 'الوحدات التنظيمية', icon: 'fa-solid fa-sitemap text-primary-light' },
     ];
 
     function renderEmptyPrompt(container, title, subtitle) {

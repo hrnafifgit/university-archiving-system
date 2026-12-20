@@ -18,7 +18,7 @@
                     @if($log->user->employee)
                         <span class="text-2xs text-slate-500 block truncate">{{ $log->user->employee->full_name_ar }}</span>
                     @else
-                        <span class="text-2xs text-purple-700 font-bold block">حساب نظامي</span>
+                        <span class="text-2xs text-primary font-bold block">حساب نظامي</span>
                     @endif
                 </div>
             </div>

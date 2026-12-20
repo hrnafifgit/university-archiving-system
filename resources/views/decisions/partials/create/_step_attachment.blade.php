@@ -41,7 +41,7 @@
                                 <a href="{{ route('archive.preview', $ver->document_version_id) }}" target="_blank" rel="noopener"
                                    class="text-primary hover:underline font-bold text-2xs">معاينة</a>
                                 @if(! empty($ver->storage_key))
-                                    <span class="text-slate-300">|</span>
+                                    <span class="w-1 h-1 rounded-full bg-slate-300 shrink-0" aria-hidden="true"></span>
                                     <a href="{{ route('archive.download', $ver->document_version_id) }}"
                                        class="text-slate-600 hover:text-primary font-bold text-2xs">تنزيل</a>
                                 @endif
@@ -87,9 +87,11 @@
             </div>
 
             @if($canUseDecisionOcr)
-                <p class="text-2xs text-slate-500 leading-relaxed">
-                    زر واحد: عند تفعيل خادم الذكاء الاصطناعي والنموذج يتم تحليل الوثيقة وتعبئة النوع والتواريخ والبيان والكوادر تلقائياً، وإذا كان غير مفعّل يتم إرفاق الوثيقة مباشرةً دون تحليل.
-                </p>
+                <div class="flex items-center gap-1.5 text-2xs font-bold text-primary">
+                    <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                    <span>تعبئة تلقائية</span>
+                    <x-hint text="عند تفعيل خادم الذكاء الاصطناعي يتم تحليل الوثيقة وتعبئة النوع والتواريخ والبيان والكوادر تلقائياً، وإلا تُرفق الوثيقة مباشرةً دون تحليل." />
+                </div>
             @endif
         </div>
     </div>

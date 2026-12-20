@@ -2,7 +2,7 @@
        onclick="if (event.target === this && !window.matchMedia('(min-width: 1024px)').matches) closeReferenceDetailMobile()"
        class="hidden fixed inset-0 z-[9950] bg-slate-900/45 backdrop-blur-[1px] items-end justify-center lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:items-stretch lg:justify-start lg:w-80 shrink-0 text-xs"
        aria-live="polite">
-    <div class="w-full max-h-[82vh] overflow-y-auto no-scrollbar bg-white rounded-t-2xl lg:rounded-lg border border-slate-200 shadow-2xl lg:shadow-xs p-4 lg:p-3.5 flex flex-col gap-3 lg:h-full lg:max-h-none lg:min-h-0">
+    <div class="w-full max-h-[82vh] overflow-y-auto no-scrollbar bg-white rounded-t-3xl lg:rounded-2xl border border-slate-200 shadow-2xl lg:shadow-xs p-4 lg:p-3.5 flex flex-col gap-3 lg:h-full lg:max-h-none lg:min-h-0">
         {{-- مقبض السحب للهاتف --}}
         <div class="lg:hidden w-10 h-1 bg-slate-300 rounded-full mx-auto -mt-1 mb-0.5 shrink-0"></div>
 
@@ -18,7 +18,7 @@
 
     <div id="rd-summary-grid" class="grid grid-cols-2 gap-2">
         <div id="rd-children-card" class="flex items-center gap-2.5 min-h-20 bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs">
-            <span class="w-10 h-10 shrink-0 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+            <span class="uas-stat-icon w-10 h-10 shrink-0 rounded-xl text-primary flex items-center justify-center">
                 <i id="rd-children-icon" class="fa-solid fa-sitemap"></i>
             </span>
             <div class="min-w-0">
@@ -45,7 +45,7 @@
     <div id="rd-chart-wrap" class="hidden bg-primary/5 border border-primary/15 rounded-lg p-2.5 flex items-center gap-3">
         <div class="relative w-14 h-14 shrink-0 flex items-center justify-center">
             <svg id="rd-chart-graphic" class="w-16 h-16 -rotate-90" viewBox="0 0 36 36" role="img" aria-label="مقارنة">
-                <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e2e8f0" stroke-width="3"></circle>
+                <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e3e3dc" stroke-width="3"></circle>
                 <circle id="rd-chart-ring" cx="18" cy="18" r="15.5" fill="none" stroke="currentColor"
                         class="text-primary transition-[stroke-dashoffset] duration-300" stroke-width="3"
                         stroke-dasharray="97.4" stroke-dashoffset="97.4" stroke-linecap="round"></circle>

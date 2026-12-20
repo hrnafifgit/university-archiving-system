@@ -149,7 +149,7 @@
                             <i class="fa-solid fa-id-card"></i>
                             <span>إدراج وثيقة الهوية / البطاقة الشخصية (OCR)</span>
                         </button>
-                        <span class="text-2xs text-slate-500">يقرأ الوثيقة ويملأ البيانات الشخصية ويُدرجها مباشرة في ملف الكادر</span>
+                        <x-hint icon="fa-solid fa-wand-magic-sparkles" text="يقرأ الوثيقة ويملأ البيانات الشخصية ويُدرجها مباشرة في ملف الكادر" />
                     </div>
                     <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="personal"></div>
                 </div>

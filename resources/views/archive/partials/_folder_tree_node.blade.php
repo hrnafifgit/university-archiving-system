@@ -28,6 +28,8 @@
         return false;
     };
 
+    $nodeCompletion = ($unitCompletion ?? [])[(string) $nodeId] ?? null;
+    $nodeCompletionTone = $nodeCompletion === null ? '' : ($nodeCompletion['pct'] >= 80 ? 'arx-tone-ok' : ($nodeCompletion['pct'] >= 50 ? 'arx-tone-mid' : 'arx-tone-low'));
     $totalDocs = $sumArchiveDocs($node);
     $hasChildren = $nodeChildren->isNotEmpty();
     $isSelected = $activeUnitId === (string) $nodeId;
@@ -69,11 +71,11 @@
             @if($hasChildren)
                 <button type="button"
                         onclick="event.stopPropagation(); toggleArchiveUnitNode(this)"
-                        class="archive-toggle-btn w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm flex items-center justify-center cursor-pointer">{{ $isExpanded ? '−' : '+' }}</button>
+                        class="archive-toggle-btn w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-md flex items-center justify-center cursor-pointer transition-colors">{{ $isExpanded ? '−' : '+' }}</button>
             @else
                 <button type="button"
                         onclick="event.stopPropagation(); toggleArchiveDeptEmployees(this, '{{ $nodeId }}')"
-                        class="archive-dept-toggle-btn w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-sm flex items-center justify-center cursor-pointer"
+                        class="archive-dept-toggle-btn w-5 h-5 lg:w-4 lg:h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-compact font-mono leading-none shrink-0 rounded-md flex items-center justify-center cursor-pointer transition-colors"
                         title="عرض ملفات الكوادر">+</button>
             @endif
 
@@ -96,6 +98,13 @@
                     @endif
                 </span>
             </a>
+
+            @if($nodeCompletion !== null)
+                <span class="arx-unit-pct" title="اكتمال الأرشيف لـ {{ number_format($nodeCompletion['employees']) }} كادر">
+                    <span class="arx-meter arx-sm {{ $nodeCompletionTone }}"><i style="width: {{ $nodeCompletion['pct'] }}%"></i></span>
+                    {{ $nodeCompletion['pct'] }}%
+                </span>
+            @endif
 
             <button type="button"
                     data-archive-mobile-stats-btn

@@ -19,7 +19,7 @@
         <div id="roster-19-wrapper" class="flex-1 bg-white flex flex-col lg:min-h-0 w-full max-w-full overflow-hidden">
             
             <!-- شريط التصفية المدمج (سطر واحد + لوحة فلاتر متقدمة قابلة للطي) -->
-            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="m-0 px-2 sm:px-3 py-1.5 border-b border-slate-200 bg-slate-50/60 text-xs shrink-0 print:hidden w-full max-w-full">
+            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="m-0 px-2 sm:px-3 py-1.5 border-b border-slate-200 uas-card-head text-xs shrink-0 print:hidden w-full max-w-full">
                 <input type="hidden" name="type" value="roster_19">
                 <input type="hidden" name="staff_type" value="{{ $currentStaffType }}">
 

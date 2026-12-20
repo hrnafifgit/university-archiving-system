@@ -1,7 +1,7 @@
 <div id="md-panel-org_units" data-tab-panel="org_units" class="{{ $tab === 'org_units' ? '' : 'hidden' }} flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-1.5 lg:overflow-hidden">
 
     {{-- البطاقة الوسطى: شجرة الهيكل التنظيمي --}}
-    <div class="flex-1 min-w-0 min-h-0 bg-white rounded-lg border border-slate-200 shadow-xs flex flex-col overflow-hidden">
+    <div class="flex-1 min-w-0 min-h-0 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
         {{-- الشجرة --}}
         <div class="flex-1 overflow-y-auto no-scrollbar px-2.5 py-2 text-xs" id="org-tree-list">
             @include('master_data.partials._org_tree_list_content')
@@ -13,7 +13,7 @@
          onclick="if (event.target === this && !window.matchMedia('(min-width: 1024px)').matches) closeOrgDetailMobile()"
          class="hidden fixed inset-0 z-[9950] bg-slate-900/45 backdrop-blur-[1px] items-end justify-center lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:items-stretch lg:justify-start lg:w-80 shrink-0 text-xs">
 
-        <div class="w-full max-h-[82vh] overflow-y-auto no-scrollbar bg-white rounded-t-2xl lg:rounded-lg border border-slate-200 shadow-2xl lg:shadow-xs p-4 lg:p-3.5 flex flex-col gap-3 lg:h-full lg:max-h-none lg:min-h-0">
+        <div class="w-full max-h-[82vh] overflow-y-auto no-scrollbar bg-white rounded-t-3xl lg:rounded-2xl border border-slate-200 shadow-2xl lg:shadow-xs p-4 lg:p-3.5 flex flex-col gap-3 lg:h-full lg:max-h-none lg:min-h-0">
             {{-- مقبض السحب للهاتف --}}
             <div class="lg:hidden w-10 h-1 bg-slate-300 rounded-full mx-auto -mt-1 mb-0.5 shrink-0"></div>
 
@@ -26,8 +26,8 @@
             </div>
 
         <div class="grid grid-cols-2 gap-2">
-            <div class="flex items-center gap-2.5 min-h-20 bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs">
-                <span class="w-10 h-10 shrink-0 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+            <div class="uas-stat flex items-center gap-2.5 min-h-20 bg-white border border-slate-200 rounded-2xl p-3 shadow-xs">
+                <span class="uas-stat-icon w-10 h-10 shrink-0 rounded-xl text-primary flex items-center justify-center">
                     <i class="fa-solid fa-users"></i>
                 </span>
                 <div class="min-w-0">
@@ -35,8 +35,8 @@
                     <div class="text-xl font-extrabold font-mono text-slate-900 leading-tight" id="od-members">0</div>
                 </div>
             </div>
-            <div class="flex items-center gap-2.5 min-h-20 bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs">
-                <span class="w-10 h-10 shrink-0 rounded-xl bg-amber-500/10 text-amber-700 flex items-center justify-center">
+            <div class="uas-stat flex items-center gap-2.5 min-h-20 bg-white border border-slate-200 rounded-2xl p-3 shadow-xs">
+                <span class="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-b from-white to-amber-50 ring-1 ring-amber-200/70 text-gold flex items-center justify-center">
                     <i class="fa-solid fa-file-lines"></i>
                 </span>
                 <div class="min-w-0">
@@ -46,10 +46,10 @@
             </div>
         </div>
 
-        <div class="bg-slate-50/70 border border-slate-200/80 rounded-lg p-2.5 flex items-center gap-3">
+        <div class="bg-gradient-to-b from-slate-50 to-white border border-slate-200/80 rounded-2xl p-3 flex items-center gap-3">
             <div class="relative w-20 h-20 shrink-0 flex items-center justify-center">
                 <svg id="od-gender-chart" class="w-20 h-20 -rotate-90" viewBox="0 0 36 36" role="img" aria-label="الجنس">
-                    <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e2e8f0" stroke-width="3"></circle>
+                    <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e3e3dc" stroke-width="3"></circle>
                     <circle id="od-gender-ring-male" cx="18" cy="18" r="15.5" fill="none" stroke="currentColor"
                             class="text-emerald-900 transition-[stroke-dasharray,stroke-dashoffset] duration-300" stroke-width="3"
                             stroke-dasharray="0 97.4" stroke-linecap="butt"></circle>

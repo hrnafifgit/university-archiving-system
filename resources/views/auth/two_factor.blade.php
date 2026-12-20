@@ -9,19 +9,24 @@
     <link rel="preload" href="{{ asset('vendor/fonts/cairo/cairo-font-1.woff2') }}" as="font" type="font/woff2" crossorigin>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="bg-slate-50 min-h-screen flex items-center justify-center p-3">
+<body class="uas-auth min-h-screen">
 
-    <div class="w-full max-w-[380px] sm:max-w-[420px] bg-white border border-slate-200 border-t-2 border-t-gold rounded-lg shadow-sm overflow-hidden">
+  <div class="min-h-[100dvh] grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
 
-        <div class="pt-5 pb-4 px-5 text-center bg-white border-b border-slate-100 select-none">
-            <x-university-logo class="h-14 w-auto max-w-[200px] mx-auto mb-2" imgClass="h-full w-auto object-contain" fallbackSize="text-2xl text-primary" />
-            <h1 class="text-base font-black text-primary">التحقق بخطوتين (2FA)</h1>
-            <p class="text-xs font-semibold text-slate-500 mt-0.5">أدخل رمز التحقق المكون من 6 أرقام من تطبيق المصادقة</p>
+    @include('auth.partials._brand')
+
+    <main class="relative flex items-center justify-center px-4 py-8 sm:px-8">
+    <div class="w-full max-w-[420px] uas-auth-card rounded-3xl overflow-hidden">
+
+        <div class="relative pt-8 pb-6 px-6 text-center border-b border-slate-200/80 select-none bg-gradient-to-b from-primary-surface/60 to-transparent">
+            <span class="uas-topbar-icon w-14 h-14 rounded-2xl inline-flex items-center justify-center mb-3.5"><i class="fa-solid fa-shield-halved text-xl"></i></span>
+            <h1 class="text-lg font-black text-slate-900">التحقق بخطوتين</h1>
+            <p class="text-xs font-semibold text-slate-500 mt-1">أدخل رمز التحقق المكون من 6 أرقام من تطبيق المصادقة</p>
         </div>
 
         <x-flash-messages top="top-4" />
 
-        <form method="POST" action="{{ route('auth.2fa.verify') }}" class="p-5 sm:p-6 space-y-4">
+        <form method="POST" action="{{ route('auth.2fa.verify') }}" class="p-5 sm:p-7 space-y-5">
             @csrf
 
             <div>
@@ -37,20 +42,23 @@
                        autocomplete="one-time-code"
                        dir="ltr"
                        placeholder="000000"
-                       class="w-full text-center tracking-[0.4em] font-mono text-lg font-extrabold bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15">
+                       class="w-full text-center tracking-[0.6em] font-mono text-2xl font-extrabold bg-slate-50/80 border border-slate-200 rounded-2xl px-3 py-3.5 text-slate-800 placeholder:text-slate-300 focus:outline-none focus:bg-white">
                 @error('code')<p class="text-compact text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
             </div>
 
             <div class="flex items-center justify-between gap-2 pt-1">
-                <a href="{{ route('login') }}" class="text-xs font-bold text-slate-500 hover:text-slate-700">
+                <a href="{{ route('login') }}" class="text-xs font-bold text-slate-500 hover:text-primary inline-flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-arrow-right text-[10px]"></i>
                     العودة لتسجيل الدخول
                 </a>
-                <x-button type="submit" variant="primary" size="md" class="px-5">
+                <x-button type="submit" variant="primary" size="md" class="px-6 h-11" icon="fa-solid fa-check text-xs">
                     تأكيد الدخول
                 </x-button>
             </div>
         </form>
     </div>
+    </main>
+  </div>
 
 </body>
 </html>

@@ -11,12 +11,12 @@
     $resolvedCancelOnclick = $cancelOnclick ?? ($closeId ? "closeModal('{$closeId}')" : "this.closest('[data-modal-backdrop]')?.classList.add('hidden')");
 @endphp
 
-<div {{ $attributes->merge(['class' => 'flex justify-end gap-2 pt-3 border-t border-slate-200']) }}>
+<div {{ $attributes->merge(['class' => 'flex flex-wrap justify-end gap-2 pt-4 mt-1 border-t border-slate-200/80']) }}>
     <x-button
         variant="subtle"
         size="md"
         data-modal-close="{{ $closeId }}"
-        class="text-xs px-3.5 rounded-md"
+        class="text-xs px-4 rounded-xl"
         onclick="{{ $resolvedCancelOnclick }}">
         {{ $cancelLabel }}
     </x-button>
@@ -24,7 +24,7 @@
         type="submit"
         variant="primary"
         size="md"
-        class="{{ $submitClass }} text-xs px-4 rounded-md shadow-xs"
+        class="{{ $submitClass }} text-xs px-5 rounded-xl"
         :icon="$submitIcon ?: null">
         {{ $submitLabel }}
     </x-button>

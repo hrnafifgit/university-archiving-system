@@ -39,8 +39,9 @@
 
             <x-form.input type="date" name="start_date" id="rank_modal_start_date" label="تاريخ بدء الرتبة" required :value="date('Y-m-d')" class="font-mono" />
 
-            <p class="text-2xs-plus text-slate-500 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
-                تُعتمد الرتبة العلمية الحالية تلقائياً بحسب أحدث تاريخ بدء مسجّل.
+            <p class="inline-flex items-center gap-1.5 text-2xs font-bold text-slate-500">
+                <i class="fa-solid fa-clock-rotate-left text-slate-400" aria-hidden="true"></i> الرتبة الحالية تلقائياً
+                <x-hint text="تُعتمد الرتبة العلمية الحالية تلقائياً بحسب أحدث تاريخ بدء مسجّل." />
             </p>
 
             <x-modal-footer closeId="modal-rank-history" submitLabel="حفظ الرتبة" submitIcon="" />

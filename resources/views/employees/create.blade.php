@@ -22,10 +22,10 @@
             ?? (in_array('SUPER_ADMIN', session('logged_role_codes', []), true) || session('logged_role_code') === 'SUPER_ADMIN'));
     $defaultApproval = $canApproveDirect ? 'approved' : 'pending';
 
-    $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
+    $inputCls = 'w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:bg-white focus:outline-none';
     $labelCls = 'block text-xs font-bold text-slate-700 mb-1';
-    $cardCls = 'bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden';
-    $cardHeaderCls = 'bg-slate-50/90 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2';
+    $cardCls = 'bg-white border border-slate-200 rounded-2xl overflow-hidden';
+    $cardHeaderCls = 'uas-card-head border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2';
 
     $oldRanks = old('rank_histories', $defaults['rank_histories'] ?? [[]]);
     if (!is_array($oldRanks) || empty($oldRanks)) { $oldRanks = [[]]; }
@@ -270,7 +270,7 @@
                     <i class="fa-solid fa-file-waveform"></i>
                     <span>إدراج وثيقة المؤهل (OCR)</span>
                 </button>
-                <span class="text-2xs text-slate-500">يستخرج بيانات المؤهل ويُدرج الشهادة في الوثائق تلقائياً</span>
+                <x-hint icon="fa-solid fa-wand-magic-sparkles" text="يستخرج بيانات المؤهل ويُدرج الشهادة في الوثائق تلقائياً" />
             </div>
             <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="qualification"></div>
         </div>

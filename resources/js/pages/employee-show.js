@@ -276,7 +276,7 @@ function deactivateCrFieldRow(groupEl, fieldKey) {
     if (!row) return;
     row.setAttribute('data-cr-active', '0');
     row.classList.add('hidden');
-    row.classList.remove('bg-white', 'border', 'border-indigo-200', 'rounded-md', 'p-2.5');
+    row.classList.remove('bg-white', 'border', 'border-primary/20', 'rounded-md', 'p-2.5');
     row.querySelector('.cr-field-meta-bar')?.remove();
     resetInputToInitial(row);
 
@@ -300,7 +300,7 @@ function activateCrFieldRow(groupEl, fieldKey) {
 
     row.setAttribute('data-cr-active', '1');
     row.classList.remove('hidden');
-    row.classList.add('bg-white', 'border', 'border-indigo-200', 'rounded-md', 'p-2.5');
+    row.classList.add('bg-white', 'border', 'border-primary/20', 'rounded-md', 'p-2.5');
 
     row.querySelector('.cr-field-meta-bar')?.remove();
     const currentText = getReadableInitialValue(row);
@@ -342,7 +342,7 @@ function resetCrGroupFieldPicker(groupEl, isEditMode) {
         }
         rows.forEach((row) => {
             row.setAttribute('data-cr-active', '1');
-            row.classList.remove('hidden', 'bg-white', 'border', 'border-indigo-200', 'rounded-md', 'p-2.5');
+            row.classList.remove('hidden', 'bg-white', 'border', 'border-primary/20', 'rounded-md', 'p-2.5');
             row.querySelector('.cr-field-meta-bar')?.remove();
         });
         return;
@@ -351,7 +351,7 @@ function resetCrGroupFieldPicker(groupEl, isEditMode) {
     rows.forEach((row) => {
         row.setAttribute('data-cr-active', '0');
         row.classList.add('hidden');
-        row.classList.remove('bg-white', 'border', 'border-indigo-200', 'rounded-md', 'p-2.5');
+        row.classList.remove('bg-white', 'border', 'border-primary/20', 'rounded-md', 'p-2.5');
         row.querySelector('.cr-field-meta-bar')?.remove();
         resetInputToInitial(row);
     });
@@ -370,7 +370,7 @@ function resetCrGroupFieldPicker(groupEl, isEditMode) {
     pickerWrap.innerHTML = `
         <div>
             <label class="block text-2xs-plus font-bold text-slate-700 mb-1">${stepNum}. اختر الحقل المطلوب تعديله</label>
-            <select data-cr-field-picker class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-600 focus:outline-none">
+            <select data-cr-field-picker class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-primary-light focus:outline-none">
                 <option value="">-- اختر الحقل المطلوب تعديله --</option>
                 ${optionsHtml}
             </select>
@@ -500,12 +500,12 @@ window.refreshCrRoutePreview = async function () {
                 const names = Array.isArray(st.approvers) && st.approvers.length > 0
                     ? st.approvers.map((a) => `${escapeCrHtml(a.name)}`).join(' / ')
                     : '';
-                const chip = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-indigo-200 text-indigo-950 font-semibold">
-                    <span class="font-mono text-indigo-600">${idx + 1}.</span>
+                const chip = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-primary/20 text-primary-dark font-semibold">
+                    <span class="font-mono text-primary-light">${idx + 1}.</span>
                     <span>${escapeCrHtml(st.label)}</span>
                     ${names ? `<span class="text-2xs text-slate-500">(${names})</span>` : ''}
                 </span>`;
-                return idx < stages.length - 1 ? `${chip}<i class="fa-solid fa-arrow-left text-2xs text-indigo-400"></i>` : chip;
+                return idx < stages.length - 1 ? `${chip}<i class="fa-solid fa-arrow-left text-2xs text-primary-light"></i>` : chip;
             })
             .join(' ');
     } catch (_) {

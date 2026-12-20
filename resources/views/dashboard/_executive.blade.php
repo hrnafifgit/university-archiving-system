@@ -25,6 +25,17 @@
                 $spanCls = $resolveExecSpan($idx, $totalPanels);
                 $primaryHref = $panel['summaryCards'][0]['href'] ?? null;
                 $totalVal = (int) ($panel['matrixData']['totalStaff'] ?? 0);
+                $panelIcon = match ($key) {
+                    'employees' => 'fa-people-group',
+                    'archive' => 'fa-box-archive',
+                    'decisions' => 'fa-scale-balanced',
+                    'change_requests' => 'fa-file-circle-check',
+                    'reports' => 'fa-chart-column',
+                    'users_roles' => 'fa-users-gear',
+                    'master_data' => 'fa-sitemap',
+                    'audit_logs' => 'fa-clipboard-list',
+                    default => 'fa-chart-simple',
+                };
                 $panelLabel = match ($key) {
                     'employees' => 'الكادر',
                     'archive' => 'الأرشيف',
@@ -33,16 +44,20 @@
             @endphp
 
             <section data-dashboard-panel="{{ $key }}"
-                     class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-3 flex flex-col justify-between gap-2 min-h-[165px] lg:min-h-0 lg:h-full star1-print-sheet">
-                <div class="flex items-center justify-between gap-2 shrink-0 border-b border-slate-100 pb-1.5">
-                    @if($primaryHref)
-                        <a href="{{ $primaryHref }}" class="hover:text-primary transition min-w-0">
-                            <h3 class="text-xs font-extrabold text-slate-800 hover:text-primary truncate">{{ $panelLabel }}</h3>
-                        </a>
-                    @else
-                        <h3 class="text-xs font-extrabold text-slate-800 truncate">{{ $panelLabel }}</h3>
-                    @endif
-                    <span data-panel-total="{{ $key }}" class="text-[11px] font-bold font-mono text-primary shrink-0">{{ number_format($totalVal) }}</span>
+                     class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-3.5 flex flex-col justify-between gap-2.5 min-h-[165px] lg:min-h-0 lg:h-full star1-print-sheet">
+                <div class="uas-panel-head flex items-center justify-between gap-2 shrink-0 pb-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="uas-icon-chip w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 print:hidden" aria-hidden="true"><i class="fa-solid {{ $panelIcon }} text-[11px]"></i></span>
+                        @if($primaryHref)
+                            <a href="{{ $primaryHref }}" class="group/ph hover:text-primary transition min-w-0 inline-flex items-center gap-1">
+                                <h3 class="text-xs font-extrabold text-slate-800 hover:text-primary truncate">{{ $panelLabel }}</h3>
+                                <i class="fa-solid fa-arrow-left text-[9px] text-slate-300 group-hover/ph:text-primary group-hover/ph:-translate-x-0.5 transition print:hidden"></i>
+                            </a>
+                        @else
+                            <h3 class="text-xs font-extrabold text-slate-800 truncate">{{ $panelLabel }}</h3>
+                        @endif
+                    </div>
+                    <span data-panel-total="{{ $key }}" class="text-[11px] font-bold font-mono text-primary bg-primary-surface rounded-full px-2 py-0.5 shrink-0">{{ number_format($totalVal) }}</span>
                 </div>
 
                 @if($key === 'employees')
@@ -75,15 +90,15 @@
                     @endphp
                     <div class="flex flex-col gap-2 flex-1 min-h-0">
                         <div class="grid grid-cols-3 gap-2 shrink-0">
-                            <div class="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5 text-center">
+                            <div class="rounded-xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50 px-2.5 py-2 text-center">
                                 <div class="text-[11px] font-semibold text-slate-500">نشط</div>
                                 <div class="mt-0.5 text-base font-extrabold font-mono text-primary">{{ number_format($activeEmployees) }}</div>
                             </div>
-                            <div class="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5 text-center">
+                            <div class="rounded-xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50 px-2.5 py-2 text-center">
                                 <div class="text-[11px] font-semibold text-slate-500">غير نشط</div>
                                 <div class="mt-0.5 text-base font-extrabold font-mono text-slate-800">{{ number_format($inactiveEmployees) }}</div>
                             </div>
-                            <div class="rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5 text-center">
+                            <div class="rounded-xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50 px-2.5 py-2 text-center">
                                 <div class="text-[11px] font-semibold text-slate-500">نسبة النشاط</div>
                                 <div class="mt-0.5 text-base font-extrabold font-mono text-primary">{{ number_format($activePercentage, 1) }}%</div>
                             </div>
@@ -109,7 +124,7 @@
                         $archiveRows = collect($m['academicStatus']['rows'] ?? [])->take(4)->values();
                         $documentTypeRows = collect($m['ranks']['rows'] ?? [])->filter(fn ($row) => (int) ($row['count'] ?? 0) > 0)->take(4)->values();
                         $documentTypeMax = max(1, (int) $documentTypeRows->max('count'));
-                        $archivePalette = ['#14532d', '#15803d', '#86efac', '#cbd5e1', '#64748b'];
+                        $archivePalette = ['#0e5638', '#17804f', '#dfb662', '#d0d0c6', '#6f746c'];
                     @endphp
                     <div class="flex flex-col gap-2 flex-1 min-h-0">
                         <div class="grid grid-cols-12 gap-2 items-center">
@@ -159,9 +174,9 @@
                         $validityRows = collect($m['gender']['rows'] ?? [])->keyBy('name');
                         $documentRows = collect($m['payroll']['rows'] ?? [])->keyBy('name');
                         $legalRows = [
-                            ['name' => 'سارٍ', 'count' => (int) ($validityRows->get('سارٍ ونافذ')['count'] ?? 0), 'color' => '#14532d'],
-                            ['name' => 'غير سارٍ', 'count' => (int) ($validityRows->get('غير سارٍ / منتهٍ')['count'] ?? 0), 'color' => '#64748b'],
-                            ['name' => 'موثق', 'count' => (int) ($documentRows->get('موثق بوثيقة')['count'] ?? 0), 'color' => '#cbd5e1'],
+                            ['name' => 'سارٍ', 'count' => (int) ($validityRows->get('سارٍ ونافذ')['count'] ?? 0), 'color' => '#0e5638'],
+                            ['name' => 'غير سارٍ', 'count' => (int) ($validityRows->get('غير سارٍ / منتهٍ')['count'] ?? 0), 'color' => '#6f746c'],
+                            ['name' => 'موثق', 'count' => (int) ($documentRows->get('موثق بوثيقة')['count'] ?? 0), 'color' => '#d0d0c6'],
                         ];
                     @endphp
                     <div class="grid grid-cols-12 gap-2 items-center flex-1 min-h-0">
@@ -188,7 +203,7 @@
                 @elseif($key === 'change_requests')
                     @php
                         $requestRows = collect($m['gender']['rows'] ?? [])->take(4)->values();
-                        $requestPalette = ['#14532d', '#15803d', '#86efac', '#94a3b8'];
+                        $requestPalette = ['#0e5638', '#17804f', '#dfb662', '#9da197'];
                     @endphp
                     <div class="grid grid-cols-12 items-center gap-2 flex-1 min-h-0">
                         <div class="col-span-6 flex items-center justify-center">
@@ -218,7 +233,7 @@
                         $genderRows = collect($m['gender']['rows'] ?? [])->take(4)->values();
                         $statusRows = collect($m['academicStatus']['rows'] ?? [])->sortByDesc('count')->take(3)->values();
                         $statusMax = max(1, (int) $statusRows->max('count'));
-                        $reportPalette = ['#14532d', '#15803d', '#94a3b8'];
+                        $reportPalette = ['#0e5638', '#17804f', '#9da197'];
                     @endphp
                     <div class="flex flex-col gap-2 flex-1 min-h-0">
                         <div class="grid grid-cols-12 items-center gap-2">

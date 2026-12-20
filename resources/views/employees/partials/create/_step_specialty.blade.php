@@ -11,10 +11,10 @@
 
                 <div class="p-3 sm:p-3.5 space-y-3">
                     {{-- المسار الأكاديمي + الرتبة العلمية --}}
-                    <div id="panel-academic" class="subtype-panel bg-sky-50/50 border border-sky-200/80 rounded-xl p-3.5 space-y-3" data-staff-panel="academic">
+                    <div id="panel-academic" class="subtype-panel bg-primary-surface/50 border border-primary/20 rounded-xl p-3.5 space-y-3" data-staff-panel="academic">
                         <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex items-center gap-2 text-sky-900 font-extrabold text-xs">
-                                <i class="fa-solid fa-graduation-cap text-sky-600"></i>
+                            <div class="flex items-center gap-2 text-primary-dark font-extrabold text-xs">
+                                <i class="fa-solid fa-graduation-cap text-primary-light"></i>
                                 <span>بيانات المسار الأكاديمي والرتبة العلمية</span>
                             </div>
                         </div>
@@ -25,13 +25,13 @@
                                 <x-iso-date id="academic_appointment_date" name="academic_appointment_date" min="1950-01-01" :value="$val('academic_appointment_date', $isEdit ? '' : date('Y-m-d'))" :inputClass="$inputCls" :hasError="$errors->has('academic_appointment_date')" />
                             </div>
                             <div class="pb-1">
-                                <span class="text-2xs-plus text-slate-500">صفة رئيس القسم تُستنتج تلقائياً من المسمى الوظيفي القيادي.</span>
+                                <span class="inline-flex items-center gap-1 text-2xs font-bold text-slate-500"><i class="fa-solid fa-user-tie text-slate-400" aria-hidden="true"></i> رئيس القسم <x-hint text="صفة رئيس القسم تُستنتج تلقائياً من المسمى الوظيفي القيادي." /></span>
                             </div>
                         </div>
 
                         @php $singleRankRow = $oldRanks[0] ?? []; @endphp
                         <div id="rank-histories-list" class="space-y-2.5">
-                            <div class="repeater-row bg-white border border-sky-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                            <div class="repeater-row bg-white border border-primary/20 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                                 <div>
                                     <label class="{{ $labelCls }}">الرتبة العلمية</label>
                                     <select name="rank_histories[0][academic_rank_id]" class="{{ $inputCls }} font-bold rank-select" onchange="validateFormBusinessRules()">
@@ -49,7 +49,7 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="pt-2 border-t border-sky-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
+                        <div class="pt-2 border-t border-primary/20 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
                             <div class="flex flex-wrap items-center gap-2">
                                 <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
                                 <button type="button" data-ocr-trigger="employment"

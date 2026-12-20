@@ -13,6 +13,7 @@ use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
 use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
+use App\Services\ArchiveComplianceService;
 use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use App\Services\DocumentStorageService;
@@ -129,6 +130,8 @@ class ArchiveController extends Controller
             ->groupBy('eou.organizational_unit_id')
             ->pluck('total', 'organizational_unit_id');
 
+        [$unitCompletion, $overallCompletion] = $this->buildUnitCompletion($user, $allArchiveUnits, $archiveUnitsByParent);
+
         $totalDocsCount = (int) $docCountsByType->sum();
         $totalVersionsCount = (int) DocumentVersion::whereIn(
             'document_id',
@@ -197,7 +200,9 @@ class ArchiveController extends Controller
             'filteredTotalBytes',
             'topTypesBreakdown',
             'topUnitsBreakdown',
-            'isGlobalPrivileged'
+            'isGlobalPrivileged',
+            'unitCompletion',
+            'overallCompletion'
         );
 
         if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax')) && $request->query('section') === 'tree') {
@@ -292,6 +297,10 @@ class ArchiveController extends Controller
 
         $paged = BrowseLimitService::paginate($empQuery, $request, 25);
         $employees = $paged['paginator'];
+        $compliance = app(ArchiveComplianceService::class)->evaluateEmployees(
+            $employees->getCollection()->pluck('employee_id')->all(),
+            $user
+        );
 
         return response()->json([
             'current_page' => $employees->currentPage(),
@@ -309,6 +318,9 @@ class ArchiveController extends Controller
                 'employee_number' => $emp->employee_number,
                 'documents_count' => (int) ($emp->documents_count ?? 0),
                 'profile_url' => route('employees.show', $emp->employee_id, false),
+                'completion_pct' => (int) ($compliance[(string) $emp->employee_id]['completion_pct'] ?? 0),
+                'missing_count' => count($compliance[(string) $emp->employee_id]['missing_labels'] ?? []),
+                'missing_labels' => array_values($compliance[(string) $emp->employee_id]['missing_labels'] ?? []),
             ])->values(),
         ]);
     }
@@ -323,7 +335,7 @@ class ArchiveController extends Controller
         $docsQuery = Document::visibleTo($user)
             ->respectingConfidentiality($user)
             ->where('employee_id', $employee->employee_id)
-            ->with(['documentType:document_type_id,type_name_ar', 'currentVersion'])
+            ->with(['documentType:document_type_id,type_name_ar,applies_to', 'currentVersion'])
             ->withCount('versions')
             ->orderByDesc('document_date');
 
@@ -337,6 +349,8 @@ class ArchiveController extends Controller
                 'document_id' => $doc->document_id,
                 'document_type_id' => $doc->document_type_id,
                 'document_title' => $doc->document_title,
+                'display_title' => self::stripEmployeeNameFromTitle((string) $doc->document_title, (string) $employee->full_name_ar),
+                'group' => self::documentGroup($doc),
                 'type_id' => $doc->document_type_id,
                 'type_name' => $doc->documentType?->type_name_ar ?? 'عام',
                 'is_confidential' => (bool) $doc->is_confidential,
@@ -371,6 +385,16 @@ class ArchiveController extends Controller
             ];
         })->values();
 
+        $evaluation = app(ArchiveComplianceService::class)->analyzeSingleEmployee($employee, $user);
+        $pillars = [];
+        foreach (ArchiveComplianceService::PILLARS as $key => $label) {
+            $pillars[] = [
+                'key' => $key,
+                'label' => $label,
+                'state' => $evaluation['pillars'][$key] ?? 'missing',
+            ];
+        }
+
         return response()->json([
             'employee' => [
                 'employee_id' => $employee->employee_id,
@@ -378,8 +402,95 @@ class ArchiveController extends Controller
                 'employee_number' => $employee->employee_number,
                 'profile_url' => route('employees.show', $employee->employee_id, false),
             ],
+            'compliance' => [
+                'completion_pct' => (int) $evaluation['completion_pct'],
+                'scanned_pillars' => (int) $evaluation['scanned_pillars'],
+                'total_pillars' => count(ArchiveComplianceService::PILLARS),
+                'pillars' => $pillars,
+            ],
             'documents' => $docs,
         ]);
+    }
+
+    /**
+     * نسبة اكتمال الأرشيف لكل وحدة (مجمّعة على فروعها) والنسبة العامة ضمن نطاق المستخدم.
+     *
+     * @return array{0: array<string, array{pct: int, employees: int}>, 1: array{pct: int, employees: int}|null}
+     */
+    private function buildUnitCompletion(?AppUser $user, $allUnits, $unitsByParent): array
+    {
+        $totals = app(ArchiveComplianceService::class)->completionTotalsByPrimaryUnit($user);
+
+        $memo = [];
+        $rollup = function (string $unitId) use (&$rollup, &$memo, $totals, $unitsByParent): array {
+            if (isset($memo[$unitId])) {
+                return $memo[$unitId];
+            }
+            $sum = (int) ($totals[$unitId]['sum'] ?? 0);
+            $count = (int) ($totals[$unitId]['count'] ?? 0);
+            foreach ($unitsByParent[$unitId] ?? [] as $child) {
+                [$childSum, $childCount] = $rollup((string) $child->organizational_unit_id);
+                $sum += $childSum;
+                $count += $childCount;
+            }
+
+            return $memo[$unitId] = [$sum, $count];
+        };
+
+        $byUnit = [];
+        foreach ($allUnits as $unit) {
+            [$sum, $count] = $rollup((string) $unit->organizational_unit_id);
+            if ($count > 0) {
+                $byUnit[(string) $unit->organizational_unit_id] = [
+                    'pct' => (int) round($sum / $count),
+                    'employees' => $count,
+                ];
+            }
+        }
+
+        $allSum = array_sum(array_column($totals, 'sum'));
+        $allCount = array_sum(array_column($totals, 'count'));
+        $overall = $allCount > 0 ? ['pct' => (int) round($allSum / $allCount), 'employees' => (int) $allCount] : null;
+
+        return [$byUnit, $overall];
+    }
+
+    /**
+     * يحذف اسم الكادر المكرر في نهاية عنوان الوثيقة (مثل «قرار تعيين - فلان») لأن الاسم ظاهر في رأس الملف.
+     */
+    private static function stripEmployeeNameFromTitle(string $title, string $employeeName): string
+    {
+        $employeeName = trim($employeeName);
+        if ($employeeName === '') {
+            return $title;
+        }
+        $stripped = preg_replace('/\s*[-–—:|]\s*'.preg_quote($employeeName, '/').'\s*$/u', '', $title);
+        $stripped = is_string($stripped) ? trim($stripped) : $title;
+
+        return $stripped !== '' ? $stripped : $title;
+    }
+
+    /**
+     * مجموعة العرض للوثيقة داخل ملف الكادر: قرارات / مؤهلات / هوية وسيرة / أخرى.
+     */
+    private static function documentGroup(Document $doc): string
+    {
+        $type = (string) ($doc->documentType?->type_name_ar ?? '');
+        $appliesTo = strtolower((string) ($doc->documentType?->applies_to ?? ''));
+
+        if (! empty($doc->decision_id) || $appliesTo === 'decision' || str_contains($type, 'قرار')) {
+            return 'decisions';
+        }
+        if (! empty($doc->qualification_id) || $appliesTo === 'qualification' || str_contains($type, 'شهادة') || str_contains($type, 'مؤهل')) {
+            return 'qualifications';
+        }
+        if ($appliesTo === 'employee'
+            || str_contains($type, 'بطاقة') || str_contains($type, 'هوية') || str_contains($type, 'جواز')
+            || str_contains($type, 'صورة') || str_contains($type, 'سيرة')) {
+            return 'identity';
+        }
+
+        return 'other';
     }
 
     private function buildFilteredArchiveQuery(Request $request, ?AppUser $user, bool $isGlobalPrivileged)
