@@ -379,6 +379,13 @@ if (!window.__uasPjaxInitialized) {
                 }
                 return;
             }
+            if (window.hasUnsavedChanges?.(document)) {
+                if (!window.confirm('لديك تعديلات غير محفوظة. هل تريد مغادرة الصفحة وتجاهل التعديلات؟')) {
+                    e.preventDefault();
+                    return;
+                }
+                window.clearUnsavedChanges?.(document);
+            }
             e.preventDefault();
             pjaxNavigate(url, true);
         });

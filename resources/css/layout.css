@@ -324,7 +324,7 @@ body.uas-app-shell .text-xs {
     padding: 0.85rem 1rem 0.75rem;
     border-radius: 0.7rem;
     border-color: var(--color-slate-200) !important;
-    background: #ffffff;
+    background: var(--color-white);
     transition: border-color 160ms ease, background-color 160ms ease;
 }
 
@@ -333,7 +333,7 @@ body.uas-app-shell .text-xs {
 #system-main-container [data-dashboard-density="detailed"] .dashboard-matrix-card {
     border: 1px solid var(--color-slate-200) !important;
     border-radius: 0.7rem;
-    background: #ffffff;
+    background: var(--color-white);
 }
 
 #system-main-container .dashboard-summary-grid.dashboard-summary-compact .dashboard-stat-card {
@@ -344,11 +344,11 @@ body.uas-app-shell .text-xs {
 #system-main-container .dashboard-summary-grid .dashboard-stat-card:hover,
 #system-main-container .dashboard-unified-card:hover {
     border-color: var(--color-slate-300) !important;
-    background: #ffffff;
+    background: var(--color-white);
 }
 
 .dashboard-unified-card {
-    background: #ffffff;
+    background: var(--color-white);
     transition: border-color 160ms ease, background-color 160ms ease;
 }
 

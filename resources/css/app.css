@@ -4,6 +4,7 @@
 @import './fontawesome.css';
 @import './archive-ux.css';
 @import './theme.css';
+@import './dark.css';
 @theme {
     --breakpoint-xs: 30rem;
 
@@ -28,7 +29,7 @@
     --color-slate-100: #efefe9;
     --color-slate-200: #e3e3dc;
     --color-slate-300: #d0d0c6;
-    --color-slate-400: #9da197;
+    --color-slate-400: #878c81;
     --color-slate-500: #6f746c;
     --color-slate-600: #535951;
     --color-slate-700: #3d433c;
@@ -39,7 +40,7 @@
     --color-gray-100: #efefe9;
     --color-gray-200: #e3e3dc;
     --color-gray-300: #d0d0c6;
-    --color-gray-400: #9da197;
+    --color-gray-400: #878c81;
     --color-gray-500: #6f746c;
     --color-gray-600: #535951;
     --color-gray-700: #3d433c;
@@ -87,7 +88,7 @@
     --uas-root-desktop: 14.4px;
     --uas-root-wide: 14.4px;
 
-    --text-nano: calc(0.625rem * var(--uas-font-scale));
+    --text-nano: calc(0.6875rem * var(--uas-font-scale));
     --text-micro: calc(0.6875rem * var(--uas-font-scale));
     --text-micro-plus: calc(0.71875rem * var(--uas-font-scale));
     --text-2xs: calc(0.75rem * var(--uas-font-scale));

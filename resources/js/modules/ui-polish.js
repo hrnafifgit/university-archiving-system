@@ -223,12 +223,109 @@ function animateStatValues(scope = document) {
 }
 
 /* ------------------------------------------------------------------
+ * 5) التنبيه الفوري لأخطاء الحقول عند الخروج منها (Inline Blur Validation)
+ * ------------------------------------------------------------------ */
+function arabicValidityMessage(el) {
+    const v = el.validity;
+    if (!v || v.valid) return '';
+    if (v.valueMissing) return 'هذا الحقل مطلوب.';
+    if (v.typeMismatch) {
+        if (el.type === 'email') return 'يرجى إدخال بريد إلكتروني صحيح.';
+        if (el.type === 'url') return 'يرجى إدخال رابط إلكتروني صحيح.';
+        return 'القيمة المدخلة غير صالحة.';
+    }
+    if (v.tooShort) return `يجب ألا يقل عن ${el.minLength} أحرف.`;
+    if (v.tooLong) return `يجب ألا يتجاوز ${el.maxLength} حرفاً.`;
+    if (v.rangeUnderflow) return `القيمة يجب أن تكون ${el.min} أو أكثر.`;
+    if (v.rangeOverflow) return `القيمة يجب أن تكون ${el.max} أو أقل.`;
+    if (v.patternMismatch) return el.getAttribute('data-pattern-message') || 'الصيغة المدخلة غير مطابقة للمطلوب.';
+    return 'يرجى التحقق من صحة القيمة المدخلة.';
+}
+
+function isInlineValidatableField(el) {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return false;
+    if (el.disabled || el.readOnly || el.hasAttribute('data-no-inline-validate')) return false;
+    if (el instanceof HTMLInputElement && ['hidden', 'search', 'file', 'checkbox', 'radio', 'submit', 'button', 'reset'].includes(el.type)) {
+        return false;
+    }
+    const form = el.form;
+    if (!form || form.id === 'login-form' || form.hasAttribute('data-no-inline-validate')) return false;
+    if ((form.getAttribute('action') || '').includes('/logout')) return false;
+    const method = (form.getAttribute('method') || 'GET').toUpperCase();
+    return method !== 'GET' || form.hasAttribute('data-validate-inline');
+}
+
+function getInlineErrorAnchor(el) {
+    const rel = el.closest('.relative');
+    if (rel && rel.parentElement && rel.querySelectorAll('input, select, textarea').length === 1) {
+        return rel;
+    }
+    return el;
+}
+
+function setFieldInlineError(el, message) {
+    const anchor = getInlineErrorAnchor(el);
+    const parent = anchor.parentElement;
+    if (!parent) return;
+
+    let errEl = anchor.nextElementSibling;
+    if (!(errEl && errEl.hasAttribute('data-uas-inline-error'))) {
+        errEl = null;
+    }
+
+    if (!message) {
+        el.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
+        if (el.getAttribute('data-uas-invalid') === '1') {
+            el.removeAttribute('aria-invalid');
+            el.removeAttribute('data-uas-invalid');
+        }
+        if (errEl) errEl.remove();
+        return;
+    }
+
+    el.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
+    el.setAttribute('aria-invalid', 'true');
+    el.setAttribute('data-uas-invalid', '1');
+
+    if (!errEl) {
+        errEl = document.createElement('p');
+        errEl.className = 'text-[11px] text-rose-600 mt-1 font-bold';
+        errEl.setAttribute('data-uas-inline-error', '1');
+        anchor.insertAdjacentElement('afterend', errEl);
+    }
+    errEl.textContent = message;
+}
+
+function bindInlineValidation() {
+    if (window.__uasInlineValBound) return;
+    window.__uasInlineValBound = true;
+
+    document.addEventListener('focusout', (event) => {
+        const el = event.target;
+        if (!isInlineValidatableField(el)) return;
+        const msg = el.checkValidity() ? '' : arabicValidityMessage(el);
+        setFieldInlineError(el, msg);
+    });
+
+    const clearIfValid = (event) => {
+        const el = event.target;
+        if (!isInlineValidatableField(el)) return;
+        if (el.getAttribute('data-uas-invalid') === '1' && el.checkValidity()) {
+            setFieldInlineError(el, '');
+        }
+    };
+    document.addEventListener('input', clearIfValid);
+    document.addEventListener('change', clearIfValid);
+}
+
+/* ------------------------------------------------------------------
  * التشغيل: مرة عند التحميل الأول، ومع كل تنقل PJAX
  * ------------------------------------------------------------------ */
 function initUiPolish() {
     startFooterClock();
     bindTooltips();
     bindRipple();
+    bindInlineValidation();
     animateStatValues(document.getElementById('system-main-container') || document);
 }
 

@@ -14,6 +14,82 @@ if (!window.__uasGlobalSearchBound) {
         { key: 'units', label: 'الوحدات التنظيمية', icon: 'fa-solid fa-sitemap text-primary-light' },
     ];
 
+    const RECENT_PAGES_KEY = 'uas_recent_pages';
+    const MAX_RECENT_PAGES = 5;
+
+    function getRecentPages() {
+        try {
+            const raw = localStorage.getItem(RECENT_PAGES_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed.slice(0, MAX_RECENT_PAGES) : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function recordCurrentPageVisit() {
+        const path = window.location.pathname + window.location.search;
+        if (!path || /^\/(login|register|two-factor|logout|search\/global)/.test(path)) return;
+        const subnavTitle = document.querySelector('#system-subnav-header h2 span.truncate, #system-subnav-header .font-black span:last-child')?.textContent?.trim();
+        const rawTitle = (document.title || '').replace(/\s*[—|-]\s*جامعة إب.*$/i, '').trim();
+        const title = rawTitle || subnavTitle || path;
+
+        try {
+            const existing = getRecentPages().filter((item) => item && item.url !== path);
+            existing.unshift({ url: path, title });
+            localStorage.setItem(RECENT_PAGES_KEY, JSON.stringify(existing.slice(0, MAX_RECENT_PAGES)));
+        } catch {
+            // ignore storage errors
+        }
+    }
+
+    function renderRecentPages(container) {
+        const pages = getRecentPages().filter((p) => p && p.url !== (window.location.pathname + window.location.search));
+        if (!pages.length) return false;
+
+        container.innerHTML = '';
+        const section = document.createElement('div');
+        section.className = 'space-y-1';
+
+        const heading = document.createElement('div');
+        heading.className = 'px-2 py-1 text-compact font-extrabold text-slate-500 flex items-center gap-1.5 border-b border-slate-100';
+        const ico = document.createElement('i');
+        ico.className = 'fa-solid fa-clock-rotate-left text-primary text-2xs';
+        const span = document.createElement('span');
+        span.textContent = 'آخر الصفحات التي زرتها';
+        heading.appendChild(ico);
+        heading.appendChild(span);
+        section.appendChild(heading);
+
+        const list = document.createElement('div');
+        list.className = 'divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden bg-white';
+
+        pages.forEach(function (page) {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 transition';
+
+            const link = document.createElement('a');
+            link.href = page.url;
+            link.className = 'global-search-item min-w-0 flex-1 flex items-center justify-between gap-2';
+
+            const t = document.createElement('span');
+            t.className = 'font-bold text-slate-800 truncate';
+            t.textContent = page.title || page.url;
+
+            const arrow = document.createElement('i');
+            arrow.className = 'fa-solid fa-arrow-left text-2xs text-slate-300 shrink-0';
+
+            link.appendChild(t);
+            link.appendChild(arrow);
+            row.appendChild(link);
+            list.appendChild(row);
+        });
+
+        section.appendChild(list);
+        container.appendChild(section);
+        return true;
+    }
+
     function renderEmptyPrompt(container, title, subtitle) {
         container.innerHTML = '';
         const box = document.createElement('div');
@@ -205,7 +281,12 @@ if (!window.__uasGlobalSearchBound) {
 
         const clean = term.trim();
         if (clean.length < 2) {
-            closeSearchDropdown(wrapper);
+            if (renderRecentPages(resultsEl)) {
+                openSearchDropdown(wrapper);
+                activeResultIndex = -1;
+            } else {
+                closeSearchDropdown(wrapper);
+            }
             return;
         }
 
@@ -266,6 +347,11 @@ if (!window.__uasGlobalSearchBound) {
         syncClearAndKbd(wrapper);
         if (input.value.trim().length >= 2) {
             performSearch(input.value, wrapper);
+        } else {
+            const { results: resultsEl } = getWrapperEls(wrapper);
+            if (resultsEl && renderRecentPages(resultsEl)) {
+                openSearchDropdown(wrapper);
+            }
         }
     };
 
@@ -290,8 +376,20 @@ if (!window.__uasGlobalSearchBound) {
         syncClearAndKbd(wrapper);
         if (input.value.trim().length >= 2) {
             openSearchDropdown(wrapper);
+        } else {
+            const { results: resultsEl } = getWrapperEls(wrapper);
+            if (resultsEl && renderRecentPages(resultsEl)) {
+                openSearchDropdown(wrapper);
+            }
         }
     });
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', recordCurrentPageVisit, { once: true });
+    } else {
+        recordCurrentPageVisit();
+    }
+    document.addEventListener('uas:page-load', recordCurrentPageVisit);
 
     document.addEventListener('click', function (e) {
         const clickedWrapper = e.target?.closest?.('[data-global-search-wrapper]');

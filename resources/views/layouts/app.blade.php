@@ -76,6 +76,16 @@
     <title>@yield('title', 'جامعة إب - نظام إدارة وأرشفة الكادر')</title>
 
     <link rel="preload" href="{{ asset('vendor/fonts/cairo/cairo-font-1.woff2') }}" as="font" type="font/woff2" crossorigin>
+    {{-- تطبيق الوضع الليلي وكثافة الجداول المحفوظين قبل الرسم لمنع الوميض --}}
+    <script nonce="{{ $cspNonce ?? '' }}">
+        (function () {
+            try {
+                var root = document.documentElement;
+                if (localStorage.getItem('uas_theme') === 'dark') root.classList.add('uas-dark');
+                if (localStorage.getItem('uas_table_density') === 'compact') root.setAttribute('data-uas-density', 'compact');
+            } catch (e) {}
+        })();
+    </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body data-ai-assistant-path="{{ rtrim(parse_url(route('ai_assistant.index'), PHP_URL_PATH) ?? '/ai-assistant', '/') }}"
@@ -142,6 +152,19 @@
         </div>
 
         @if($canUseGlobalSearch)
+        {{-- زر بحث ظاهر في الشريط المطوي على سطح المكتب: يفتح حقل البحث الشامل نفسه --}}
+        <div id="uas-rail-search-wrap" class="justify-center px-2 pt-2.5 pb-1 shrink-0">
+            <button type="button"
+                    data-uas-search-open
+                    class="uas-rail-btn w-10 h-10 rounded-2xl inline-flex items-center justify-center cursor-pointer"
+                    title="بحث شامل (Ctrl K)"
+                    aria-label="بحث شامل"
+                    aria-controls="sidebar-search-box"
+                    aria-expanded="false">
+                <i class="fa-solid fa-magnifying-glass text-sm" aria-hidden="true"></i>
+            </button>
+        </div>
+
         <!-- شريط البحث الشامل داخل القائمة الجانبية -->
         <div class="px-2.5 pt-2 pb-1.5 sidebar-text border-b border-white/10 shrink-0" id="sidebar-search-box">
             <div id="header-global-search-wrapper"
@@ -317,11 +340,31 @@
                     <span data-rt-dot class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
                     <span data-rt-label>مزامنة</span>
                 </span>
+                <time id="uas-footer-clock"
+                      class="uas-status-pill hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-2xs font-semibold text-slate-600 shrink-0 tabular-nums"
+                      title="الوقت والتاريخ الميلادي والهجري">
+                    <i class="fa-regular fa-clock text-primary/80 text-2xs" aria-hidden="true"></i>
+                    <span data-clock-time class="font-bold text-slate-700">--:--</span>
+                    <span class="text-slate-300" aria-hidden="true">|</span>
+                    <span data-clock-date></span>
+                    <span class="text-slate-300" aria-hidden="true">•</span>
+                    <span data-clock-hijri class="text-primary font-bold"></span>
+                </time>
             </div>
-            <span class="uas-status-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-semibold text-slate-800 shrink-0 max-w-[50%] truncate">
+            <div class="flex items-center gap-1.5 min-w-0 max-w-[60%]">
+            <button type="button"
+                    data-uas-density-toggle
+                    class="uas-status-pill uas-density-btn hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-2xs font-bold text-slate-600 hover:text-primary cursor-pointer shrink-0 transition-colors"
+                    title="تبديل كثافة الجداول بين العادي والمضغوط"
+                    aria-pressed="false">
+                <i class="fa-solid fa-table-list text-2xs" aria-hidden="true"></i>
+                <span>عرض مضغوط</span>
+            </button>
+            <span class="uas-status-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-semibold text-slate-800 shrink min-w-0 truncate">
                 <i class="fa-solid fa-user-shield text-2xs text-gold shrink-0"></i>
                 <span class="truncate">{{ $footerRoleDisplay }}</span>
             </span>
+            </div>
         </footer>
 
     </div>
@@ -385,6 +428,138 @@
             <x-ai-assistant-widget />
         @endif
     @endif
+
+    {{-- تحسينات الواجهة: الوضع الليلي، كثافة الجداول، تلميحات الشريط، لوحة البحث من الشريط المطوي.
+         مستمعو أحداث مفوَّضون على document مرة واحدة، فيبقون صالحين بعد كل تنقل PJAX. --}}
+    <script nonce="{{ $cspNonce ?? '' }}">
+        (function () {
+            if (window.__uasShellUx) return;
+            window.__uasShellUx = true;
+            var root = document.documentElement;
+            var store = {
+                get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+            };
+
+            function syncThemeButton() {
+                var dark = root.classList.contains('uas-dark');
+                document.querySelectorAll('[data-uas-theme-toggle]').forEach(function (btn) {
+                    btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                    var label = dark ? 'الوضع النهاري' : 'الوضع الليلي';
+                    if (btn.dataset.uasTip) {
+                        btn.dataset.uasTip = label;
+                        var t = document.getElementById('uas-rail-tip');
+                        if (t) t.textContent = label;
+                    } else {
+                        btn.setAttribute('title', label);
+                    }
+                    var icon = btn.querySelector('[data-uas-theme-icon]');
+                    if (icon) icon.className = (dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon') + ' text-xs';
+                });
+            }
+
+            function syncDensityButton() {
+                var compact = root.getAttribute('data-uas-density') === 'compact';
+                document.querySelectorAll('[data-uas-density-toggle]').forEach(function (btn) {
+                    btn.setAttribute('aria-pressed', compact ? 'true' : 'false');
+                });
+            }
+
+            var collapsedDesktop = function () {
+                var slot = document.getElementById('system-sidebar-slot');
+                return Boolean(slot && slot.classList.contains('sidebar-is-collapsed') && window.matchMedia('(min-width: 1024px)').matches);
+            };
+
+            function setSearchOpen(open) {
+                var box = document.getElementById('sidebar-search-box');
+                if (!box) return;
+                box.classList.toggle('uas-search-open', open);
+                document.querySelectorAll('[data-uas-search-open]').forEach(function (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); });
+                if (open) {
+                    var input = document.getElementById('global-search-input');
+                    if (input && document.activeElement !== input) input.focus();
+                }
+            }
+
+            document.addEventListener('click', function (e) {
+                if (e.target.closest('[data-uas-theme-toggle]')) {
+                    var dark = !root.classList.contains('uas-dark');
+                    root.classList.toggle('uas-dark', dark);
+                    store.set('uas_theme', dark ? 'dark' : 'light');
+                    syncThemeButton();
+                    document.dispatchEvent(new CustomEvent('uas:theme-change', { detail: { dark: dark } }));
+                    return;
+                }
+                if (e.target.closest('[data-uas-density-toggle]')) {
+                    var compact = root.getAttribute('data-uas-density') !== 'compact';
+                    if (compact) root.setAttribute('data-uas-density', 'compact'); else root.removeAttribute('data-uas-density');
+                    store.set('uas_table_density', compact ? 'compact' : 'normal');
+                    syncDensityButton();
+                    return;
+                }
+                if (e.target.closest('[data-uas-search-open]')) {
+                    var box = document.getElementById('sidebar-search-box');
+                    setSearchOpen(!(box && box.classList.contains('uas-search-open')));
+                    return;
+                }
+                var openBox = document.querySelector('#sidebar-search-box.uas-search-open');
+                if (openBox && !e.target.closest('#sidebar-search-box')) setSearchOpen(false);
+            });
+
+            // أي تركيز على حقل البحث (ومنه اختصار لوحة المفاتيح) يُظهر اللوحة عندما يكون الشريط مطوياً
+            document.addEventListener('focusin', function (e) {
+                if (e.target && e.target.id === 'global-search-input' && collapsedDesktop()) setSearchOpen(true);
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && document.querySelector('#sidebar-search-box.uas-search-open')) setSearchOpen(false);
+            });
+            document.addEventListener('uas:page-load', function () { setSearchOpen(false); hideTip(); syncThemeButton(); });
+
+            // تلميحات أيقونات الشريط المطوي
+            var tip = null, tipOwner = null;
+            function hideTip() {
+                if (tip) tip.classList.remove('is-visible');
+                if (tipOwner && tipOwner.dataset.uasTip) {
+                    tipOwner.setAttribute('title', tipOwner.dataset.uasTip);
+                    delete tipOwner.dataset.uasTip;
+                }
+                tipOwner = null;
+            }
+            function showTip(link) {
+                if (!collapsedDesktop()) return;
+                var text = link.getAttribute('title') || link.dataset.uasTip;
+                if (!text) return;
+                if (!tip) {
+                    tip = document.createElement('div');
+                    tip.id = 'uas-rail-tip';
+                    tip.setAttribute('role', 'tooltip');
+                    document.body.appendChild(tip);
+                }
+                hideTip();
+                tipOwner = link;
+                link.dataset.uasTip = text;
+                link.removeAttribute('title');
+                var r = link.getBoundingClientRect();
+                tip.textContent = text;
+                tip.style.top = (r.top + r.height / 2) + 'px';
+                tip.style.right = (window.innerWidth - r.left + 12) + 'px';
+                tip.classList.add('is-visible');
+            }
+            document.addEventListener('mouseover', function (e) {
+                var link = e.target.closest && e.target.closest('#system-sidebar .uas-nav-link, #system-sidebar .uas-rail-btn');
+                if (link && link !== tipOwner) showTip(link);
+                else if (!link && tipOwner) hideTip();
+            });
+            document.addEventListener('focusin', function (e) {
+                var link = e.target.closest && e.target.closest('#system-sidebar .uas-nav-link');
+                if (link) showTip(link); else if (tipOwner) hideTip();
+            });
+            window.addEventListener('scroll', hideTip, true);
+
+            syncThemeButton();
+            syncDensityButton();
+        })();
+    </script>
 
     <div id="pjax-page-scripts">
         @yield('scripts')

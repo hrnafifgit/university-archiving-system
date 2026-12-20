@@ -757,6 +757,39 @@ function arxRenderEmployeeFile(docsBox, payload, empSummary, empRow) {
     docsBox.appendChild(file);
 }
 
+/** هيكل تحميل (Skeleton) بدل نص «جاري التحميل» */
+function arxSkeletonHtml(rows, label) {
+    const widths = ['uas-skeleton--w1', 'uas-skeleton--w2', 'uas-skeleton--w3'];
+    let html = '<div class="uas-skeleton-list" aria-busy="true">';
+    for (let i = 0; i < rows; i += 1) {
+        html += '<div class="uas-skeleton-row"><span class="uas-skeleton uas-skeleton--dot"></span><span class="uas-skeleton ' + widths[i % widths.length] + '"></span></div>';
+    }
+    return html + '<span class="sr-only">' + label + '</span></div>';
+}
+
+/** رسالة خطأ مع زر «إعادة المحاولة» */
+function arxRenderLoadError(container, message, onRetry) {
+    container.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'uas-load-error';
+    wrap.setAttribute('role', 'alert');
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid fa-triangle-exclamation';
+    icon.setAttribute('aria-hidden', 'true');
+    const msg = document.createElement('span');
+    msg.textContent = message;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'uas-retry-btn';
+    retry.textContent = 'إعادة المحاولة';
+    retry.addEventListener('click', (event) => {
+        event.stopPropagation();
+        onRetry();
+    });
+    wrap.append(icon, msg, retry);
+    container.appendChild(wrap);
+}
+
 async function toggleInlineEmpDocs(btn, employeeId, empSummary) {
     if (!btn) return;
     const empNode = btn.closest('.archive-emp-node');
@@ -769,12 +802,16 @@ async function toggleInlineEmpDocs(btn, employeeId, empSummary) {
     btn.textContent = isHidden ? '−' : '+';
 
     if (isHidden && docsBox.dataset.loaded !== '1') {
-        docsBox.innerHTML = '<div class="py-1 text-compact text-slate-400">جاري تحميل الوثائق...</div>';
+        docsBox.innerHTML = arxSkeletonHtml(3, 'جاري تحميل الوثائق...');
         const res = await fetch('/archive/employee/' + encodeURIComponent(employeeId) + '/documents', {
             headers: { Accept: 'application/json' },
         });
         if (!res.ok) {
-            docsBox.innerHTML = '<div class="py-1 text-compact text-rose-500">تعذر تحميل الوثائق.</div>';
+            arxRenderLoadError(docsBox, 'تعذر تحميل الوثائق.', () => {
+                docsBox.classList.add('hidden');
+                empNode.classList.remove('arx-open');
+                toggleInlineEmpDocs(btn, employeeId, empSummary);
+            });
             return;
         }
         const payload = await res.json();
@@ -785,12 +822,12 @@ async function toggleInlineEmpDocs(btn, employeeId, empSummary) {
 
 async function loadInlineUnitEmployees(box, unitId, page, append) {
     if (!append) {
-        box.innerHTML = '<div class="py-1.5 px-2 text-compact text-slate-400">جاري تحميل ملفات الكوادر...</div>';
+        box.innerHTML = arxSkeletonHtml(4, 'جاري تحميل ملفات الكوادر...');
     }
     const url = '/archive/unit/' + encodeURIComponent(unitId) + '/employees?page=' + page;
     const res = await fetch(url, { headers: { Accept: 'application/json' } });
     if (!res.ok) {
-        box.innerHTML = '<div class="py-1.5 px-2 text-compact text-rose-500">تعذر تحميل الملفات.</div>';
+        arxRenderLoadError(box, 'تعذر تحميل الملفات.', () => loadInlineUnitEmployees(box, unitId, page, append));
         return;
     }
     const payload = await res.json();

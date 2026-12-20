@@ -72,8 +72,8 @@
         $subnavTitle = 'الأرشيف';
         $subnavIcon = 'fa-box-archive';
     } elseif ($isToolsNavActive) {
-        $subnavTitle = 'أدوات النظام';
-        $subnavIcon = 'fa-sliders';
+        $subnavTitle = 'الإعدادات';
+        $subnavIcon = 'fa-gear';
         if ($isAdmin || in_array('users.view', $perms)) {
             $subnavItems[] = [
                 'id' => 'tab-btn-users',
@@ -217,10 +217,21 @@
                 </div>
             @endif
 
-            @hasSection('subnav_actions')
+            @if($isToolsNavActive || View::hasSection('subnav_actions'))
                 <div @if($isMasterNavActive) id="master-data-structure-actions" @endif
                      class="flex flex-wrap items-center justify-end gap-1.5 grow max-w-full min-w-0">
                     @yield('subnav_actions')
+                    @if($isToolsNavActive)
+                        <button type="button"
+                                data-uas-theme-toggle
+                                class="uas-action inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-primary text-xs font-bold shadow-2xs cursor-pointer transition-colors shrink-0"
+                                title="تبديل الوضع الليلي / النهاري"
+                                aria-label="تبديل الوضع الليلي"
+                                aria-pressed="false">
+                            <i class="fa-solid fa-moon text-xs" data-uas-theme-icon aria-hidden="true"></i>
+                            <span class="hidden sm:inline">المظهر</span>
+                        </button>
+                    @endif
                 </div>
             @endif
         </div>

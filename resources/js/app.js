@@ -26,9 +26,62 @@ window.openModal = function (id, trigger = null) {
     }));
 };
 
+function isTrackedDirtyForm(form) {
+    if (!(form instanceof HTMLFormElement)) return false;
+    if (form.id === 'login-form' || form.hasAttribute('data-no-dirty-guard')) return false;
+    const action = form.getAttribute('action') || '';
+    if (action.includes('/logout') || action.includes('/login')) return false;
+    const method = (form.getAttribute('method') || 'GET').toUpperCase();
+    return method !== 'GET' || form.hasAttribute('data-dirty-guard');
+}
+
+window.hasUnsavedChanges = function (scope = document) {
+    const forms = Array.from((scope || document).querySelectorAll('form[data-uas-dirty="1"]'));
+    return forms.some((form) => form.isConnected && form.offsetParent !== null);
+};
+
+window.clearUnsavedChanges = function (scope = document) {
+    (scope || document).querySelectorAll('form[data-uas-dirty="1"]').forEach((form) => {
+        form.removeAttribute('data-uas-dirty');
+    });
+};
+
+if (!window.__uasDirtyGuardBound) {
+    window.__uasDirtyGuardBound = true;
+    const markDirty = (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return;
+        if (target instanceof HTMLInputElement && target.type === 'search') return;
+        const form = target.form;
+        if (isTrackedDirtyForm(form)) {
+            form.setAttribute('data-uas-dirty', '1');
+        }
+    };
+    document.addEventListener('input', markDirty);
+    document.addEventListener('change', markDirty);
+    document.addEventListener('submit', (event) => {
+        if (event.target instanceof HTMLFormElement) {
+            event.target.removeAttribute('data-uas-dirty');
+        }
+    }, true);
+    document.addEventListener('uas:page-load', () => window.clearUnsavedChanges(document));
+    window.addEventListener('beforeunload', (event) => {
+        if (window.hasUnsavedChanges(document)) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
+    });
+}
+
 window.closeModal = function (id, trigger = null) {
     const el = document.getElementById(id);
     if (!el) return;
+    if (window.hasUnsavedChanges(el)) {
+        if (!window.confirm('لديك تعديلات غير محفوظة في هذا النموذج. هل تريد الإغلاق وتجاهل التعديلات؟')) {
+            return;
+        }
+        window.clearUnsavedChanges(el);
+    }
     el.classList.add('hidden');
     el.dispatchEvent(new CustomEvent('uas:modal-close', {
         bubbles: true,

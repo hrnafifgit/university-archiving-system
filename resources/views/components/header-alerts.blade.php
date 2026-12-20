@@ -83,9 +83,11 @@
             </div>
 
             <div id="header-alerts-list" class="max-h-56 overflow-y-auto no-scrollbar divide-y divide-slate-100">
-                <div class="p-4 text-center text-slate-400">
-                    <i class="fa-solid fa-spinner fa-spin text-primary text-sm mb-1 block"></i>
-                    <p class="font-semibold text-slate-600 text-compact">جاري تحميل التنبيهات...</p>
+                <div class="uas-skeleton-list p-3" aria-busy="true">
+                    <div class="uas-skeleton-row"><span class="uas-skeleton uas-skeleton--dot"></span><span class="uas-skeleton uas-skeleton--w1"></span></div>
+                    <div class="uas-skeleton-row"><span class="uas-skeleton uas-skeleton--dot"></span><span class="uas-skeleton uas-skeleton--w2"></span></div>
+                    <div class="uas-skeleton-row"><span class="uas-skeleton uas-skeleton--dot"></span><span class="uas-skeleton uas-skeleton--w3"></span></div>
+                    <p class="sr-only">جاري تحميل التنبيهات...</p>
                 </div>
             </div>
 

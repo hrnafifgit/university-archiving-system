@@ -1,5 +1,5 @@
         <!-- روابط القائمة الجانبية الرئيسية (بدون قوائم فرعية منسدلة؛ الفروع تظهر في الهيدر الثابت) -->
-        <nav id="system-sidebar-nav" 
+        <nav id="system-sidebar-nav" aria-label="القائمة الرئيسية"
              class="flex-1 overflow-y-auto py-3 px-2 space-y-1.5 font-semibold text-xs lg:text-body-sm">
 
             {{-- 1. الرئيسية --}}
@@ -10,7 +10,7 @@
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ request()->routeIs('dashboard') ? 'is-active' : '' }}"
                title="الرئيسية">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-chart-pie text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-chart-pie text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-dot="dashboard" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0d3b28]" title="توجد تحديثات جديدة"></span>
                 </span>
                 <span class="sidebar-text truncate">الرئيسية</span>
@@ -25,7 +25,7 @@
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isEmployeesNavActive ? 'is-active' : '' }}"
                title="الكادر">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-people-group text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-people-group text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-dot="employees" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0d3b28]" title="توجد تحديثات جديدة"></span>
                 </span>
                 <span class="sidebar-text truncate">الكادر</span>
@@ -40,7 +40,7 @@
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isDecisionsNavActive ? 'is-active' : '' }}"
                title="الشؤون القانونية">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-scale-balanced text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-scale-balanced text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-dot="decisions" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0d3b28]" title="توجد تحديثات جديدة"></span>
                 </span>
                 <span class="sidebar-text truncate sidebar-full-label">الشؤون القانونية</span>
@@ -56,7 +56,7 @@
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isArchiveNavActive ? 'is-active' : '' }}"
                title="الأرشيف">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-box-archive text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-box-archive text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-dot="archive" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0d3b28]" title="توجد تحديثات جديدة"></span>
                 </span>
                 <span class="sidebar-text truncate">الأرشيف</span>
@@ -71,7 +71,7 @@
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isMasterNavActive ? 'is-active' : '' }}"
                title="الهيكل التنظيمي">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-sitemap text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-sitemap text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-dot="master_data" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0d3b28]" title="توجد تحديثات جديدة"></span>
                 </span>
                 <span class="sidebar-text truncate sidebar-full-label">الهيكل التنظيمي</span>
@@ -91,7 +91,7 @@
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isChangesNavActive ? 'is-active' : '' }}"
                title="الاعتمادات">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-file-circle-check text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-file-circle-check text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-badge="change_requests"
                           class="{{ $pendingApprovalsBadge > 0 ? '' : 'hidden' }} absolute -top-1.5 -left-2 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-[#0d3b28]"
                           title="طلبات بانتظار اعتمادك ({{ $pendingApprovalsBadge }})">{{ $pendingApprovalsBadge > 99 ? '99+' : $pendingApprovalsBadge }}</span>
@@ -108,14 +108,14 @@
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isReportsNavActive ? 'is-active' : '' }}"
                title="التقارير">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-chart-column text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-chart-column text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-dot="reports" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0d3b28]" title="توجد تحديثات جديدة"></span>
                 </span>
                 <span class="sidebar-text truncate">التقارير</span>
             </a>
             @endif
 
-            {{-- 8. أدوات النظام --}}
+            {{-- 8. الإعدادات --}}
             @php
                 $toolsLandingRoute = $toolsLandingRoute ?? ($isSystemOwner ? route('users.index') : null);
             @endphp
@@ -124,13 +124,13 @@
                data-nav-tab="tools"
                @if($isToolsNavActive) data-nav-active="1" @endif
                class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isToolsNavActive ? 'is-active' : '' }}"
-               title="أدوات النظام">
+               title="الإعدادات">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                    <i class="sidebar-icon fa-solid fa-gears text-[21px] uas-nav-icon"></i>
+                    <i class="sidebar-icon fa-solid fa-gears text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     <span data-nav-dot="tools" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0d3b28]" title="توجد تحديثات جديدة"></span>
                 </span>
-                <span class="sidebar-text truncate sidebar-full-label">أدوات النظام</span>
-                <span class="sidebar-text truncate sidebar-short-label">الأدوات</span>
+                <span class="sidebar-text truncate sidebar-full-label">الإعدادات</span>
+                <span class="sidebar-text truncate sidebar-short-label">الإعدادات</span>
             </a>
             @endif
 
@@ -143,7 +143,7 @@
                    class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ $isOwnProfileRoute ? 'is-active' : '' }}"
                    title="الملف الشخصي">
                     <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                        <i class="sidebar-icon fa-solid fa-id-badge text-[21px] uas-nav-icon"></i>
+                        <i class="sidebar-icon fa-solid fa-id-badge text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     </span>
                     <span class="sidebar-text truncate sidebar-full-label">الملف الشخصي</span>
                     <span class="sidebar-text truncate sidebar-short-label">ملفي</span>
@@ -156,7 +156,7 @@
                    class="sidebar-btn-wrapper uas-nav-link flex items-center gap-2.5 px-3 py-2 leading-5 rounded-xl group {{ request()->routeIs('account.*') ? 'is-active' : '' }}"
                    title="ضبط الحساب">
                     <span class="relative inline-flex items-center justify-center w-7 shrink-0">
-                        <i class="sidebar-icon fa-solid fa-gear text-[21px] uas-nav-icon"></i>
+                        <i class="sidebar-icon fa-solid fa-gear text-[21px] uas-nav-icon" aria-hidden="true"></i>
                     </span>
                     <span class="sidebar-text truncate sidebar-full-label">ضبط الحساب</span>
                     <span class="sidebar-text truncate sidebar-short-label">الحساب</span>

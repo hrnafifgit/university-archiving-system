@@ -1,5 +1,15 @@
 let dashboardChartAttempts = 0;
 
+/** ألوان الرسوم حسب الوضع (نهاري / ليلي) */
+function dashboardChartTheme(canvas) {
+    // الأوراق الرسمية (لوحة star1 والمعاينات) تبقى بيضاء حتى في الوضع الليلي
+    const onPaper = Boolean(canvas && canvas.closest('[id^="star1-container"], #report-preview-container, #a4-paper'));
+    const isDark = !onPaper && document.documentElement.classList.contains('uas-dark');
+    return isDark
+        ? { label: '#e0e5df', circularLabel: '#ffffff', grid: '#2a352d', tick: '#949e95', surface: '#18201b' }
+        : { label: '#172019', circularLabel: '#000000', grid: '#ecece5', tick: '#6f746c', surface: '#ffffff' };
+}
+
 function createAreaGradient(canvas, hexColor) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return `${hexColor}22`;
@@ -13,6 +23,7 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
     const canvas = document.getElementById(chartSpec.canvasId);
     if (!canvas) return;
     ChartCtor.getChart(canvas)?.destroy();
+    const theme = dashboardChartTheme(canvas);
     if (ChartCtor.defaults && ChartCtor.defaults.font) {
         ChartCtor.defaults.font.family = "'Cairo', 'Segoe UI', Tahoma, sans-serif";
     }
@@ -38,7 +49,7 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
     const dataset = {
         data: matrix.data || [],
         backgroundColor,
-        borderColor: isCircular ? '#ffffff' : baseHex,
+        borderColor: isCircular ? theme.surface : baseHex,
         borderWidth: isCircular ? 2 : (isLine ? 2.5 : 0),
         borderRadius: type === 'bar' ? 8 : undefined,
         maxBarThickness: type === 'bar' ? (isHorizontalBar ? 36 : 24) : undefined,
@@ -46,7 +57,7 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
         tension: isLine ? (extraOptions.tension ?? 0.35) : undefined,
         pointRadius: isLine ? 3.5 : undefined,
         pointHoverRadius: isLine ? 5 : undefined,
-        pointBackgroundColor: isLine ? '#ffffff' : undefined,
+        pointBackgroundColor: isLine ? theme.surface : undefined,
         pointBorderColor: isLine ? baseHex : undefined,
         pointBorderWidth: isLine ? 2 : undefined,
     };
@@ -57,7 +68,7 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
             display: !isHorizontalBar,
             anchor: isCircular ? 'center' : 'end',
             align: isCircular ? 'center' : (extraOptions.indexAxis === 'y' ? 'end' : 'top'),
-            color: isCircular ? '#000000' : '#172019',
+            color: isCircular ? theme.circularLabel : theme.label,
             font: { weight: 'bold', size: isCircular ? 16 : (isHorizontalBar ? 10 : 8) },
             clamp: true,
             formatter: (value) => (value > 0 ? value : ''),
@@ -68,13 +79,13 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
         ? {
             x: {
                 beginAtZero: isHorizontalBar,
-                ticks: { font: { size: isHorizontalBar ? 10 : 8, weight: '600' }, maxRotation: isHorizontalBar ? 0 : 35 },
-                grid: { display: isHorizontalBar, color: '#ecece5' },
+                ticks: { color: theme.tick, font: { size: isHorizontalBar ? 10 : 8, weight: '600' }, maxRotation: isHorizontalBar ? 0 : 35 },
+                grid: { display: isHorizontalBar, color: theme.grid },
             },
             y: {
                 beginAtZero: !isHorizontalBar,
-                ticks: { display: !isHorizontalBar, precision: 0, font: { size: isHorizontalBar ? 10 : 8 } },
-                grid: { display: !isHorizontalBar, color: '#ecece5' },
+                ticks: { color: theme.tick, display: !isHorizontalBar, precision: 0, font: { size: isHorizontalBar ? 10 : 8 } },
+                grid: { display: !isHorizontalBar, color: theme.grid },
             },
         }
         : undefined;
@@ -272,6 +283,11 @@ async function refreshDashboardAuditLive() {
 
 if (!window.__dashboardChartsBound) {
     window.__dashboardChartsBound = true;
+    // إعادة رسم المخططات عند تبديل الوضع الليلي/النهاري
+    document.addEventListener('uas:theme-change', () => {
+        dashboardChartAttempts = 0;
+        initDashboardCharts();
+    });
     document.addEventListener('uas:page-load', () => {
         dashboardChartAttempts = 0;
         initDashboardCharts();
