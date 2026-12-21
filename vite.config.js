@@ -8,8 +8,6 @@ export default defineConfig({
             input: [
                 'resources/css/app.css',
                 'resources/js/app.js',
-                'resources/css/ai-chat.css',
-                'resources/js/pages/ai-chat.js',
             ],
             refresh: true,
         }),

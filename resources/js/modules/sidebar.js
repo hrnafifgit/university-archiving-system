@@ -19,6 +19,12 @@ window.toggleMobileSidebarVisibility = function (forceHidden) {
             ? forceHidden
             : !slot.classList.contains('mobile-sidebar-hidden');
     slot.classList.toggle('mobile-sidebar-hidden', isHidden);
+    if (!isHidden) {
+        const rail = document.getElementById('mobile-nav-peek-rail');
+        if (rail) rail.innerHTML = '';
+    } else {
+        document.dispatchEvent(new CustomEvent('uas:mobile-sidebar-hidden'));
+    }
     if (isHidden) {
         const popover = document.getElementById('header-alerts-popover');
         if (popover) {

@@ -65,7 +65,7 @@ abstract class Controller
     }
 
     /**
-     * توحيد التحقق من ملفات OCR المرفوعة (PDF أو صور نقطية آمنة بدون SVG).
+     * قراءة بايتات الوثيقة المرفوعة والتحقق من نوع MIME الفعلي قبل إرسالها إلى خدمة OCR.
      *
      * @return array{ok: true, bytes: string, mime: string}|array{ok: false, response: JsonResponse}
      */

@@ -16,7 +16,6 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -109,54 +108,6 @@ class TenPhaseSecurityRemediationTest extends TestCase
             ->assertJsonCount(0, 'groups.units');
 
         $this->assertStringNotContainsString($emp->employee_id, $res->getContent());
-    }
-
-    public function test_ai_internal_bridge_enforces_hmac_signature_and_ip_allowlist(): void
-    {
-        $user = $this->createScopedUser('university', 'FACULTY_ADMIN', null, null, 'all', [
-            'ai_assistant.view', 'dashboard.view', 'employees.view',
-        ]);
-
-        config([
-            'services.ai.secret' => 'strong-internal-secret-value-1234',
-            'services.ai.require_hmac' => true,
-            'services.ai.hmac_ttl' => 120,
-            'services.ai.allowed_ips' => ['127.0.0.1'],
-        ]);
-
-        // 1. بدون توقيع HMAC يُرفض عند تفعيل require_hmac
-        $this->withHeaders([
-            'X-AI-Internal-Secret' => 'strong-internal-secret-value-1234',
-            'X-AI-User-Id' => (string) $user->user_id,
-        ])->getJson('/api/internal/ai/summary')->assertStatus(401);
-
-        // 2. بتوقيع HMAC مزور يُرفض
-        $ts = (string) time();
-        $this->withHeaders([
-            'X-AI-Internal-Secret' => 'strong-internal-secret-value-1234',
-            'X-AI-User-Id' => (string) $user->user_id,
-            'X-AI-Timestamp' => $ts,
-            'X-AI-Signature' => str_repeat('0', 64),
-        ])->getJson('/api/internal/ai/summary')->assertStatus(401);
-
-        // 3. بتوقيع HMAC صحيح ينجح
-        $canonical = $ts.'|'.$user->user_id.'|GET|/api/internal/ai/summary';
-        $sig = hash_hmac('sha256', $canonical, 'strong-internal-secret-value-1234');
-        $this->withHeaders([
-            'X-AI-Internal-Secret' => 'strong-internal-secret-value-1234',
-            'X-AI-User-Id' => (string) $user->user_id,
-            'X-AI-Timestamp' => $ts,
-            'X-AI-Signature' => $sig,
-        ])->getJson('/api/internal/ai/summary')->assertOk()->assertJsonPath('ok', true);
-
-        // 4. عنوان IP غير مصرح به يُرفض بـ 403
-        config(['services.ai.allowed_ips' => ['10.20.30.40']]);
-        $this->withHeaders([
-            'X-AI-Internal-Secret' => 'strong-internal-secret-value-1234',
-            'X-AI-User-Id' => (string) $user->user_id,
-            'X-AI-Timestamp' => $ts,
-            'X-AI-Signature' => $sig,
-        ])->getJson('/api/internal/ai/summary')->assertStatus(403);
     }
 
     public function test_user_controller_enforces_mixed_case_password_and_role_cache_invalidation(): void
@@ -286,35 +237,6 @@ class TenPhaseSecurityRemediationTest extends TestCase
         $cr->refresh();
         $this->assertSame('عنوان الوثيقة المصحح', $cr->requested_values['document_title'] ?? null);
         $this->assertSame($originalStaged['storage_key'], $cr->requested_values['_staged_file']['storage_key'] ?? null);
-    }
-
-    public function test_ai_assistant_start_task_rejects_spoofed_image_signature(): void
-    {
-        $user = $this->createScopedUser('university', 'FACULTY_ADMIN', null, null, 'all', [
-            'ai_assistant.view',
-        ]);
-        $this->actingAsAppUser($user);
-
-        // 1. ملف PHP متنكر بامتداد .jpg يجب رفضه عند بوابة التحقق
-        $spoofed = UploadedFile::fake()->createWithContent('payload.jpg', '<?php system($_GET["c"]); ?>');
-        $this->postJson(route('ai_assistant.tasks.start'), [
-            'message' => 'اقرأ الصورة',
-            'image' => $spoofed,
-        ])->assertStatus(422)->assertJsonValidationErrors('image');
-
-        // 2. صورة PNG حقيقية تمر من ValidFileSignature وتصل للخدمة
-        Http::fake([
-            '*' => Http::response([
-                'ok' => true,
-                'task_id' => 'taskok123',
-            ], 200),
-        ]);
-
-        $validPng = UploadedFile::fake()->image('scan.png', 24, 24);
-        $this->postJson(route('ai_assistant.tasks.start'), [
-            'message' => 'اقرأ الصورة',
-            'image' => $validPng,
-        ])->assertOk()->assertJsonPath('ok', true);
     }
 
     public function test_employee_documents_zip_download_sets_no_store_cache_headers(): void

@@ -22,10 +22,14 @@
             ?? (in_array('SUPER_ADMIN', session('logged_role_codes', []), true) || session('logged_role_code') === 'SUPER_ADMIN'));
     $defaultApproval = $canApproveDirect ? 'approved' : 'pending';
 
-    $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
+    $canUseStaffOcr = ! $isEdit
+        && (bool) config('services.ai_system.enabled', true)
+        && \App\Models\AppUser::canCurrent('employees.create');
+
+    $inputCls = 'w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
     $labelCls = 'block text-xs font-bold text-slate-700 mb-1';
-    $cardCls = 'bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden';
-    $cardHeaderCls = 'bg-slate-50/90 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2';
+    $cardCls = 'bg-white border border-slate-200 rounded-2xl overflow-hidden';
+    $cardHeaderCls = 'uas-card-head border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2';
 
     $oldRanks = old('rank_histories', $defaults['rank_histories'] ?? [[]]);
     if (!is_array($oldRanks) || empty($oldRanks)) { $oldRanks = [[]]; }
@@ -110,14 +114,17 @@
 
 @section('content')
 <div class="w-full max-w-[1440px] mx-auto pb-2">
-    <form id="main-staff-form" data-is-edit="{{ $isEdit ? '1' : '0' }}" data-has-validation-errors="{{ $errors->any() ? '1' : '0' }}" data-server-errors='@json(array_values(array_unique($errors->all())))' data-ocr-url="{{ route('employees.ocr_extract') }}" method="POST" action="{{ $isEdit ? route('employees.update', $editEmployee->employee_id) : route('employees.store') }}" enctype="multipart/form-data"
-          class="bg-slate-50/50 border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+    <form id="main-staff-form" data-is-edit="{{ $isEdit ? '1' : '0' }}" data-has-validation-errors="{{ $errors->any() ? '1' : '0' }}" data-server-errors='@json(array_values(array_unique($errors->all())))' @if($canUseStaffOcr) data-ocr-url="{{ route('employees.ocr_extract') }}" @endif method="POST" action="{{ $isEdit ? route('employees.update', $editEmployee->employee_id) : route('employees.store') }}" enctype="multipart/form-data"
+          class="bg-slate-50/50 border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
         @csrf
         @if($isEdit)
             @method('PUT')
         @endif
 
-        <div id="ocr-auto-documents-container" class="hidden" data-next-doc-index="100"></div>
+        @if($canUseStaffOcr)
+            <div id="ocr-auto-documents-container" class="hidden" data-next-doc-index="100"></div>
+        @endif
+
 
         <div id="create-form-scroll-body" class="p-3 sm:p-3.5 space-y-3">
             @if($isEdit)
@@ -261,18 +268,6 @@
                     @endforeach
                 </select>
             </div>
-        </div>
-        <div class="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="qualification">
-            <div class="flex flex-wrap items-center gap-2">
-                <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="qualification">
-                <button type="button" data-ocr-trigger="qualification"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
-                    <i class="fa-solid fa-file-waveform"></i>
-                    <span>إدراج وثيقة المؤهل (OCR)</span>
-                </button>
-                <span class="text-2xs text-slate-500">يستخرج بيانات المؤهل ويُدرج الشهادة في الوثائق تلقائياً</span>
-            </div>
-            <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="qualification"></div>
         </div>
     </div>
 </template>

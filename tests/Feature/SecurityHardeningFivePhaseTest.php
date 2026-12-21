@@ -2,8 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AiChatMessage;
-use App\Models\AiChatSession;
 use App\Models\AppPermission;
 use App\Models\AppRole;
 use App\Models\AppUser;
@@ -110,40 +108,7 @@ class SecurityHardeningFivePhaseTest extends TestCase
         $this->assertArrayNotHasKey('phone_number', $empArr);
     }
 
-    public function test_ensure_ai_internal_secret_enforces_hmac_and_ip_allowlist_in_production(): void
-    {
-        $user = $this->createScopedUser('university', 'FACULTY_ADMIN', null, null, 'all', [
-            'ai_assistant.view', 'dashboard.view',
-        ]);
-
-        config([
-            'services.ai.secret' => 'prod-strong-secret-123456',
-            'services.ai.require_hmac' => false,
-            'services.ai.allowed_ips' => [],
-        ]);
-
-        $originalEnv = app()['env'];
-        app()['env'] = 'production';
-
-        try {
-            // في الإنتاج: قائمة IPs الفارغة تُرفض بـ 403
-            $this->withHeaders([
-                'X-AI-Internal-Secret' => 'prod-strong-secret-123456',
-                'X-AI-User-Id' => (string) $user->user_id,
-            ])->getJson('/api/internal/ai/summary')->assertStatus(403);
-
-            // في الإنتاج: HMAC إجباري حتى لو كانت AI_REQUIRE_HMAC=false
-            config(['services.ai.allowed_ips' => ['127.0.0.1']]);
-            $this->withHeaders([
-                'X-AI-Internal-Secret' => 'prod-strong-secret-123456',
-                'X-AI-User-Id' => (string) $user->user_id,
-            ])->getJson('/api/internal/ai/summary')->assertStatus(401);
-        } finally {
-            app()['env'] = $originalEnv;
-        }
-    }
-
-    public function test_streaming_aead_encryption_roundtrip_and_ai_chat_message_encryption(): void
+    public function test_streaming_aead_encryption_roundtrip_for_document_files(): void
     {
         $tmpDir = storage_path('app/private/tmp');
         if (! is_dir($tmpDir)) {
@@ -183,47 +148,6 @@ class SecurityHardeningFivePhaseTest extends TestCase
             @unlink($encPath);
             @unlink($decPath);
         }
-    }
-
-    public function test_ai_chat_messages_are_encrypted_at_rest_and_reencrypt_command_handles_legacy_rows(): void
-    {
-        $user = $this->createScopedUser('university', 'FACULTY_ADMIN', null, null, 'all', ['ai_assistant.view']);
-        $session = AiChatSession::create([
-            'user_id' => $user->user_id,
-            'title' => 'جلسة اختبار التشفير',
-            'model' => 'qwen3:1.7b',
-            'last_message_at' => now(),
-        ]);
-
-        $secretText = 'الراتب التفصيلي للموظف يساوي 485000';
-        $message = AiChatMessage::create([
-            'session_id' => $session->session_id,
-            'role' => 'user',
-            'content' => $secretText,
-            'created_at' => now(),
-        ]);
-
-        $rawContent = DB::table('ai_chat_messages')
-            ->where('message_id', $message->message_id)
-            ->value('content');
-
-        $this->assertIsString($rawContent);
-        $this->assertStringStartsWith(EncryptionAtRestService::STRING_PREFIX, $rawContent);
-        $this->assertStringNotContainsString('485000', $rawContent);
-        $this->assertSame($secretText, $message->fresh()->content);
-
-        // محاكاة صف تاريخي غير مشفر وتشغيل أمر التشفير
-        DB::table('ai_chat_messages')
-            ->where('message_id', $message->message_id)
-            ->update(['content' => 'نص تاريخي قديم غير مشفر']);
-
-        $this->artisan('security:reencrypt-at-rest')->assertSuccessful();
-
-        $upgradedRaw = DB::table('ai_chat_messages')
-            ->where('message_id', $message->message_id)
-            ->value('content');
-        $this->assertStringStartsWith(EncryptionAtRestService::STRING_PREFIX, (string) $upgradedRaw);
-        $this->assertSame('نص تاريخي قديم غير مشفر', $message->fresh()->content);
     }
 
     public function test_archive_preview_and_download_always_disable_caching_and_enforce_csp(): void
@@ -282,21 +206,14 @@ class SecurityHardeningFivePhaseTest extends TestCase
             @unlink($tmpCsv);
         }
 
-        // 2. فحص تقييد المعدل على المساعد الذكي (20/دقيقة -> 21 يرجع 429)
-        $aiUser = $this->createScopedUser('university', 'FACULTY_ADMIN', null, null, 'all', ['ai_assistant.view']);
-        $this->actingAsAppUser($aiUser);
-        for ($i = 0; $i < 20; $i++) {
-            $resp = $this->postJson(route('ai_assistant.chat'), ['message' => '']);
-            $this->assertSame(422, $resp->status());
-        }
-        $this->postJson(route('ai_assistant.chat'), ['message' => ''])->assertStatus(429);
+        $auditUser = $this->createScopedUser('university', 'FACULTY_ADMIN');
 
-        // 3. فحص منع تعديل أو حذف سجل التدقيق في PostgreSQL مع السماح بتصفير user_id عند حذف مستخدم
+        // فحص منع تعديل أو حذف سجل التدقيق في PostgreSQL مع السماح بتصفير user_id عند حذف مستخدم
         $log = AuditLog::create([
-            'user_id' => $aiUser->user_id,
+            'user_id' => $auditUser->user_id,
             'action_code' => 'IMMUTABILITY_TEST',
             'entity_name' => 'app_users',
-            'entity_id' => $aiUser->user_id,
+            'entity_id' => $auditUser->user_id,
             'occurred_at' => now(),
             'ip_address' => '127.0.0.1',
             'new_values' => ['status' => 'ok'],

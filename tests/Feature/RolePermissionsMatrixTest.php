@@ -68,7 +68,8 @@ class RolePermissionsMatrixTest extends TestCase
             ->assertDontSee('شاشة الكادر')
             ->assertSee('roles.delete')
             ->assertSee('تحديد الكل')
-            ->assertSee('employees.view');
+            ->assertSee('employees.view')
+            ->assertSee('ai_assistant.view');
 
         $this->get(route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $admin->user_id]))
             ->assertOk()

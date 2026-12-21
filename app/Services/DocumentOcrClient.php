@@ -8,17 +8,26 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * عميل مستقل لقراءة الوثائق عبر نموذج OCR المحلي (OvisOCR3) بدون ربطه بنظام المساعد الذكي المركزي أو صلاحياته.
+ * عميل مبسط ومستقل للتكامل مع واجهات OCR في خدمة الذكاء الاصطناعي الخارجية عبر HTTP API موقّع.
  */
 class DocumentOcrClient
 {
+    public function isEnabled(): bool
+    {
+        return (bool) config('services.ai_system.enabled', true) && $this->baseUrl() !== '';
+    }
+
     /**
-     * فحص سريع (مخزن مؤقتاً لثوانٍ) لتوافر خادم الذكاء الاصطناعي والنموذج قبل إرسال ملف OCR.
+     * فحص سريع (مخزن مؤقتاً لثوانٍ) لتوافر خدمة الذكاء الاصطناعي قبل إرسال الملف.
      */
     public function isAvailable(): bool
     {
+        if (! $this->isEnabled()) {
+            return false;
+        }
+
         return (bool) Cache::remember('uas_ai_ocr_available', 10, function (): bool {
-            $baseUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8100'), '/');
+            $baseUrl = $this->baseUrl();
             try {
                 $resp = Http::connectTimeout(1)->timeout(2)->get("{$baseUrl}/health");
                 if (! $resp->successful()) {
@@ -60,17 +69,26 @@ class DocumentOcrClient
      */
     private function sendOcrRequest(AppUser $user, string $path, array $body): array
     {
+        if (! $this->isEnabled()) {
+            return [
+                'ok' => false,
+                'available' => false,
+                'status' => 503,
+                'error' => 'ميزة الذكاء الاصطناعي غير مفعّلة حالياً.',
+            ];
+        }
+
         if (! app()->runningUnitTests() && ! $this->isAvailable()) {
             return [
                 'ok' => false,
                 'available' => false,
                 'status' => 503,
-                'error' => 'خدمة الذكاء الاصطناعي أو النموذج غير متاح حالياً.',
+                'error' => 'خدمة الذكاء الاصطناعي غير متاحة حالياً.',
             ];
         }
 
-        $baseUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8100'), '/');
-        $timeout = max(60, (int) config('services.ai.timeout', 180));
+        $baseUrl = $this->baseUrl();
+        $timeout = max(60, (int) config('services.ai_system.timeout', 180));
 
         $payload = array_merge([
             'user' => [
@@ -95,30 +113,37 @@ class DocumentOcrClient
                 return [
                     'ok' => false,
                     'status' => $response->status(),
-                    'error' => $response->json('detail') ?? 'تعذر تحليل الوثيقة عبر نموذج OCR.',
+                    'error' => $response->json('detail') ?? 'تعذر تحليل الوثيقة عبر خدمة الذكاء الاصطناعي.',
                 ];
             }
 
             $data = $response->json();
 
-            return is_array($data) ? $data : ['ok' => false, 'error' => 'استجابة غير صالحة من خدمة OCR.'];
+            return is_array($data) ? $data : ['ok' => false, 'error' => 'استجابة غير صالحة من خدمة الذكاء الاصطناعي.'];
         } catch (\Throwable $e) {
             Log::warning('Document OCR extract exception', ['path' => $path, 'message' => $e->getMessage()]);
 
             return [
                 'ok' => false,
                 'status' => 502,
-                'error' => 'تعذر الاتصال بخدمة قراءة الوثائق (OCR) المحلية.',
+                'error' => 'تعذر الاتصال بخدمة الذكاء الاصطناعي المحلية.',
             ];
         }
     }
 
+    private function baseUrl(): string
+    {
+        return rtrim((string) (config('services.ai_system.service_url') ?: config('services.ai_system.url', '')), '/');
+    }
+
     /**
+     * يولّد ترويسات المصادقة الموقعة بـ HMAC-SHA256 المطابقة لعقد AI/app/main.py.
+     *
      * @return array<string, string>
      */
     private function signedHeaders(AppUser $user, string $method, string $path): array
     {
-        $secret = (string) config('services.ai.secret', '');
+        $secret = (string) config('services.ai_system.sso_secret', '');
         $timestamp = (string) time();
         $userId = (string) $user->user_id;
 

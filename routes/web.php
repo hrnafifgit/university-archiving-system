@@ -3,7 +3,6 @@
 use App\Http\Controllers\AcademicReferenceController;
 use App\Http\Controllers\AccountSecurityController;
 use App\Http\Controllers\ActivityNotificationController;
-use App\Http\Controllers\AiAssistantController;
 use App\Http\Controllers\AlertController;
 use App\Http\Controllers\ArchiveController;
 use App\Http\Controllers\ArchiveReferenceController;
@@ -33,6 +32,54 @@ use App\Http\Middleware\EnsureHasPermission;
 use App\Models\AppUser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
+
+Route::get('/ai-system/identity', function (Request $request) {
+    abort_unless((bool) config('services.ai_system.enabled', true), 404);
+    $secret = (string) config('services.ai_system.sso_secret', '');
+    abort_if($secret === '', 503, 'AI system authentication is not configured.');
+
+    $userId = trim((string) $request->query('user_id', ''));
+    $headerUserId = (string) $request->header('X-AI-User-Id', '');
+    $timestamp = (string) $request->header('X-AI-Timestamp', '');
+    $providedSecret = (string) $request->header('X-AI-Internal-Secret', '');
+    $providedSignature = (string) $request->header('X-AI-Signature', '');
+    abort_unless(
+        $userId !== ''
+            && hash_equals($userId, $headerUserId)
+            && preg_match('/^\d{10}$/D', $timestamp) === 1
+            && abs(time() - (int) $timestamp) <= 120
+            && hash_equals($secret, $providedSecret),
+        401,
+        'Unauthorized AI system request.',
+    );
+
+    $canonical = $timestamp.'|'.$userId.'|GET|/ai-system/identity';
+    abort_unless(
+        hash_equals(hash_hmac('sha256', $canonical, $secret), $providedSignature),
+        401,
+        'Invalid AI system request signature.',
+    );
+
+    abort_unless(Str::isUuid($userId), 403, 'Invalid AI user identifier.');
+
+    $user = AppUser::query()->where('user_id', $userId)->where('is_active', true)->first();
+    abort_unless($user && $user->hasPermission('ai_assistant.view'), 403);
+
+    return response()->json([
+        'user_id' => (string) $user->user_id,
+        'employee_id' => $user->employee_id ? (string) $user->employee_id : null,
+        'username' => (string) $user->username,
+        'display_name' => (string) $user->display_name,
+        'is_super_admin' => $user->isSuperAdmin(),
+        'is_university_scoped' => $user->isUniversityScoped(),
+        'scope_level' => $user->resolveAnchoredScopeLevel(),
+        'scope_unit_id' => $user->scope_unit_id ? (string) $user->scope_unit_id : null,
+        'data_domain' => (string) ($user->data_domain ?? 'all'),
+        'allowed_staff_types' => array_values($user->effectiveStaffTypes()),
+        'permissions' => $user->isSuperAdmin() ? ['*'] : array_values($user->effectivePermissions()),
+    ]);
+})->middleware('throttle:60,1')->name('ai.system.identity');
 
 // مسارات المصادقة وتسجيل الدخول وإنشاء الحساب مع حماية Throttling
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -46,6 +93,62 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // كافة مسارات النظام محمية بواسطة جلسة المصادقة المباشرة
 Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
+
+    Route::get('/ai-system', function (Request $request) {
+        abort_unless((bool) config('services.ai_system.enabled', true), 404);
+        $user = AppUser::current($request);
+        abort_unless($user && $user->hasPermission('ai_assistant.view'), 403);
+
+        $aiSystemUrl = trim((string) config('services.ai_system.url', ''));
+        $secret = (string) config('services.ai_system.sso_secret', '');
+        if ($aiSystemUrl === '') {
+            return response(
+                'The external AI service URL is not configured yet. Please contact an administrator.',
+                503,
+            )->header('Content-Type', 'text/plain; charset=UTF-8');
+        }
+        abort_if(
+            $secret === '',
+            503,
+            'AI system authentication is not configured yet. Please contact an administrator.',
+        );
+
+        $urlParts = parse_url($aiSystemUrl);
+        abort_unless(
+            filter_var($aiSystemUrl, FILTER_VALIDATE_URL) !== false
+                && is_array($urlParts)
+                && in_array(strtolower((string) ($urlParts['scheme'] ?? '')), ['http', 'https'], true)
+                && in_array((string) ($urlParts['path'] ?? ''), ['', '/'], true)
+                && ! isset($urlParts['query'], $urlParts['fragment']),
+            503,
+            'AI_SYSTEM_URL must be configured as an HTTP(S) base URL without a path or query.',
+        );
+
+        $resolvedBaseUrl = rtrim($aiSystemUrl, '/');
+        $configuredHost = strtolower((string) ($urlParts['host'] ?? ''));
+        $requestHost = $request->getHost();
+        if (
+            in_array($configuredHost, ['127.0.0.1', 'localhost', '::1', '0.0.0.0'], true)
+            && $requestHost !== ''
+            && ! in_array(strtolower($requestHost), ['127.0.0.1', 'localhost', '::1'], true)
+        ) {
+            $scheme = strtolower((string) ($urlParts['scheme'] ?? 'http'));
+            $portPart = isset($urlParts['port']) ? ':'.(int) $urlParts['port'] : '';
+            $hostPart = str_contains($requestHost, ':') ? "[{$requestHost}]" : $requestHost;
+            $resolvedBaseUrl = "{$scheme}://{$hostPart}{$portPart}";
+        }
+
+        $userId = (string) $user->user_id;
+        $expires = time() + 90;
+        $signature = hash_hmac('sha256', $userId.'|'.$expires.'|/handoff', $secret);
+        $handoffUrl = $resolvedBaseUrl.'/handoff?'.http_build_query([
+            'user_id' => $userId,
+            'expires' => $expires,
+            'signature' => $signature,
+        ]);
+
+        return redirect()->away($handoffUrl);
+    })->name('ai.system.redirect');
 
     Route::get('/erd-diagram', function (Request $request) {
         $user = AppUser::current($request);
@@ -275,27 +378,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::get('/activity-notifications/summary', [ActivityNotificationController::class, 'summary'])->middleware(EnsureHasPermission::class.':dashboard.view|employees.view|archive.view|decisions.view|change_requests.view|reports.view')->name('activity_notifications.summary');
     Route::get('/activity-notifications', [ActivityNotificationController::class, 'index'])->middleware(EnsureHasPermission::class.':dashboard.view|employees.view|archive.view|decisions.view|change_requests.view|reports.view')->name('activity_notifications.index');
     Route::post('/activity-notifications/mark-read', [ActivityNotificationController::class, 'markRead'])->middleware(EnsureHasPermission::class.':dashboard.view|employees.view|archive.view|decisions.view|change_requests.view|reports.view')->name('activity_notifications.mark_read');
-
-    // المساعد الذكي للموارد البشرية (Ollama + Qwen)
-    Route::middleware([EnsureHasPermission::class.':ai_assistant.view'])->group(function () {
-        Route::get('/ai-assistant', [AiAssistantController::class, 'index'])->name('ai_assistant.index');
-        Route::get('/ai-assistant/files/report', [AiAssistantController::class, 'downloadReport'])->name('ai_assistant.files.report');
-        Route::get('/ai-assistant/files/legal/{fileName}', [AiAssistantController::class, 'downloadLegalSource'])->name('ai_assistant.files.legal');
-        Route::get('/ai-assistant/files/{versionId}', [AiAssistantController::class, 'downloadAttachment'])
-            ->whereUuid('versionId')
-            ->name('ai_assistant.files.download');
-        Route::get('/ai-assistant/status', [AiAssistantController::class, 'status'])->name('ai_assistant.status');
-        Route::get('/ai-assistant/sessions', [AiAssistantController::class, 'sessions'])->name('ai_assistant.sessions.index');
-        Route::post('/ai-assistant/sessions', [AiAssistantController::class, 'createSession'])->name('ai_assistant.sessions.store');
-        Route::get('/ai-assistant/sessions/{sessionId}', [AiAssistantController::class, 'showSession'])->whereUuid('sessionId')->name('ai_assistant.sessions.show');
-        Route::patch('/ai-assistant/sessions/{sessionId}', [AiAssistantController::class, 'updateSession'])->whereUuid('sessionId')->name('ai_assistant.sessions.update');
-        Route::delete('/ai-assistant/sessions/{sessionId}', [AiAssistantController::class, 'deleteSession'])->whereUuid('sessionId')->name('ai_assistant.sessions.destroy');
-        Route::post('/ai-assistant/chat', [AiAssistantController::class, 'chat'])->middleware('throttle:ai-assistant')->name('ai_assistant.chat');
-        Route::post('/ai-assistant/tasks', [AiAssistantController::class, 'startTask'])->middleware('throttle:ai-assistant')->name('ai_assistant.tasks.start');
-        Route::get('/ai-assistant/tasks/{taskId}', [AiAssistantController::class, 'taskStatus'])->whereAlphaNumeric('taskId')->name('ai_assistant.tasks.status');
-        Route::post('/ai-assistant/cancel', [AiAssistantController::class, 'cancel'])->name('ai_assistant.cancel');
-        Route::post('/ai-assistant/feedback', [AiAssistantController::class, 'feedback'])->name('ai_assistant.feedback');
-    });
 
     // الإضافة السريعة للتصنيفات
     Route::middleware([EnsureHasPermission::class.':master_data.create'])->group(function () {

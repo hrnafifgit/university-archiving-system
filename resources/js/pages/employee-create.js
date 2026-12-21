@@ -1,5 +1,5 @@
-﻿import { initStaffOcr } from '../modules/staff-ocr';
-import { initIsoDateInputs } from '../modules/iso-date-input';
+﻿import { initIsoDateInputs } from '../modules/iso-date-input';
+import { initStaffOcr } from '../modules/staff-ocr';
 
 (function () {
     const CREATE_DRAFT_KEY = 'uas:emp_create_draft:v1';
@@ -1447,8 +1447,8 @@ import { initIsoDateInputs } from '../modules/iso-date-input';
         window.syncQualificationOptionsByTrack();
 
         initIsoDateInputs(mainForm);
-        initStaffOcr(mainForm);
         initFullNameSuggestions(mainForm, liveValidate);
+        initStaffOcr(mainForm);
     }
 
     if (!window.__uasEmpCreateBound) {

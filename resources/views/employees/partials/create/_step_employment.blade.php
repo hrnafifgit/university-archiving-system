@@ -6,8 +6,8 @@
                     <div class="flex items-center gap-2">
                         <i class="fa-solid fa-sitemap text-primary"></i>
                         <h2 class="text-sm font-extrabold text-slate-800">2. الجهة المعين فيها والوضع الوظيفي</h2>
+                        <x-hint text="ربط الكادر بالكلية أو الوحدة الإدارية وحالته الوظيفية" />
                     </div>
-                    <span class="text-xs text-slate-500">ربط الكادر بالكلية أو الوحدة الإدارية وحالته الوظيفية</span>
                 </div>
                 <div class="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
@@ -90,17 +90,19 @@
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('decision_number')])>
                     </div>
                 </div>
-                <div class="bg-slate-50/80 border-t border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
-                        <button type="button" data-ocr-trigger="employment"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
-                            <i class="fa-solid fa-file-signature"></i>
-                            <span>إدراج وثيقة قرار التعيين / المباشرة (OCR)</span>
-                        </button>
-                        <span class="text-2xs text-slate-500">يقرأ القرار ويملأ بيانات التعيين والجهة ويُدرجه تلقائياً</span>
+                @if($canUseStaffOcr ?? false)
+                    <div class="bg-slate-50/80 border-t border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
+                            <button type="button" data-ocr-trigger="employment"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
+                                <i class="fa-solid fa-file-signature"></i>
+                                <span>إدراج وثيقة قرار التعيين / المباشرة (AI)</span>
+                            </button>
+                            <x-hint icon="fa-solid fa-wand-magic-sparkles" text="يقرأ القرار ويملأ بيانات التعيين والجهة ويُدرجه تلقائياً" />
+                        </div>
+                        <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                     </div>
-                    <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
-                </div>
+                @endif
             </div>
             </div>

@@ -141,17 +141,19 @@
                                @class(['w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 file:py-1 file:px-3 file:ml-2 file:bg-slate-100 file:text-slate-700 file:border-0 file:rounded-md file:font-bold hover:file:bg-slate-200', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('photo_file')])>
                     </div>
                 </div>
-                <div class="bg-slate-50/80 border-t border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2" data-ocr-box="personal">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="personal">
-                        <button type="button" data-ocr-trigger="personal"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
-                            <i class="fa-solid fa-id-card"></i>
-                            <span>إدراج وثيقة الهوية / البطاقة الشخصية (OCR)</span>
-                        </button>
-                        <span class="text-2xs text-slate-500">يقرأ الوثيقة ويملأ البيانات الشخصية ويُدرجها مباشرة في ملف الكادر</span>
+                @if($canUseStaffOcr ?? false)
+                    <div class="bg-slate-50/80 border-t border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2" data-ocr-box="personal">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="personal">
+                            <button type="button" data-ocr-trigger="personal"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
+                                <i class="fa-solid fa-id-card"></i>
+                                <span>إدراج وثيقة الهوية / البطاقة الشخصية (AI)</span>
+                            </button>
+                            <x-hint icon="fa-solid fa-wand-magic-sparkles" text="يقرأ الوثيقة عبر خدمة الذكاء الاصطناعي ويملأ البيانات الشخصية ويُدرجها في ملف الكادر" />
+                        </div>
+                        <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="personal"></div>
                     </div>
-                    <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="personal"></div>
-                </div>
+                @endif
             </div>
             </div>

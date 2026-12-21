@@ -67,10 +67,6 @@ class StrategicPlan2CoreSchemaAndRulesTest extends TestCase
         // Updated PostgreSQL views execute without referencing dropped columns
         foreach ([
             'v_employee_current_primary_employment',
-            'v_ai_employees',
-            'v_ai_qualifications',
-            'v_ai_contracts',
-            'v_ai_units',
         ] as $viewName) {
             $rows = DB::select("SELECT * FROM {$viewName} LIMIT 1");
             $this->assertIsArray($rows);

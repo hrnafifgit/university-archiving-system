@@ -81,12 +81,143 @@ if (!window.__uasRealtimeInitialized) {
         } catch (_) {}
     }
 
+    function getTabIconClass(navKey) {
+        const icon = document.querySelector(`[data-nav-tab="${navKey}"] .sidebar-icon`);
+        if (icon) {
+            const fa = Array.from(icon.classList).filter((c) => c === 'fa-solid' || c === 'fa-regular' || c === 'fa-brands' || (c.startsWith('fa-') && c !== 'fa-fw'));
+            if (fa.length > 0) return fa.join(' ');
+        }
+        const fallback = {
+            dashboard: 'fa-solid fa-chart-pie',
+            employees: 'fa-solid fa-people-group',
+            decisions: 'fa-solid fa-scale-balanced',
+            archive: 'fa-solid fa-box-archive',
+            master_data: 'fa-solid fa-sitemap',
+            change_requests: 'fa-solid fa-file-circle-check',
+            reports: 'fa-solid fa-chart-column',
+            tools: 'fa-solid fa-gears',
+        };
+        return fallback[navKey] || 'fa-solid fa-bell';
+    }
+
+    const mobilePeekTimers = new Map();
+    const peekedKeysThisLoad = new Set();
+    let lastApprovalsCount = null;
+    let initialMobilePeekDone = false;
+
+    function isMobileSidebarHidden() {
+        if (window.matchMedia('(min-width: 1024px)').matches) return false;
+        const slot = document.getElementById('system-sidebar-slot');
+        return Boolean(slot && slot.classList.contains('mobile-sidebar-hidden'));
+    }
+
+    function getActiveUpdateNavKeys() {
+        const keys = [];
+        document.querySelectorAll('[data-nav-dot]').forEach((dot) => {
+            if (!dot.classList.contains('hidden')) {
+                const k = dot.getAttribute('data-nav-dot') || '';
+                if (k && !keys.includes(k)) keys.push(k);
+            }
+        });
+        const badge = document.querySelector('[data-nav-badge="change_requests"]');
+        if (badge && !badge.classList.contains('hidden') && !keys.includes('change_requests')) {
+            keys.push('change_requests');
+        }
+        return keys;
+    }
+
+    function updateMobileReopenDot() {
+        const dot = document.getElementById('mobile-reopen-update-dot');
+        if (!dot) return;
+        dot.classList.toggle('hidden', getActiveUpdateNavKeys().length === 0);
+    }
+
+    function stopMobilePeek() {
+        mobilePeekTimers.forEach((timerId) => clearTimeout(timerId));
+        mobilePeekTimers.clear();
+        const rail = document.getElementById('mobile-nav-peek-rail');
+        if (rail) rail.innerHTML = '';
+    }
+
+    function queueMobileNavPeek(navKey, staggerMs = 0) {
+        if (!navKey || !isMobileSidebarHidden()) return;
+        const rail = document.getElementById('mobile-nav-peek-rail');
+        const link = document.querySelector(`#system-sidebar-nav [data-nav-tab="${navKey}"]`);
+        if (!rail || !link) return;
+
+        // قياس الموضع الرأسي الحقيقي لنفس التبويب داخل القائمة الجانبية
+        const iconEl = link.querySelector('.sidebar-icon') || link;
+        const rect = iconEl.getBoundingClientRect();
+        const fallbackRect = link.getBoundingClientRect();
+        const rawCenterY = rect.height > 0 ? (rect.top + rect.height / 2) : (fallbackRect.top + (fallbackRect.height || 48) / 2);
+        const clampedCenterY = Math.max(36, Math.min(rawCenterY, window.innerHeight - 36));
+
+        const existing = rail.querySelector(`[data-peek-key="${navKey}"]`);
+        if (existing) existing.remove();
+        if (mobilePeekTimers.has(navKey)) {
+            clearTimeout(mobilePeekTimers.get(navKey));
+            mobilePeekTimers.delete(navKey);
+        }
+
+        const item = document.createElement('span');
+        item.className = 'mobile-nav-peek-item';
+        item.dataset.peekKey = navKey;
+        item.style.top = `${Math.round(clampedCenterY)}px`;
+        if (staggerMs > 0) {
+            item.style.animationDelay = `${staggerMs}ms`;
+        }
+
+        const icon = document.createElement('i');
+        icon.className = getTabIconClass(navKey);
+        icon.setAttribute('aria-hidden', 'true');
+        item.appendChild(icon);
+
+        // عرض الرقم الفعلي للاعتمادات أو النقطة الحمراء لبقية التبويبات
+        if (navKey === 'change_requests') {
+            const badge = document.querySelector('[data-nav-badge="change_requests"]');
+            const txt = (badge?.textContent || '').trim();
+            if (txt && badge && !badge.classList.contains('hidden')) {
+                const countEl = document.createElement('span');
+                countEl.className = 'mobile-nav-peek-count';
+                countEl.textContent = txt;
+                countEl.setAttribute('aria-hidden', 'true');
+                item.appendChild(countEl);
+            } else {
+                const dot = document.createElement('span');
+                dot.className = 'mobile-nav-peek-dot';
+                dot.setAttribute('aria-hidden', 'true');
+                item.appendChild(dot);
+            }
+        } else {
+            const dot = document.createElement('span');
+            dot.className = 'mobile-nav-peek-dot';
+            dot.setAttribute('aria-hidden', 'true');
+            item.appendChild(dot);
+        }
+
+        rail.appendChild(item);
+        peekedKeysThisLoad.add(navKey);
+
+        const timerId = setTimeout(() => {
+            item.remove();
+            mobilePeekTimers.delete(navKey);
+        }, 4550 + staggerMs);
+        mobilePeekTimers.set(navKey, timerId);
+    }
+
+    function peekUpdatedMobileTabs(onlyUnpeeked = false) {
+        if (!isMobileSidebarHidden()) return;
+        const keys = getActiveUpdateNavKeys().filter((k) => !onlyUnpeeked || !peekedKeysThisLoad.has(k));
+        keys.forEach((navKey, idx) => queueMobileNavPeek(navKey, idx * 120));
+    }
+
     function renderDirtyDots() {
         const dirty = readDirtyTabs();
         document.querySelectorAll('[data-nav-dot]').forEach((dot) => {
             const key = dot.getAttribute('data-nav-dot') || '';
             dot.classList.toggle('hidden', !dirty.has(key));
         });
+        updateMobileReopenDot();
     }
 
     function clearDirtyTab(navKey) {
@@ -102,9 +233,21 @@ if (!window.__uasRealtimeInitialized) {
         const badge = document.querySelector('[data-nav-badge="change_requests"]');
         if (!badge) return;
         const n = Math.max(0, Number(count || 0));
+        if (lastApprovalsCount === null) {
+            const initial = parseInt(badge.textContent || '0', 10);
+            lastApprovalsCount = Number.isFinite(initial) && !badge.classList.contains('hidden') ? initial : 0;
+        }
+        const increased = n > lastApprovalsCount;
+        lastApprovalsCount = n;
+
         badge.textContent = n > 99 ? '99+' : String(n);
         badge.title = n > 0 ? `طلبات بانتظار اعتمادك (${n})` : 'لا توجد طلبات بانتظار اعتمادك';
         badge.classList.toggle('hidden', n <= 0);
+        updateMobileReopenDot();
+
+        if (increased) {
+            queueMobileNavPeek('change_requests');
+        }
     }
 
     function markDirtyTab(rawTab) {
@@ -115,9 +258,13 @@ if (!window.__uasRealtimeInitialized) {
             return;
         }
         const dirty = readDirtyTabs();
+        const isNew = !dirty.has(navKey);
         dirty.add(navKey);
         saveDirtyTabs(dirty);
         renderDirtyDots();
+        if (isNew || isMobileSidebarHidden()) {
+            queueMobileNavPeek(navKey);
+        }
     }
 
     const shownNotificationIds = new Set();
@@ -221,8 +368,10 @@ if (!window.__uasRealtimeInitialized) {
             }
             const counts = data?.counts || {};
             const activeKey = getActiveTabKey();
+            const prevDirty = readDirtyTabs();
             const dirty = new Set();
             let activeHasUnread = false;
+            const newlyDirty = [];
             Object.entries(counts).forEach(([rawTab, count]) => {
                 if (Number(count) > 0) {
                     const navKey = TAB_TO_SIDEBAR_KEY[rawTab];
@@ -230,12 +379,21 @@ if (!window.__uasRealtimeInitialized) {
                     if (activeKey && navKey === activeKey) {
                         activeHasUnread = true;
                     } else if (navKey !== 'change_requests') {
+                        if (!prevDirty.has(navKey)) {
+                            newlyDirty.push(navKey);
+                        }
                         dirty.add(navKey);
                     }
                 }
             });
             saveDirtyTabs(dirty);
             renderDirtyDots();
+            if (!initialMobilePeekDone) {
+                initialMobilePeekDone = true;
+                peekUpdatedMobileTabs(true);
+            } else {
+                newlyDirty.forEach((navKey, idx) => queueMobileNavPeek(navKey, idx * 120));
+            }
             if (activeHasUnread) {
                 loadActiveTabUpdatesBanner();
             }
@@ -275,8 +433,9 @@ if (!window.__uasRealtimeInitialized) {
         }
         if (includeServerSummary) {
             setTimeout(() => {
+                peekUpdatedMobileTabs(true);
                 syncServerDirtyTabs();
-            }, 600);
+            }, 350);
         }
     }
 
@@ -655,6 +814,10 @@ if (!window.__uasRealtimeInitialized) {
         flushDeferredRefreshes();
     });
 
+    document.addEventListener('uas:mobile-sidebar-hidden', () => {
+        setTimeout(() => peekUpdatedMobileTabs(false), 240);
+    });
+
     document.addEventListener('uas:page-load', () => {
         cleanupPageRequests();
         updateStatusIndicator(connectionState);
@@ -673,6 +836,7 @@ if (!window.__uasRealtimeInitialized) {
         fetchJson: fetchJsonAbortable,
         refreshContainer,
         refreshTable,
+        peekUpdatedMobileTabs: () => peekUpdatedMobileTabs(false),
     };
 
     if (document.readyState === 'loading') {

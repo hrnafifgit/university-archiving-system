@@ -6,9 +6,9 @@
     --uas-radius-sm: 0.5rem;
     --uas-radius-md: 0.7rem;
     --uas-radius-lg: 0.95rem;
-    --uas-border-subtle: #e2e8f0;
-    --uas-border-control: #cbd5e1;
-    --uas-focus-ring: 0 0 0 2px rgba(21, 83, 45, 0.18);
+    --uas-border-subtle: var(--color-slate-200);
+    --uas-border-control: var(--color-slate-300);
+    --uas-focus-ring: 0 0 0 3px rgba(14, 86, 56, 0.16);
 }
 
 html.uas-app-root {
@@ -42,7 +42,7 @@ body.uas-app-shell {
     line-height: 1.5;
     font-feature-settings: "locl" 0, "numr" 0, "tnum" 1;
     font-variant-numeric: tabular-nums lining-nums;
-    background-color: #ffffff !important;
+    background-color: var(--color-canvas);
 }
 
 /* توحيد أسلوب الأرقام في الجداول ليكون متطابقاً دون تباين */
@@ -56,11 +56,7 @@ body.uas-app-shell table th {
     font-feature-settings: "tnum" 1, "locl" 0, "numr" 0;
 }
 
-/* توحيد مبدأ القالب: خلفية بيضاء متصلة وحدود خطية رفيعة بدون ظلال */
-body.uas-app-shell,
-#system-main-container {
-    background-color: #ffffff !important;
-}
+/* لوحة العمل: خلفية حجرية دافئة تبرز البطاقات البيضاء (انظر theme.css) */
 #system-main-container {
     contain: layout style;
     -webkit-overflow-scrolling: touch;
@@ -69,30 +65,9 @@ body.uas-app-shell,
     -webkit-overflow-scrolling: touch;
 }
 #system-top-progress {
-    background: linear-gradient(90deg, #15803d, #14532d, #16a34a, #15803d);
+    background: linear-gradient(90deg, var(--color-gold-light), var(--color-primary-light), var(--color-gold), var(--color-primary-light));
     width: 100%;
     transform: scaleX(0);
-}
-#system-main-container .shadow-xs,
-#system-main-container .shadow-2xs,
-#system-main-container .shadow-sm,
-#system-main-container .shadow {
-    box-shadow: none !important;
-}
-#system-main-container .border,
-#system-main-container .border-slate-200,
-#system-main-container .border-slate-100 {
-    border-color: #cbd5e1 !important;
-}
-#system-main-container .bg-slate-50,
-#system-main-container .bg-slate-50\/50,
-#system-main-container .bg-slate-50\/60,
-#system-main-container .bg-slate-50\/30 {
-    background-color: #ffffff !important;
-}
-#system-main-container table:not(.matrix-table) thead:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) tr:not([class*="text-white"]):not([class*="bg-primary"]):not([class*="bg-[#"]) th:not([class*="bg-"]):not([class*="text-white"]) {
-    border-bottom: 1px solid #94a3b8 !important;
-    background-color: #ffffff !important;
 }
 
 #system-main-container :where(h2, h3):not(#star1-container *):not(#report-preview-container *) {
@@ -224,8 +199,116 @@ body.uas-app-shell .text-xs {
     #system-sidebar-slot.mobile-sidebar-hidden + #sidebar-backdrop {
         display: none;
     }
-    #system-sidebar-slot.mobile-sidebar-hidden ~ #system-main-shell #mobile-sidebar-reopen-btn {
-        display: flex !important;
+    #system-sidebar-slot.mobile-sidebar-hidden ~ #system-main-shell #mobile-sidebar-reopen-wrap {
+        display: inline-flex !important;
+    }
+    /* أيقونة تنبيه منبثقة من نفس الموضع الرأسي الفعلي لكل تبويب في القائمة الجانبية */
+    .mobile-nav-peek-item {
+        position: fixed;
+        right: 0.65rem;
+        width: 2.75rem;
+        height: 2.75rem;
+        margin-top: -1.375rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 0.95rem;
+        background: #ffffff;
+        border: 1.5px solid rgb(244 63 94 / 0.35);
+        color: var(--color-primary, #0e5638);
+        box-shadow: 0 12px 28px -10px rgb(9 40 27 / 0.38), 0 0 0 1px rgb(255 255 255 / 0.9) inset;
+        pointer-events: none;
+        will-change: transform, opacity;
+        opacity: 0;
+        animation: uasMobileTabPeek 4.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .mobile-nav-peek-item > i {
+        font-size: 1.2rem;
+        line-height: 1;
+    }
+    .mobile-nav-peek-item .mobile-nav-peek-dot {
+        position: absolute;
+        top: -0.2rem;
+        left: -0.2rem;
+        min-width: 0.7rem;
+        height: 0.7rem;
+        border-radius: 9999px;
+        background: #e11d48;
+        box-shadow: 0 0 0 2px #ffffff;
+        animation: uasMobileDotPulse 1.2s ease-out infinite;
+    }
+    .mobile-nav-peek-item .mobile-nav-peek-count {
+        position: absolute;
+        top: -0.35rem;
+        left: -0.35rem;
+        min-width: 1.15rem;
+        height: 1.15rem;
+        padding: 0 0.25rem;
+        border-radius: 9999px;
+        background: #e11d48;
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 800;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 0 2px #ffffff;
+        animation: uasMobileDotPulse 1.2s ease-out infinite;
+    }
+    #mobile-reopen-update-dot:not(.hidden) {
+        animation: uasMobileDotPulse 2s ease-out infinite;
+    }
+    @keyframes uasMobileTabPeek {
+        0% {
+            opacity: 0;
+            transform: translateX(calc(100% + 16px)) scale(0.82);
+        }
+        10% {
+            opacity: 1;
+            transform: translateX(-4px) scale(1.04);
+        }
+        16% {
+            opacity: 1;
+            transform: translateX(0) scale(1);
+        }
+        82% {
+            opacity: 1;
+            transform: translateX(0) scale(1);
+        }
+        92% {
+            opacity: 0.5;
+            transform: translateX(16px) scale(0.94);
+        }
+        100% {
+            opacity: 0;
+            transform: translateX(calc(100% + 16px)) scale(0.84);
+        }
+    }
+    @keyframes uasMobileDotPulse {
+        0% {
+            box-shadow: 0 0 0 2px #ffffff, 0 0 0 0 rgb(225 29 72 / 0.55);
+        }
+        70% {
+            box-shadow: 0 0 0 2px #ffffff, 0 0 0 7px rgb(225 29 72 / 0);
+        }
+        100% {
+            box-shadow: 0 0 0 2px #ffffff, 0 0 0 0 rgb(225 29 72 / 0);
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .mobile-nav-peek-item {
+            animation: uasMobileTabPeekReduced 3.6s ease forwards;
+        }
+        .mobile-nav-peek-item .mobile-nav-peek-dot,
+        .mobile-nav-peek-item .mobile-nav-peek-count,
+        #mobile-reopen-update-dot:not(.hidden) {
+            animation: none;
+        }
+    }
+    @keyframes uasMobileTabPeekReduced {
+        0%, 100% { opacity: 0; }
+        12%, 88% { opacity: 1; }
     }
     #system-sidebar {
         width: 4.5rem !important;
@@ -348,17 +431,17 @@ body.uas-app-shell .text-xs {
     min-height: 4.5rem;
     padding: 0.55rem 0.75rem;
     border-radius: 0.7rem;
-    border-color: #e2e8f0 !important;
-    background: #ffffff;
+    border-color: var(--color-slate-200) !important;
+    background: var(--color-white);
     transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 #system-main-container .dashboard-summary-grid .dashboard-stat-card,
 #system-main-container .dashboard-unified-card,
 #system-main-container [data-dashboard-density="detailed"] .dashboard-matrix-card {
-    border: 1px solid #e2e8f0 !important;
+    border: 1px solid var(--color-slate-200) !important;
     border-radius: 0.7rem;
-    background: #ffffff;
+    background: var(--color-white);
 }
 
 #system-main-container .dashboard-summary-grid.dashboard-summary-compact .dashboard-stat-card {
@@ -368,12 +451,12 @@ body.uas-app-shell .text-xs {
 
 #system-main-container .dashboard-summary-grid .dashboard-stat-card:hover,
 #system-main-container .dashboard-unified-card:hover {
-    border-color: #cbd5e1 !important;
-    background: #ffffff;
+    border-color: var(--color-slate-300) !important;
+    background: var(--color-white);
 }
 
 .dashboard-unified-card {
-    background: #ffffff;
+    background: var(--color-white);
     transition: border-color 160ms ease, background-color 160ms ease;
 }
 

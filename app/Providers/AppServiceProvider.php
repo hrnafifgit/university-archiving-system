@@ -97,19 +97,6 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by($key);
         });
 
-        RateLimiter::for('ai-internal', function (Request $request): Limit {
-            $aiUserId = trim((string) $request->header('X-AI-User-Id', 'anon'));
-
-            return Limit::perMinute(120)->by($request->ip().'|'.$aiUserId);
-        });
-
-        RateLimiter::for('ai-assistant', function (Request $request): Limit {
-            $user = AppUser::current($request);
-            $key = $user ? 'user:'.$user->user_id.'|'.$request->ip() : 'ip:'.$request->ip();
-
-            return Limit::perMinute(20)->by($key);
-        });
-
         RateLimiter::for('heavy-export', function (Request $request): Limit {
             $user = AppUser::current($request);
             $key = $user ? 'user:'.$user->user_id.'|'.$request->ip() : 'ip:'.$request->ip();

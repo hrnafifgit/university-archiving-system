@@ -7,12 +7,8 @@ use App\Models\AppRole;
 use App\Models\ContractorContract;
 use App\Models\Document;
 use App\Models\EmployeeDecision;
-use App\Models\EmploymentRecord;
-use App\Models\EmploymentStatus;
 use App\Models\OrganizationalUnit;
 use App\Models\UnitType;
-use App\Services\AiAnalyticsService;
-use App\Services\AiDataQualityService;
 use App\Services\StatisticsService;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -189,90 +185,6 @@ class ComprehensiveAuditRegressionTest extends TestCase
         $indEmp = $indReport->viewData('employee');
         $this->assertNotNull($indEmp);
         $this->assertFalse($indEmp->documents->contains('is_confidential', true));
-    }
-
-    public function test_ai_self_cache_isolation_bridge_approved_only_and_qwen3_5_model_validation(): void
-    {
-        Cache::flush();
-        $org = $this->createOrgHierarchy();
-        $uniqueTag = 'تستفريد'.Str::lower(Str::random(6));
-        $empOne = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'gender' => 'male',
-            'full_name_ar' => 'موظف معتمد '.$uniqueTag,
-        ], 'academic');
-        $empTwo = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'gender' => 'female',
-            'full_name_ar' => 'موظفة ثانية ذاتية',
-        ], 'academic');
-        $pendingEmp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
-            'full_name_ar' => 'موظف غير نشط '.$uniqueTag,
-        ], 'academic');
-        $retiredStatusId = EmploymentStatus::where('is_active_status', false)->value('employment_status_id');
-        EmploymentRecord::where('employee_id', $pendingEmp->employee_id)->update([
-            'employment_status_id' => $retiredStatusId,
-        ]);
-
-        $selfUserOne = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empOne, 'all', ['ai_assistant.view']);
-        $selfUserTwo = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empTwo, 'all', ['ai_assistant.view']);
-
-        /** @var AiAnalyticsService $aiAnalytics */
-        $aiAnalytics = app(AiAnalyticsService::class);
-        /** @var AiDataQualityService $aiQuality */
-        $aiQuality = app(AiDataQualityService::class);
-
-        $searchOne = $aiAnalytics->advancedSearch($selfUserOne, []);
-        $searchTwo = $aiAnalytics->advancedSearch($selfUserTwo, []);
-        $this->assertSame([$empOne->employee_id], collect($searchOne['employees'])->pluck('employee_id')->all());
-        $this->assertSame([$empTwo->employee_id], collect($searchTwo['employees'])->pluck('employee_id')->all());
-
-        // Cached executiveDiagnostic & scan include employee_id in cache key for self users.
-        $aiAnalytics->executiveDiagnostic($selfUserOne);
-        $aiAnalytics->executiveDiagnostic($selfUserTwo);
-        $aiQuality->scan($selfUserOne);
-        $aiQuality->scan($selfUserTwo);
-
-        $version = (int) Cache::get('uas_stats_version', 1);
-        $diagKeyOne = 'uas_v'.$version.'_ai_diag_'.md5(json_encode([
-            $selfUserOne->isSuperAdmin(),
-            $selfUserOne->resolveAnchoredScopeLevel(),
-            $selfUserOne->scope_unit_id,
-            $selfUserOne->employee_id,
-            $selfUserOne->data_domain,
-            $selfUserOne->effectiveStaffTypes(),
-        ]));
-        $diagKeyTwo = 'uas_v'.$version.'_ai_diag_'.md5(json_encode([
-            $selfUserTwo->isSuperAdmin(),
-            $selfUserTwo->resolveAnchoredScopeLevel(),
-            $selfUserTwo->scope_unit_id,
-            $selfUserTwo->employee_id,
-            $selfUserTwo->data_domain,
-            $selfUserTwo->effectiveStaffTypes(),
-        ]));
-        $this->assertNotSame($diagKeyOne, $diagKeyTwo);
-        $this->assertTrue(Cache::has($diagKeyOne));
-        $this->assertTrue(Cache::has($diagKeyTwo));
-
-        // Internal AI bridge /employees/search respects approvedOnly().
-        config(['services.ai.secret' => 'test-ai-secret']);
-        $superAdmin = $this->createScopedUser('university', 'SUPER_ADMIN', $org['root']->organizational_unit_id, null, 'all', ['ai_assistant.view']);
-
-        $searchResp = $this->getJson('/api/internal/ai/employees/search?query='.urlencode($uniqueTag), [
-            'X-AI-Internal-Secret' => 'test-ai-secret',
-            'X-AI-User-Id' => $superAdmin->user_id,
-        ]);
-        $searchResp->assertOk();
-        $returnedIds = collect($searchResp->json('employees'))->pluck('employee_id')->all();
-        $this->assertContains($empOne->employee_id, $returnedIds);
-        $this->assertNotContains($pendingEmp->employee_id, $returnedIds);
-
-        // AiAssistantController model allow-list includes qwen3.5:9b.
-        $this->actingAsAppUser($superAdmin);
-        $sessionResp = $this->postJson(route('ai_assistant.sessions.store'), [
-            'title' => 'جلسة نموذج 3.5',
-            'model' => 'qwen3.5:9b',
-        ]);
-        $sessionResp->assertCreated();
-        $this->assertSame('qwen3.5:9b', $sessionResp->json('session.model'));
     }
 
     public function test_statistics_service_gates_staff_counts_and_audit_summary_and_aligns_official_matrix_cache(): void

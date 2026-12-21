@@ -277,14 +277,6 @@ if (!window.__uasPjaxInitialized) {
 
     window.pjaxNavigate = pjaxNavigate;
 
-    function syncAiWidgetVisibility() {
-        const widget = document.getElementById('uas-ai-widget-root');
-        if (!widget) return;
-        const aiAssistantPath = document.body?.dataset?.aiAssistantPath || '/ai-assistant';
-        const currentPath = window.location.pathname.replace(/\/+$/, '');
-        widget.classList.toggle('hidden', currentPath === aiAssistantPath);
-    }
-
     window.teleportModalToPortal = function (modalEl) {
         const portal = document.getElementById('system-modals-portal');
         if (!portal || !modalEl || modalEl.parentElement === portal) return;
@@ -342,7 +334,6 @@ if (!window.__uasPjaxInitialized) {
         });
 
         document.addEventListener('uas:page-load', () => {
-            syncAiWidgetVisibility();
             window.mountPageModalsToPortal();
         });
 

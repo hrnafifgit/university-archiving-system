@@ -20,11 +20,11 @@ use App\Services\ReferenceCacheService;
 use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
-use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class DecisionController extends Controller
@@ -235,7 +235,7 @@ class DecisionController extends Controller
     }
 
     /**
-     * تحليل وثيقة قرار إداري عبر نموذج OCR واستخراج بياناتها ومطابقة الكوادر المعنية.
+     * تحليل وثيقة قرار إداري عبر خدمة الذكاء الاصطناعي (OCR API) ومطابقة الكوادر المعنية.
      */
     public function extractFromDocument(Request $request, DocumentOcrClient $ocrClient): JsonResponse
     {
@@ -243,10 +243,11 @@ class DecisionController extends Controller
             @set_time_limit(300);
         }
 
-        $user = AppUser::current($request);
+        $user = $this->currentUser();
         if (! $user) {
             return response()->json(['ok' => false, 'error' => 'انتهت الجلسة.'], 401);
         }
+        $this->authorizePolicy($user, 'create', EmployeeDecision::class);
 
         $request->validate([
             'document' => ['required', 'file', 'max:20480'],
@@ -257,17 +258,15 @@ class DecisionController extends Controller
         if (! $ocrFile['ok']) {
             return $ocrFile['response'];
         }
-        $rawBytes = $ocrFile['bytes'];
-        $detectedMime = $ocrFile['mime'];
 
-        $result = $ocrClient->extractDecisionDocument($user, base64_encode($rawBytes));
+        $result = $ocrClient->extractDecisionDocument($user, base64_encode($ocrFile['bytes']));
         if (! ($result['ok'] ?? false)) {
             $status = (int) ($result['status'] ?? 502);
 
             return response()->json([
                 'ok' => false,
                 'ai_unavailable' => ($result['available'] ?? null) === false || in_array($status, [502, 503, 504], true),
-                'error' => $result['error'] ?? 'تعذر تحليل وثيقة القرار عبر نموذج OCR.',
+                'error' => $result['error'] ?? 'تعذر تحليل وثيقة القرار عبر خدمة الذكاء الاصطناعي.',
             ], $status);
         }
 
@@ -279,25 +278,21 @@ class DecisionController extends Controller
             if ($val !== '') {
                 $normalized = str_replace('/', '-', $val);
                 try {
-                    if (preg_match('/^\d{2}-\d{2}-\d{4}$/', $normalized)) {
-                        $fields[$dateKey] = Carbon::createFromFormat('d-m-Y', $normalized)->format('Y-m-d');
-                    } else {
-                        $fields[$dateKey] = Carbon::parse($normalized)->format('Y-m-d');
-                    }
+                    $fields[$dateKey] = preg_match('/^\d{2}-\d{2}-\d{4}$/', $normalized)
+                        ? Carbon::createFromFormat('d-m-Y', $normalized)->format('Y-m-d')
+                        : Carbon::parse($normalized)->format('Y-m-d');
                 } catch (\Throwable) {
                     // ignore unparseable OCR date
                 }
             }
         }
-        $statementVal = trim((string) ($rawFields['statement'] ?? ''));
-        if ($statementVal !== '') {
-            $fields['statement'] = $statementVal;
+        if (trim((string) ($rawFields['statement'] ?? '')) !== '') {
+            $fields['statement'] = trim((string) $rawFields['statement']);
         }
         if (! empty($rawFields['decision_number'])) {
             $fields['decision_number'] = (string) $rawFields['decision_number'];
         }
 
-        // مطابقة نوع القرار
         $typeName = trim((string) ($rawFields['decision_type_name'] ?? ''));
         if ($typeName !== '') {
             $normType = ArabicSearchService::normalize($typeName);
@@ -311,7 +306,6 @@ class DecisionController extends Controller
             }
         }
 
-        // مطابقة الكوادر المعنية من الأسماء أو الأرقام الوظيفية المستخرجة
         $matchedEmployees = [];
         $seenEmpIds = [];
         $empNumbers = array_values(array_filter(array_map('strval', (array) ($result['employee_numbers'] ?? []))));
@@ -338,8 +332,7 @@ class DecisionController extends Controller
         }
 
         foreach (array_slice($empNames, 0, 5) as $name) {
-            $tokens = ArabicSearchService::tokens($name);
-            if ($tokens === []) {
+            if (ArabicSearchService::tokens($name) === []) {
                 continue;
             }
             $query = Employee::visibleTo($user)->with(['currentUnitAssignment.organizationalUnit', 'latestUnitAssignment.organizationalUnit']);
@@ -368,7 +361,7 @@ class DecisionController extends Controller
 
         return response()->json([
             'ok' => true,
-            'detected_mime' => $detectedMime,
+            'detected_mime' => $ocrFile['mime'],
             'fields' => $fields,
             'employees' => $matchedEmployees,
             'ocr_text' => (string) ($result['ocr_text'] ?? ''),

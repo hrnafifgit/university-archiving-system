@@ -28,14 +28,14 @@ function renderDecisionOcrStatus(box, mode, message, ocrText) {
     if (!statusEl) return;
 
     statusEl.innerHTML = '';
-    statusEl.classList.remove('hidden', 'text-sky-700', 'text-emerald-700', 'text-amber-700', 'text-rose-700');
+    statusEl.classList.remove('hidden', 'text-primary', 'text-emerald-700', 'text-amber-700', 'text-rose-700');
     statusEl.classList.add('inline-flex');
 
     const oldPre = box.querySelector('[data-decision-ocr-preview]');
     if (oldPre) oldPre.remove();
 
     if (mode === 'loading') {
-        statusEl.classList.add('text-sky-700');
+        statusEl.classList.add('text-primary');
         statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>جارٍ قراءة القرار وتعبئة الحقول...</span>';
         return;
     }

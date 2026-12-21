@@ -53,43 +53,6 @@
                     </p>
                 </div>
             </div>
-
-            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                @if($canManage)
-                    <x-button :href="route('employees.edit', $employee->employee_id)" variant="secondary" size="sm" class="px-3 rounded text-slate-800" icon="fa-solid fa-pen text-2xs text-primary">
-                        تعديل
-                    </x-button>
-                @endif
-                @if($canManageChangeRequests && !$canManage)
-                    <x-button onclick="openModal('modal-new-change-request')" variant="secondary" size="sm" class="px-3 rounded text-slate-800" icon="fa-solid fa-code-pull-request text-2xs text-gold">
-                        طلب تعديل
-                    </x-button>
-                @endif
-                @if($canArchiveCreate)
-                    <x-button onclick="openModal('modal-new-doc')" variant="primary" size="sm" class="px-3 rounded" icon="fa-solid fa-cloud-arrow-up text-2xs">
-                        أرشفة
-                    </x-button>
-                @endif
-                @if($canViewReports)
-                    <x-button :href="route('reports.index', ['employee_id' => $employee->employee_id])" variant="secondary" size="sm" class="px-3 rounded font-semibold" icon="fa-solid fa-print text-slate-400 text-2xs">
-                        بيان حالة
-                    </x-button>
-                @endif
-                @if($canDeleteEmp)
-                    <form method="POST" action="{{ route('employees.toggle_active', $employee->employee_id) }}" class="m-0 inline-flex"
-                          onsubmit="return submitConfirm(event, '{{ $employee->is_active ? 'هل تريد تعطيل ملف هذا الكادر (نشط = 0)؟' : 'هل تريد إعادة تفعيل ملف هذا الكادر (نشط = 1)؟' }}');">
-                        @csrf
-                        <x-button type="submit" :variant="$employee->is_active ? 'outline-danger' : 'secondary'" size="sm" class="px-3 rounded font-semibold" :icon="$employee->is_active ? 'fa-solid fa-ban text-2xs' : 'fa-solid fa-circle-check text-emerald-600 text-2xs'">
-                            {{ $employee->is_active ? 'تعطيل' : 'تفعيل' }}
-                        </x-button>
-                    </form>
-                @endif
-                @if(! ($isSelf && ! ($authUser?->hasElevatedPermissions() ?? false)))
-                    <x-button :href="route('employees.index')" variant="secondary" size="sm" class="px-3 rounded text-slate-600 font-semibold" icon="fa-solid fa-arrow-right text-2xs">
-                        رجوع
-                    </x-button>
-                @endif
-            </div>
         </div>
 
         @if($hasConflict)

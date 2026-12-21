@@ -11,10 +11,10 @@
 
                 <div class="p-3 sm:p-3.5 space-y-3">
                     {{-- المسار الأكاديمي + الرتبة العلمية --}}
-                    <div id="panel-academic" class="subtype-panel bg-sky-50/50 border border-sky-200/80 rounded-xl p-3.5 space-y-3" data-staff-panel="academic">
+                    <div id="panel-academic" class="subtype-panel bg-primary-surface/50 border border-primary/20 rounded-xl p-3.5 space-y-3" data-staff-panel="academic">
                         <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex items-center gap-2 text-sky-900 font-extrabold text-xs">
-                                <i class="fa-solid fa-graduation-cap text-sky-600"></i>
+                            <div class="flex items-center gap-2 text-primary-dark font-extrabold text-xs">
+                                <i class="fa-solid fa-graduation-cap text-primary-light"></i>
                                 <span>بيانات المسار الأكاديمي والرتبة العلمية</span>
                             </div>
                         </div>
@@ -31,7 +31,7 @@
 
                         @php $singleRankRow = $oldRanks[0] ?? []; @endphp
                         <div id="rank-histories-list" class="space-y-2.5">
-                            <div class="repeater-row bg-white border border-sky-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                            <div class="repeater-row bg-white border border-primary/20 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                                 <div>
                                     <label class="{{ $labelCls }}">الرتبة العلمية</label>
                                     <select name="rank_histories[0][academic_rank_id]" class="{{ $inputCls }} font-bold rank-select" onchange="validateFormBusinessRules()">
@@ -49,17 +49,19 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="pt-2 border-t border-sky-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
-                                <button type="button" data-ocr-trigger="employment"
-                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
-                                    <i class="fa-solid fa-award"></i>
-                                    <span>إدراج قرار الرتبة / التعيين الأكاديمي (OCR)</span>
-                                </button>
+                        @if($canUseStaffOcr ?? false)
+                            <div class="pt-2 border-t border-primary/20 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
+                                    <button type="button" data-ocr-trigger="employment"
+                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
+                                        <i class="fa-solid fa-award"></i>
+                                        <span>إدراج قرار الرتبة / التعيين الأكاديمي (AI)</span>
+                                    </button>
+                                </div>
+                                <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                             </div>
-                            <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
-                        </div>
+                        @endif
                     </div>
 
                     {{-- المسار الإداري + سجل الدرجات والترقيات --}}
@@ -102,17 +104,6 @@
                                     </div>
                                 </div>
                             @endforeach
-                        </div>
-                        <div class="pt-2 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
-                                <button type="button" data-ocr-trigger="employment"
-                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
-                                    <i class="fa-solid fa-briefcase"></i>
-                                    <span>إدراج قرار الدرجة / التعيين الإداري (OCR)</span>
-                                </button>
-                            </div>
-                            <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                         </div>
                     </div>
 
@@ -165,17 +156,6 @@
                                 <label class="{{ $labelCls }}">تاريخ انتهاء العقد <span class="text-2xs font-normal text-slate-400">(سنة-شهر-يوم)</span> <span class="text-rose-600">*</span></label>
                                 <x-iso-date id="contract_end_date" name="contract_end_date" min="1950-01-01" :value="$val('contract_end_date')" :inputClass="$inputCls" :hasError="$errors->has('contract_end_date')" />
                             </div>
-                        </div>
-                        <div class="mt-3 pt-2 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2" data-ocr-box="employment">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <input type="file" accept=".pdf,image/*" class="hidden" data-ocr-file-input="employment">
-                                <button type="button" data-ocr-trigger="employment"
-                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition cursor-pointer">
-                                    <i class="fa-solid fa-file-contract"></i>
-                                    <span>إدراج وثيقة العقد (OCR)</span>
-                                </button>
-                            </div>
-                            <div class="hidden items-center gap-2 text-2xs font-bold" data-ocr-status="employment"></div>
                         </div>
                     </div>
                 </div>

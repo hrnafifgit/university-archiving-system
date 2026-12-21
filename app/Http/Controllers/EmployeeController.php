@@ -235,7 +235,7 @@ class EmployeeController extends Controller
     }
 
     /**
-     * تحليل وثيقة مرفوعة عبر نموذج OCR في النظام واستخراج الحقول المهيكلة لملء واجهة إضافة كادر.
+     * تحليل وثيقة مرفوعة عبر خدمة الذكاء الاصطناعي (OCR API) واستخراج حقول إضافة الكادر.
      */
     public function extractFromDocument(
         Request $request,
@@ -250,14 +250,11 @@ class EmployeeController extends Controller
         if (! $user) {
             return response()->json(['ok' => false, 'error' => 'انتهت الجلسة.'], 401);
         }
+        $this->authorizePolicy($user, 'create', Employee::class);
 
         $validated = $request->validate([
             'scope' => ['nullable', 'string', 'in:all,personal,qualification,employment'],
-            'document' => [
-                'required',
-                'file',
-                'max:20480',
-            ],
+            'document' => ['required', 'file', 'max:20480'],
         ]);
 
         $scope = (string) ($validated['scope'] ?? 'all');
@@ -266,17 +263,15 @@ class EmployeeController extends Controller
         if (! $ocrFile['ok']) {
             return $ocrFile['response'];
         }
-        $rawBytes = $ocrFile['bytes'];
-        $detectedMime = $ocrFile['mime'];
 
-        $result = $ocrClient->extractStaffDocument($user, base64_encode($rawBytes), $scope);
+        $result = $ocrClient->extractStaffDocument($user, base64_encode($ocrFile['bytes']), $scope);
         if (! ($result['ok'] ?? false)) {
             $status = (int) ($result['status'] ?? 502);
 
             return response()->json([
                 'ok' => false,
                 'ai_unavailable' => ($result['available'] ?? null) === false || in_array($status, [502, 503, 504], true),
-                'error' => $result['error'] ?? 'تعذر تحليل الوثيقة عبر نموذج OCR.',
+                'error' => $result['error'] ?? 'تعذر تحليل الوثيقة عبر خدمة الذكاء الاصطناعي.',
             ], $status);
         }
 
@@ -294,7 +289,7 @@ class EmployeeController extends Controller
         return response()->json([
             'ok' => true,
             'scope' => $scope,
-            'detected_mime' => $detectedMime,
+            'detected_mime' => $ocrFile['mime'],
             'fields' => $mapped['fields'],
             'matched_labels' => $mapped['matched_labels'],
             'raw_extracted' => $rawFields,

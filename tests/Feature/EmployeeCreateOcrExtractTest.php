@@ -25,6 +25,7 @@ class EmployeeCreateOcrExtractTest extends TestCase
 
     public function test_employee_create_view_includes_contextual_ocr_controls(): void
     {
+        config(['services.ai_system.enabled' => true, 'services.ai_system.service_url' => 'http://127.0.0.1:8100']);
         $user = $this->createCreatorUser();
 
         $this->actingAsAppUser($user);
@@ -37,6 +38,23 @@ class EmployeeCreateOcrExtractTest extends TestCase
             ->assertSee('data-ocr-trigger="qualification"', false)
             ->assertSee('id="ocr-auto-documents-container"', false)
             ->assertSee(route('employees.ocr_extract'), false);
+    }
+
+    public function test_employee_create_hides_ocr_controls_when_ai_disabled(): void
+    {
+        config(['services.ai_system.enabled' => false]);
+        $user = $this->createCreatorUser();
+        $this->actingAsAppUser($user);
+
+        $this->get(route('employees.create'))
+            ->assertOk()
+            ->assertDontSee('data-ocr-url=', false)
+            ->assertDontSee('data-ocr-trigger="personal"', false);
+
+        $file = UploadedFile::fake()->image('doc.png', 100, 100);
+        $this->postJson(route('employees.ocr_extract'), ['document' => $file])
+            ->assertStatus(503)
+            ->assertJsonPath('ai_unavailable', true);
     }
 
     public function test_ocr_extract_requires_employees_create_permission_only(): void
@@ -71,18 +89,19 @@ class EmployeeCreateOcrExtractTest extends TestCase
             ->assertJsonValidationErrors(['scope']);
     }
 
-    public function test_ocr_extract_calls_standalone_ocr_endpoint_with_scope_and_maps_ids(): void
+    public function test_ocr_extract_calls_ai_api_with_hmac_signature_and_maps_ids(): void
     {
         $user = $this->createCreatorUser();
         config([
-            'services.ai.url' => 'http://127.0.0.1:8100',
-            'services.ai.secret' => 'test-ocr-secret',
+            'services.ai_system.enabled' => true,
+            'services.ai_system.service_url' => 'http://127.0.0.1:8100',
+            'services.ai_system.sso_secret' => 'test-ocr-secret',
         ]);
 
-        $unit = OrganizationalUnit::where('is_active', true)->first();
+        $unit = OrganizationalUnit::where('is_active', true)->whereNotNull('parent_unit_id')->first();
         $qualLevel = QualificationLevel::where('is_active', true)->first();
         $rank = AcademicRank::where('is_active', true)->first();
-        $university = University::where('is_active', true)->first();
+        $university = University::first();
 
         Http::fake([
             'http://127.0.0.1:8100/api/ai/ocr/extract-staff' => Http::response([
@@ -135,10 +154,14 @@ class EmployeeCreateOcrExtractTest extends TestCase
             $response->assertJsonPath('fields.university_id', (string) $university->university_id);
         }
 
-        Http::assertSent(function ($request) {
+        Http::assertSent(function ($request) use ($user) {
+            $ts = $request->header('X-AI-Timestamp')[0] ?? '';
+            $sig = $request->header('X-AI-Signature')[0] ?? '';
+            $expected = hash_hmac('sha256', "{$ts}|{$user->user_id}|POST|/api/ai/ocr/extract-staff", 'test-ocr-secret');
+
             return $request->url() === 'http://127.0.0.1:8100/api/ai/ocr/extract-staff'
                 && $request->hasHeader('X-AI-Internal-Secret', 'test-ocr-secret')
-                && $request->hasHeader('X-AI-Signature')
+                && hash_equals($expected, $sig)
                 && ($request['scope'] ?? null) === 'qualification'
                 && ! empty($request['file_base64']);
         });

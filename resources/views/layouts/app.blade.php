@@ -11,6 +11,7 @@
         ? $authUser->hasElevatedPermissions()
         : (! $isSelf || count(array_diff($perms, \App\Support\StaffConstants::ROLE_DEFAULT_PERMISSIONS['EMPLOYEE_SELF'] ?? [])) > 0);
     $canViewDashboard = $isAdmin || in_array('dashboard.view', $perms, true);
+    $canViewAiSystem = (bool) config('services.ai_system.enabled', true) && $authUser?->hasPermission('ai_assistant.view');
     $canViewEmployeesNav = $isAdmin || ((! $isSelf || $hasElevatedPerms || in_array('employees.view', $directPerms, true)) && in_array('employees.view', $perms, true));
     $canViewDecisionsNav = $isAdmin || in_array('decisions.view', $perms, true);
     $canViewReportsNav = $isAdmin || in_array('reports.view', $perms, true);
@@ -52,7 +53,7 @@
 <body>
     @include('layouts.partials._sidebar_nav')
     @include('layouts.partials._subnav_header')
-    <main id="system-main-container" class="flex-1 overflow-y-auto no-scrollbar p-2 sm:p-3 flex flex-col bg-white w-full max-w-full overflow-x-hidden min-h-0">
+    <main id="system-main-container" class="flex-1 overflow-y-auto no-scrollbar p-2 sm:p-3 flex flex-col bg-canvas w-full max-w-full overflow-x-hidden min-h-0">
         <x-flash-messages />
         @yield('content')
     </main>
@@ -60,6 +61,16 @@
         @yield('scripts')
         @stack('scripts')
     </div>
+    @if($canViewAiSystem)
+        <a id="uas-ai-fab"
+           href="{{ route('ai.system.redirect') }}"
+           data-no-pjax
+           title="فتح واجهة المساعد الذكي"
+           aria-label="فتح واجهة المساعد الذكي"
+           class="fixed bottom-8 left-3 sm:bottom-5 sm:left-5 z-[9960] w-11 h-11 inline-flex items-center justify-center rounded-full bg-gradient-to-br from-white via-white to-slate-100/90 text-primary shadow-md border border-slate-200 ring-1 ring-primary/15 transition hover:scale-105 hover:border-primary/40 hover:to-primary-surface print:hidden">
+            <i class="fa-solid fa-wand-magic-sparkles text-base" aria-hidden="true"></i>
+        </a>
+    @endif
     @if($authUser)
         <script type="application/json" id="uas-realtime-config">@json(\App\Support\Realtime\BroadcastChannelMap::frontendConfig(request(), $authUser))</script>
     @endif
@@ -78,9 +89,8 @@
     <link rel="preload" href="{{ asset('vendor/fonts/cairo/cairo-font-1.woff2') }}" as="font" type="font/woff2" crossorigin>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body data-ai-assistant-path="{{ rtrim(parse_url(route('ai_assistant.index'), PHP_URL_PATH) ?? '/ai-assistant', '/') }}"
-      data-login-url="{{ route('login') }}"
-      class="uas-app-shell bg-white text-dark h-full h-dvh lg:h-screen flex overflow-hidden w-full max-w-full text-sm leading-normal">
+<body data-login-url="{{ route('login') }}"
+      class="uas-app-shell bg-canvas text-dark h-full h-dvh lg:h-screen flex overflow-hidden w-full max-w-full text-sm leading-normal">
 
     <!-- شريط تقدم التحميل المتدرج العلوي (Progressive Navigation Top Bar) -->
     <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-[opacity,transform] duration-200 opacity-0 origin-right"></div>
@@ -222,26 +232,31 @@
     <!-- ========================================================================= -->
     <!-- 2. منطقة العمل الرئيسية والمحتوى (Main Content Area)                          -->
     <!-- ========================================================================= -->
-    <div id="system-main-shell" class="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white relative">
+    <div id="system-main-shell" class="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-canvas relative">
 
         {{-- شريط علوي مختصر للهاتف والتابلت (Mobile Top Header) يعرض زر إظهار القائمة عند إخفائها والهوية والبحث --}}
-        <header id="mobile-top-header" class="lg:hidden relative min-h-[42px] py-1 bg-white border-b border-slate-200 px-2.5 flex items-center justify-between gap-2 shrink-0 select-none">
+        <header id="mobile-top-header" class="lg:hidden relative min-h-[52px] py-1.5 bg-white/90 backdrop-blur-xl border-b border-slate-200/80 px-3 flex items-center justify-between gap-2 shrink-0 select-none shadow-[0_8px_20px_-18px_rgb(22_29_24/0.5)]">
             <div class="flex items-center gap-2 min-w-0">
-                <x-button type="button"
-                        id="mobile-sidebar-reopen-btn"
-                        variant="muted-soft"
-                        size="icon-sm"
-                        onclick="toggleMobileSidebarVisibility(false)"
-                        class="hidden shrink-0"
-                        title="إظهار القائمة الجانبية"
-                        aria-label="إظهار القائمة الجانبية">
-                    <i class="fa-solid fa-bars text-xs"></i>
-                </x-button>
+                <div id="mobile-sidebar-reopen-wrap" class="relative hidden shrink-0 lg:hidden">
+                    <x-button type="button"
+                            id="mobile-sidebar-reopen-btn"
+                            variant="muted-soft"
+                            size="icon-sm"
+                            onclick="toggleMobileSidebarVisibility(false)"
+                            class="relative shrink-0"
+                            title="إظهار القائمة الجانبية"
+                            aria-label="إظهار القائمة الجانبية">
+                        <i class="fa-solid fa-bars text-xs" aria-hidden="true"></i>
+                        <span id="mobile-reopen-update-dot"
+                              class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white pointer-events-none"
+                              aria-hidden="true"></span>
+                    </x-button>
+                </div>
 
                 <a href="{{ $homeRoute }}" class="flex items-center gap-1.5 min-w-0 shrink-0" title="{{ ($isSelf && ! $canViewDashboard) ? 'ملفي الشخصي' : 'الرئيسية' }}">
                     <span class="font-black text-gray-900 flex items-center gap-1 shrink-0">
                         <span class="text-sm leading-none">جامعة إب</span>
-                        <span class="text-nano bg-primary/10 text-primary px-1 py-0.2 rounded font-bold">UAS</span>
+                        <span class="text-nano bg-gold/15 text-gold px-1 py-0.2 rounded font-bold">UAS</span>
                     </span>
                 </a>
             </div>
@@ -252,7 +267,7 @@
                             variant="muted-soft"
                             size="none"
                             onclick="openMobileGlobalSearch()"
-                            class="h-7 w-full max-w-[210px] min-w-[130px] sm:min-w-[165px] px-3 rounded-lg text-slate-500 justify-start gap-2 text-compact font-medium"
+                            class="h-8 w-full max-w-[220px] min-w-[130px] sm:min-w-[165px] px-3 rounded-xl text-slate-500 justify-start gap-2 text-compact font-medium"
                             title="بحث شامل"
                             aria-label="بحث شامل">
                         <i class="fa-solid fa-magnifying-glass text-compact text-primary/70 shrink-0"></i>
@@ -263,7 +278,7 @@
 
             @if($canUseGlobalSearch)
                 {{-- شريط البحث السريع المدمج للهاتف (يعمل دون فتح قائمة عريضة) --}}
-                <div id="mobile-search-bar" class="hidden absolute inset-0 bg-white px-2 items-center gap-1.5 z-40">
+                <div id="mobile-search-bar" class="hidden absolute inset-0 bg-white/95 backdrop-blur-xl px-2 items-center gap-1.5 z-40">
                     <div id="mobile-global-search-wrapper"
                          data-global-search-wrapper
                          data-search-url="{{ route('search.global', [], false) }}"
@@ -276,10 +291,10 @@
                                    autocomplete="off"
                                    placeholder="ابحث بالاسم، الرقم الوظيفي، القرار، أو الوثيقة..."
                                    aria-label="بحث شامل"
-                                   class="w-full bg-slate-50 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-primary/40 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-lg pr-7 pl-2.5 py-1 text-xs font-medium focus:outline-none">
+                                   class="w-full bg-slate-50 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-primary/40 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-xl pr-8 pl-2.5 py-1.5 text-xs font-medium focus:outline-none">
                         </div>
                         <div data-global-search-dropdown
-                             class="hidden fixed top-12 right-2 left-2 bg-white border border-slate-200 rounded-xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
+                             class="hidden fixed top-14 right-2 left-2 bg-white border border-slate-200 rounded-2xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
                             <div class="overflow-y-auto p-2.5 space-y-2.5 text-xs divide-y divide-slate-100 max-h-[64vh]" data-global-search-results></div>
                         </div>
                     </div>
@@ -298,30 +313,33 @@
 
         @include('layouts.partials._subnav_header')
 
-        <!-- مساحة العمل الرئيسية (تحتفظ بكامل تصاميم وجداول ونماذج النظام الأصلية بدون أي مساس أو تغيير في الألوان) -->
-        <main id="system-main-container" class="flex-1 overflow-y-auto no-scrollbar p-2 sm:p-3 flex flex-col bg-white w-full max-w-full overflow-x-hidden min-h-0">
+        <!-- مساحة العمل الرئيسية -->
+        <main id="system-main-container" class="flex-1 overflow-y-auto no-scrollbar p-2 sm:p-3 flex flex-col bg-canvas w-full max-w-full overflow-x-hidden min-h-0">
             <x-flash-messages />
             @yield('content')
         </main>
 
         <footer id="system-role-footer"
-                class="shrink-0 bg-white border-t border-slate-200 px-3 sm:px-5 py-1 sm:py-0.5 flex items-center justify-between gap-2 text-compact leading-tight text-slate-600 print:hidden select-none">
-            <div class="flex items-center gap-2 min-w-0">
-                <div class="text-slate-400 text-2xs min-w-0 truncate">جامعة إب &copy; نظام إدارة وأرشفة الكادر</div>
+                class="shrink-0 bg-canvas border-t border-slate-200/80 px-3 sm:px-5 py-0.5 sm:py-1 flex items-center justify-between gap-2 text-compact leading-tight text-slate-600 print:hidden select-none">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="text-slate-400 text-2xs min-w-0 truncate"><span class="font-bold text-slate-500">جامعة إب</span> &copy; نظام إدارة وأرشفة الكادر</div>
                 <span id="uas-realtime-status"
-                      class="hidden sm:inline-flex items-center gap-1 text-2xs font-medium text-slate-400 shrink-0"
+                      class="uas-status-pill hidden sm:inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-2xs font-semibold text-slate-500 shrink-0"
                       title="حالة الاتصال اللحظي">
                     <span data-rt-dot class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
                     <span data-rt-label>مزامنة</span>
                 </span>
             </div>
-            <span class="inline-flex items-center gap-1.5 font-semibold text-slate-800 shrink-0 max-w-[50%] truncate">
-                <i class="fa-solid fa-user-shield text-2xs text-primary shrink-0"></i>
+            <span class="uas-status-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-semibold text-slate-800 shrink min-w-0 truncate">
+                <i class="fa-solid fa-user-shield text-2xs text-gold shrink-0"></i>
                 <span class="truncate">{{ $footerRoleDisplay }}</span>
             </span>
         </footer>
 
     </div>
+
+    <!-- حاوية مؤقتة لأيقونات التحديثات المنبثقة من موضع كل تبويب في وضع الهاتف فقط -->
+    <div id="mobile-nav-peek-rail" class="lg:hidden fixed inset-0 z-[9990] pointer-events-none print:hidden" aria-hidden="true"></div>
 
     <!-- حاوية النوافذ المنبثقة العامة خارج نطاق contain: layout لضمان التوسط الكامل وتعتيم الشاشة بالكامل -->
     <div id="system-modals-portal" class="print:hidden"></div>
@@ -344,29 +362,29 @@
             'appointingauthority' => route('quick.add.appointing_authority'),
         ];
     @endphp
-    <div id="globalQuickAddModal" data-quick-add-routes='@json($quickAddRoutes)' onclick="if (event.target === this) closeQuickAdd()" class="hidden fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-3 select-none" style="display: none; z-index: 99999;">
-        <div class="bg-white border border-primary w-full max-w-sm max-h-[90dvh] flex flex-col rounded-lg shadow-2xl overflow-hidden">
-            <div class="bg-primary text-white px-3.5 py-2 flex items-center justify-between shrink-0">
+    <div id="globalQuickAddModal" data-quick-add-routes='@json($quickAddRoutes)' onclick="if (event.target === this) closeQuickAdd()" class="hidden fixed inset-0 uas-modal-backdrop flex items-center justify-center p-2.5 sm:p-3 select-none" style="display: none; z-index: 99999;">
+        <div class="uas-modal-panel bg-white border border-slate-200 w-full max-w-sm max-h-[90dvh] flex flex-col rounded-2xl overflow-hidden">
+            <div class="uas-modal-head bg-primary text-white px-4 py-3 flex items-center justify-between shrink-0">
                 <span id="quickAddTitle" class="font-bold text-xs flex items-center gap-1.5">
                     <i class="fa-solid fa-plus text-xs"></i> إضافة تصنيف جديد
                 </span>
-                <x-button type="button" variant="plain" size="none" onclick="closeQuickAdd()" class="text-white hover:text-slate-200 text-base">&times;</x-button>
+                <x-button type="button" variant="plain" size="none" onclick="closeQuickAdd()" class="text-white/80 hover:text-white hover:bg-white/10 w-8 h-8 rounded-lg text-base" aria-label="إغلاق">&times;</x-button>
             </div>
-            <form id="quickAddForm" onsubmit="submitQuickAdd(event)" class="p-3 text-xs space-y-2">
+            <form id="quickAddForm" onsubmit="submitQuickAdd(event)" class="p-4 text-xs space-y-3">
                 <input type="hidden" id="quickAddType">
                 <input type="hidden" id="quickAddTargetSelectId">
                 <input type="hidden" id="quickAddParentId">
                 
                 <div>
                     <label id="quickAddLabel" class="block font-bold mb-1 text-slate-700">اسم العنصر الجديد:</label>
-                    <input type="text" id="quickAddInput" required class="w-full border border-slate-300 p-1.5 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs font-bold rounded" placeholder="اكتب الاسم هنا...">
+                    <input type="text" id="quickAddInput" required class="w-full border border-slate-300 px-3 py-2 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs font-bold rounded-xl" placeholder="اكتب الاسم هنا...">
                 </div>
 
-                <div id="quickAddError" class="hidden text-rose-700 bg-rose-50 border border-rose-200 p-1.5 rounded text-compact"></div>
+                <div id="quickAddError" class="hidden text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-2 rounded-lg text-compact"></div>
 
-                <div class="flex justify-end gap-1.5 pt-2 border-t border-slate-200">
-                    <x-button type="button" variant="subtle" size="xs" class="px-3 py-1 border-transparent font-medium" onclick="closeQuickAdd()">إلغاء</x-button>
-                    <x-button type="submit" id="quickAddSubmitBtn" variant="primary" size="xs" class="px-4 py-1" icon="fa-solid fa-check">
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <x-button type="button" variant="subtle" size="sm" class="px-3.5 border-transparent font-semibold" onclick="closeQuickAdd()">إلغاء</x-button>
+                    <x-button type="submit" id="quickAddSubmitBtn" variant="primary" size="sm" class="px-4" icon="fa-solid fa-check">
                         حفظ وإدراج
                     </x-button>
                 </div>
@@ -378,9 +396,17 @@
     @if(session()->has('logged_user_id'))
         <x-document-viewer-modal />
         <x-confirm-modal />
-        @if(\App\Models\AppUser::canCurrent('ai_assistant.view'))
-            <x-ai-assistant-widget />
-        @endif
+    @endif
+
+    @if($canViewAiSystem)
+        <a id="uas-ai-fab"
+           href="{{ route('ai.system.redirect') }}"
+           data-no-pjax
+           title="فتح واجهة المساعد الذكي"
+           aria-label="فتح واجهة المساعد الذكي"
+           class="fixed bottom-8 left-3 sm:bottom-5 sm:left-5 z-[9960] w-11 h-11 inline-flex items-center justify-center rounded-full bg-gradient-to-br from-white via-white to-slate-100/90 text-primary shadow-md border border-slate-200 ring-1 ring-primary/15 transition hover:scale-105 hover:border-primary/40 hover:to-primary-surface print:hidden">
+            <i class="fa-solid fa-wand-magic-sparkles text-base" aria-hidden="true"></i>
+        </a>
     @endif
 
     <div id="pjax-page-scripts">

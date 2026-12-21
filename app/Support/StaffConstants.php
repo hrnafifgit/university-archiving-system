@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Events\Realtime\SidebarTabUpdated;
+use App\Models\AppUser;
 use App\Services\AuditLogService;
 use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
@@ -458,7 +459,7 @@ final class StaffConstants
         'ai_assistant.view' => [
             'screen_key' => 'ai_assistant', 'action_key' => 'view', 'sort_order' => 15,
             'screen_name' => 'المساعد الذكي', 'operation_name' => 'استخدام',
-            'description' => 'عرض واجهة المساعد الذكي واستخدام أدواته ضمن نطاق بيانات المستخدم',
+            'description' => 'فتح نظام الذكاء الاصطناعي الخارجي',
         ],
         // 2. شاشة الكادر
         'employees.view' => [
@@ -980,7 +981,7 @@ final class StaffConstants
         ReferenceCacheService::clearCache(false);
         OperationalAlertService::clearSnapshotCache();
 
-        $actorId = \App\Models\AppUser::current()?->user_id;
+        $actorId = AppUser::current()?->user_id;
         RealtimeDispatcher::dispatchThrottled(
             'dashboard_metrics',
             1,

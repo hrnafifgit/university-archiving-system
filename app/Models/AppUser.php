@@ -173,13 +173,6 @@ class AppUser extends Model
         return $this->hasMany(Alert::class, 'handled_by_user_id', 'user_id');
     }
 
-    public function aiChatSessions(): HasMany
-    {
-        return $this->hasMany(AiChatSession::class, 'user_id', 'user_id')
-            ->orderByDesc('last_message_at')
-            ->orderByDesc('updated_at');
-    }
-
     protected ?array $cachedAccessibleUnitIds = null;
 
     protected ?array $cachedAuthPayload = null;

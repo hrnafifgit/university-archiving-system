@@ -23,6 +23,7 @@ class DecisionCreateOcrExtractTest extends TestCase
 
     public function test_decision_create_view_includes_ocr_controls(): void
     {
+        config(['services.ai_system.enabled' => true, 'services.ai_system.service_url' => 'http://127.0.0.1:8100']);
         $user = $this->createDecisionUser();
         $this->actingAsAppUser($user);
 
@@ -50,8 +51,9 @@ class DecisionCreateOcrExtractTest extends TestCase
     {
         $user = $this->createDecisionUser();
         config([
-            'services.ai.url' => 'http://127.0.0.1:8100',
-            'services.ai.secret' => 'test-ocr-secret',
+            'services.ai_system.enabled' => true,
+            'services.ai_system.service_url' => 'http://127.0.0.1:8100',
+            'services.ai_system.sso_secret' => 'test-ocr-secret',
         ]);
 
         $decType = DecisionType::first();
@@ -92,5 +94,16 @@ class DecisionCreateOcrExtractTest extends TestCase
         if ($emp) {
             $response->assertJsonPath('employees.0.employee_id', (string) $emp->employee_id);
         }
+
+        Http::assertSent(function ($request) use ($user) {
+            $ts = $request->header('X-AI-Timestamp')[0] ?? '';
+            $sig = $request->header('X-AI-Signature')[0] ?? '';
+            $expected = hash_hmac('sha256', "{$ts}|{$user->user_id}|POST|/api/ai/ocr/extract-decision", 'test-ocr-secret');
+
+            return $request->url() === 'http://127.0.0.1:8100/api/ai/ocr/extract-decision'
+                && $request->hasHeader('X-AI-Internal-Secret', 'test-ocr-secret')
+                && hash_equals($expected, $sig)
+                && ! empty($request['file_base64']);
+        });
     }
 }

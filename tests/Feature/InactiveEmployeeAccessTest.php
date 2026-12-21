@@ -100,7 +100,7 @@ class InactiveEmployeeAccessTest extends TestCase
             $org['facultyA']->organizational_unit_id,
             $employee,
             'all',
-            ['ai_assistant.view', 'dashboard.view', 'employees.view', 'archive.view', 'decisions.view', 'reports.view', 'users.view']
+            ['dashboard.view', 'employees.view', 'archive.view', 'decisions.view', 'reports.view', 'users.view']
         );
         $dashboardBefore = app(DashboardStatisticsService::class)
             ->buildAdminDashboardPayload(DashboardContext::fromUser($user));
@@ -217,13 +217,6 @@ class InactiveEmployeeAccessTest extends TestCase
         $this->actingAsAppUser($activeUser);
         $this->get(route('employees.show', $employee->employee_id))->assertNotFound();
 
-        config(['services.ai.secret' => 'test-ai-secret']);
-        $this->withHeaders([
-            'X-AI-Internal-Secret' => 'test-ai-secret',
-            'X-AI-User-Id' => (string) $activeUser->user_id,
-        ])->getJson('/api/internal/ai/employees/search?query='.urlencode($employee->employee_number))
-            ->assertOk()
-            ->assertJsonPath('total_matched', 0);
     }
 
     public function test_bulk_employee_deactivation_keeps_linked_user_and_contract_active(): void
@@ -279,7 +272,7 @@ class InactiveEmployeeAccessTest extends TestCase
         $this->assertTrue($superAdmin->fresh()->canAuthenticate());
     }
 
-    public function test_inactive_employee_and_related_data_are_excluded_from_manager_and_ai_results(): void
+    public function test_inactive_employee_and_related_data_are_excluded_from_manager_results(): void
     {
         $org = $this->createOrgHierarchy();
         $employee = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'hourly');
@@ -290,7 +283,7 @@ class InactiveEmployeeAccessTest extends TestCase
             $org['facultyA']->organizational_unit_id,
             null,
             'all',
-            ['ai_assistant.view', 'reports.view', 'employees.view', 'archive.view', 'decisions.view']
+            ['reports.view', 'employees.view', 'archive.view', 'decisions.view']
         );
 
         $document = Document::create([
@@ -320,16 +313,6 @@ class InactiveEmployeeAccessTest extends TestCase
         $decisionCountBefore = $reports->getLegalAffairsStar1(null, null, ['all'], 'all', true)['totalStaff'];
         $documentCountBefore = $reports->getArchiveOfficerStar1(null, null, ['all'], 'all', true)['totalStaff'];
 
-        config(['services.ai.secret' => 'test-ai-secret']);
-        $aiHeaders = [
-            'X-AI-Internal-Secret' => 'test-ai-secret',
-            'X-AI-User-Id' => (string) $manager->user_id,
-        ];
-        $aiCountBefore = $this->withHeaders($aiHeaders)
-            ->getJson('/api/internal/ai/summary')
-            ->assertOk()
-            ->json('total_employees');
-
         $this->actingAsSuperAdmin();
         $this->deleteJson(route('employees.destroy', $employee->employee_id))
             ->assertOk()
@@ -357,9 +340,5 @@ class InactiveEmployeeAccessTest extends TestCase
         $this->assertSame($decisionCountBefore - 1, $reports->getLegalAffairsStar1(null, null, ['all'], 'all', true)['totalStaff']);
         $this->assertSame($documentCountBefore - 1, $reports->getArchiveOfficerStar1(null, null, ['all'], 'all', true)['totalStaff']);
 
-        $this->withHeaders($aiHeaders)
-            ->getJson('/api/internal/ai/summary')
-            ->assertOk()
-            ->assertJsonPath('total_employees', $aiCountBefore - 1);
     }
 }

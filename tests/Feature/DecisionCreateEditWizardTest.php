@@ -331,12 +331,13 @@ class DecisionCreateEditWizardTest extends TestCase
         );
         $this->actingAsAppUser($facultyAUser);
 
-        // الواجهة تحتوي على قائمة التصفح والتمرير المتدرج
+        // تمت إزالة قائمة التصفح الافتراضية والإبقاء على صندوق نتائج البحث عند الطلب فقط
         $this->get(route('decisions.create'))
             ->assertOk()
-            ->assertSee('id="decision-emp-browser"', false)
-            ->assertSee('id="decision-emp-scroll-container"', false)
-            ->assertSee('id="decision-emp-browser-list"', false);
+            ->assertSee('id="decision-emp-search-results"', false)
+            ->assertDontSee('id="decision-emp-browser"', false)
+            ->assertDontSee('id="decision-emp-scroll-container"', false)
+            ->assertDontSee('id="decision-emp-browser-list"', false);
 
         // الصفحة الأولى: 15 عنصراً ضمن نطاق الكلية أ فقط (ولا يظهر كادر الكلية ب)
         $p1 = $this->getJson(route('employees.search', [

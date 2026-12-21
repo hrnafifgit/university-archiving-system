@@ -16,7 +16,7 @@
 
 @endphp
 
-<div class="lg:flex-1 lg:min-h-0 lg:h-full lg:overflow-hidden select-none" data-dashboard-executive-root data-dashboard-density="executive">
+<div class="lg:flex-1 lg:min-h-0 lg:h-full lg:overflow-y-auto no-scrollbar select-none" data-dashboard-executive-root data-dashboard-density="executive">
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 {{ $rowCls }} gap-2.5 lg:h-full lg:min-h-0 items-stretch">
         @foreach($panels as $idx => $panel)
             @php
@@ -33,7 +33,7 @@
             @endphp
 
             <section data-dashboard-panel="{{ $key }}"
-                     class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-3 flex flex-col justify-between gap-2 min-h-[165px] lg:min-h-0 lg:h-full star1-print-sheet">
+                     class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-2.5 flex flex-col justify-between gap-1.5 min-w-0 min-h-[165px] lg:min-h-0 lg:h-full overflow-hidden star1-print-sheet">
                 <div class="flex items-center justify-between gap-2 shrink-0 border-b border-slate-100 pb-1.5">
                     @if($primaryHref)
                         <a href="{{ $primaryHref }}" class="hover:text-primary transition min-w-0">
@@ -111,18 +111,18 @@
                         $documentTypeMax = max(1, (int) $documentTypeRows->max('count'));
                         $archivePalette = ['#14532d', '#15803d', '#86efac', '#cbd5e1', '#64748b'];
                     @endphp
-                    <div class="flex flex-col gap-2 flex-1 min-h-0">
-                        <div class="grid grid-cols-12 gap-2 items-center">
-                            <div class="col-span-6 flex items-center justify-center">
-                                <div class="relative h-32 w-32 lg:h-36 lg:w-36">
+                    <div class="flex flex-col gap-1.5 flex-1 min-h-0 justify-between">
+                        <div class="grid grid-cols-12 gap-2 items-center min-h-0 flex-1">
+                            <div class="col-span-6 flex items-center justify-center min-h-0">
+                                <div class="relative h-24 w-24 lg:h-28 lg:w-28 max-h-full">
                                     <canvas id="exec-archive-chart"></canvas>
                                     <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                                        <strong class="font-mono text-lg font-extrabold text-slate-800">{{ number_format($totalVal) }}</strong>
+                                        <strong class="font-mono text-base font-extrabold text-slate-800">{{ number_format($totalVal) }}</strong>
                                         <span class="text-[9px] text-slate-500">الوثائق</span>
                                     </div>
                                 </div>
                             </div>
-                            <div data-archive-staff-list class="col-span-6 flex flex-col gap-2">
+                            <div data-archive-staff-list class="col-span-6 flex flex-col gap-1.5 min-w-0">
                                 @forelse($archiveRows as $row)
                                     <div class="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-1.5 text-[9px]">
                                         <span class="h-2 w-2 rounded-full" style="background-color: {{ $archivePalette[$loop->index % count($archivePalette)] }}"></span>
@@ -134,7 +134,7 @@
                                 @endforelse
                             </div>
                         </div>
-                        <div data-archive-document-types class="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-slate-100 pt-2">
+                        <div data-archive-document-types class="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 shrink-0">
                             @forelse($documentTypeRows as $row)
                                 @php
                                     $documentTypeWidth = round(((int) $row['count'] / $documentTypeMax) * 100, 1);
@@ -165,8 +165,8 @@
                         ];
                     @endphp
                     <div class="grid grid-cols-12 gap-2 items-center flex-1 min-h-0">
-                        <div class="col-span-6 flex items-center justify-center">
-                            <div class="relative h-32 w-full max-w-[220px] lg:h-36">
+                        <div class="col-span-6 flex items-center justify-center min-h-0">
+                            <div class="relative h-28 w-full max-w-[200px] lg:h-32">
                                 <canvas id="exec-decisions-chart"></canvas>
                                 <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center">
                                     <strong class="font-mono text-lg font-extrabold text-slate-800">{{ number_format($legalRows[1]['count']) }}</strong>
@@ -191,8 +191,8 @@
                         $requestPalette = ['#14532d', '#15803d', '#86efac', '#94a3b8'];
                     @endphp
                     <div class="grid grid-cols-12 items-center gap-2 flex-1 min-h-0">
-                        <div class="col-span-6 flex items-center justify-center">
-                            <div class="relative h-32 w-32 lg:h-36 lg:w-36">
+                        <div class="col-span-6 flex items-center justify-center min-h-0">
+                            <div class="relative h-28 w-28 lg:h-32 lg:w-32">
                                 <canvas id="exec-change_requests-chart"></canvas>
                                 <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                                     <strong class="font-mono text-lg font-extrabold text-slate-800">{{ number_format($totalVal) }}</strong>
@@ -220,10 +220,10 @@
                         $statusMax = max(1, (int) $statusRows->max('count'));
                         $reportPalette = ['#14532d', '#15803d', '#94a3b8'];
                     @endphp
-                    <div class="flex flex-col gap-2 flex-1 min-h-0">
-                        <div class="grid grid-cols-12 items-center gap-2">
-                            <div class="col-span-6 flex items-center justify-center">
-                                <div class="relative h-28 w-28 lg:h-32 lg:w-32">
+                    <div class="flex flex-col gap-1.5 flex-1 min-h-0 justify-between">
+                        <div class="grid grid-cols-12 items-center gap-2 min-h-0 flex-1">
+                            <div class="col-span-6 flex items-center justify-center min-h-0">
+                                <div class="relative h-24 w-24 lg:h-28 lg:w-28">
                                     <canvas id="exec-reports-chart"></canvas>
                                     <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                                         <strong class="font-mono text-base font-extrabold text-slate-800">{{ number_format($totalVal) }}</strong>
@@ -231,7 +231,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-span-6 flex flex-col gap-2">
+                            <div class="col-span-6 flex flex-col gap-1.5 min-w-0">
                                 @forelse($genderRows as $row)
                                     <div class="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-1.5 text-[9px]">
                                         <span class="h-2 w-2 rounded-full" style="background-color: {{ $reportPalette[$loop->index % count($reportPalette)] }}"></span>
@@ -243,7 +243,7 @@
                                 @endforelse
                             </div>
                         </div>
-                        <div data-report-status-bars class="grid grid-cols-1 gap-1.5 border-t border-slate-100 pt-2">
+                        <div data-report-status-bars class="grid grid-cols-1 gap-1 border-t border-slate-100 pt-1.5 shrink-0">
                             @forelse($statusRows as $row)
                                 @php
                                     $statusWidth = round(((int) $row['count'] / $statusMax) * 100, 1);
@@ -287,7 +287,7 @@
                             @endforelse
                         </div>
                     @elseif($key === 'master_data')
-                        <div data-master-data-vbars class="grid flex-1 grid-cols-4 items-end gap-2 border-b border-slate-200 pb-1">
+                        <div data-master-data-vbars class="grid flex-1 min-h-0 grid-cols-4 items-end gap-2 border-b border-slate-200 pb-1">
                             @forelse($rows as $row)
                                 @php
                                     $barHeight = (int) $row['count'] > 0 ? max(10, round(((int) $row['count'] / $rowMax) * 100)) : 0;

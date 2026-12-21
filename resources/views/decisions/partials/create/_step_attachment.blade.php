@@ -52,7 +52,7 @@
             </div>
         @endif
 
-        <div @class(['bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-2.5', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('decision_file')]) data-decision-ocr-box>
+        <div @class(['bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-2.5', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('decision_file')]) data-decision-file-box data-decision-ocr-box>
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <label for="dec_file_input" class="{{ $labelCls }} mb-0">
                     {{ $isEdit ? 'إرفاق نسخة جديدة أو محدثة من القرار (اختياري)' : 'وثيقة القرار الموقّعة (PDF / صورة)' }}
@@ -76,7 +76,7 @@
                 <button type="button"
                         data-decision-file-trigger
                         class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/25 transition cursor-pointer shrink-0">
-                    <i class="fa-solid {{ $canUseDecisionOcr ? 'fa-file-waveform' : 'fa-file-arrow-up' }}"></i>
+                    <i class="fa-solid {{ ($canUseDecisionOcr ?? false) ? 'fa-file-waveform' : 'fa-file-arrow-up' }}"></i>
                     <span data-decision-file-label>{{ $isEdit ? 'إرفاق نسخة محدثة' : 'إدراج وثيقة القرار' }}</span>
                 </button>
                 <span class="inline-flex items-center gap-1.5 text-xs text-slate-500 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 min-w-0 max-w-full" data-decision-file-name>
@@ -86,10 +86,12 @@
                 <div class="hidden items-center flex-wrap gap-2 text-2xs font-bold" data-decision-ocr-status></div>
             </div>
 
-            @if($canUseDecisionOcr)
-                <p class="text-2xs text-slate-500 leading-relaxed">
-                    زر واحد: عند تفعيل خادم الذكاء الاصطناعي والنموذج يتم تحليل الوثيقة وتعبئة النوع والتواريخ والبيان والكوادر تلقائياً، وإذا كان غير مفعّل يتم إرفاق الوثيقة مباشرةً دون تحليل.
-                </p>
+            @if($canUseDecisionOcr ?? false)
+                <div class="flex items-center gap-1.5 text-2xs font-bold text-primary">
+                    <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                    <span>تعبئة تلقائية عبر خدمة الذكاء الاصطناعي</span>
+                    <x-hint text="عند توفر خدمة الذكاء الاصطناعي يتم تحليل الوثيقة وتعبئة النوع والتواريخ والبيان والكوادر تلقائياً، وإلا تُرفق الوثيقة مباشرةً دون تحليل." />
+                </div>
             @endif
         </div>
     </div>

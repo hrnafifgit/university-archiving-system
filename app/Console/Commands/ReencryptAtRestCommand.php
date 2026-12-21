@@ -22,12 +22,11 @@ class ReencryptAtRestCommand extends Command
         $rotate = (bool) $this->option('rotate');
 
         $empUpdated = $this->processEmployeePii($dryRun, $rotate);
-        $chatUpdated = $this->processAiChatMessages($dryRun, $rotate);
         $docsEncrypted = $this->processDocumentFiles($dryRun, $rotate);
         $tmpCleaned = $dryRun ? 0 : EncryptionAtRestService::cleanupExpiredTempFiles(120);
 
         $modeLabel = $dryRun ? '[DRY-RUN]' : '[APPLIED]';
-        $this->info("{$modeLabel} employees_pii={$empUpdated}, ai_chat_messages={$chatUpdated}, document_files={$docsEncrypted}, temp_cleaned={$tmpCleaned}");
+        $this->info("{$modeLabel} employees_pii={$empUpdated}, document_files={$docsEncrypted}, temp_cleaned={$tmpCleaned}");
 
         return self::SUCCESS;
     }
@@ -72,42 +71,6 @@ class ReencryptAtRestCommand extends Command
                     }
                 }
             }, 'employee_id');
-
-        return $updated;
-    }
-
-    private function processAiChatMessages(bool $dryRun, bool $rotate): int
-    {
-        $updated = 0;
-        DB::table('ai_chat_messages')
-            ->select(['message_id', 'content'])
-            ->orderBy('message_id')
-            ->chunkById(200, function ($rows) use ($dryRun, $rotate, &$updated): void {
-                foreach ($rows as $row) {
-                    $raw = $row->content;
-                    if ($raw === null || $raw === '') {
-                        continue;
-                    }
-
-                    $isPlain = ! str_starts_with((string) $raw, EncryptionAtRestService::STRING_PREFIX);
-                    if (! $isPlain && ! $rotate) {
-                        continue;
-                    }
-
-                    $plain = EncryptionAtRestService::decryptString((string) $raw, 'ai_chat');
-                    if ($plain === null || $plain === '') {
-                        continue;
-                    }
-
-                    $updated++;
-                    if (! $dryRun) {
-                        $cipher = EncryptionAtRestService::STRING_PREFIX.base64_encode(
-                            EncryptionAtRestService::encryptBytes($plain, 'ai_chat')
-                        );
-                        DB::table('ai_chat_messages')->where('message_id', $row->message_id)->update(['content' => $cipher]);
-                    }
-                }
-            }, 'message_id');
 
         return $updated;
     }

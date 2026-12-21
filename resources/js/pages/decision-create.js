@@ -1,21 +1,56 @@
-import { initDecisionOcr } from '../modules/decision-ocr';
 import { initIsoDateInputs } from '../modules/iso-date-input';
+import { initDecisionOcr } from '../modules/decision-ocr';
 
 /**
- * Decisions create & edit single-page form: employee multi-picker, validation, and OCR integration.
+ * Decisions create & edit single-page form: employee multi-picker, validation, and file uploads.
  */
 let decisionEmpAbort = null;
 const selectedDecisionEmployees = new Map();
-const empBrowserState = {
-    query: '',
-    nextPage: 1,
-    hasMore: false,
-    loading: false,
-    loadedCount: 0,
-    total: 0,
-    capReached: false,
-    capMessage: null,
-};
+
+function updateDecisionFileBadge(box, file) {
+    const nameText = box.querySelector('[data-decision-file-name-text]');
+    const nameWrap = box.querySelector('[data-decision-file-name]');
+    const buttonLabel = box.querySelector('[data-decision-file-label]');
+    const fileIcon = nameWrap?.querySelector('i');
+
+    if (file) {
+        if (nameText) nameText.textContent = file.name || 'ملف مرفق';
+        if (nameWrap) {
+            nameWrap.classList.remove('text-slate-500', 'border-slate-200');
+            nameWrap.classList.add('text-emerald-800', 'border-emerald-200', 'bg-emerald-50/70');
+        }
+        if (fileIcon) fileIcon.className = 'fa-solid fa-circle-check text-emerald-600 shrink-0';
+        if (buttonLabel) buttonLabel.textContent = 'تغيير وثيقة القرار';
+        return;
+    }
+
+    if (nameText) nameText.textContent = 'لم يتم اختيار ملف';
+    if (nameWrap) {
+        nameWrap.classList.add('text-slate-500', 'border-slate-200');
+        nameWrap.classList.remove('text-emerald-800', 'border-emerald-200', 'bg-emerald-50/70');
+    }
+    if (fileIcon) fileIcon.className = 'fa-regular fa-file text-slate-400 shrink-0';
+}
+
+function initDecisionFilePicker(form) {
+    if (form.dataset.decisionFilePickerBound === '1') return;
+    form.dataset.decisionFilePickerBound = '1';
+
+    form.addEventListener('click', (event) => {
+        const trigger = event.target?.closest?.('[data-decision-file-trigger]');
+        if (!trigger) return;
+        const input = trigger.closest('[data-decision-file-box]')?.querySelector('[data-decision-file-input]');
+        input?.click();
+    });
+
+    form.addEventListener('change', (event) => {
+        const input = event.target?.closest?.('[data-decision-file-input]');
+        if (!input) return;
+        const box = input.closest('[data-decision-file-box]');
+        if (!box) return;
+        updateDecisionFileBadge(box, input.files?.[0] || null);
+    });
+}
 
 function renderSelectedDecisionEmployees() {
     const container = document.getElementById('decision-selected-employees');
@@ -71,7 +106,7 @@ function renderSelectedDecisionEmployees() {
     if (countEl) countEl.textContent = selectedDecisionEmployees.size + ' محدد';
     if (emptyHint) emptyHint.classList.toggle('hidden', selectedDecisionEmployees.size > 0);
     if (errEl && selectedDecisionEmployees.size > 0) errEl.classList.add('hidden');
-    syncDecisionEmpBrowserSelection();
+    syncDecisionEmpResultsSelection();
 }
 
 function hydrateInitialDecisionEmployees() {
@@ -92,8 +127,8 @@ function hydrateInitialDecisionEmployees() {
     renderSelectedDecisionEmployees();
 }
 
-function syncDecisionEmpBrowserSelection() {
-    const listEl = document.getElementById('decision-emp-browser-list');
+function syncDecisionEmpResultsSelection() {
+    const listEl = document.getElementById('decision-emp-search-results');
     if (!listEl) return;
     listEl.querySelectorAll('[data-emp-row-id]').forEach((row) => {
         const empId = row.dataset.empRowId || '';
@@ -107,9 +142,7 @@ function syncDecisionEmpBrowserSelection() {
         if (chk) chk.checked = selected;
 
         const badge = row.querySelector('[data-emp-row-badge]');
-        if (badge) {
-            badge.classList.toggle('hidden', !selected);
-        }
+        if (badge) badge.classList.toggle('hidden', !selected);
     });
 }
 
@@ -218,127 +251,57 @@ function buildDecisionEmpRow(emp) {
     return row;
 }
 
-function updateDecisionEmpBrowserMeta() {
-    const countEl = document.getElementById('decision-emp-browser-count');
-    const spinnerEl = document.getElementById('decision-emp-scroll-spinner');
-    const capEl = document.getElementById('decision-emp-cap-banner');
-    const hintEl = document.getElementById('decision-emp-scroll-hint');
-    const emptyEl = document.getElementById('decision-emp-browser-empty');
-    const emptyTextEl = document.getElementById('decision-emp-browser-empty-text');
-    const listEl = document.getElementById('decision-emp-browser-list');
-
-    if (spinnerEl) spinnerEl.classList.toggle('hidden', !empBrowserState.loading);
-    if (countEl) {
-        if (empBrowserState.loading && empBrowserState.loadedCount === 0) {
-            countEl.textContent = 'جاري التحميل...';
-        } else if (empBrowserState.total > 0) {
-            countEl.textContent = `عرض ${empBrowserState.loadedCount.toLocaleString('en-US')} من ${empBrowserState.total.toLocaleString('en-US')}`;
-        } else {
-            countEl.textContent = '0 نتيجة';
-        }
-    }
-
-    const isEmpty = !empBrowserState.loading && (listEl?.children.length || 0) === 0;
-    const errorEl = document.getElementById('decision-emp-browser-error');
-    const hasError = errorEl && !errorEl.classList.contains('hidden');
-    if (emptyEl) emptyEl.classList.toggle('hidden', !isEmpty || hasError);
-    if (emptyTextEl && empBrowserState.query !== '') {
-        emptyTextEl.textContent = 'لا توجد كوادر مطابقة ضمن نطاقك المصرح به.';
-    }
-
-    if (capEl) {
-        const showCap = empBrowserState.capReached && !!empBrowserState.capMessage;
-        capEl.classList.toggle('hidden', !showCap);
-        if (showCap) capEl.textContent = empBrowserState.capMessage;
-    }
-
-    if (hintEl) {
-        hintEl.classList.toggle('hidden', !empBrowserState.hasMore || empBrowserState.loading);
-    }
-}
-
-async function loadDecisionEmpPage(page = 1, rawQuery = null) {
-    const input = document.getElementById('decision-emp-search-input');
-    const listEl = document.getElementById('decision-emp-browser-list');
-    const scrollEl = document.getElementById('decision-emp-scroll-container');
-    const errorEl = document.getElementById('decision-emp-browser-error');
-    const emptyText = document.getElementById('decision-emp-browser-empty-text');
+window.searchDecisionEmployees = async function (input) {
+    const resultsEl = document.getElementById('decision-emp-search-results');
+    const clearBtn = document.getElementById('decision-emp-search-clear');
     const searchUrl = input?.dataset.searchUrl;
-    if (!listEl || !searchUrl) return;
+    const q = (input?.value || '').trim();
 
-    const q = rawQuery !== null ? rawQuery.trim() : empBrowserState.query;
-    if (emptyText) emptyText.textContent = 'لا توجد كوادر مطابقة ضمن نطاقك المصرح به.';
-    const isReset = page === 1;
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', q === '');
+        clearBtn.classList.toggle('inline-flex', q !== '');
+    }
+    if (!resultsEl || !searchUrl) return;
 
-    if (!isReset && (empBrowserState.loading || !empBrowserState.hasMore)) {
+    if (q === '') {
+        decisionEmpAbort?.abort();
+        resultsEl.innerHTML = '';
+        resultsEl.classList.add('hidden');
         return;
     }
 
-    if (decisionEmpAbort) {
-        decisionEmpAbort.abort();
-    }
+    if (decisionEmpAbort) decisionEmpAbort.abort();
     decisionEmpAbort = new AbortController();
 
-    empBrowserState.query = q;
-    empBrowserState.loading = true;
-    if (errorEl) errorEl.classList.add('hidden');
-    if (isReset) {
-        empBrowserState.loadedCount = 0;
-        empBrowserState.total = 0;
-        empBrowserState.hasMore = false;
-        empBrowserState.capReached = false;
-        empBrowserState.capMessage = null;
-        listEl.innerHTML = '';
-        if (scrollEl) scrollEl.scrollTop = 0;
-    }
-    updateDecisionEmpBrowserMeta();
+    resultsEl.classList.remove('hidden');
+    resultsEl.innerHTML = '<div class="px-3 py-3 text-center text-xs text-slate-500"><i class="fa-solid fa-circle-notch fa-spin text-primary ml-1.5"></i>جارٍ البحث...</div>';
 
     try {
         const url = new URL(searchUrl, window.location.origin);
-        url.searchParams.set('paginate', '1');
-        url.searchParams.set('page', String(page));
-        if (q !== '') url.searchParams.set('q', q);
+        url.searchParams.set('q', q);
 
         const res = await fetch(url.toString(), {
             headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
             signal: decisionEmpAbort.signal,
         });
-        if (!res.ok) {
-            throw new Error('Request failed: ' + res.status);
-        }
+        if (!res.ok) throw new Error('Request failed: ' + res.status);
 
         const data = await res.json();
         const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
-        const frag = document.createDocumentFragment();
-        items.forEach((emp) => {
-            frag.appendChild(buildDecisionEmpRow(emp));
-        });
-        listEl.appendChild(frag);
+        resultsEl.innerHTML = '';
 
-        empBrowserState.nextPage = Number(data?.nextPage || page + 1);
-        empBrowserState.hasMore = !!data?.hasMore;
-        empBrowserState.loadedCount = Number(data?.loadedCount ?? listEl.children.length);
-        empBrowserState.total = Number(data?.total ?? items.length);
-        empBrowserState.capReached = !!data?.browseCapReached;
-        empBrowserState.capMessage = data?.browseCapMessage || null;
-        empBrowserState.loading = false;
-        updateDecisionEmpBrowserMeta();
+        if (items.length === 0) {
+            resultsEl.innerHTML = '<div class="px-3 py-3 text-center text-xs text-slate-500">لا توجد كوادر مطابقة ضمن نطاقك المصرح به.</div>';
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        items.forEach((emp) => frag.appendChild(buildDecisionEmpRow(emp)));
+        resultsEl.appendChild(frag);
     } catch (e) {
         if (e.name === 'AbortError') return;
-        empBrowserState.loading = false;
-        if (errorEl && isReset) errorEl.classList.remove('hidden');
-        updateDecisionEmpBrowserMeta();
+        resultsEl.innerHTML = '<div class="px-3 py-3 text-center text-xs text-rose-600">تعذر تنفيذ البحث حالياً.</div>';
     }
-}
-
-window.searchDecisionEmployees = function (input) {
-    const q = (input?.value || '').trim();
-    const clearBtn = document.getElementById('decision-emp-search-clear');
-    if (clearBtn) {
-        clearBtn.classList.toggle('hidden', q === '');
-        clearBtn.classList.toggle('inline-flex', q !== '');
-    }
-    loadDecisionEmpPage(1, q);
 };
 
 function syncDecisionEndDateRequirement() {
@@ -501,14 +464,22 @@ window.validateNewDecisionEmployees = function () {
     return true;
 };
 
-function addMatchedEmployees(emps) {
-    emps.forEach((emp) => {
-        const empId = emp?.employee_id ? String(emp.employee_id) : '';
-        if (empId && !selectedDecisionEmployees.has(empId)) {
-            selectedDecisionEmployees.set(empId, emp);
-        }
+function addMatchedEmployees(employees) {
+    let added = false;
+    (employees || []).forEach((emp) => {
+        const empId = String(emp?.employee_id || '');
+        if (!empId || selectedDecisionEmployees.has(empId)) return;
+        selectedDecisionEmployees.set(empId, {
+            employee_id: empId,
+            full_name_ar: emp.full_name_ar || '',
+            employee_number: emp.employee_number || '',
+            unit_name: emp.unit_name || '',
+        });
+        added = true;
     });
-    renderSelectedDecisionEmployees();
+    if (added) {
+        renderSelectedDecisionEmployees();
+    }
 }
 
 function initDecisionCreatePage() {
@@ -516,6 +487,11 @@ function initDecisionCreatePage() {
     if (!form || form.dataset.uasDecisionInit === '1') return;
     form.dataset.uasDecisionInit = '1';
     form.noValidate = true;
+    if (form.querySelector('[data-decision-ocr-box]')) {
+        initDecisionOcr(addMatchedEmployees);
+    } else {
+        initDecisionFilePicker(form);
+    }
 
     hydrateInitialDecisionEmployees();
     initIsoDateInputs(form);
@@ -545,9 +521,7 @@ function initDecisionCreatePage() {
 
     const searchInput = document.getElementById('decision-emp-search-input');
     const clearBtn = document.getElementById('decision-emp-search-clear');
-    const scrollEl = document.getElementById('decision-emp-scroll-container');
-    const retryBtn = document.getElementById('decision-emp-browser-retry');
-    const emptyText = document.getElementById('decision-emp-browser-empty-text');
+    const resultsEl = document.getElementById('decision-emp-search-results');
 
     if (searchInput) {
         searchInput.addEventListener('keydown', (e) => {
@@ -555,7 +529,6 @@ function initDecisionCreatePage() {
             e.preventDefault();
             window.searchDecisionEmployees(searchInput);
         });
-        loadDecisionEmpPage(1, searchInput.value.trim());
     }
 
     if (clearBtn && searchInput) {
@@ -564,33 +537,11 @@ function initDecisionCreatePage() {
             clearBtn.classList.add('hidden');
             clearBtn.classList.remove('inline-flex');
             decisionEmpAbort?.abort();
-            empBrowserState.query = '';
-            empBrowserState.nextPage = 1;
-            empBrowserState.hasMore = false;
-            empBrowserState.loading = false;
-            empBrowserState.loadedCount = 0;
-            empBrowserState.total = 0;
-            empBrowserState.capReached = false;
-            empBrowserState.capMessage = null;
-            document.getElementById('decision-emp-browser-list')?.replaceChildren();
-            if (emptyText) emptyText.textContent = 'اضغط Enter لإعادة عرض دليل الكوادر.';
-            updateDecisionEmpBrowserMeta();
-            searchInput.focus();
-        });
-    }
-
-    if (scrollEl) {
-        scrollEl.addEventListener('scroll', () => {
-            if (empBrowserState.loading || !empBrowserState.hasMore) return;
-            if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 60) {
-                loadDecisionEmpPage(empBrowserState.nextPage);
+            if (resultsEl) {
+                resultsEl.innerHTML = '';
+                resultsEl.classList.add('hidden');
             }
-        });
-    }
-
-    if (retryBtn) {
-        retryBtn.addEventListener('click', () => {
-            loadDecisionEmpPage(1, searchInput?.value?.trim() || '');
+            searchInput.focus();
         });
     }
 
@@ -617,7 +568,6 @@ function initDecisionCreatePage() {
         firstInvalid?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     }
 
-    initDecisionOcr(addMatchedEmployees);
 }
 
 if (!window.__uasDecisionCreateBound) {

@@ -12,7 +12,6 @@ use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
 use App\Models\OrganizationalUnit;
 use App\Models\UnitType;
-use App\Services\AiBridgeService;
 use App\Services\ArchiveComplianceService;
 use App\Services\ReferenceCacheService;
 use App\Services\StatisticsService;
@@ -414,44 +413,6 @@ class Round4DynamicScopeAndDisjointIsaTest extends TestCase
         $createColleges = $createResp->viewData('colleges');
         $this->assertTrue($createColleges->contains('organizational_unit_id', $org['facultyA']->organizational_unit_id));
         $this->assertFalse($createColleges->contains('organizational_unit_id', $org['facultyB']->organizational_unit_id));
-    }
-
-    public function test_ai_bridge_builds_anchored_user_context_with_super_admin_and_university_flags(): void
-    {
-        $org = $this->createOrgHierarchy();
-        $bridge = app(AiBridgeService::class);
-
-        $superAdmin = $this->createScopedUser('university', 'SUPER_ADMIN', $org['root']->organizational_unit_id);
-        $superCtx = $bridge->buildUserContext($superAdmin);
-        $this->assertTrue($superCtx['is_super_admin']);
-        $this->assertTrue($superCtx['is_university_scoped']);
-        $this->assertSame('university', $superCtx['scope_level']);
-        $this->assertSame(['all'], $superCtx['allowed_staff_types']);
-
-        $facUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id, null, 'academic');
-        $facUser->update(['allowed_staff_types' => ['academic']]);
-        $facUser->refresh();
-
-        $facCtx = $bridge->buildUserContext($facUser);
-        $this->assertFalse($facCtx['is_super_admin']);
-        $this->assertFalse($facCtx['is_university_scoped']);
-        $this->assertSame('faculty', $facCtx['scope_level']);
-        $this->assertSame($org['facultyA']->organizational_unit_id, $facCtx['scope_unit_id']);
-        $this->assertSame(['academic'], $facCtx['allowed_staff_types']);
-    }
-
-    public function test_ai_bridge_serializes_allowed_staff_types_as_a_list(): void
-    {
-        $org = $this->createOrgHierarchy();
-        $superAdmin = $this->createScopedUser('university', 'SUPER_ADMIN', $org['root']->organizational_unit_id);
-        $facultyUser = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id, null, 'academic');
-        $facultyUser->update(['allowed_staff_types' => ['academic']]);
-        $facultyUser->refresh();
-
-        $bridge = app(AiBridgeService::class);
-
-        $this->assertSame(['all'], $bridge->buildUserContext($superAdmin)['allowed_staff_types']);
-        $this->assertSame(['academic'], $bridge->buildUserContext($facultyUser)['allowed_staff_types']);
     }
 
     public function test_custom_university_role_sees_all_faculties_in_contractors_report_and_unit_scope_rank_works(): void

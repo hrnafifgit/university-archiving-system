@@ -8,14 +8,16 @@
     $defaults = is_array($editDefaults ?? null) ? $editDefaults : [];
     $val = static fn (string $key, mixed $fallback = '') => old($key, array_key_exists($key, $defaults) ? $defaults[$key] : $fallback);
 
-    $canUseDecisionOcr = ! $isEdit && \App\Models\AppUser::canCurrent('decisions.create');
+    $canUseDecisionOcr = ! $isEdit
+        && (bool) config('services.ai_system.enabled', true)
+        && \App\Models\AppUser::canCurrent('decisions.create');
     $preselectedEmployees = is_array($preselectedEmployees ?? null) ? $preselectedEmployees : [];
     $existingDocuments = $existingDocuments ?? collect();
 
-    $inputCls = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
+    $inputCls = 'w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none transition';
     $labelCls = 'block text-xs font-bold text-slate-700 mb-1';
-    $cardCls = 'bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden';
-    $cardHeaderCls = 'bg-slate-50/90 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2';
+    $cardCls = 'bg-white border border-slate-200 rounded-2xl overflow-hidden';
+    $cardHeaderCls = 'uas-card-head border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2';
 
     $primaryMemberId = $preselectedEmployees[0]['employee_id'] ?? null;
     $backUrl = (! empty($redirectTo) && $redirectTo === 'employee' && $primaryMemberId)
@@ -52,7 +54,7 @@
           method="POST"
           action="{{ $isEdit ? route('decisions.update', $editDecision->decision_id) : route('decisions.store') }}"
           enctype="multipart/form-data"
-          class="bg-slate-50/50 border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+          class="bg-slate-50/50 border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
         @csrf
         @if($isEdit)
             @method('PUT')
