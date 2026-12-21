@@ -2,6 +2,9 @@
 FROM php:8.3-fpm-alpine AS php_base
 
 RUN apk add --no-cache \
+    $PHPIZE_DEPS \
+    linux-headers \
+    musl-dev \
     nginx \
     postgresql-client \
     postgresql-dev \
