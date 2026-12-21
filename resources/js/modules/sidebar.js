@@ -22,8 +22,6 @@ window.toggleMobileSidebarVisibility = function (forceHidden) {
     if (!isHidden) {
         const rail = document.getElementById('mobile-nav-peek-rail');
         if (rail) rail.innerHTML = '';
-    } else {
-        document.dispatchEvent(new CustomEvent('uas:mobile-sidebar-hidden'));
     }
     if (isHidden) {
         const popover = document.getElementById('header-alerts-popover');
@@ -41,9 +39,24 @@ window.toggleMobileSidebarVisibility = function (forceHidden) {
 };
 
 window.openMobileGlobalSearch = function () {
+    const header = document.getElementById('mobile-top-header');
     const bar = document.getElementById('mobile-search-bar');
     const input = document.getElementById('mobile-global-search-input');
+    const wrapper = document.getElementById('mobile-global-search-wrapper');
     if (!bar || !input) return;
+    const ctx = typeof window.getMobileSearchContext === 'function'
+        ? window.getMobileSearchContext()
+        : { context: 'all', placeholder: 'ابحث بالاسم، الرقم الوظيفي، القرار، أو الوثيقة...' };
+    input.placeholder = ctx.placeholder;
+    if (wrapper && wrapper.dataset.activeContext !== ctx.context) {
+        wrapper.dataset.activeContext = ctx.context;
+        delete wrapper.dataset.searchedQuery;
+        input.value = '';
+    }
+    if (header) {
+        header.classList.remove('z-30');
+        header.classList.add('z-[9965]');
+    }
     bar.classList.remove('hidden');
     bar.classList.add('flex');
     setTimeout(() => {
@@ -53,10 +66,15 @@ window.openMobileGlobalSearch = function () {
 };
 
 window.closeMobileGlobalSearch = function () {
+    const header = document.getElementById('mobile-top-header');
     const bar = document.getElementById('mobile-search-bar');
     if (bar) {
         bar.classList.add('hidden');
         bar.classList.remove('flex');
+    }
+    if (header) {
+        header.classList.remove('z-[9965]');
+        header.classList.add('z-30');
     }
     if (typeof window.closeGlobalSearch === 'function') {
         window.closeGlobalSearch();

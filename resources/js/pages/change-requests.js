@@ -1,54 +1,23 @@
 /**
- * Change Requests queue: approval/resubmit modal hydrators and bulk workflow bar.
+ * Change Requests queue: approval/resubmit modal hydrators and live refresh.
  */
 import { escapeHtml } from '../modules/dom-utils.js';
 
-const selectedCrIds = new Set();
 const changeRequestDetailsCache = new Map();
 
-function syncCrBulkUi() {
-    const all = document.getElementById('cr-select-all');
-    const topApprove = document.getElementById('top-cr-approve-btn');
-    const topReject = document.getElementById('top-cr-reject-btn');
-    const boxes = Array.from(document.querySelectorAll('.cr-bulk-checkbox'));
-    boxes.forEach((cb) => {
-        cb.checked = selectedCrIds.has(cb.value);
-    });
-    const hasSelection = selectedCrIds.size > 0;
-
-    document.querySelectorAll('.cr-top-count').forEach((badge) => {
-        badge.textContent = hasSelection ? `(${selectedCrIds.size})` : '';
-        badge.classList.toggle('hidden', !hasSelection);
-    });
-
-    [topApprove, topReject].forEach((btn) => {
-        if (!btn) return;
-        const isApprove = btn === topApprove;
-        btn.disabled = !hasSelection;
-        btn.classList.remove('hidden', 'md:inline-flex');
-        btn.classList.add('inline-flex');
-        btn.classList.toggle('opacity-40', !hasSelection);
-        btn.classList.toggle('pointer-events-none', !hasSelection);
-        btn.classList.toggle('cursor-not-allowed', !hasSelection);
-        btn.classList.toggle('cursor-pointer', hasSelection);
-        btn.classList.toggle('bg-white', !hasSelection);
-        btn.classList.toggle('text-slate-400', !hasSelection);
-        btn.classList.toggle('border-slate-200', !hasSelection);
-        btn.classList.toggle('bg-emerald-50', hasSelection && isApprove);
-        btn.classList.toggle('text-emerald-700', hasSelection && isApprove);
-        btn.classList.toggle('border-emerald-300', hasSelection && isApprove);
-        btn.classList.toggle('hover:bg-emerald-100', hasSelection && isApprove);
-        btn.classList.toggle('bg-rose-50', hasSelection && !isApprove);
-        btn.classList.toggle('text-rose-700', hasSelection && !isApprove);
-        btn.classList.toggle('border-rose-300', hasSelection && !isApprove);
-        btn.classList.toggle('hover:bg-rose-100', hasSelection && !isApprove);
-    });
-
-    if (all) {
-        const ids = Array.from(new Set(boxes.map((cb) => cb.value)));
-        all.checked = ids.length > 0 && ids.every((id) => selectedCrIds.has(id));
+window.toggleCrDetailsRow = function (btn) {
+    const targetId = btn?.getAttribute('data-cr-details-toggle');
+    if (!targetId) return;
+    const row = document.getElementById(targetId);
+    if (!row) return;
+    const isHidden = row.classList.contains('hidden');
+    row.classList.toggle('hidden', !isHidden);
+    btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+    const chevron = btn.querySelector('[data-cr-chevron]');
+    if (chevron) {
+        chevron.classList.toggle('rotate-180', isHidden);
     }
-}
+};
 
 window.openApprovalModal = async function (btn) {
     const processUrl = btn.getAttribute('data-process-url') || '';
@@ -393,45 +362,8 @@ window.closeResubmitModal = function () {
     window.closeModal('resubmitModal');
 };
 
-window.submitCrBulk = function (action) {
-    if (selectedCrIds.size === 0) return;
-    const label = action === 'approved' ? 'اعتماد' : 'رفض';
-    const message = `تأكيد ${label} (${selectedCrIds.size}) طلب تعديل دفعة واحدة؟`;
-    const runSubmit = () => {
-        const container = document.getElementById('cr-bulk-inputs');
-        if (!container) return;
-        container.innerHTML = '';
-        selectedCrIds.forEach((id) => {
-            const inp = document.createElement('input');
-            inp.type = 'hidden';
-            inp.name = 'request_ids[]';
-            inp.value = id;
-            container.appendChild(inp);
-        });
-        document.getElementById('cr-bulk-action').value = action;
-        const bulkForm = document.getElementById('cr-bulk-form');
-        if (typeof bulkForm.requestSubmit === 'function') {
-            bulkForm.requestSubmit();
-        } else {
-            bulkForm.submit();
-        }
-    };
-    if (typeof window.uasConfirm === 'function') {
-        window.uasConfirm(message, runSubmit);
-    } else if (window.confirm(message)) {
-        runSubmit();
-    }
-};
-
-window.clearCrBulk = function () {
-    selectedCrIds.clear();
-    syncCrBulkUi();
-};
-
 function initChangeRequestsPage() {
-    selectedCrIds.clear();
     changeRequestDetailsCache.clear();
-    syncCrBulkUi();
 }
 
 let lastLocalCrMutationAt = 0;
@@ -447,31 +379,11 @@ async function refreshChangeRequestsLive() {
         url: window.location.href,
         tbodyId: 'cr-tbody',
         mobileListId: 'cr-mobile-list',
-        onDone: () => {
-            syncCrBulkUi();
-        },
     });
 }
 
 if (!window.__uasChangeRequestsBound) {
     window.__uasChangeRequestsBound = true;
-    document.addEventListener('change', (e) => {
-        if (!document.getElementById('cr-bulk-form') && !document.querySelector('.cr-bulk-checkbox')) return;
-        if (e.target && e.target.id === 'cr-select-all') {
-            const checked = e.target.checked;
-            document.querySelectorAll('.cr-bulk-checkbox').forEach((cb) => {
-                if (checked) selectedCrIds.add(cb.value);
-                else selectedCrIds.delete(cb.value);
-            });
-            syncCrBulkUi();
-            return;
-        }
-        if (e.target && e.target.classList && e.target.classList.contains('cr-bulk-checkbox')) {
-            if (e.target.checked) selectedCrIds.add(e.target.value);
-            else selectedCrIds.delete(e.target.value);
-            syncCrBulkUi();
-        }
-    });
     document.addEventListener('uas:rt:change-requests', (e) => {
         if (!document.getElementById('cr-live-workspace')) return;
         const detail = e?.detail || {};

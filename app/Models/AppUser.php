@@ -469,6 +469,40 @@ class AppUser extends Model
         return array_values(array_unique(array_diff($base, $denied)));
     }
 
+    private function isExplicitlyDenied(string $permissionCode): bool
+    {
+        $denied = $this->directDenyPermissionCodes();
+        if ($denied === []) {
+            return false;
+        }
+
+        if (in_array($permissionCode, $denied, true)) {
+            return true;
+        }
+
+        foreach (StaffConstants::LEGACY_PERMISSION_ALIASES[$permissionCode] ?? [] as $mapped) {
+            if (in_array($mapped, $denied, true)) {
+                return true;
+            }
+        }
+
+        foreach (StaffConstants::LEGACY_PERMISSION_ALIASES as $legacyCode => $mappedCodes) {
+            if (in_array($permissionCode, $mappedCodes, true) && in_array($legacyCode, $denied, true)) {
+                return true;
+            }
+        }
+
+        if (str_ends_with($permissionCode, '.update') && in_array(substr($permissionCode, 0, -7).'.edit', $denied, true)) {
+            return true;
+        }
+
+        if (str_ends_with($permissionCode, '.edit') && in_array(substr($permissionCode, 0, -5).'.update', $denied, true)) {
+            return true;
+        }
+
+        return false;
+    }
+
     public function hasPermission(string $permissionCode): bool
     {
         if (! $this->is_active) {
@@ -486,7 +520,7 @@ class AppUser extends Model
             return false;
         }
 
-        if (in_array($permissionCode, $this->directDenyPermissionCodes(), true)) {
+        if ($this->isExplicitlyDenied($permissionCode)) {
             return false;
         }
 
@@ -550,6 +584,17 @@ class AppUser extends Model
     public function isSystemOwner(): bool
     {
         return (bool) $this->is_active && $this->isSuperAdmin();
+    }
+
+    /**
+     * مالك النظام الرئيسي (Break-Glass): حساب admin النشط بدور مدير النظام،
+     * وهو الوحيد المحصّن ضد التخفيض والتعطيل والحذف والقفل ومنع الصلاحيات.
+     */
+    public function isPrimarySystemOwner(): bool
+    {
+        return (bool) $this->is_active
+            && strtolower((string) $this->getOriginal('username', $this->username)) === 'admin'
+            && $this->isSuperAdmin();
     }
 
     public function hasAnyRole(array $roleCodes): bool
@@ -686,12 +731,12 @@ class AppUser extends Model
 
     public function canAccessEmployeesDirectory(): bool
     {
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
         if (! $this->hasPermission('employees.view')) {
             return false;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return true;
         }
 
         return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
@@ -699,12 +744,12 @@ class AppUser extends Model
 
     public function canAccessArchiveDirectory(): bool
     {
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
         if (! $this->hasPermission('archive.view')) {
             return false;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return true;
         }
 
         return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
@@ -719,7 +764,7 @@ class AppUser extends Model
             return $this->employee_id ? route('profile.self') : route('account.show');
         }
 
-        if ($this->isSuperAdmin() || $this->hasPermission('dashboard.view')) {
+        if ($this->hasPermission('dashboard.view')) {
             return route('dashboard');
         }
 

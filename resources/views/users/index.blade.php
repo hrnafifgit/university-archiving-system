@@ -59,7 +59,6 @@
         <x-slot:extra>
             @if($activeTab === 'users' && $users)
                 @if(\App\Models\AppUser::canCurrent('users.update'))
-                    <x-subnav-action id="user-header-toggle-btn" :disabled="true" variant="secondary" icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل الحساب المحدد" />
                     <x-subnav-action id="user-header-lock-btn" :disabled="true" variant="secondary" icon="fa-solid fa-lock" label="قفل" title="قفل أو فك قفل الحساب المحدد" />
                 @endif
                 <span data-users-result-count class="hidden sm:inline-flex h-8 min-w-[68px] px-2.5 items-center justify-center whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 text-xs font-bold font-mono text-slate-600">
@@ -129,7 +128,7 @@
                                  aria-expanded="{{ $activeUserFilterCount > 0 ? 'true' : 'false' }}"
                                  :variant="$activeUserFilterCount > 0 ? 'primary-soft' : 'secondary'"
                                  :badge="$activeUserFilterCount > 0 ? $activeUserFilterCount : null"
-                                 icon="fa-solid fa-sliders" label="تصفية"
+                                 icon="fa-solid fa-filter" label="تصفية"
                                  title="تصفية المستخدمين حسب الدور والنطاق والحالة" />
             </x-slot:filter>
         @endif
@@ -167,9 +166,9 @@
                     <x-subnav-action id="user-header-perms-btn" :disabled="true" icon="fa-solid fa-key" label="الصلاحيات" title="إدارة الصلاحيات الاستثنائية للمستخدم المحدد" />
                 </x-slot:preview>
             @endif
-            @if(\App\Models\AppUser::canCurrent('users.delete'))
+            @if(\App\Models\AppUser::canCurrent('users.update'))
                 <x-slot:delete>
-                    <x-subnav-action id="user-header-delete-btn" :disabled="true" variant="danger" icon="fa-solid fa-ban" label="تعطيل" title="تعطيل المستخدم المحدد (نشط = 0)" />
+                    <x-subnav-action id="user-header-toggle-btn" :disabled="true" variant="danger" icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل الحساب المحدد" />
                 </x-slot:delete>
             @endif
             @if(\App\Models\AppUser::canCurrent('users.update'))
@@ -210,22 +209,26 @@
 <!-- ============================================================== -->
 
 <x-modal id="modal-create-user" title="حساب جديد" icon="fa-solid fa-user-plus" maxWidth="max-w-2xl">
-        <form method="POST" action="{{ route('users.store') }}" data-live-form="users" data-live-modal="modal-create-user" class="p-3.5 space-y-3 text-xs">
+        <form id="form-create-user" method="POST" action="{{ route('users.store') }}" data-live-form="users" data-live-modal="modal-create-user" class="p-4 space-y-3 text-xs">
             @csrf
             <input type="hidden" name="role_driven" value="0">
             @include('users.partials._user_form_fields', ['prefix' => 'create', 'roles' => $roles, 'units' => $units])
-            <x-modal-footer closeId="modal-create-user" submitLabel="حفظ" submitIcon="" />
         </form>
+        <x-slot:footer>
+            <x-modal-footer closeId="modal-create-user" form="form-create-user" submitLabel="حفظ" submitIcon="" class="px-4 py-2.5 bg-slate-50 shrink-0" />
+        </x-slot:footer>
 </x-modal>
 
 <x-modal id="modal-edit-user" title="تعديل الحساب" icon="fa-solid fa-user-pen" headerClass="bg-slate-900 text-white" maxWidth="max-w-2xl">
-        <form id="form-edit-user" method="POST" action="" data-live-form="users" data-live-modal="modal-edit-user" class="p-3.5 space-y-3 text-xs">
+        <form id="form-edit-user" method="POST" action="" data-live-form="users" data-live-modal="modal-edit-user" class="p-4 space-y-3 text-xs">
             @csrf
             @method('PUT')
             <input type="hidden" name="role_driven" value="0">
             @include('users.partials._user_form_fields', ['prefix' => 'edit', 'roles' => $roles, 'units' => $units])
-            <x-modal-footer closeId="modal-edit-user" submitLabel="حفظ" submitIcon="" />
         </form>
+        <x-slot:footer>
+            <x-modal-footer closeId="modal-edit-user" form="form-edit-user" submitLabel="حفظ" submitIcon="" class="px-4 py-2.5 bg-slate-50 shrink-0" />
+        </x-slot:footer>
 </x-modal>
 
 

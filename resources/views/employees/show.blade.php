@@ -121,6 +121,9 @@
 @if($canArchiveUpdate)
     @include('employees.modals.edit_doc_meta')
 @endif
+@if(!empty($empAlertsSummary['can_view']))
+    @include('employees.modals.employee_alerts')
+@endif
 
 @php
     $employeeShowConfig = [
@@ -134,6 +137,8 @@
         'crEmpRecordId' => $employee->active_employment?->employment_record_id ?? '',
         'crRankHistoryId' => $employee->academicStaff?->currentRankAssignment?->academic_rank_id ?? '',
         'crGradeHistoryId' => $employee->administrativeStaff?->currentGradeAssignment?->job_grade_id ?? '',
+        'empAlertsUrl' => route('employees.alerts', $employee->employee_id),
+        'empAlertsSummary' => $empAlertsSummary ?? null,
     ];
 @endphp
 <script type="application/json" id="employee-show-config">@json($employeeShowConfig)</script>

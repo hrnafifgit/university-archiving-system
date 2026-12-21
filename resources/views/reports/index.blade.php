@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - مركز التقارير والإحصائيات الرسمي')
 
 @section('content')
-<div id="reports-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-hidden transition-opacity duration-150">
+<div id="reports-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
 
     <!-- شريط التبويبات والإجراءات الموحد -->
     @include('reports.partials._tabs_bar', ['activeTab' => $reportType, 'matrixCode' => $matrixCode])
@@ -60,9 +60,11 @@
         text-align: right;
     }
     .matrix-table-eh1 .eh1-total-th {
-        width: 48px;
-        vertical-align: middle;
-        padding: 4px 2px;
+        width: 40px;
+        height: 185px;
+        vertical-align: bottom;
+        text-align: center;
+        padding: 6px 1px;
         white-space: nowrap;
     }
     .matrix-table-eh1 tbody td:first-child {
@@ -368,11 +370,14 @@
                     color: #000000 !important;
                 }
                 .matrix-table-eh1 .eh1-total-th {
-                    width: 11.5mm !important;
-                    min-width: 11.5mm !important;
-                    padding: 1mm 0.5mm !important;
-                    font-size: 6.2pt !important;
-                    vertical-align: middle !important;
+                    width: 9.5mm !important;
+                    min-width: 9.5mm !important;
+                    height: 50mm !important;
+                    max-height: 52mm !important;
+                    padding: 1.8mm 0.4mm !important;
+                    vertical-align: bottom !important;
+                    text-align: center !important;
+                    overflow: hidden !important;
                     white-space: nowrap !important;
                 }
                 .matrix-table-eh1 tbody td {

@@ -56,16 +56,23 @@
         $userStatusCls = ($u->isLocked() || !$u->is_active)
             ? 'bg-rose-50 text-rose-700 border-rose-200'
             : 'bg-primary/5 text-primary border-primary/20';
+        $isPrimaryOwner = $u->isPrimarySystemOwner();
+        $isDelegatedSuper = $u->isSuperAdmin() && !$isPrimaryOwner;
+        $isSelfRow = (string) $u->user_id === (string) session('logged_user_id');
+        $directAllowCount = $u->directPermissions->filter(fn ($p) => strtolower((string) ($p->pivot?->effect ?? 'allow')) !== 'deny')->count();
+        $directDenyCount = $u->directPermissions->filter(fn ($p) => strtolower((string) ($p->pivot?->effect ?? 'allow')) === 'deny')->count();
     @endphp
     <tr class="hover:bg-slate-50/80 transition cursor-pointer {{ $rowNumber % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }}"
         data-user-row
         data-user="{{ json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE) }}"
         data-username="{{ $u->username }}"
-        data-is-admin="{{ $u->username === 'admin' ? '1' : '0' }}"
+        data-is-admin="{{ $isPrimaryOwner ? '1' : '0' }}"
+        data-is-primary-owner="{{ $isPrimaryOwner ? '1' : '0' }}"
+        data-is-super-admin="{{ $u->isSuperAdmin() ? '1' : '0' }}"
+        data-is-self="{{ $isSelfRow ? '1' : '0' }}"
         data-is-active="{{ $u->is_active ? '1' : '0' }}"
         data-is-locked="{{ $u->isLocked() ? '1' : '0' }}"
         data-update-url="{{ route('users.update', $u->user_id) }}"
-        data-delete-url="{{ route('users.destroy', $u->user_id) }}"
         data-toggle-url="{{ route('users.toggle', $u->user_id) }}"
         data-lock-url="{{ route('users.lock', $u->user_id) }}"
         data-unlock-url="{{ route('users.unlock', $u->user_id) }}"
@@ -73,8 +80,10 @@
         <td class="py-2.5 px-3 text-center text-slate-400 font-mono">{{ $rowNumber }}</td>
         <td class="py-2.5 px-3 font-mono font-bold text-slate-900 truncate">
             {{ $u->username }}
-            @if($u->username === 'admin')
-                <span class="text-2xs font-sans font-semibold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded border border-slate-200 mr-1">رئيسي</span>
+            @if($isPrimaryOwner)
+                <span class="text-2xs font-sans font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-300 mr-1" title="مالك النظام الرئيسي — محصّن ضد التخفيض والتعطيل والمنع">مالك رئيسي</span>
+            @elseif($isDelegatedSuper)
+                <span class="text-2xs font-sans font-semibold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200 mr-1" title="مدير نظام مُفوَّض — يمكن تخفيضه أو تطبيق المنع عليه من قِبل المالك الرئيسي">مُفوَّض</span>
             @endif
         </td>
         <td class="py-2.5 px-3 max-w-0 truncate">
@@ -96,8 +105,11 @@
                         <span>{{ $role->role_name }}</span>
                     </span>
                 @endforeach
-                @if($u->directPermissions->count() > 0)
-                    <span class="text-2xs font-semibold text-slate-500 px-1" title="صلاحيات استثنائية إضافية">+{{ $u->directPermissions->count() }}</span>
+                @if($directAllowCount > 0)
+                    <span class="text-2xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1" title="صلاحيات استثنائية إضافية">+{{ $directAllowCount }}</span>
+                @endif
+                @if($directDenyCount > 0)
+                    <span class="text-2xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1" title="استثناءات منع نشطة">−{{ $directDenyCount }} منع</span>
                 @endif
             </div>
         </td>

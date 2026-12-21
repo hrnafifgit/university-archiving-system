@@ -62,6 +62,8 @@
                 : $activeMatrixUser->effectiveStaffTypes();
             $isAllTypes = in_array('all', $currentStaffTypes, true);
             $canManageMasterDataScope = in_array($currentScopeLevel, ['university', 'system'], true);
+            $matrixTargetIsPrimaryOwner = $matrixMode === 'users' && $activeMatrixUser && $activeMatrixUser->isPrimarySystemOwner();
+            $matrixTargetIsDelegatedSuper = $matrixMode === 'users' && $activeMatrixUser && $activeMatrixUser->isSuperAdmin() && !$matrixTargetIsPrimaryOwner;
         @endphp
 
         <form id="matrix-permissions-form"
@@ -181,6 +183,18 @@
                 </div>
             </div>
 
+            @if($matrixTargetIsPrimaryOwner)
+                <div class="px-3 py-2 bg-slate-100 border-b border-slate-200 text-xs text-slate-700 flex items-center gap-2 shrink-0">
+                    <i class="fa-solid fa-shield-halved text-slate-600 shrink-0"></i>
+                    <span class="font-semibold">هذا هو حساب مالك النظام الرئيسي (admin)؛ لا يمكن تطبيق استثناءات منع عليه لضمان عدم إقفال النظام.</span>
+                </div>
+            @elseif($matrixTargetIsDelegatedSuper)
+                <div class="px-3 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 flex items-center gap-2 shrink-0">
+                    <i class="fa-solid fa-circle-info text-amber-600 shrink-0"></i>
+                    <span class="font-semibold">هذا الحساب يملك دور مدير نظام مُفوَّض؛ أي استثناء «منع» يُطبَّق فوراً ويتجاوز صلاحيات الدور ويُنهي جلسته الحالية. لإزالة صلاحيات الإدارة بالكامل يُرجى تخفيض دوره من تبويب المستخدمين.</span>
+                </div>
+            @endif
+
             {{-- نافذة اختيار الوحدة التنظيمية (صندوق حواري منبثق وبسيط لا يغطي الواجهة) --}}
             <div id="matrix_unit_wrapper"
                  onclick="if(event.target === this) closeMatrixUnitPickerPanel()"
@@ -203,7 +217,7 @@
                             'prefix' => 'matrix',
                             'units' => $units,
                             'selectedUnitId' => $selectedMatrixUnitId,
-                            'compact' => true,
+                            'compact' => false,
                         ])
                     </div>
                     <div class="flex items-center justify-end gap-2 px-3.5 py-2 bg-slate-50 border-t border-slate-200 shrink-0">
@@ -251,8 +265,12 @@
                                 : ($screenKey === 'master_data' && !$canManageMasterDataScope
                                     ? 'صلاحيات الهيكل متاحة فقط لنطاق الجامعة ككل أو النظام الشامل'
                                     : 'تحديد / إلغاء تحديد كافة صلاحيات '.$screenMeta['name']);
+                            $rowViewPerm = $permsByMatrix[$screenKey]['view'] ?? null;
+                            $rowViewIsDenied = $matrixMode === 'users'
+                                && $rowViewPerm
+                                && in_array($rowViewPerm->permission_id, $directDenyIds, true);
                         @endphp
-                        <tr class="grid grid-cols-2 gap-1.5 md:table-row p-2.5 md:p-0 rounded-xl md:rounded-none border border-slate-200 md:border-0 bg-white md:group hover:bg-slate-50/70 transition-colors {{ $loop->even ? 'md:bg-slate-50/30' : '' }} {{ $screenKey === 'master_data' && !$canManageMasterDataScope ? 'opacity-55 bg-slate-100 pointer-events-none' : '' }}"
+                        <tr class="grid grid-cols-2 gap-1.5 md:table-row p-2.5 md:p-0 rounded-xl md:rounded-none border border-slate-200 md:border-0 {{ $rowViewIsDenied ? 'bg-rose-50/40' : 'bg-white' }} md:group hover:bg-slate-50/70 transition-colors {{ $loop->even && !$rowViewIsDenied ? 'md:bg-slate-50/30' : '' }} {{ $screenKey === 'master_data' && !$canManageMasterDataScope ? 'opacity-55 bg-slate-100 pointer-events-none' : '' }}"
                             data-matrix-row="{{ $rowIndex }}"
                             data-matrix-screen="{{ $screenKey }}"
                             {{ $isSuperAdminRoleRow ? 'data-row-locked="1"' : '' }}
@@ -304,7 +322,10 @@
                                         @endphp
 
                                         @if($isInherited)
-                                            @php $isDenied = in_array($perm->permission_id, $directDenyIds, true); @endphp
+                                            @php
+                                                $isDenied = in_array($perm->permission_id, $directDenyIds, true);
+                                                $denyDisabled = $matrixTargetIsPrimaryOwner;
+                                            @endphp
                                             <div class="inline-flex items-center gap-1.5">
                                                 <span data-matrix-inherited="1"
                                                       data-row="{{ $rowIndex }}"
@@ -313,13 +334,14 @@
                                                       title="{{ $isDenied ? 'ممنوحة من الدور ولكن محجوبة باستثناء منع' : 'ممنوحة تلقائياً من الدور ('.$perm->permission_code.')' }}">
                                                     <i class="fa-solid {{ $isDenied ? 'fa-ban' : 'fa-check' }}"></i>
                                                 </span>
-                                                <label class="inline-flex items-center gap-0.5 cursor-pointer text-2xs font-bold {{ $isDenied ? 'text-rose-700' : 'text-slate-400 hover:text-rose-600' }}"
-                                                       title="منع استثنائي يتجاوز صلاحية الدور ({{ $perm->permission_code }})">
+                                                <label class="inline-flex items-center gap-0.5 text-2xs font-bold {{ $denyDisabled ? 'text-slate-300 cursor-not-allowed opacity-60' : ($isDenied ? 'text-rose-700 cursor-pointer' : 'text-slate-400 hover:text-rose-600 cursor-pointer') }}"
+                                                       title="{{ $denyDisabled ? 'لا يمكن تطبيق صلاحية منع على حساب مالك النظام الرئيسي (admin)' : 'منع استثنائي يتجاوز صلاحية الدور ('.$perm->permission_code.')' }}">
                                                     <input type="checkbox"
                                                            name="deny_permissions[]"
                                                            value="{{ $perm->permission_id }}"
                                                            {{ $isDenied ? 'checked' : '' }}
-                                                           class="w-3.5 h-3.5 rounded text-rose-600 border-slate-300 focus:ring-rose-500">
+                                                           {{ $denyDisabled ? 'disabled' : '' }}
+                                                           class="w-3.5 h-3.5 rounded text-rose-600 border-slate-300 focus:ring-rose-500 {{ $denyDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer' }}">
                                                     <span>منع</span>
                                                 </label>
                                             </div>

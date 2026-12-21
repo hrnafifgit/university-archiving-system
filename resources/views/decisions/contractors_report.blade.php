@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - تقرير عقود المتعاقدين والمستحقات')
 
 @section('content')
-<div id="reports-workspace" class="contractors-report-scrollbars-hidden flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-hidden transition-opacity duration-150">
+<div id="reports-workspace" class="contractors-report-scrollbars-hidden flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
 
     @include('reports.partials._tabs_bar', ['activeTab' => 'contractors'])
 
@@ -37,7 +37,7 @@
             $hasAnyFilter = $activeSecondaryCount > 0 || request()->filled('search') || $statusFilter !== 'all';
         @endphp
 
-        <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-xs shrink-0 print:hidden">
+        <div class="sticky top-0 z-20 md:static md:z-auto bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-xs shrink-0 print:hidden">
             <form id="contractors-filter-form" method="GET" action="{{ route('reports.contractors') }}" class="m-0 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 text-xs">
                 <input type="hidden" name="contract_status" value="{{ $statusFilter }}">
 
@@ -60,7 +60,7 @@
                                 size="xs"
                                 onclick="document.getElementById('contractors-adv-filters').classList.toggle('hidden')"
                                 class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeSecondaryCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                            <i class="fa-solid fa-sliders text-compact"></i>
+                            <i class="fa-solid fa-filter text-compact"></i>
                             <span>تصفية</span>
                             @if($activeSecondaryCount > 0)
                                 <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeSecondaryCount }}</span>
@@ -78,7 +78,7 @@
                 </div>
 
                 {{-- لوحة التصفية المتقدمة القابلة للطي --}}
-                <div id="contractors-adv-filters" class="{{ $activeSecondaryCount > 0 ? '' : 'hidden ' }}w-full pt-2 mt-1 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div id="contractors-adv-filters" class="{{ $activeSecondaryCount > 0 ? '' : 'hidden ' }}w-full pt-2 mt-1 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2 max-h-[50dvh] overflow-y-auto md:max-h-none md:overflow-visible overscroll-contain">
                     <div>
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الكلية / الجهة</label>
                         <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1 rounded-md text-slate-700 font-medium focus:outline-none focus:border-primary">

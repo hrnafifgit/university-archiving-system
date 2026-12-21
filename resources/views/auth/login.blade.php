@@ -11,29 +11,29 @@
 </head>
 <body class="uas-auth min-h-screen">
 
-    <div class="min-h-[100dvh] grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+    <div class="min-h-[100dvh] flex flex-col lg:grid lg:grid-rows-1 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
 
         @include('auth.partials._brand')
 
-        <main class="relative flex items-center justify-center px-4 py-6 sm:px-8 lg:px-12">
-            <x-flash-messages top="top-3" />
+        <main class="relative flex-1 flex items-center justify-center px-4 pt-24 pb-6 sm:px-8 sm:pt-24 sm:pb-8 lg:px-12 lg:py-8 xl:px-16">
+            <x-flash-messages top="top-20 lg:top-3" />
 
-            <div class="w-full max-w-[390px]">
+            <div class="w-full max-w-[390px] xl:max-w-[420px] 2xl:max-w-[460px]">
                 <div class="uas-auth-card rounded-2xl overflow-hidden">
                     {{-- ترويسة موحّدة داخل الصندوق: الشعار + العنوان --}}
-                    <div class="pt-6 pb-4 px-5 sm:px-6 text-center border-b border-slate-100 select-none">
+                    <div class="pt-5 pb-4 px-5 sm:pt-6 sm:px-6 2xl:pt-8 2xl:pb-5 text-center border-b border-slate-100 select-none">
                         <x-university-logo
-                            class="h-14 w-auto max-w-[180px] mx-auto mb-2.5"
+                            class="h-12 sm:h-14 2xl:h-16 w-auto max-w-[180px] mx-auto mb-2.5"
                             imgClass="h-full w-auto object-contain"
                             fallbackSize="text-2xl text-primary" />
-                        <h1 class="text-lg sm:text-xl font-black text-slate-900">تسجيل الدخول</h1>
+                        <h1 class="text-lg sm:text-xl 2xl:text-2xl font-black text-slate-900">تسجيل الدخول</h1>
                     </div>
 
-                    <form id="login-form" method="POST" action="{{ route('login.post') }}" class="p-5 sm:p-6 space-y-4">
+                    <form id="login-form" method="POST" action="{{ route('login.post') }}" class="p-5 sm:p-6 2xl:p-7 space-y-3.5 sm:space-y-4">
                         @csrf
 
                         <div class="uas-auth-field">
-                            <label for="username" class="block text-xs font-bold text-slate-700 mb-1.5">اسم المستخدم أو الرقم الوظيفي</label>
+                            <label for="username" class="block text-xs font-bold text-slate-700 mb-1.5">اسم المستخدم   </label>
                             <div class="relative">
                                 <input type="text"
                                        id="username"
@@ -44,8 +44,8 @@
                                        maxlength="120"
                                        autocomplete="username"
                                        spellcheck="false"
-                                       placeholder="أدخل اسم المستخدم أو الرقم الوظيفي"
-                                       @class(['w-full bg-slate-50/80 border border-slate-200 rounded-lg pr-10 pl-3 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-white transition', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('username')])>
+                                       placeholder="أدخل اسم المستخدم "
+                                       @class(['w-full bg-slate-50/80 border border-slate-200 rounded-lg pr-10 pl-3 text-base sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-white transition', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('username')])>
                                 <i class="uas-auth-field-icon fa-solid fa-user absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                             </div>
                             @error('username')<p class="text-[11px] text-rose-600 mt-1 font-bold">{{ $message }}</p>@enderror
@@ -61,7 +61,7 @@
                                        maxlength="128"
                                        autocomplete="current-password"
                                        placeholder="أدخل كلمة المرور"
-                                       @class(['w-full bg-slate-50/80 border border-slate-200 rounded-lg pr-10 pl-10 text-xs sm:text-sm font-mono font-medium text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-white transition', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('password')])>
+                                       @class(['w-full bg-slate-50/80 border border-slate-200 rounded-lg pr-10 pl-10 text-base sm:text-sm font-mono font-medium text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-white transition', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('password')])>
                                 <i class="uas-auth-field-icon fa-solid fa-lock absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                                 <x-button type="button"
                                         variant="ghost"
@@ -80,7 +80,7 @@
                                 id="login-submit-btn"
                                 variant="primary"
                                 size="md"
-                                class="w-full h-11 text-xs sm:text-sm"
+                                class="w-full h-11 2xl:h-12 text-sm 2xl:text-base"
                                 icon="fa-solid fa-arrow-right-to-bracket text-white/90 text-xs">
                             تسجيل الدخول
                         </x-button>

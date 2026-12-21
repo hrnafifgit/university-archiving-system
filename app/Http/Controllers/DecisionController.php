@@ -1070,7 +1070,7 @@ class DecisionController extends Controller
     private function authorizeDecisionDocumentAttachment(Request $request, array $validated, array $memberIds): ?RedirectResponse
     {
         $currentUser = $this->currentUser();
-        if ($request->hasFile('decision_file') && (! $currentUser || (! $currentUser->isSuperAdmin() && ! $currentUser->hasPermission('archive.create')))) {
+        if ($request->hasFile('decision_file') && (! $currentUser || ! $currentUser->hasPermission('archive.create'))) {
             abort(403, 'لا تملك صلاحية أرشفة ملف القرار في المستودع الرقمي (يتطلب صلاحية: archive.create).');
         }
 
@@ -1086,7 +1086,7 @@ class DecisionController extends Controller
                     'existing_document_id' => 'الوثيقة المحددة مرتبطة مسبقاً بكيان آخر ولا يمكن ربطها بأكثر من كيان واحد.',
                 ]);
             }
-            if (! $currentUser || (! $currentUser->isSuperAdmin() && ! $currentUser->hasPermission('archive.update'))) {
+            if (! $currentUser || ! $currentUser->hasPermission('archive.update')) {
                 abort(403, 'لا تملك صلاحية تعديل وربط وثائق الأرشيف (يتطلب صلاحية: archive.update).');
             }
             if ($existingDoc->is_confidential && ! $currentUser->canAccessConfidentialDocument($existingDoc)) {

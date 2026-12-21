@@ -32,7 +32,7 @@
             <x-subnav-action onclick="document.getElementById('audit-adv-filters')?.classList.toggle('hidden')"
                              :variant="$activeAuditFilterCount > 0 ? 'primary-soft' : 'secondary'"
                              :badge="$activeAuditFilterCount > 0 ? $activeAuditFilterCount : null"
-                             icon="fa-solid fa-sliders" label="تصفية" title="تصفية حسب العملية أو الكيان" />
+                             icon="fa-solid fa-filter" label="تصفية" title="تصفية حسب العملية أو الكيان" />
         </x-slot:filter>
 
         <x-slot:actions>

@@ -129,12 +129,9 @@ class OrganizationalHierarchySingleRootTest extends TestCase
         }
         $this->assertTrue($branchIsNested);
         $branchNode = $branchRow->parentNode;
-        $this->assertNotNull($xpath->query('./button[contains(@class, "dept-toggle-btn")]', $branchRow)->item(0));
-        $branchChildren = $xpath->query('./ul[contains(@class, "dept-list")]', $branchNode)->item(0);
-        $this->assertNotNull($branchChildren);
-        $emptyMessage = $xpath->query('./li[contains(@class, "dept-empty-node")]', $branchChildren)->item(0);
-        $this->assertNotNull($emptyMessage);
-        $this->assertStringContainsString('لا توجد وحدات تابعة', $emptyMessage->textContent);
+        $this->assertNull($xpath->query('./button[contains(@class, "dept-toggle-btn")]', $branchRow)->item(0));
+        $this->assertNull($xpath->query('./ul[contains(@class, "dept-list")]', $branchNode)->item(0));
+        $this->assertStringNotContainsString('لا توجد وحدات تابعة لهذه الوحدة.', $hierarchyHtml);
         $this->assertStringContainsString('org-tree-root-list', $hierarchyHtml);
 
         $this->get(route('archive.index'))

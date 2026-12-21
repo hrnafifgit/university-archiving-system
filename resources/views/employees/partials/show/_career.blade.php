@@ -60,12 +60,12 @@
 
                 <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                     <table class="w-full text-right text-xs border-collapse">
-                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                        <thead class="bg-slate-200 text-slate-900 font-extrabold border-b-2 border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">الكلية / الوحدة</th>
-                                <th class="p-2.5 border-l border-slate-200">القسم</th>
-                                <th class="p-2.5 border-l border-slate-200">تاريخ البدء</th>
-                                <th class="p-2.5 border-l border-slate-200">الصفة</th>
+                                <th class="p-2.5 border-l border-slate-300">الكلية / الوحدة</th>
+                                <th class="p-2.5 border-l border-slate-300">القسم</th>
+                                <th class="p-2.5 border-l border-slate-300">تاريخ البدء</th>
+                                <th class="p-2.5 border-l border-slate-300">الصفة</th>
                                 @if($canUpdateEmp || $canDeleteEmp)<th class="p-2.5 text-center w-20">إجراء</th>@endif
                             </tr>
                         </thead>
@@ -155,12 +155,12 @@
                         </div>
                     @endif
                     <table class="w-full text-right text-xs border-collapse">
-                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                        <thead class="bg-slate-200 text-slate-900 font-extrabold border-b-2 border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">الرتبة العلمية</th>
-                                <th class="p-2.5 border-l border-slate-200">القرار المرجعي</th>
-                                <th class="p-2.5 border-l border-slate-200">تاريخ البدء</th>
-                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                <th class="p-2.5 border-l border-slate-300">الرتبة العلمية</th>
+                                <th class="p-2.5 border-l border-slate-300">القرار المرجعي</th>
+                                <th class="p-2.5 border-l border-slate-300">تاريخ البدء</th>
+                                <th class="p-2.5 border-l border-slate-300">الحالة</th>
                                 @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
                             </tr>
                         </thead>
@@ -227,12 +227,12 @@
 
                 <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                     <table class="w-full text-right text-xs border-collapse">
-                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                        <thead class="bg-slate-200 text-slate-900 font-extrabold border-b-2 border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">المسمى الوظيفي</th>
-                                <th class="p-2.5 border-l border-slate-200">الموقف</th>
-                                <th class="p-2.5 border-l border-slate-200">الحالة الوظيفية</th>
-                                <th class="p-2.5 border-l border-slate-200">الفترة</th>
+                                <th class="p-2.5 border-l border-slate-300">المسمى الوظيفي</th>
+                                <th class="p-2.5 border-l border-slate-300">الموقف</th>
+                                <th class="p-2.5 border-l border-slate-300">الحالة الوظيفية</th>
+                                <th class="p-2.5 border-l border-slate-300">الفترة</th>
                                 @if($canManage)<th class="p-2.5 text-center w-20">إجراء</th>@endif
                             </tr>
                         </thead>
@@ -298,12 +298,12 @@
 
                 <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                     <table class="w-full text-right text-xs border-collapse">
-                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                        <thead class="bg-slate-200 text-slate-900 font-extrabold border-b-2 border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">رقم العقد</th>
-                                <th class="p-2.5 border-l border-slate-200">الساعات</th>
-                                <th class="p-2.5 border-l border-slate-200">المدة</th>
-                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                <th class="p-2.5 border-l border-slate-300">رقم العقد</th>
+                                <th class="p-2.5 border-l border-slate-300">الساعات</th>
+                                <th class="p-2.5 border-l border-slate-300">المدة</th>
+                                <th class="p-2.5 border-l border-slate-300">الحالة</th>
                                 <th class="p-2.5 text-center w-24">إجراء</th>
                             </tr>
                         </thead>

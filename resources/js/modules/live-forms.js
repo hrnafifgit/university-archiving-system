@@ -15,9 +15,19 @@ if (!window.__uasLiveFormsBound) {
 
         const submitBtn = e.submitter instanceof HTMLElement
             ? e.submitter
-            : form.querySelector('button[type="submit"], input[type="submit"]');
+            : (form.id ? document.querySelector(`button[type="submit"][form="${CSS.escape(form.id)}"], input[type="submit"][form="${CSS.escape(form.id)}"]`) : null)
+                || form.querySelector('button[type="submit"], input[type="submit"]');
         const prevDisabled = submitBtn ? submitBtn.disabled : false;
-        if (submitBtn) submitBtn.disabled = true;
+        const prevAriaBusy = submitBtn ? submitBtn.getAttribute('aria-busy') : null;
+        const btnIcon = submitBtn ? submitBtn.querySelector('i') : null;
+        const prevIconClass = btnIcon ? btnIcon.className : '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.setAttribute('aria-busy', 'true');
+            if (btnIcon) {
+                btnIcon.className = 'fa-solid fa-spinner fa-spin';
+            }
+        }
 
         try {
             const actionUrl = form.getAttribute('action') || window.location.href;
@@ -80,7 +90,12 @@ if (!window.__uasLiveFormsBound) {
             console.error('Live form error:', err);
             window.showUasToast?.('حدث خطأ في الاتصال أثناء تنفيذ الإجراء.', 'error', 4000);
         } finally {
-            if (submitBtn) submitBtn.disabled = prevDisabled;
+            if (submitBtn) {
+                submitBtn.disabled = prevDisabled;
+                if (prevAriaBusy === null) submitBtn.removeAttribute('aria-busy');
+                else submitBtn.setAttribute('aria-busy', prevAriaBusy);
+                if (btnIcon) btnIcon.className = prevIconClass;
+            }
         }
     });
 }

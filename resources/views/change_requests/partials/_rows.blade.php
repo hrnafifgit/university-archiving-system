@@ -20,15 +20,6 @@
             && $user->hasPermission('change_requests.create');
     @endphp
     <tr class="hover:bg-slate-50/80 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}">
-        @if($canApproveCr)
-            <td class="py-2.5 px-2 text-center">
-                @if($canProcessThisRow)
-                    <input type="checkbox" value="{{ $req->request_id }}" class="cr-bulk-checkbox rounded border-slate-300 text-primary cursor-pointer">
-                @else
-                    <span class="text-slate-300">—</span>
-                @endif
-            </td>
-        @endif
         <td class="py-2.5 px-2.5 text-center text-slate-400 font-mono">{{ $requests->firstItem() + $idx }}</td>
         <td class="py-2.5 px-3 max-w-0 truncate">
             @php
@@ -59,32 +50,24 @@
         </td>
         <td class="py-2.5 px-2.5 max-w-0">
             @php $formattedChanges = $req->formatted_changes; @endphp
-            <div class="flex items-center justify-between gap-2 min-w-0">
-                <span class="text-xs font-medium text-slate-800 truncate" title="{{ $req->action_summary }}">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="text-xs font-medium text-slate-800 truncate flex-1 min-w-0" title="{{ $req->action_summary }}">
                     {{ $req->action_summary }}
                 </span>
                 @if(count($formattedChanges) > 1)
-                    <details class="text-compact font-normal shrink-0">
-                        <summary class="text-primary hover:underline font-semibold cursor-pointer select-none">التفاصيل ({{ count($formattedChanges) }})</summary>
-                        <div class="bg-slate-50 border border-slate-200 rounded p-2 mt-1 text-compact space-y-1 max-h-40 overflow-y-auto">
-                            @foreach($formattedChanges as $chg)
-                                <div class="flex items-start justify-between gap-2 border-b border-slate-200/60 last:border-b-0 pb-0.5 last:pb-0">
-                                    <span class="text-slate-600 shrink-0 font-semibold">{{ $chg['label'] }}:</span>
-                                    <span class="font-mono text-slate-900 break-all">
-                                        @if($chg['old'] !== '—')
-                                            <span class="text-slate-400 line-through ml-1">{{ $chg['old'] }}</span>
-                                            <span class="text-slate-400 ml-1">←</span>
-                                        @endif
-                                        <span class="font-bold text-primary">{{ $chg['new'] }}</span>
-                                    </span>
-                                </div>
-                            @endforeach
-                        </div>
-                    </details>
+                    <button type="button"
+                            data-cr-details-toggle="cr-details-{{ $req->request_id }}"
+                            aria-expanded="false"
+                            aria-controls="cr-details-{{ $req->request_id }}"
+                            onclick="toggleCrDetailsRow(this)"
+                            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-primary/5 hover:border-primary/30 text-primary text-2xs-plus font-bold shrink-0 whitespace-nowrap cursor-pointer transition">
+                        <span>التفاصيل ({{ count($formattedChanges) }})</span>
+                        <i class="fa-solid fa-chevron-down text-[9px] transition-transform duration-150" data-cr-chevron></i>
+                    </button>
                 @endif
             </div>
         </td>
-        <td class="py-2.5 px-3 text-center text-slate-600 font-normal truncate">
+        <td class="py-2.5 px-2 text-center text-slate-600 font-normal truncate">
             @if($isOpenRow)
                 <span class="text-compact {{ $isMyTurn ? 'font-bold text-primary' : 'text-slate-600' }}" title="بانتظار: {{ $stageLabel }}">
                     {{ $stageLabel }}
@@ -93,13 +76,13 @@
                 <span class="text-slate-400">—</span>
             @endif
         </td>
-        <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
+        <td class="py-2.5 px-2 text-center whitespace-nowrap">
             <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-compact font-medium border {{ $statusClasses[$req->status] ?? 'bg-white text-slate-700 border-slate-200' }}">
                 <span class="w-1.5 h-1.5 rounded-full {{ $statusDots[$req->status] ?? 'bg-slate-400' }}"></span>
                 {{ $statusLabels[$req->status] ?? $req->status }}
             </span>
         </td>
-        <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
+        <td class="py-2.5 px-2 text-center whitespace-nowrap">
             <div class="inline-flex items-center justify-center gap-1.5">
                 <x-button :href="route('change_requests.print', $req->request_id)" target="_blank"
                    variant="bordered-icon"
@@ -135,9 +118,29 @@
             </div>
         </td>
     </tr>
+    @if(count($formattedChanges) > 1)
+        <tr id="cr-details-{{ $req->request_id }}" data-cr-details-row class="hidden bg-slate-50/70">
+            <td colspan="9" class="px-4 py-2.5 border-b border-slate-200">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 text-compact">
+                    @foreach($formattedChanges as $chg)
+                        <div class="flex items-start justify-between gap-3 py-1 border-b border-slate-200/70 min-w-0">
+                            <span class="text-slate-500 font-bold shrink-0">{{ $chg['label'] }}</span>
+                            <span class="text-left text-slate-900 break-words min-w-0">
+                                @if($chg['old'] !== '—')
+                                    <span class="text-slate-400 line-through ml-1">{{ $chg['old'] }}</span>
+                                    <span class="text-slate-400 ml-1">←</span>
+                                @endif
+                                <span class="font-bold text-primary">{{ $chg['new'] }}</span>
+                            </span>
+                        </div>
+                    @endforeach
+                </div>
+            </td>
+        </tr>
+    @endif
 @empty
     <tr>
-        <td colspan="{{ $canApproveCr ? 10 : 9 }}" class="py-12 text-center text-slate-400 font-medium bg-white">
+        <td colspan="9" class="py-12 text-center text-slate-400 font-medium bg-white">
             لا توجد طلبات مطابقة لمعايير البحث.
         </td>
     </tr>

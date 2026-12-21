@@ -11,12 +11,12 @@
 </head>
 <body class="uas-auth min-h-screen">
 
-    <div class="min-h-[100dvh] grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,0.68fr)_minmax(0,1.32fr)]">
+    <div class="min-h-[100dvh] flex flex-col lg:grid lg:grid-rows-1 lg:grid-cols-[minmax(0,0.68fr)_minmax(0,1.32fr)]">
 
         @include('auth.partials._brand')
 
-        <main class="relative flex items-center justify-center px-4 py-6 sm:px-8 lg:px-10">
-            <x-flash-messages top="top-3" />
+        <main class="relative flex-1 flex items-center justify-center px-4 pt-24 pb-6 sm:px-8 sm:pt-24 lg:px-10 lg:py-6">
+            <x-flash-messages top="top-20 lg:top-3" />
 
             <div class="w-full max-w-2xl">
                 <h1 class="mb-4 text-xl sm:text-2xl font-black text-slate-900">إنشاء حساب جديد</h1>

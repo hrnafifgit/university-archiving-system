@@ -20,14 +20,6 @@
             'url' => route('employees.index'),
             'active' => request()->routeIs('employees.index'),
         ];
-        if ($isAdmin || in_array('employees.create', $perms)) {
-            $subnavItems[] = [
-                'label' => 'استيراد',
-                'icon' => 'fa-file-excel',
-                'url' => route('employees.import.index'),
-                'active' => request()->routeIs('employees.import.*'),
-            ];
-        }
     } elseif ($isDecisionsNavActive && $canDecisions) {
         $subnavTitle = 'الشؤون القانونية';
         $subnavIcon = 'fa-file-signature';
@@ -110,6 +102,14 @@
                 'icon' => 'fa-heart-pulse',
                 'url' => route('maintenance.system.index'),
                 'active' => request()->routeIs('maintenance.system.*'),
+            ];
+        }
+        if ($isSystemOwner) {
+            $subnavItems[] = [
+                'label' => 'استيراد',
+                'icon' => 'fa-file-import',
+                'url' => route('employees.import.index'),
+                'active' => request()->routeIs('employees.import.*'),
             ];
         }
     } elseif ($isChangesNavActive) {

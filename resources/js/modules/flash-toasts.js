@@ -2,7 +2,7 @@
  * Flash toasts auto-dismissal and close handler (initial load + PJAX).
  */
 window.dismissToast = function (el) {
-    if (!el || el.dataset.dismissing) return;
+    if (!el || !el.isConnected || el.dataset.dismissing) return;
     el.dataset.dismissing = '1';
     el.style.opacity = '0';
     el.style.transform = 'translateY(-6px)';
@@ -15,7 +15,26 @@ window.dismissToast = function (el) {
     }, 70);
 };
 
-window.showUasToast = function (message, type = 'success', duration = 3500) {
+window.clearScopedToasts = function (currentViewKey = '', currentTabKey = '') {
+    const container = document.getElementById('uas-toast-container');
+    if (!container) return;
+    const viewKey = String(currentViewKey || '');
+    const tabKey = String(currentTabKey || '');
+    container.querySelectorAll('[data-rt-toast="1"]').forEach((toast) => {
+        const toastTab = toast.dataset.rtTab || '';
+        const toastView = toast.dataset.rtView || '';
+        const tabMismatch = tabKey !== '' && toastTab !== tabKey;
+        const viewMismatch = viewKey !== '' && toastView !== '' && toastView !== viewKey;
+        if (tabMismatch || viewMismatch || (tabKey === '' && viewKey === '')) {
+            toast.remove();
+        }
+    });
+    if (container.children.length === 0) {
+        container.remove();
+    }
+};
+
+window.showUasToast = function (message, type = 'success', duration = 3500, options = null) {
     const text = String(message || '').trim();
     if (!text) return;
 
@@ -53,6 +72,12 @@ window.showUasToast = function (message, type = 'success', duration = 3500) {
 
     const toast = document.createElement('div');
     toast.setAttribute('data-toast', '');
+    toast.dataset.toastBound = '1';
+    if (options && (options.rtTab || options.rtView || options.scoped)) {
+        toast.dataset.rtToast = '1';
+        if (options.rtTab) toast.dataset.rtTab = String(options.rtTab);
+        if (options.rtView) toast.dataset.rtView = String(options.rtView);
+    }
     toast.className = `pointer-events-auto bg-white border ${palette.border} text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs flex items-start justify-between gap-2.5 transition-[opacity,transform] duration-75`;
 
     const body = document.createElement('div');
@@ -79,17 +104,17 @@ window.showUasToast = function (message, type = 'success', duration = 3500) {
     toast.appendChild(closeBtn);
     container.appendChild(toast);
 
-    if (duration > 0) {
-        setTimeout(() => window.dismissToast(toast), duration);
-    }
+    const autoDelay = Number.isFinite(duration) && duration > 0 ? duration : 4500;
+    setTimeout(() => window.dismissToast(toast), autoDelay);
 };
 
 function initFlashToasts() {
     document
-        .querySelectorAll('#uas-toast-container [data-auto-dismiss]:not([data-toast-bound])')
+        .querySelectorAll('#uas-toast-container [data-toast]:not([data-toast-bound])')
         .forEach((toast) => {
             toast.dataset.toastBound = '1';
-            const delay = parseInt(toast.getAttribute('data-auto-dismiss'), 10) || 1125;
+            const rawDelay = parseInt(toast.getAttribute('data-auto-dismiss') || '', 10);
+            const delay = Number.isFinite(rawDelay) && rawDelay > 0 ? rawDelay : 4500;
             setTimeout(() => window.dismissToast(toast), delay);
         });
 }

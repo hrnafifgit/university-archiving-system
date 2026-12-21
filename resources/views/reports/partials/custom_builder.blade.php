@@ -15,10 +15,10 @@
                 ->count();
             $hasCustomFilter = $activeCustomAdvCount > 0 || ($currentCustomStaff !== 'all' && $currentCustomStaff !== '');
         @endphp
-        <div id="custom-builder-wrapper" class="flex-1 flex flex-col min-h-0 gap-1 pb-0 w-full max-w-full overflow-hidden">
+        <div id="custom-builder-wrapper" class="flex-1 flex flex-col min-h-0 gap-1 pb-0 w-full max-w-full md:overflow-hidden">
             
             <!-- لوحة التحكم وتحديد الأعمدة المدمجة بهوية النظام (Print Hidden) -->
-            <form id="custom-builder-form" method="GET" action="{{ route('reports.index') }}" class="bg-white border border-slate-200 shadow-xs shrink-0 rounded-xs select-none print:hidden flex flex-col w-full max-w-full">
+            <form id="custom-builder-form" method="GET" action="{{ route('reports.index') }}" class="sticky top-0 z-20 md:static md:z-auto bg-white border border-slate-200 shadow-xs shrink-0 rounded-xs select-none print:hidden flex flex-col w-full max-w-full">
                 <input type="hidden" name="type" value="custom_builder">
                 <input type="hidden" name="staff_type" id="custom-staff-type-input" value="{{ $currentCustomStaff }}">
 
@@ -43,7 +43,7 @@
                                     size="xs"
                                     onclick="document.getElementById('custom-adv-filters').classList.toggle('hidden')"
                                     class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeCustomAdvCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                                <i class="fa-solid fa-sliders text-compact"></i>
+                                <i class="fa-solid fa-filter text-compact"></i>
                                 <span>تصفية</span>
                                 @if($activeCustomAdvCount > 0)
                                     <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeCustomAdvCount }}</span>
@@ -75,7 +75,7 @@
                 </div>
 
                 <!-- لوحة الفلاتر المتقدمة القابلة للطي -->
-                <div id="custom-adv-filters" class="{{ $activeCustomAdvCount > 0 ? '' : 'hidden ' }}px-3 py-2 bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div id="custom-adv-filters" class="{{ $activeCustomAdvCount > 0 ? '' : 'hidden ' }}px-3 py-2 bg-slate-50 md:bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs max-h-[50dvh] overflow-y-auto md:max-h-none md:overflow-visible overscroll-contain">
                     <div class="min-w-0">
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الجهة / الكلية</label>
                         <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-dark font-medium focus:outline-none focus:border-primary rounded-md truncate">

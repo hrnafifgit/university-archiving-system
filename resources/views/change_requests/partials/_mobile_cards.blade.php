@@ -22,9 +22,6 @@
     <div class="px-3 py-2.5 space-y-1.5 text-xs">
         <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0 flex-1">
-                @if($canProcessThisMobile)
-                    <input type="checkbox" value="{{ $req->request_id }}" class="cr-bulk-checkbox rounded border-slate-300 text-primary cursor-pointer shrink-0">
-                @endif
                 @if($req->employee_id)
                     <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline truncate">
                         {{ $req->employee->full_name_ar ?? 'غير محدد' }}

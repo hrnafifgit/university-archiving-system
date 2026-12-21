@@ -562,6 +562,161 @@ class EncryptionAtRestService
         return false;
     }
 
+    /**
+     * بصمة غير قابلة للعكس لمفتاح التشفير الحالي (APP_KEY) للتحقق من توافق المفتاح قبل الاستعادة.
+     */
+    public static function keyFingerprint(?string $rawKey = null): string
+    {
+        $secret = $rawKey !== null ? trim($rawKey) : (string) config('app.key');
+        $derived = self::deriveKeyForSecret($secret, 'fingerprint');
+        $fp = substr(hash_hmac('sha256', 'uas-key-fingerprint-v1', $derived), 0, 16);
+        sodium_memzero($derived);
+
+        return strtolower($fp);
+    }
+
+    public static function matchesKeyFingerprint(string $fingerprint): bool
+    {
+        $target = strtolower(trim($fingerprint));
+        if ($target === '') {
+            return false;
+        }
+
+        foreach (self::allCandidateSecrets() as $secret) {
+            if (hash_equals($target, self::keyFingerprint($secret))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * تصدير حزمة مفتاح الاستعادة (.uas-key) مشفّرة بكلمة مرور عبر Argon2id + XChaCha20-Poly1305.
+     * لا يُضمَّن APP_KEY أبداً كنص صريح داخل النسخة الاحتياطية.
+     */
+    public static function exportRecoveryKeyBundle(string $passphrase): string
+    {
+        if (mb_strlen($passphrase) < 10) {
+            throw new \InvalidArgumentException('يجب أن تتكون كلمة مرور حزمة مفتاح الاستعادة من 10 أحرف على الأقل.');
+        }
+
+        $primaryKey = trim((string) config('app.key'));
+        if ($primaryKey === '') {
+            throw new \RuntimeException('مفتاح التشفير الرئيسي للتطبيق (APP_KEY) غير مضبوط أو فارغ.');
+        }
+
+        $payload = json_encode([
+            'app_name' => (string) config('app.name', 'UAS'),
+            'app_key' => $primaryKey,
+            'previous_keys' => array_values(array_filter(array_map('trim', (array) config('app.previous_keys', [])))),
+            'key_fingerprint' => self::keyFingerprint($primaryKey),
+            'exported_at' => now()->toIso8601String(),
+        ], JSON_UNESCAPED_UNICODE);
+
+        if ($payload === false) {
+            throw new \RuntimeException('تعذر تجهيز بيانات حزمة مفتاح الاستعادة.');
+        }
+
+        $salt = random_bytes(SODIUM_CRYPTO_PWHASH_SALTBYTES);
+        $opsLimit = SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE;
+        $memLimit = SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE;
+
+        $derivedKey = sodium_crypto_pwhash(
+            SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES,
+            $passphrase,
+            $salt,
+            $opsLimit,
+            $memLimit,
+            SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13
+        );
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        $aad = 'uas-recovery-key-v1';
+        $ciphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($payload, $aad, $nonce, $derivedKey);
+        sodium_memzero($derivedKey);
+
+        $bundle = [
+            'format' => 'uas-recovery-key',
+            'version' => 1,
+            'kdf' => 'argon2id13',
+            'ops_limit' => $opsLimit,
+            'mem_limit' => $memLimit,
+            'salt' => base64_encode($salt),
+            'cipher' => self::CIPHER_NAME,
+            'nonce' => base64_encode($nonce),
+            'ciphertext' => base64_encode($ciphertext),
+            'key_fingerprint' => self::keyFingerprint($primaryKey),
+            'exported_at' => now()->toIso8601String(),
+        ];
+
+        $json = json_encode($bundle, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        if ($json === false) {
+            throw new \RuntimeException('تعذر تشفير حزمة مفتاح الاستعادة.');
+        }
+
+        return $json;
+    }
+
+    /**
+     * فك تشفير حزمة مفتاح الاستعادة (.uas-key) والتحقق من بصمتها.
+     *
+     * @return array{app_key: string, previous_keys: list<string>, key_fingerprint: string, exported_at: ?string}
+     */
+    public static function importRecoveryKeyBundle(string $bundleJson, string $passphrase): array
+    {
+        $bundle = json_decode($bundleJson, true);
+        if (! is_array($bundle) || ($bundle['format'] ?? null) !== 'uas-recovery-key' || (int) ($bundle['version'] ?? 0) !== 1) {
+            throw new \RuntimeException('صيغة حزمة مفتاح الاستعادة غير صالحة.');
+        }
+
+        $salt = base64_decode((string) ($bundle['salt'] ?? ''), true);
+        $nonce = base64_decode((string) ($bundle['nonce'] ?? ''), true);
+        $ciphertext = base64_decode((string) ($bundle['ciphertext'] ?? ''), true);
+        $opsLimit = (int) ($bundle['ops_limit'] ?? 0);
+        $memLimit = (int) ($bundle['mem_limit'] ?? 0);
+
+        if ($salt === false || strlen($salt) !== SODIUM_CRYPTO_PWHASH_SALTBYTES
+            || $nonce === false || strlen($nonce) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES
+            || $ciphertext === false || $ciphertext === ''
+            || $opsLimit <= 0 || $memLimit <= 0) {
+            throw new \RuntimeException('بيانات حزمة مفتاح الاستعادة تالفة أو ناقصة.');
+        }
+
+        $derivedKey = sodium_crypto_pwhash(
+            SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES,
+            $passphrase,
+            $salt,
+            $opsLimit,
+            $memLimit,
+            SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13
+        );
+        $plaintext = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt($ciphertext, 'uas-recovery-key-v1', $nonce, $derivedKey);
+        sodium_memzero($derivedKey);
+
+        if ($plaintext === false) {
+            throw new \RuntimeException('كلمة المرور غير صحيحة أو أن حزمة مفتاح الاستعادة قد تم العبث بها.');
+        }
+
+        $payload = json_decode($plaintext, true);
+        if (! is_array($payload) || empty($payload['app_key'])) {
+            throw new \RuntimeException('محتوى حزمة مفتاح الاستعادة غير صالح.');
+        }
+
+        $appKey = (string) $payload['app_key'];
+        $expectedFp = strtolower((string) ($bundle['key_fingerprint'] ?? $payload['key_fingerprint'] ?? ''));
+        $actualFp = self::keyFingerprint($appKey);
+        if ($expectedFp !== '' && ! hash_equals($expectedFp, $actualFp)) {
+            throw new \RuntimeException('بصمة مفتاح الاستعادة غير متطابقة.');
+        }
+
+        return [
+            'app_key' => $appKey,
+            'previous_keys' => array_values(array_filter(array_map('strval', (array) ($payload['previous_keys'] ?? [])))),
+            'key_fingerprint' => $actualFp,
+            'exported_at' => isset($payload['exported_at']) ? (string) $payload['exported_at'] : null,
+        ];
+    }
+
     private static function deriveKey(string $context): string
     {
         return self::deriveKeyForSecret((string) config('app.key'), $context);

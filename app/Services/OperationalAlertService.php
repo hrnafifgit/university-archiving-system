@@ -550,9 +550,12 @@ class OperationalAlertService
         string $alertType = 'all',
         string $status = 'open_all',
         string $search = '',
-        int $perPage = 20
+        int $perPage = 20,
+        ?string $employeeId = null
     ): array {
-        $baseQuery = Alert::query()->visibleTo($user);
+        $baseQuery = Alert::query()
+            ->visibleTo($user)
+            ->when($employeeId !== null && $employeeId !== '', fn ($q) => $q->where('employee_id', $employeeId));
 
         $typeCounts = (clone $baseQuery)
             ->selectRaw('alert_type, COUNT(*) as cnt')
@@ -611,16 +614,23 @@ class OperationalAlertService
             ->where('alert_id', $alertId)
             ->firstOrFail();
 
+        if (! Alert::canUserManageType($user, (string) $alert->alert_type)) {
+            abort(403, 'لا تملك صلاحية تعديل حالة هذا النوع من التنبيهات.');
+        }
+
         $oldValues = [
             'status' => $alert->status,
             'handled_at' => $alert->handled_at?->toIso8601String(),
+            'handled_by_user_id' => $alert->handled_by_user_id,
         ];
 
         $alert->status = $status;
         if ($status === 'open') {
             $alert->handled_at = null;
+            $alert->handled_by_user_id = null;
         } else {
             $alert->handled_at = now();
+            $alert->handled_by_user_id = $user->user_id;
         }
         $alert->save();
 
@@ -632,10 +642,187 @@ class OperationalAlertService
             [
                 'status' => $alert->status,
                 'handled_at' => $alert->handled_at?->toIso8601String(),
+                'handled_by_user_id' => $alert->handled_by_user_id,
             ]
         );
 
-        return $alert->fresh(['employee']);
+        return $alert->fresh(['employee', 'handledBy:user_id,username,employee_id', 'handledBy.employee:employee_id,full_name_ar']);
+    }
+
+    /**
+     * دمج التنبيهات المحفوظة (جدول alerts) مع التنبيهات الحية لكادر محدد وفق صلاحيات ودور المستخدم.
+     *
+     * @return array{
+     *     items: array<int, array<string, mixed>>,
+     *     open_count: int,
+     *     resolved_count: int,
+     *     total_count: int,
+     *     can_view: bool,
+     *     can_manage_any: bool
+     * }
+     */
+    public function alertsForEmployee(?AppUser $user, Employee $employee): array
+    {
+        if (! $user) {
+            return [
+                'items' => [],
+                'open_count' => 0,
+                'resolved_count' => 0,
+                'total_count' => 0,
+                'can_view' => false,
+                'can_manage_any' => false,
+            ];
+        }
+
+        $empId = (string) $employee->employee_id;
+        $isOwnProfile = $user->employee_id && (string) $user->employee_id === $empId;
+        $canViewAny = $isOwnProfile
+            || $user->isSuperAdmin()
+            || $user->isUniversityAdmin()
+            || ! empty(Alert::viewableTypesFor($user))
+            || $user->hasPermission('change_requests.approve');
+
+        if (! $canViewAny) {
+            return [
+                'items' => [],
+                'open_count' => 0,
+                'resolved_count' => 0,
+                'total_count' => 0,
+                'can_view' => false,
+                'can_manage_any' => false,
+            ];
+        }
+
+        $items = [];
+        $hasOpenContractAlert = false;
+        $canManageAny = false;
+
+        // 1. التنبيهات المحفوظة في جدول alerts
+        $persisted = Alert::query()
+            ->with(['handledBy:user_id,username,employee_id', 'handledBy.employee:employee_id,full_name_ar'])
+            ->where('employee_id', $empId)
+            ->orderByRaw("CASE status WHEN 'open' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'resolved' THEN 3 ELSE 4 END ASC")
+            ->orderBy('due_date')
+            ->orderByDesc('created_at')
+            ->get();
+
+        foreach ($persisted as $row) {
+            if (! Alert::canUserViewType($user, (string) $row->alert_type, $isOwnProfile)) {
+                continue;
+            }
+
+            $isOpen = in_array($row->status, ['open', 'in_progress'], true);
+            $canManage = Alert::canUserManageType($user, (string) $row->alert_type);
+            if ($canManage) {
+                $canManageAny = true;
+            }
+            if ($row->alert_type === Alert::TYPE_CONTRACT_EXPIRING && $isOpen) {
+                $hasOpenContractAlert = true;
+            }
+
+            $isPastDue = $isOpen && $row->due_date && $row->due_date->lt(now()->startOfDay());
+            $severity = match (true) {
+                ! $isOpen => 'info',
+                $isPastDue || $row->alert_type === Alert::TYPE_CONTRACT_EXPIRING => 'danger',
+                default => 'warning',
+            };
+
+            $items[] = [
+                'id' => (string) $row->alert_id,
+                'source' => 'persisted',
+                'alert_type' => (string) $row->alert_type,
+                'type_label' => Alert::TYPE_LABELS[$row->alert_type] ?? (string) $row->alert_type,
+                'title' => (string) $row->title,
+                'summary' => '',
+                'status' => (string) $row->status,
+                'status_label' => Alert::STATUS_LABELS[$row->status] ?? (string) $row->status,
+                'severity' => $severity,
+                'is_open' => $isOpen,
+                'due_date' => $row->due_date?->format('Y-m-d'),
+                'handled_by' => $row->handledBy?->employee?->full_name_ar ?? $row->handledBy?->username,
+                'handled_at' => $row->handled_at?->format('Y-m-d H:i'),
+                'can_manage' => $canManage,
+                'update_url' => $canManage ? route('alerts.status.update', $row->alert_id) : null,
+                'url' => null,
+            ];
+        }
+
+        // 2. التنبيهات الحية من لقطة النظام المرتبطة بهذا الكادر (مع منع التكرار)
+        $snapshot = $this->scanAndCache();
+        $unitIds = $user->accessibleUnitIds();
+        $isGlobalPrivileged = $user->isSuperAdmin() || $user->isUniversityAdmin() || $unitIds === null;
+        $accessibleUnitIds = $isGlobalPrivileged ? [] : $unitIds;
+
+        foreach ($snapshot['items'] as $live) {
+            if (($live['employee_id'] ?? null) !== $empId) {
+                continue;
+            }
+            if (($live['category'] ?? null) === 'hourly_contract' && $hasOpenContractAlert) {
+                continue;
+            }
+            if (! $this->userCanSeeAlert($user, $live, $isGlobalPrivileged, $accessibleUnitIds)) {
+                continue;
+            }
+
+            $categoryLabel = match ($live['category'] ?? '') {
+                'hourly_contract' => 'عقد متعاقد',
+                'decision_expiry' => 'قرار إداري',
+                'change_request' => 'طلب اعتماد',
+                default => 'تنبيه فوري',
+            };
+
+            $items[] = [
+                'id' => (string) ($live['alert_key'] ?? ''),
+                'source' => 'live',
+                'alert_type' => (string) ($live['category'] ?? 'live'),
+                'type_label' => $categoryLabel,
+                'title' => (string) ($live['title'] ?? ''),
+                'summary' => (string) ($live['summary'] ?? ''),
+                'status' => 'open',
+                'status_label' => 'فوري',
+                'severity' => (string) ($live['severity'] ?? 'warning'),
+                'is_open' => true,
+                'due_date' => null,
+                'handled_by' => null,
+                'handled_at' => null,
+                'can_manage' => false,
+                'update_url' => null,
+                'url' => ($live['url'] ?? null) && ($live['url'] !== route('employees.show', $empId, false))
+                    ? (string) $live['url']
+                    : null,
+            ];
+        }
+
+        // ترتيب: النشطة أولاً (حسب الخطورة ثم تاريخ الاستحقاق)، ثم المعالجة
+        $sevOrder = ['danger' => 0, 'warning' => 1, 'info' => 2];
+        usort($items, static function (array $a, array $b) use ($sevOrder): int {
+            if ($a['is_open'] !== $b['is_open']) {
+                return $a['is_open'] ? -1 : 1;
+            }
+            if ($a['is_open']) {
+                $sa = $sevOrder[$a['severity']] ?? 3;
+                $sb = $sevOrder[$b['severity']] ?? 3;
+                if ($sa !== $sb) {
+                    return $sa <=> $sb;
+                }
+            }
+            $da = $a['due_date'] ?? '9999-12-31';
+            $db = $b['due_date'] ?? '9999-12-31';
+
+            return strcmp($da, $db);
+        });
+
+        $openCount = count(array_filter($items, fn (array $i): bool => $i['is_open']));
+        $resolvedCount = count($items) - $openCount;
+
+        return [
+            'items' => $items,
+            'open_count' => $openCount,
+            'resolved_count' => $resolvedCount,
+            'total_count' => count($items),
+            'can_view' => true,
+            'can_manage_any' => $canManageAny,
+        ];
     }
 
     private function userCanSeeAlert(

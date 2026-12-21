@@ -5,7 +5,7 @@
 let activeIndividualEmpId = null;
 let activeIndividualFetchController = null;
 let activeSidebarSearchController = null;
-let individualMobileMode = window.__individualMobileMode || 'cards';
+let individualMobileMode = 'a4';
 let sidebarPage = 1;
 let sidebarHasMore = false;
 let sidebarLoadingMore = false;
@@ -27,26 +27,57 @@ function readJsonEl(id) {
 /* ======================================================
    A4 Zoom & Pinch Controls
 ====================================================== */
-window.applyZoom = function (zoom) {
+window.applyZoom = function (zoom, focalClient = null) {
     const paper = document.getElementById('a4-paper');
+    const previewContainer = document.getElementById('report-preview-container');
     const zoomBadge = document.getElementById('zoom-percentage-badge');
-    window.__reportCurrentZoom = Math.max(0.35, Math.min(zoom, 2.0));
+    const nextZoom = Math.max(0.35, Math.min(zoom, 2.0));
+
+    let anchor = null;
+    if (paper && previewContainer && focalClient) {
+        const paperRect = paper.getBoundingClientRect();
+        if (paperRect.width > 0 && paperRect.height > 0) {
+            anchor = {
+                ratioX: (focalClient.x - paperRect.left) / paperRect.width,
+                ratioY: (focalClient.y - paperRect.top) / paperRect.height,
+                clientX: focalClient.x,
+                clientY: focalClient.y,
+            };
+        }
+    }
+
+    window.__reportCurrentZoom = nextZoom;
     if (paper) {
         if ('zoom' in paper.style) {
-            paper.style.zoom = window.__reportCurrentZoom;
+            paper.style.zoom = nextZoom;
             paper.style.transform = '';
+            paper.style.transformOrigin = '';
         } else {
-            paper.style.transform = `scale(${window.__reportCurrentZoom})`;
-            paper.style.transformOrigin = 'top center';
+            paper.style.transform = `scale(${nextZoom})`;
+            paper.style.transformOrigin = 'top right';
         }
     }
     if (zoomBadge) {
-        zoomBadge.textContent = `${Math.round(window.__reportCurrentZoom * 100)}%`;
+        zoomBadge.textContent = `${Math.round(nextZoom * 100)}%`;
+    }
+
+    if (anchor && paper && previewContainer) {
+        const newPaperRect = paper.getBoundingClientRect();
+        const targetClientX = newPaperRect.left + anchor.ratioX * newPaperRect.width;
+        const targetClientY = newPaperRect.top + anchor.ratioY * newPaperRect.height;
+        previewContainer.scrollLeft += targetClientX - anchor.clientX;
+        previewContainer.scrollTop += targetClientY - anchor.clientY;
     }
 };
 
 window.zoomStep = function (delta) {
-    window.applyZoom(window.__reportCurrentZoom + delta);
+    const previewContainer = document.getElementById('report-preview-container');
+    let focal = null;
+    if (previewContainer) {
+        const rect = previewContainer.getBoundingClientRect();
+        focal = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    window.applyZoom(window.__reportCurrentZoom + delta, focal);
 };
 
 window.setZoom = function (val) {
@@ -65,7 +96,7 @@ window.fitToPage = function () {
     if (previewContainer) {
         previewContainer.scrollTo({
             top: 0,
-            left: Math.max(0, (previewContainer.scrollWidth - previewContainer.clientWidth) / 2),
+            left: 0,
             behavior: 'smooth',
         });
     }
@@ -94,10 +125,17 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
     let initialTouchDist = null;
     let pinchStartZoom = window.__reportCurrentZoom;
 
+    const getTouchMidpoint = (t1, t2) => ({
+        x: (t1.clientX + t2.clientX) / 2,
+        y: (t1.clientY + t2.clientY) / 2,
+    });
+
     previewContainer.addEventListener(
         'touchstart',
         (e) => {
-            if (e.touches.length === 2) {
+            if (e.touches.length >= 2) {
+                e.preventDefault();
+                e.stopPropagation();
                 initialTouchDist = Math.hypot(
                     e.touches[0].clientX - e.touches[1].clientX,
                     e.touches[0].clientY - e.touches[1].clientY,
@@ -105,32 +143,51 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
                 pinchStartZoom = window.__reportCurrentZoom;
             }
         },
-        { passive: true },
+        { passive: false },
     );
 
     previewContainer.addEventListener(
         'touchmove',
         (e) => {
-            if (e.touches.length === 2 && initialTouchDist) {
+            if (e.touches.length >= 2) {
                 e.preventDefault();
                 e.stopPropagation();
                 const currentDist = Math.hypot(
                     e.touches[0].clientX - e.touches[1].clientX,
                     e.touches[0].clientY - e.touches[1].clientY,
                 );
-                window.applyZoom(pinchStartZoom * (currentDist / initialTouchDist));
+                if (!initialTouchDist) {
+                    initialTouchDist = currentDist;
+                    pinchStartZoom = window.__reportCurrentZoom;
+                    return;
+                }
+                const midpoint = getTouchMidpoint(e.touches[0], e.touches[1]);
+                window.applyZoom(pinchStartZoom * (currentDist / initialTouchDist), midpoint);
             }
         },
         { passive: false },
     );
 
-    previewContainer.addEventListener(
-        'touchend',
-        (e) => {
-            if (e.touches.length < 2) initialTouchDist = null;
-        },
-        { passive: true },
-    );
+    ['touchend', 'touchcancel'].forEach((evtName) => {
+        previewContainer.addEventListener(
+            evtName,
+            (e) => {
+                if (e.touches.length < 2) initialTouchDist = null;
+            },
+            { passive: true },
+        );
+    });
+
+    ['gesturestart', 'gesturechange'].forEach((evtName) => {
+        previewContainer.addEventListener(
+            evtName,
+            (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            },
+            { passive: false },
+        );
+    });
 
     previewContainer.addEventListener(
         'wheel',
@@ -139,7 +196,7 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
                 e.preventDefault();
                 e.stopPropagation();
                 const delta = e.deltaY < 0 ? 0.05 : -0.05;
-                window.applyZoom(window.__reportCurrentZoom + delta);
+                window.applyZoom(window.__reportCurrentZoom + delta, { x: e.clientX, y: e.clientY });
             }
         },
         { passive: false },
@@ -286,10 +343,9 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
         pane.innerHTML = await response.text();
         pane.classList.remove('opacity-60');
 
-        if (typeof window.switchIndividualMode === 'function' && individualMobileMode === 'a4') {
-            window.switchIndividualMode('a4');
-        }
-        window.initReportPreviewZoom(true);
+        const nextPreviewEl = document.getElementById('report-preview-container');
+        const shouldPreserveZoom = Boolean(window.__reportZoomBoundEl && window.__reportZoomBoundEl === nextPreviewEl);
+        window.initReportPreviewZoom(shouldPreserveZoom);
 
         if (pushHistory && window.history && typeof window.history.pushState === 'function') {
             window.history.pushState({ employeeId: empId }, '', targetUrl);
@@ -350,36 +406,21 @@ async function refreshSidebarList(searchTerm, append = false) {
     }
 }
 
-window.switchIndividualMode = function (mode) {
-    individualMobileMode = mode === 'a4' ? 'a4' : 'cards';
-    window.__individualMobileMode = individualMobileMode;
-    const cards = document.getElementById('individual-mobile-summary');
+window.switchIndividualMode = function () {
+    individualMobileMode = 'a4';
+    window.__individualMobileMode = 'a4';
     const a4Wrap = document.getElementById('report-preview-container');
     const zoomBar = document.getElementById('ind-zoom-controls');
-    const btnCards = document.getElementById('ind-mode-cards-btn');
-    const btnA4 = document.getElementById('ind-mode-a4-btn');
-    const isA4 = mode === 'a4';
 
-    if (cards) cards.classList.toggle('hidden', isA4);
     if (a4Wrap) {
-        a4Wrap.classList.toggle('hidden', !isA4);
-        a4Wrap.classList.toggle('flex', isA4);
+        a4Wrap.classList.remove('hidden');
+        a4Wrap.classList.add('flex');
     }
     if (zoomBar) {
-        zoomBar.classList.toggle('hidden', !isA4);
-        zoomBar.classList.toggle('flex', isA4);
+        zoomBar.classList.remove('hidden');
+        zoomBar.classList.add('flex');
     }
-    if (btnCards) {
-        btnCards.className = !isA4
-            ? 'px-2 py-0.5 rounded font-bold bg-primary text-white cursor-pointer transition'
-            : 'px-2 py-0.5 rounded font-bold text-slate-600 cursor-pointer transition';
-    }
-    if (btnA4) {
-        btnA4.className = isA4
-            ? 'px-2 py-0.5 rounded font-bold bg-primary text-white cursor-pointer transition'
-            : 'px-2 py-0.5 rounded font-bold text-slate-600 cursor-pointer transition';
-    }
-    if (isA4 && typeof window.fitToPage === 'function') {
+    if (typeof window.fitToPage === 'function') {
         setTimeout(() => window.fitToPage(), 40);
     }
 };

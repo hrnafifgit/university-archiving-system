@@ -20,6 +20,7 @@ use App\Services\CareerProgressionService;
 use App\Services\DocumentOcrClient;
 use App\Services\EmployeeOnboardingService;
 use App\Services\EncryptionAtRestService;
+use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
 use App\Services\StaffOcrMappingService;
 use App\Support\Realtime\RealtimeDispatcher;
@@ -873,6 +874,7 @@ class EmployeeController extends Controller
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
+        $empAlertsSummary = app(OperationalAlertService::class)->alertsForEmployee($user, $employee);
 
         return compact(
             'employee',
@@ -890,7 +892,8 @@ class EmployeeController extends Controller
             'docTypes',
             'universities',
             'countries',
-            'appointingAuthorities'
+            'appointingAuthorities',
+            'empAlertsSummary'
         );
     }
 

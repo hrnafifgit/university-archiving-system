@@ -218,11 +218,32 @@ class ChangeRequest extends Model
         }
 
         if (is_bool($val)) {
+            if ($field === 'is_valid') {
+                return $val ? 'ساري' : 'غير ساري';
+            }
+
             return $val ? 'نعم' : 'لا';
         }
 
         if (is_array($val)) {
-            return json_encode($val, JSON_UNESCAPED_UNICODE) ?: '—';
+            if ($field === '_employee_ids') {
+                $ids = array_values(array_filter(array_map('strval', $val), fn (string $id) => (bool) preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $id)));
+                if (empty($ids)) {
+                    return count($val) > 0 ? count($val).' كوادر' : '—';
+                }
+                $names = Employee::whereIn('employee_id', $ids)->pluck('full_name_ar')->all();
+                if (! empty($names)) {
+                    return count($names) <= 3
+                        ? implode('، ', $names)
+                        : implode('، ', array_slice($names, 0, 2)).' (+'.(count($names) - 2).')';
+                }
+
+                return count($ids).' كوادر';
+            }
+
+            $allScalar = collect($val)->every(fn ($v) => is_scalar($v) && ! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', (string) $v));
+
+            return $allScalar ? implode('، ', array_map('strval', $val)) : count($val).' عناصر';
         }
 
         $strVal = trim((string) $val);
@@ -254,6 +275,9 @@ class ChangeRequest extends Model
 
             case 'is_active_record':
                 return in_array($strVal, ['1', 'true', 'yes'], true) ? 'نشط' : 'مؤرشف';
+
+            case 'is_valid':
+                return in_array(strtolower($strVal), ['1', 'true', 'yes'], true) ? 'ساري' : 'غير ساري';
 
             case 'is_department_head':
             case 'is_primary_unit':
@@ -459,6 +483,22 @@ class ChangeRequest extends Model
                     'old' => '—',
                     'new' => (string) ($newVal['original_file_name'] ?? 'وثيقة مرفقة'),
                 ];
+
+                continue;
+            }
+            if (str_starts_with((string) $key, '_') && $key !== '_employee_ids') {
+                continue;
+            }
+            if ($key === '_employee_ids' && is_array($newVal)) {
+                $formattedEmps = self::humanizeFieldValue('_employee_ids', $newVal);
+                if ($formattedEmps !== '—') {
+                    $rows[] = [
+                        'field' => '_employee_ids',
+                        'label' => 'الكوادر المشمولة',
+                        'old' => '—',
+                        'new' => $formattedEmps,
+                    ];
+                }
 
                 continue;
             }

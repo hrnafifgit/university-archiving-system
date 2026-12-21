@@ -112,6 +112,21 @@ function lazyEmployeeCreateAction(actionName) {
     return fallback;
 }
 
+function lazyEmployeeShowAction(actionName) {
+    const fallback = (...args) => import('./pages/employee-show')
+        .then(() => {
+            const handler = window[actionName];
+            if (typeof handler === 'function' && handler !== fallback) return handler(...args);
+        })
+        .catch((error) => console.error(`Could not load employee profile action: ${actionName}`, error));
+    return fallback;
+}
+
+window.openEmployeeAlertsModal = window.openEmployeeAlertsModal || lazyEmployeeShowAction('openEmployeeAlertsModal');
+window.filterEmployeeAlertsTab = window.filterEmployeeAlertsTab || lazyEmployeeShowAction('filterEmployeeAlertsTab');
+window.refreshEmployeeAlerts = window.refreshEmployeeAlerts || lazyEmployeeShowAction('refreshEmployeeAlerts');
+window.updateEmployeeAlertStatus = window.updateEmployeeAlertStatus || lazyEmployeeShowAction('updateEmployeeAlertStatus');
+
 window.switchCreateTab = window.switchCreateTab || lazyEmployeeCreateAction('switchCreateTab');
 window.nextCreateTab = window.nextCreateTab || lazyEmployeeCreateAction('nextCreateTab');
 window.prevCreateTab = window.prevCreateTab || lazyEmployeeCreateAction('prevCreateTab');
@@ -236,6 +251,13 @@ if (!window.__uasCoreBound) {
         if (target.closest('#btn-step-prev')) {
             e.preventDefault();
             window.prevCreateTab();
+            return;
+        }
+
+        const empAlertsTrigger = target.closest('[data-open-employee-alerts], #emp-alerts-bell-btn');
+        if (empAlertsTrigger) {
+            e.preventDefault();
+            window.openEmployeeAlertsModal();
             return;
         }
 
@@ -532,6 +554,7 @@ const uasPageLoaders = {
    '/employees/create': () => import('./pages/employee-create'),
    '/employees': () => import('./pages/employees-index'),
    '/employees/': () => import('./pages/employee-show'),
+   '/my-profile': () => import('./pages/employee-show'),
    '/decisions/create': () => import('./pages/decision-create'),
    '/decisions': () => import('./pages/decisions'),
    '/audit-logs': () => import('./pages/audit-logs'),
@@ -564,9 +587,13 @@ function pageModuleEntry(path) {
 }
 
 async function loadPageModule(path = window.location.pathname) {
-   const entry = pageModuleEntry(path) || (document.getElementById('main-staff-form')
-       ? ['/employees/create', uasPageLoaders['/employees/create']]
-       : null);
+   const entry = pageModuleEntry(path)
+       || (document.getElementById('main-staff-form')
+           ? ['/employees/create', uasPageLoaders['/employees/create']]
+           : null)
+       || (document.getElementById('employee-show-sections')
+           ? ['/employees/', uasPageLoaders['/employees/']]
+           : null);
    if (!entry) return;
    const [prefix, loader] = entry;
    if (loadedPageModules.has(prefix)) return;
@@ -618,23 +645,50 @@ window.addEventListener('load', () => {
 
 if (!window.__uasZoomGuardBound) {
     window.__uasZoomGuardBound = true;
+    const isViewportZoomed = () => (window.visualViewport?.scale || 1) > 1.02;
     const isZoomAllowedTarget = (target) => {
         const el = target instanceof Element ? target : null;
         return Boolean(el?.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]'));
     };
+    const isInsideReportPreview = (target) => {
+        const el = target instanceof Element ? target : null;
+        return Boolean(el?.closest('#report-preview-container'));
+    };
     const preventPinch = (e) => {
         if (e.touches && e.touches.length <= 1) return;
+        // إذا كانت الواجهة مكبّرة أصلاً، لا تمنع المستخدم من التصغير للعودة إلى 100%
+        if (isViewportZoomed() && !isInsideReportPreview(e.target)) return;
         if (!isZoomAllowedTarget(e.target)) {
             e.preventDefault();
         }
     };
+    const preventGesture = (e) => {
+        if (isViewportZoomed() && !isInsideReportPreview(e.target)) return;
+        if (!isZoomAllowedTarget(e.target)) e.preventDefault();
+    };
     document.addEventListener('touchstart', preventPinch, { passive: false });
     document.addEventListener('touchmove', preventPinch, { passive: false });
-    document.addEventListener('gesturestart', (e) => {
-        if (!isZoomAllowedTarget(e.target)) e.preventDefault();
-    }, { passive: false });
+    document.addEventListener('gesturestart', preventGesture, { passive: false });
+    document.addEventListener('gesturechange', preventGesture, { passive: false });
     document.addEventListener('wheel', (e) => {
         if (e.ctrlKey && !isZoomAllowedTarget(e.target)) {
+            e.preventDefault();
+        }
+    }, { passive: false });
+    document.addEventListener('keydown', (e) => {
+        if (!document.body.classList.contains('uas-auth')) return;
+        if (!(e.ctrlKey || e.metaKey)) return;
+        const key = e.key;
+        if (
+            key === '+' ||
+            key === '-' ||
+            key === '=' ||
+            key === '_' ||
+            key === '0' ||
+            e.code === 'NumpadAdd' ||
+            e.code === 'NumpadSubtract' ||
+            e.code === 'Numpad0'
+        ) {
             e.preventDefault();
         }
     }, { passive: false });

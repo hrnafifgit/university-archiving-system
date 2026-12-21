@@ -6,6 +6,7 @@ use App\Events\Realtime\OperationalAlertsUpdated;
 use App\Jobs\ScanOperationalAlertsJob;
 use App\Models\Alert;
 use App\Models\AppUser;
+use App\Models\Employee;
 use App\Services\OperationalAlertService;
 use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Http\JsonResponse;
@@ -187,12 +188,34 @@ class AlertController extends Controller
     }
 
     /**
+     * إرجاع تنبيهات كادر محدد (المدمجة من جدول alerts + التنبيهات الحية) وفق صلاحيات المستخدم.
+     */
+    public function forEmployee(Request $request, string $id): JsonResponse
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['message' => 'غير مصرح لك بعرض التنبيهات.'], 403);
+        }
+
+        $isOwnProfile = $user->employee_id && (string) $user->employee_id === (string) $id;
+        if (! $isOwnProfile && ! $user->hasPermission('employees.view')) {
+            return response()->json(['message' => 'غير مصرح لك بعرض تنبيهات هذا الكادر.'], 403);
+        }
+
+        $employee = $isOwnProfile
+            ? Employee::findOrFail($id)
+            : Employee::query()->visibleTo($user)->where('employee_id', $id)->firstOrFail();
+
+        return response()->json($this->alertService->alertsForEmployee($user, $employee));
+    }
+
+    /**
      * تحديث حالة تنبيه دوري محفوظ في جدول alerts
      */
     public function updateStatus(Request $request, string $id): JsonResponse|RedirectResponse
     {
         $user = AppUser::current($request);
-        if (! $user || $user->isSelfOnly() || ! $user->hasPermission('employees.update|change_requests.approve|archive.update|decisions.update')) {
+        if (! $user || $user->isSelfOnly() || ! $user->hasPermission('employees.update|change_requests.approve|archive.update|decisions.update|users.update')) {
             abort(403, 'لا تملك صلاحية تعديل حالة التنبيهات التشغيلية.');
         }
 

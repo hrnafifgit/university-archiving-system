@@ -16,10 +16,10 @@
             ], static fn ($label) => $label !== null);
             $currentStaffType = (string) request('staff_type', '');
         @endphp
-        <div id="roster-19-wrapper" class="flex-1 bg-white flex flex-col lg:min-h-0 w-full max-w-full overflow-hidden">
+        <div id="roster-19-wrapper" class="flex-1 bg-white flex flex-col lg:min-h-0 w-full max-w-full md:overflow-hidden">
             
             <!-- شريط التصفية المدمج (سطر واحد + لوحة فلاتر متقدمة قابلة للطي) -->
-            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="m-0 px-2 sm:px-3 py-1.5 border-b border-slate-200 bg-slate-50/60 text-xs shrink-0 print:hidden w-full max-w-full">
+            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="m-0 sticky top-0 z-20 md:static md:z-auto shadow-xs md:shadow-none px-2 sm:px-3 py-1.5 border-b border-slate-200 bg-slate-50 md:bg-slate-50/60 text-xs shrink-0 print:hidden w-full max-w-full">
                 <input type="hidden" name="type" value="roster_19">
                 <input type="hidden" name="staff_type" value="{{ $currentStaffType }}">
 
@@ -47,7 +47,7 @@
                                         size="xs"
                                         onclick="document.getElementById('roster-adv-filters').classList.toggle('hidden')"
                                         class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeSecondaryRosterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                                    <i class="fa-solid fa-sliders text-compact"></i>
+                                    <i class="fa-solid fa-filter text-compact"></i>
                                     <span>تصفية</span>
                                     @if($activeSecondaryRosterCount > 0)
                                         <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeSecondaryRosterCount }}</span>
@@ -71,7 +71,7 @@
                 </div>
 
                 <!-- لوحة التصفية المتقدمة القابلة للطي -->
-                <div id="roster-adv-filters" class="{{ $activeSecondaryRosterCount > 0 ? '' : 'hidden ' }}pt-2 mt-1.5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                <div id="roster-adv-filters" class="{{ $activeSecondaryRosterCount > 0 ? '' : 'hidden ' }}pt-2 mt-1.5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 max-h-[50dvh] overflow-y-auto md:max-h-none md:overflow-visible overscroll-contain">
                     <div class="min-w-0">
                         <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الكلية / المركز</label>
                         <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">

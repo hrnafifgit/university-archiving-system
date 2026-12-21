@@ -110,5 +110,11 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(60)->by($key);
         });
+
+        RateLimiter::for('ai-internal', function (Request $request): Limit {
+            $aiUserId = (string) $request->header('X-AI-User-Id', 'anon');
+
+            return Limit::perMinute(180)->by($aiUserId.'|'.$request->ip());
+        });
     }
 }

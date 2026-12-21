@@ -55,16 +55,21 @@
         $userStatusCls = ($u->isLocked() || !$u->is_active)
             ? 'bg-rose-50 text-rose-700 border-rose-200'
             : 'bg-primary/5 text-primary border-primary/20';
+        $isPrimaryOwner = $u->isPrimarySystemOwner();
+        $isDelegatedSuper = $u->isSuperAdmin() && !$isPrimaryOwner;
+        $isSelfRow = (string) $u->user_id === (string) session('logged_user_id');
     @endphp
     <div class="p-3 space-y-1.5 text-xs cursor-pointer transition hover:bg-slate-50"
          data-user-row
          data-user="{{ json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE) }}"
          data-username="{{ $u->username }}"
-         data-is-admin="{{ $u->username === 'admin' ? '1' : '0' }}"
+         data-is-admin="{{ $isPrimaryOwner ? '1' : '0' }}"
+         data-is-primary-owner="{{ $isPrimaryOwner ? '1' : '0' }}"
+         data-is-super-admin="{{ $u->isSuperAdmin() ? '1' : '0' }}"
+         data-is-self="{{ $isSelfRow ? '1' : '0' }}"
          data-is-active="{{ $u->is_active ? '1' : '0' }}"
          data-is-locked="{{ $u->isLocked() ? '1' : '0' }}"
          data-update-url="{{ route('users.update', $u->user_id) }}"
-         data-delete-url="{{ route('users.destroy', $u->user_id) }}"
          data-toggle-url="{{ route('users.toggle', $u->user_id) }}"
          data-lock-url="{{ route('users.lock', $u->user_id) }}"
          data-unlock-url="{{ route('users.unlock', $u->user_id) }}"
@@ -73,8 +78,10 @@
             <div class="min-w-0">
                 <div class="font-mono font-bold text-slate-900 flex items-center gap-1.5">
                     <span class="truncate">{{ $u->username }}</span>
-                    @if($u->username === 'admin')
-                        <span class="text-2xs font-sans font-semibold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded border border-slate-200">رئيسي</span>
+                    @if($isPrimaryOwner)
+                        <span class="text-2xs font-sans font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-300">مالك رئيسي</span>
+                    @elseif($isDelegatedSuper)
+                        <span class="text-2xs font-sans font-semibold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200">مُفوَّض</span>
                     @endif
                 </div>
                 <div class="text-compact text-slate-500 truncate mt-0.5">

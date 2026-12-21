@@ -32,7 +32,7 @@
             <x-subnav-action onclick="document.getElementById('employees-adv-filters').classList.toggle('hidden')"
                              :variant="$activeEmpFilterCount > 0 ? 'primary-soft' : 'secondary'"
                              :badge="$activeEmpFilterCount > 0 ? $activeEmpFilterCount : null"
-                             icon="fa-solid fa-sliders" label="تصفية" title="خيارات التصفية" />
+                             icon="fa-solid fa-filter" label="تصفية" title="خيارات التصفية" />
         </x-slot:filter>
 
         @if($canDisableEmp)

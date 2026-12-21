@@ -819,3 +819,190 @@ if (!window.__uasEmployeeModalHelpersBound) {
     });
     syncCountryDisplay('new_qual_university_select', 'new_qual_country_display');
 }
+
+/* ======================================================
+   Employee Alerts Bell Modal (Persisted + Live Merged)
+   ====================================================== */
+if (!window.__uasEmployeeAlertsBound) {
+    window.__uasEmployeeAlertsBound = true;
+    let activeEmpAlertsTab = 'open';
+    let cachedEmpAlertsData = null;
+
+    function getEmpShowCfg() {
+        const el = document.getElementById('employee-show-config');
+        if (!el) return {};
+        try {
+            return JSON.parse(el.textContent || '{}');
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function escapeAlertHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function syncEmpAlertsBellCount(openCount, resolvedCount) {
+        const badge = document.getElementById('emp-alerts-bell-badge');
+        const btn = document.getElementById('emp-alerts-bell-btn');
+        const openEl = document.getElementById('emp-alerts-tab-open-count');
+        const resEl = document.getElementById('emp-alerts-tab-resolved-count');
+        const count = Number(openCount) || 0;
+
+        if (badge) {
+            badge.textContent = count > 99 ? '99+' : String(count);
+            badge.classList.toggle('hidden', count <= 0);
+        }
+        if (btn) {
+            btn.classList.toggle('bg-amber-50', count > 0);
+            btn.classList.toggle('border-amber-300', count > 0);
+            btn.classList.toggle('text-amber-700', count > 0);
+            btn.classList.toggle('hover:bg-amber-100', count > 0);
+            btn.classList.toggle('bg-slate-50', count <= 0);
+            btn.classList.toggle('border-slate-200', count <= 0);
+            btn.classList.toggle('text-slate-500', count <= 0);
+        }
+        if (openEl) openEl.textContent = String(count);
+        if (resEl) resEl.textContent = String(Number(resolvedCount) || 0);
+    }
+
+    function renderEmployeeAlerts() {
+        const listEl = document.getElementById('emp-alerts-list');
+        if (!listEl) return;
+
+        const data = cachedEmpAlertsData || { items: [], open_count: 0, resolved_count: 0 };
+        const allItems = Array.isArray(data.items) ? data.items : [];
+        syncEmpAlertsBellCount(data.open_count, data.resolved_count);
+
+        const filtered = allItems.filter((item) => (activeEmpAlertsTab === 'open' ? Boolean(item.is_open) : !item.is_open));
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = `<div class="py-8 text-center text-slate-400">${
+                activeEmpAlertsTab === 'open' ? 'لا توجد تنبيهات نشطة.' : 'لا توجد تنبيهات معالَجة.'
+            }</div>`;
+            return;
+        }
+
+        listEl.innerHTML = filtered.map((item) => {
+            const metaParts = [];
+            if (item.summary) metaParts.push(escapeAlertHtml(item.summary));
+            else if (item.due_date) metaParts.push(`تاريخ الاستحقاق: ${escapeAlertHtml(item.due_date)}`);
+            if (item.handled_by) metaParts.push(`عولج بواسطة: ${escapeAlertHtml(item.handled_by)}`);
+
+            const metaHtml = metaParts.length > 0
+                ? `<div class="text-compact text-slate-500 leading-relaxed">${metaParts.join(' · ')}</div>`
+                : '';
+
+            const controlsHtml = item.can_manage && item.update_url
+                ? `<select onchange="updateEmployeeAlertStatus(this, '${escapeAlertHtml(item.update_url)}')"
+                           data-prev-status="${escapeAlertHtml(item.status)}"
+                           class="bg-white border border-slate-300 rounded px-2 py-1 text-2xs font-semibold text-slate-700 focus:outline-none focus:border-primary shrink-0">
+                        <option value="open" ${item.status === 'open' ? 'selected' : ''}>مفتوح</option>
+                        <option value="in_progress" ${item.status === 'in_progress' ? 'selected' : ''}>قيد المعالجة</option>
+                        <option value="resolved" ${item.status === 'resolved' ? 'selected' : ''}>تمت المعالجة</option>
+                        <option value="dismissed" ${item.status === 'dismissed' ? 'selected' : ''}>متجاهل</option>
+                   </select>`
+                : '';
+
+            return `
+                <div class="py-2.5 flex items-start justify-between gap-3">
+                    <div class="min-w-0 space-y-0.5">
+                        <div class="font-bold text-slate-900 leading-snug">${escapeAlertHtml(item.title)}</div>
+                        ${metaHtml}
+                    </div>
+                    ${controlsHtml}
+                </div>
+            `;
+        }).join('');
+    }
+
+    window.filterEmployeeAlertsTab = function (tab) {
+        activeEmpAlertsTab = tab === 'resolved' ? 'resolved' : 'open';
+        document.querySelectorAll('[data-emp-alert-tab]').forEach((btn) => {
+            const isActive = btn.getAttribute('data-emp-alert-tab') === activeEmpAlertsTab;
+            btn.classList.toggle('border-primary', isActive);
+            btn.classList.toggle('text-primary', isActive);
+            btn.classList.toggle('border-transparent', !isActive);
+            btn.classList.toggle('text-slate-500', !isActive);
+        });
+        renderEmployeeAlerts();
+    };
+
+    window.refreshEmployeeAlerts = async function () {
+        const cfg = getEmpShowCfg();
+        if (!cfg.empAlertsUrl) return;
+        const listEl = document.getElementById('emp-alerts-list');
+        if (listEl) {
+            listEl.innerHTML = '<div class="py-6 text-center text-slate-400 font-semibold">جارٍ تحديث التنبيهات...</div>';
+        }
+        try {
+            const res = await fetch(cfg.empAlertsUrl, {
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            cachedEmpAlertsData = await res.json();
+            renderEmployeeAlerts();
+        } catch (err) {
+            if (listEl) {
+                listEl.innerHTML = '<div class="py-6 text-center text-rose-600 font-semibold">تعذر تحميل تنبيهات الكادر.</div>';
+            }
+        }
+    };
+
+    window.openEmployeeAlertsModal = function () {
+        const cfg = getEmpShowCfg();
+        if (!cachedEmpAlertsData && cfg.empAlertsSummary) {
+            cachedEmpAlertsData = cfg.empAlertsSummary;
+        }
+        activeEmpAlertsTab = 'open';
+        window.openModal?.('modal-employee-alerts');
+        window.filterEmployeeAlertsTab('open');
+        window.refreshEmployeeAlerts();
+    };
+
+    window.updateEmployeeAlertStatus = async function (selectEl, updateUrl) {
+        if (!selectEl || !updateUrl) return;
+        const prev = selectEl.getAttribute('data-prev-status') || 'open';
+        const nextStatus = selectEl.value;
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        selectEl.disabled = true;
+
+        try {
+            const body = new FormData();
+            body.append('status', nextStatus);
+            const res = await fetch(updateUrl, {
+                method: 'POST',
+                body,
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
+                },
+                credentials: 'same-origin',
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                selectEl.value = prev;
+                window.showUasToast?.(data.message || 'تعذر تحديث حالة التنبيه.', 'error', 4000);
+                return;
+            }
+            window.showUasToast?.('تم تحديث حالة التنبيه بنجاح.', 'success', 2800);
+            await window.refreshEmployeeAlerts();
+        } catch (_) {
+            selectEl.value = prev;
+            window.showUasToast?.('حدث خطأ في الاتصال أثناء تحديث التنبيه.', 'error', 4000);
+        } finally {
+            selectEl.disabled = false;
+        }
+    };
+
+    document.addEventListener('uas:page-load', () => {
+        cachedEmpAlertsData = null;
+    });
+}

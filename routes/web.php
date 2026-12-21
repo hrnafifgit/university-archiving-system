@@ -79,7 +79,14 @@ Route::get('/ai-system/identity', function (Request $request) {
         'allowed_staff_types' => array_values($user->effectiveStaffTypes()),
         'permissions' => $user->isSuperAdmin() ? ['*'] : array_values($user->effectivePermissions()),
     ]);
-})->middleware('throttle:60,1')->name('ai.system.identity');
+})->withoutMiddleware([
+    \Illuminate\Cookie\Middleware\EncryptCookies::class,
+    \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+    \Illuminate\Session\Middleware\StartSession::class,
+    \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+    \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+    \Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class,
+])->middleware('throttle:120,1')->name('ai.system.identity');
 
 // مسارات المصادقة وتسجيل الدخول وإنشاء الحساب مع حماية Throttling
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -177,16 +184,10 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/account/two-factor/enable', [AccountSecurityController::class, 'enableTwoFactor'])->middleware('throttle:account-security')->name('account.2fa.enable');
     Route::post('/account/two-factor/disable', [AccountSecurityController::class, 'disableTwoFactor'])->middleware('throttle:account-security')->name('account.2fa.disable');
 
-    // دليل وسجلات الكادر (CRUD) واستيراد Excel
+    // دليل وسجلات الكادر (CRUD)
     Route::get('/employees', [EmployeeController::class, 'index'])->middleware([EnsureHasPermission::class.':employees.view', 'throttle:browse-search'])->name('employees.index');
     Route::post('/employees/bulk-status', [EmployeeController::class, 'bulkStatus'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.bulk_status');
     Route::get('/employees/search', [EmployeeController::class, 'search'])->middleware([EnsureHasPermission::class.':employees.view|employees.create|decisions.create|decisions.update|archive.create', 'throttle:browse-search'])->name('employees.search');
-    Route::middleware([EnsureHasPermission::class.':employees.create'])->group(function () {
-        Route::get('/employees/import', [EmployeeImportController::class, 'index'])->name('employees.import.index');
-        Route::get('/employees/import/template', [EmployeeImportController::class, 'template'])->name('employees.import.template');
-        Route::post('/employees/import/preview', [EmployeeImportController::class, 'preview'])->middleware('throttle:heavy-export')->name('employees.import.preview');
-        Route::post('/employees/import/commit', [EmployeeImportController::class, 'commit'])->name('employees.import.commit');
-    });
     Route::get('/employees/create', [EmployeeController::class, 'create'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.create');
     Route::post('/employees/ocr-extract', [EmployeeController::class, 'extractFromDocument'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.ocr_extract');
     Route::post('/employees', [EmployeeController::class, 'store'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.store');
@@ -347,20 +348,26 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::put('/users/roles/{roleId}', [RoleManagementController::class, 'updateRole'])->whereUuid('roleId')->middleware(EnsureHasPermission::class.':roles.update')->name('users.roles.update');
     Route::delete('/users/roles/{roleId}', [RoleManagementController::class, 'destroyRole'])->whereUuid('roleId')->middleware(EnsureHasPermission::class.':roles.delete')->name('users.roles.destroy');
 
-    // سجل التدقيق والنسخ الاحتياطي وصحة النظام
+    // سجل التدقيق والنسخ الاحتياطي وصحة النظام واستيراد الكادر (محصورة بمدير النظام)
     Route::middleware([EnsureHasPermission::class.':audit_logs.view'])->group(function () {
         Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('throttle:browse-search')->name('audit_logs.index');
         Route::get('/maintenance/backups', [BackupMaintenanceController::class, 'index'])->name('maintenance.backups.index');
         Route::get('/maintenance/system', [SystemHealthController::class, 'index'])->name('maintenance.system.index');
+        Route::get('/employees/import', [EmployeeImportController::class, 'index'])->name('employees.import.index');
+        Route::get('/employees/import/template', [EmployeeImportController::class, 'template'])->name('employees.import.template');
+        Route::post('/employees/import/preview', [EmployeeImportController::class, 'preview'])->middleware('throttle:heavy-export')->name('employees.import.preview');
+        Route::post('/employees/import/commit', [EmployeeImportController::class, 'commit'])->name('employees.import.commit');
     });
     Route::middleware([EnsureHasPermission::class.':audit_logs.create'])->group(function () {
         Route::post('/maintenance/backups', [BackupMaintenanceController::class, 'store'])->name('maintenance.backups.store');
+        Route::post('/maintenance/backups/restore', [BackupMaintenanceController::class, 'restoreFromUpload'])->name('maintenance.backups.restore');
         Route::post('/maintenance/backups/{filename}/verify', [BackupMaintenanceController::class, 'verify'])->name('maintenance.backups.verify');
         Route::post('/maintenance/archive-integrity', [BackupMaintenanceController::class, 'verifyArchive'])->name('maintenance.archive.verify');
         Route::post('/maintenance/system/run', [SystemHealthController::class, 'runTask'])->name('maintenance.system.run');
         Route::post('/maintenance/system/failed-jobs/{id}/retry', [SystemHealthController::class, 'retryFailed'])->name('maintenance.system.retry_failed');
     });
     Route::get('/maintenance/backups/{filename}/download', [BackupMaintenanceController::class, 'download'])->middleware(EnsureHasPermission::class.':audit_logs.export')->name('maintenance.backups.download');
+    Route::post('/maintenance/backups/recovery-key', [BackupMaintenanceController::class, 'exportRecoveryKey'])->middleware(EnsureHasPermission::class.':audit_logs.export')->name('maintenance.backups.recovery_key');
     Route::delete('/maintenance/backups/{filename}', [BackupMaintenanceController::class, 'destroy'])->middleware(EnsureHasPermission::class.':audit_logs.delete')->name('maintenance.backups.destroy');
     Route::post('/maintenance/system/failed-jobs/flush', [SystemHealthController::class, 'flushFailed'])->middleware(EnsureHasPermission::class.':audit_logs.delete')->name('maintenance.system.flush_failed');
 
@@ -372,7 +379,8 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         ->name('alerts.scan');
     Route::post('/alerts/dismiss', [AlertController::class, 'dismiss'])->middleware(EnsureHasPermission::class.':dashboard.view|employees.view|archive.view|decisions.view|change_requests.view')->name('alerts.dismiss');
     Route::post('/alerts/reset', [AlertController::class, 'reset'])->middleware(EnsureHasPermission::class.':dashboard.view|employees.view|archive.view|decisions.view|change_requests.view')->name('alerts.reset');
-    Route::post('/alerts/{id}/status', [AlertController::class, 'updateStatus'])->middleware(EnsureHasPermission::class.':employees.update|change_requests.approve|archive.update|decisions.update')->name('alerts.status.update');
+    Route::get('/employees/{id}/alerts', [AlertController::class, 'forEmployee'])->name('employees.alerts');
+    Route::post('/alerts/{id}/status', [AlertController::class, 'updateStatus'])->middleware(EnsureHasPermission::class.':employees.update|change_requests.approve|archive.update|decisions.update|users.update')->name('alerts.status.update');
 
     // إشعارات التحديثات المخصصة لكل مستخدم وتبويب (Activity Inbox)
     Route::get('/activity-notifications/summary', [ActivityNotificationController::class, 'summary'])->middleware(EnsureHasPermission::class.':dashboard.view|employees.view|archive.view|decisions.view|change_requests.view|reports.view')->name('activity_notifications.summary');

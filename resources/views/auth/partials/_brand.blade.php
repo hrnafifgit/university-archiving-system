@@ -1,5 +1,5 @@
 {{-- لوحة الهوية المختصرة لصفحات الدخول (نفس التقسيم بدون نصوص زائدة) --}}
-<aside class="uas-auth-brand relative flex flex-col items-center justify-center gap-3 px-6 py-5 lg:px-10 lg:py-12 text-center select-none">
+<aside class="uas-auth-brand flex flex-col items-center justify-center gap-3 px-5 py-3.5 lg:px-10 lg:py-12 text-center select-none">
     <div class="uas-auth-pattern" aria-hidden="true"></div>
 
     <div class="relative flex flex-row lg:flex-col items-center gap-3.5 lg:gap-4">
@@ -33,8 +33,4 @@
             <span>تقارير إحصائية وسجل تدقيق</span>
         </li>
     </ul>
-
-    <div class="hidden lg:block absolute bottom-6 inset-x-0 text-center text-[11px] font-medium text-white/45">
-        &copy; {{ date('Y') }} جامعة إب
-    </div>
 </aside>

@@ -58,10 +58,10 @@
 @section('content')
 <div id="cr-live-workspace" data-live-url="{{ request()->fullUrl() }}" class="flex-1 flex flex-col gap-1.5 min-h-0 lg:overflow-hidden">
     {{-- سجل الطلبات (بطاقات للهاتف + جدول مكتبي هادئ للديسكتوب) --}}
-    <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
+    <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg md:overflow-hidden relative">
 
         {{-- لوحة التصفية المتقدمة القابلة للطي (مطابقة لتبويب الكادر) --}}
-        <div id="cr-adv-filters" class="{{ $activeCrFilterCount > 0 ? '' : 'hidden ' }}px-2.5 py-2 border-b border-slate-200 bg-slate-50/80 grid grid-cols-1 sm:grid-cols-2 gap-2 print:hidden">
+        <div id="cr-adv-filters" class="{{ $activeCrFilterCount > 0 ? '' : 'hidden ' }}sticky top-0 z-20 md:static md:z-auto shadow-xs md:shadow-none rounded-t-lg md:rounded-none max-h-[55dvh] overflow-y-auto md:max-h-none md:overflow-visible overscroll-contain px-2.5 py-2 border-b border-slate-200 bg-slate-50 md:bg-slate-50/80 grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0 print:hidden">
             <div class="min-w-0">
                 <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نوع الطلب</label>
                 <select name="request_type" form="cr-filter-form" onchange="document.getElementById('cr-filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
@@ -87,23 +87,18 @@
         </div>
 
         {{-- جدول الديسكتوب --}}
-        <div class="hidden md:block flex-1 overflow-x-hidden overflow-y-auto no-scrollbar min-h-0 relative">
-            <table class="w-full table-fixed text-right text-xs border-collapse">
+        <div class="hidden md:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative">
+            <table class="w-full min-w-[860px] table-fixed text-right text-xs border-collapse">
                 <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
                     <tr>
-                        @if($canApproveCr)
-                            <th class="py-2.5 px-2 w-8 text-center">
-                                <input type="checkbox" id="cr-select-all" class="rounded border-slate-300 text-primary cursor-pointer" title="تحديد الكل">
-                            </th>
-                        @endif
                         <th class="py-2.5 px-2 w-10 text-center text-slate-500">#</th>
-                        <th class="py-2.5 px-2.5 w-36 text-slate-900">الكادر المعني</th>
-                        <th class="py-2.5 px-2 w-28 text-slate-700">نوع الطلب</th>
-                        <th class="py-2.5 px-2 w-24 text-slate-700">مقدم الطلب</th>
-                        <th class="py-2.5 px-2 w-22 text-center text-slate-700">التاريخ</th>
+                        <th class="py-2.5 px-2.5 w-[17%] text-slate-900">الكادر المعني</th>
+                        <th class="py-2.5 px-2 w-[13%] text-slate-700">نوع الطلب</th>
+                        <th class="py-2.5 px-2 w-[10%] text-slate-700">مقدم الطلب</th>
+                        <th class="py-2.5 px-2 w-24 text-center text-slate-700">التاريخ</th>
                         <th class="py-2.5 px-2.5 text-slate-700">التعديل المطلوب</th>
-                        <th class="py-2.5 px-2 w-24 text-center text-slate-700">المرحلة</th>
-                        <th class="py-2.5 px-2 w-28 text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-2 w-[11%] text-center text-slate-700">المرحلة</th>
+                        <th class="py-2.5 px-2 w-32 text-center text-slate-700">الحالة</th>
                         <th class="py-2.5 px-2 w-28 text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
@@ -257,16 +252,4 @@
             <x-modal-footer cancelOnclick="closeApprovalModal()" submitLabel="حفظ القرار" />
         </form>
 </x-modal>
-
-@if($canApproveCr)
-@php
-    $defaultLevel = \App\Services\Concerns\ManagesApprovalChain::actingApprovalLevel($user) ?? 'dept';
-@endphp
-<form id="cr-bulk-form" method="POST" action="{{ route('change_requests.bulk_process') }}" data-live-form="change-requests" class="hidden">
-    @csrf
-    <input type="hidden" name="action" id="cr-bulk-action" value="approved">
-    <input type="hidden" name="approval_level" value="{{ $defaultLevel }}">
-    <div id="cr-bulk-inputs"></div>
-</form>
-@endif
 @endsection

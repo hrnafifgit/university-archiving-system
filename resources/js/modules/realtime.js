@@ -22,7 +22,8 @@ if (!window.__uasRealtimeInitialized) {
     let currentUserId = null;
     let fallbackPollTimer = null;
     let summaryInFlight = false;
-    let bannerInFlight = false;
+    let bannerAbortCtrl = null;
+    let bannerRequestSeq = 0;
     const FALLBACK_POLL_INTERVAL_MS = 12000;
 
     function readConfig() {
@@ -101,9 +102,8 @@ if (!window.__uasRealtimeInitialized) {
     }
 
     const mobilePeekTimers = new Map();
-    const peekedKeysThisLoad = new Set();
     let lastApprovalsCount = null;
-    let initialMobilePeekDone = false;
+    let initialSummarySynced = false;
 
     function isMobileSidebarHidden() {
         if (window.matchMedia('(min-width: 1024px)').matches) return false;
@@ -196,19 +196,17 @@ if (!window.__uasRealtimeInitialized) {
         }
 
         rail.appendChild(item);
-        peekedKeysThisLoad.add(navKey);
 
         const timerId = setTimeout(() => {
             item.remove();
             mobilePeekTimers.delete(navKey);
-        }, 4550 + staggerMs);
+        }, 2750 + staggerMs);
         mobilePeekTimers.set(navKey, timerId);
     }
 
-    function peekUpdatedMobileTabs(onlyUnpeeked = false) {
+    function peekUpdatedMobileTabs() {
         if (!isMobileSidebarHidden()) return;
-        const keys = getActiveUpdateNavKeys().filter((k) => !onlyUnpeeked || !peekedKeysThisLoad.has(k));
-        keys.forEach((navKey, idx) => queueMobileNavPeek(navKey, idx * 120));
+        getActiveUpdateNavKeys().forEach((navKey, idx) => queueMobileNavPeek(navKey, idx * 100));
     }
 
     function renderDirtyDots() {
@@ -274,6 +272,18 @@ if (!window.__uasRealtimeInitialized) {
         return activeLink ? (activeLink.getAttribute('data-nav-tab') || '') : '';
     }
 
+    function getActiveViewKey() {
+        try {
+            const u = new URL(window.location.href);
+            const tab = u.searchParams.get('tab') || '';
+            const type = u.searchParams.get('type') || '';
+            const mode = u.searchParams.get('mode') || '';
+            return `${u.pathname}|${tab}|${type}|${mode}`;
+        } catch (_) {
+            return window.location.pathname || '';
+        }
+    }
+
     async function markServerTabRead(navKey) {
         const cfg = readConfig();
         if (!cfg?.activityMarkReadUrl || !navKey) return;
@@ -292,7 +302,7 @@ if (!window.__uasRealtimeInitialized) {
         } catch (_) {}
     }
 
-    function showUpdateToasts(items) {
+    function showUpdateToasts(items, navKey = '', viewKey = '') {
         if (!Array.isArray(items) || items.length === 0) return;
 
         const seenMsgs = new Set();
@@ -310,9 +320,10 @@ if (!window.__uasRealtimeInitialized) {
         });
         if (fresh.length === 0) return;
 
+        const toastOptions = { scoped: true, rtTab: navKey, rtView: viewKey };
         if (fresh.length === 1) {
             const msg = fresh[0].summary || fresh[0].title || 'تم تسجيل تحديث جديد.';
-            window.showUasToast?.(msg, 'success', 4500);
+            window.showUasToast?.(msg, 'success', 4500, toastOptions);
             return;
         }
 
@@ -320,35 +331,50 @@ if (!window.__uasRealtimeInitialized) {
         const visible = fresh.slice(0, 2);
         visible.forEach((item) => {
             const msg = item.summary || item.title || 'تم تسجيل تحديث جديد.';
-            window.showUasToast?.(msg, 'success', 5000);
+            window.showUasToast?.(msg, 'success', 5000, toastOptions);
         });
         if (fresh.length > 2) {
-            window.showUasToast?.(`وتوجد (${fresh.length - 2}) تحديثات إضافية في هذا القسم.`, 'success', 5000);
+            window.showUasToast?.(`وتوجد (${fresh.length - 2}) تحديثات إضافية في هذا القسم.`, 'success', 5000, toastOptions);
         }
     }
 
     async function loadActiveTabUpdatesBanner() {
-        if (bannerInFlight) return;
         const cfg = readConfig();
         const navKey = getActiveTabKey();
+        const viewKey = getActiveViewKey();
         if (!cfg?.activityItemsUrl || !navKey) {
             return;
         }
-        bannerInFlight = true;
+        if (bannerAbortCtrl) {
+            bannerAbortCtrl.abort();
+        }
+        const ctrl = new AbortController();
+        bannerAbortCtrl = ctrl;
+        const seq = ++bannerRequestSeq;
         try {
             const res = await fetch(`${cfg.activityItemsUrl}?tab=${encodeURIComponent(navKey)}&limit=5`, {
+                signal: ctrl.signal,
                 headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
             });
             if (!res.ok) return;
             const data = await res.json();
+            // تجاهل الاستجابة إذا انتقل المستخدم لواجهة أو تبويب آخر أثناء الجلب
+            if (seq !== bannerRequestSeq || getActiveTabKey() !== navKey || getActiveViewKey() !== viewKey) {
+                return;
+            }
             if (Array.isArray(data.items) && data.items.length > 0) {
-                showUpdateToasts(data.items);
+                showUpdateToasts(data.items, navKey, viewKey);
                 clearDirtyTab(navKey);
                 markServerTabRead(navKey);
             }
-        } catch (_) {
+        } catch (err) {
+            if (err?.name !== 'AbortError') {
+                // ignore transient network errors
+            }
         } finally {
-            bannerInFlight = false;
+            if (bannerAbortCtrl === ctrl) {
+                bannerAbortCtrl = null;
+            }
         }
     }
 
@@ -388,11 +414,10 @@ if (!window.__uasRealtimeInitialized) {
             });
             saveDirtyTabs(dirty);
             renderDirtyDots();
-            if (!initialMobilePeekDone) {
-                initialMobilePeekDone = true;
-                peekUpdatedMobileTabs(true);
+            if (initialSummarySynced) {
+                newlyDirty.forEach((navKey, idx) => queueMobileNavPeek(navKey, idx * 100));
             } else {
-                newlyDirty.forEach((navKey, idx) => queueMobileNavPeek(navKey, idx * 120));
+                initialSummarySynced = true;
             }
             if (activeHasUnread) {
                 loadActiveTabUpdatesBanner();
@@ -433,9 +458,8 @@ if (!window.__uasRealtimeInitialized) {
         }
         if (includeServerSummary) {
             setTimeout(() => {
-                peekUpdatedMobileTabs(true);
                 syncServerDirtyTabs();
-            }, 350);
+            }, 600);
         }
     }
 
@@ -526,7 +550,11 @@ if (!window.__uasRealtimeInitialized) {
                     if (!id || !shownNotificationIds.has(id)) {
                         if (id) shownNotificationIds.add(id);
                         const msg = payload?.summary || payload?.title || 'تم تحديث طلبات الاعتماد.';
-                        window.showUasToast?.(msg, 'success', 4500);
+                        window.showUasToast?.(msg, 'success', 4500, {
+                            scoped: true,
+                            rtTab: navKey,
+                            rtView: getActiveViewKey(),
+                        });
                     }
                 }
                 return;
@@ -536,7 +564,11 @@ if (!window.__uasRealtimeInitialized) {
                 if (id && shownNotificationIds.has(id)) return;
                 if (id) shownNotificationIds.add(id);
                 const msg = payload?.summary || payload?.title || 'تم تسجيل تحديث جديد في هذا القسم.';
-                window.showUasToast?.(msg, 'success', 4500);
+                window.showUasToast?.(msg, 'success', 4500, {
+                    scoped: true,
+                    rtTab: navKey,
+                    rtView: getActiveViewKey(),
+                });
                 clearDirtyTab(navKey);
                 markServerTabRead(navKey);
                 return;
@@ -677,6 +709,11 @@ if (!window.__uasRealtimeInitialized) {
     }
 
     function cleanupPageRequests() {
+        bannerRequestSeq++;
+        if (bannerAbortCtrl) {
+            bannerAbortCtrl.abort();
+            bannerAbortCtrl = null;
+        }
         for (const [key, timer] of Array.from(debounceTimers.entries())) {
             if (PERSISTENT_KEYS.has(key)) continue;
             clearTimeout(timer);
@@ -814,12 +851,9 @@ if (!window.__uasRealtimeInitialized) {
         flushDeferredRefreshes();
     });
 
-    document.addEventListener('uas:mobile-sidebar-hidden', () => {
-        setTimeout(() => peekUpdatedMobileTabs(false), 240);
-    });
-
     document.addEventListener('uas:page-load', () => {
         cleanupPageRequests();
+        window.clearScopedToasts?.(getActiveViewKey(), getActiveTabKey());
         updateStatusIndicator(connectionState);
         syncSidebarDirtyDots();
     });
@@ -836,7 +870,7 @@ if (!window.__uasRealtimeInitialized) {
         fetchJson: fetchJsonAbortable,
         refreshContainer,
         refreshTable,
-        peekUpdatedMobileTabs: () => peekUpdatedMobileTabs(false),
+        peekUpdatedMobileTabs,
     };
 
     if (document.readyState === 'loading') {

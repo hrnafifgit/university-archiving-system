@@ -7,18 +7,33 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 
 class UserSecurityStateChanged implements ShouldBroadcastNow
 {
+    public readonly string $userId;
+
+    /** @var list<string> */
+    public readonly array $userIds;
+
+    /**
+     * @param  string|list<string>  $userIdOrIds
+     */
     public function __construct(
-        public readonly string $userId,
+        string|array $userIdOrIds,
         public readonly string $action,
         public readonly ?string $message = null,
-    ) {}
+    ) {
+        $ids = is_array($userIdOrIds) ? $userIdOrIds : [$userIdOrIds];
+        $this->userIds = array_values(array_unique(array_filter(array_map('strval', $ids))));
+        $this->userId = $this->userIds[0] ?? '';
+    }
 
     /**
      * @return list<PrivateChannel>
      */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel("user.{$this->userId}")];
+        return array_map(
+            static fn (string $id): PrivateChannel => new PrivateChannel("user.{$id}"),
+            $this->userIds
+        );
     }
 
     public function broadcastAs(): string

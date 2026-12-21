@@ -22,7 +22,7 @@
     data-parent-id="{{ (string) ($node->parent_unit_id ?? '') }}"
     data-search-text="{{ $searchText }}"
     data-tree-depth="{{ $nodeDepth }}">
-    <div class="users-tree-row flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-1 px-2 py-1.5 rounded-md border transition cursor-pointer select-none text-xs {{ $isSelected ? 'bg-primary/10 border-primary/40 text-primary' : 'border-transparent hover:bg-slate-50 text-slate-800' }}"
+    <div class="users-tree-row flex items-center gap-2 px-2 py-1.5 rounded-md border transition cursor-pointer select-none text-xs {{ $isSelected ? 'bg-primary/10 border-primary/35 text-primary' : 'border-transparent hover:bg-slate-50 text-slate-700' }}"
          data-users-unit-row="{{ $uId }}"
          data-prefix="{{ $prefix }}"
          data-unit-id="{{ $uId }}"
@@ -41,23 +41,25 @@
             <span class="w-4 h-4 shrink-0 inline-flex items-center justify-center text-slate-300 text-2xs">•</span>
         @endif
 
-        <i class="fa-solid {{ $unitIcon }} text-xs shrink-0"></i>
+        <i class="fa-solid {{ $unitIcon }} text-xs shrink-0 opacity-85" aria-hidden="true"></i>
 
-        <span class="min-w-0 flex-1 break-words leading-snug {{ $isRoot ? 'font-extrabold text-slate-900' : 'font-semibold' }}">
+        <span class="min-w-0 flex-1 truncate {{ $isRoot ? 'font-bold' : 'font-semibold' }}" title="{{ $node->unit_name_ar }}">
             {{ $node->unit_name_ar }}
         </span>
 
-        <span class="text-2xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0 whitespace-nowrap">{{ $node->unit_type_name }}</span>
+        <span class="text-2xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0 whitespace-nowrap">{{ $node->unit_type_name }}</span>
 
         @if($hasChildren)
-            <span class="text-2xs text-slate-400 font-normal shrink-0 whitespace-nowrap">({{ $children->count() }})</span>
+            <span class="text-2xs text-slate-400 font-normal shrink-0 whitespace-nowrap tabular-nums">({{ $children->count() }})</span>
         @endif
 
-        <i class="users-tree-check fa-solid fa-circle-check text-primary text-xs shrink-0 {{ $isSelected ? '' : 'hidden' }}"></i>
+        <span class="users-tree-check shrink-0 leading-none {{ $isSelected ? '' : 'hidden' }}" aria-hidden="true">
+            <i class="fa-solid fa-circle-check text-primary text-xs"></i>
+        </span>
     </div>
 
     @if($hasChildren)
-        <ul class="users-tree-children {{ $isRoot ? '' : 'hidden' }} border-r border-slate-200 mr-3 pr-2 py-0.5 space-y-0.5">
+        <ul class="users-tree-children {{ $isRoot ? '' : 'hidden' }} border-r border-slate-200 mr-3.5 pr-2 py-0.5 space-y-0.5">
             @foreach($children as $child)
                 @include('users.partials._unit_tree_picker_node', [
                     'node' => $child,

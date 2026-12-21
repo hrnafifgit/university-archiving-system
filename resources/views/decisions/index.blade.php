@@ -35,7 +35,7 @@
             <x-subnav-action onclick="document.getElementById('decisions-adv-filters')?.classList.toggle('hidden')"
                              :variant="$hasDecFilter ? 'primary-soft' : 'secondary'"
                              :badge="collect(['type_id', 'is_valid'])->filter(fn ($k) => request()->filled($k))->count() ?: null"
-                             icon="fa-solid fa-sliders" label="تصفية" title="تصفية حسب نوع القرار" />
+                             icon="fa-solid fa-filter" label="تصفية" title="تصفية حسب نوع القرار" />
         </x-slot:filter>
 
         @if($canDeleteDecisions)

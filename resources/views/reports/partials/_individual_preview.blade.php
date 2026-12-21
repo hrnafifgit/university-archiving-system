@@ -1,4 +1,4 @@
-<!-- شريط الأدوات: زر قائمة الكادر + مبدل عرض الهاتف (بطاقات قراءة / ورقة A4) + أدوات الزوم -->
+<!-- شريط الأدوات: زر قائمة الكادر + أدوات الزوم -->
 <div class="bg-white border-b border-slate-200 px-2.5 py-2 flex items-center justify-between gap-2 shrink-0 shadow-2xs z-30 select-none print:hidden w-full max-w-full">
 
     <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -17,20 +17,8 @@
         </span>
     </div>
 
-    @if($employee)
-        <!-- مبدل وضع العرض للهاتف فقط: بطاقة واضحة للقراءة مقابل ورقة A4 التفاعلية -->
-        <div class="md:hidden inline-flex items-center bg-slate-100 border border-slate-200 rounded-md p-0.5 text-[11px] shrink-0">
-            <x-button type="button" variant="plain" size="none" id="ind-mode-cards-btn" onclick="switchIndividualMode('cards')" class="px-2 py-0.5 rounded bg-primary text-white whitespace-nowrap">
-                بطاقات
-            </x-button>
-            <x-button type="button" variant="plain" size="none" id="ind-mode-a4-btn" onclick="switchIndividualMode('a4')" class="px-2 py-0.5 rounded text-slate-600 whitespace-nowrap">
-                ورقة A4
-            </x-button>
-        </div>
-    @endif
-
-    <!-- أزرار التقريب والتبعيد والقرص باللمس (تظهر على الديسكتوب أو عند اختيار A4 في الهاتف) -->
-    <div id="ind-zoom-controls" class="hidden md:flex items-center gap-1 text-xs shrink-0">
+    <!-- أزرار التقريب والتبعيد والقرص باللمس (تظهر على الديسكتوب والهاتف) -->
+    <div id="ind-zoom-controls" class="flex items-center gap-1 text-xs shrink-0">
         <x-button type="button" variant="primary-soft" size="none" onclick="fitToPage()"
                 class="bg-primary-surface border-primary/30 px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs gap-1 shadow-2xs"
                 title="توسيط الشاشة وملاءمة أبعاد الوثيقة">
@@ -65,140 +53,8 @@
 
 </div>
 
-@if($employee)
-    @php
-        $mPrimaryRec = $employee->active_employment;
-        $mOu = $employee->current_unit;
-        $mFaculty = $mOu?->rootBranchUnit() ?? $mOu;
-        $mDept = $mOu?->subUnitOrDepartment();
-        $mEarliestRankHistory = $employee->academicStaff?->rankHistories->sortBy('start_date')->first();
-        $mBachelor = $qualificationsByLevel['bachelor'];
-        $mMaster = $qualificationsByLevel['master'];
-        $mPhd = $qualificationsByLevel['phd'];
-        $mExactSpec = $employee->exactSpecialization?->specialization_name_ar
-            ?? $mPhd?->specialization?->specialization_name_ar
-            ?? $mMaster?->specialization?->specialization_name_ar
-            ?? $mBachelor?->specialization?->specialization_name_ar
-            ?? ($mBachelor?->level?->level_name_ar ?? '—');
-        $mFirstDoc = $employee->documents->first();
-        $mFirstDocVersion = $mFirstDoc?->currentVersion ?? $mFirstDoc?->versions?->sortByDesc('version_number')->first();
-        $mDocNum = $employee->employee_number ?: '—';
-        $mGenderText = \App\Support\StaffConstants::genderLabel($employee->gender);
-        $mFirstAppointDate = $employee->first_appointment_date
-            ?? $employee->academicStaff?->academic_appointment_date
-            ?? $employee->administrativeStaff?->admin_appointment_date
-            ?? $mPrimaryRec?->start_date;
-    @endphp
-
-    <!-- هيكلية الهاتف المخصصة: بطاقات بيان الحالة القابلة للقراءة الواضحة بدون ألوان زائدة أو حشو -->
-    <div id="individual-mobile-summary" class="md:hidden print:hidden flex-1 min-h-0 p-2.5 pb-16 space-y-2.5 bg-slate-50 overflow-y-auto no-scrollbar">
-        <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs space-y-2.5">
-            <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-                <div class="min-w-0 flex-1">
-                    <div class="text-2xs font-bold text-primary">بيان حالة الكادر</div>
-                    <h3 class="text-sm font-black text-slate-900 leading-snug mt-0.5">{{ $employee->full_name_ar }}</h3>
-                    <div class="text-compact text-slate-500 mt-0.5 leading-snug">{{ $mFaculty?->unit_name_ar ?? 'غير محدد' }}{{ $mDept ? ' — ' . $mDept->unit_name_ar : '' }}</div>
-                </div>
-                <span class="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-2xs font-bold text-slate-700 shrink-0">#{{ $mDocNum }}</span>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2 text-xs">
-                <div class="bg-slate-50/80 border border-slate-100 rounded-lg p-2">
-                    <span class="block text-2xs text-slate-400">الموقف الوظيفي</span>
-                    <strong class="text-slate-900 block mt-0.5">{{ $mPrimaryRec?->jobPosition?->position_name_ar ?? 'غير محدد' }}</strong>
-                </div>
-                <div class="bg-slate-50/80 border border-slate-100 rounded-lg p-2">
-                    <span class="block text-2xs text-slate-400">الدرجة الحالية</span>
-                    <strong class="text-slate-900 block mt-0.5">{{ $employee->current_academic_rank?->rank_name_ar ?? ($mPrimaryRec?->jobTitle?->title_name_ar ?? 'غير محدد') }}</strong>
-                </div>
-                <div class="bg-slate-50/80 border border-slate-100 rounded-lg p-2">
-                    <span class="block text-2xs text-slate-400">الوضع الحالي</span>
-                    <strong class="text-slate-900 block mt-0.5">{{ $mPrimaryRec?->employmentStatus?->status_name_ar ?? 'غير محدد' }}</strong>
-                </div>
-                <div class="bg-slate-50/80 border border-slate-100 rounded-lg p-2">
-                    <span class="block text-2xs text-slate-400">التخصص الدقيق</span>
-                    <strong class="text-slate-900 block mt-0.5">{{ $mExactSpec }}</strong>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2.5 text-compact pt-2 border-t border-slate-100">
-                <div><span class="text-2xs text-slate-400 block">الرقم الوظيفي</span><strong class="font-mono text-slate-800">{{ $employee->employee_number ?? '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">الرقم الوطني</span><strong class="font-mono text-slate-800">{{ $employee->national_id ?? '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">الجوال</span><strong class="font-mono text-slate-800">{{ $employee->phone_number ?? '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">الجنس / الميلاد</span><strong class="text-slate-800">{{ $mGenderText }} {{ $employee->date_of_birth ? '(' . $employee->date_of_birth->format('Y') . ')' : '' }}</strong></div>
-            </div>
-        </div>
-
-        <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs text-xs space-y-2">
-            <h4 class="font-black text-slate-800 border-b border-slate-100 pb-1.5">البيانات الوظيفية والتعيين</h4>
-            <div class="grid grid-cols-2 gap-2.5 text-compact">
-                <div><span class="text-2xs text-slate-400 block">المسمى الوظيفي</span><strong class="text-slate-800">{{ $mPrimaryRec?->jobTitle?->title_name_ar ?? 'غير محدد' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">الدرجة الوظيفية</span><strong class="text-slate-800">{{ $employee->current_job_grade?->grade_name_ar ?? 'غير محدد' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">أول تعيين</span><strong class="font-mono text-slate-800">{{ $mFirstAppointDate ? $mFirstAppointDate->format('Y/m/d') : '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">تعيين أكاديمي</span><strong class="font-mono text-slate-800">{{ $employee->academicStaff?->academic_appointment_date ? $employee->academicStaff->academic_appointment_date->format('Y/m/d') : '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">مؤهل التعيين</span><strong class="text-slate-800">{{ $employee->appointmentQualLevel?->level_name_ar ?? '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">الرتبة عند التعيين</span><strong class="text-slate-800">{{ $mEarliestRankHistory?->academicRank?->rank_name_ar ?? '—' }}</strong></div>
-            </div>
-        </div>
-
-        <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs text-xs space-y-2">
-            <h4 class="font-black text-slate-800 border-b border-slate-100 pb-1.5">المؤهلات العلمية</h4>
-            @foreach(['الدكتوراة' => $mPhd, 'الماجستير' => $mMaster, 'البكالوريوس' => $mBachelor] as $qHeading => $qObj)
-                <div class="bg-slate-50/80 border border-slate-100 rounded-lg p-2.5 text-compact space-y-1.5">
-                    <div class="font-bold text-slate-900">
-                        <span class="text-primary">{{ $qHeading }}:</span>
-                        {{ $qObj?->specialization?->specialization_name_ar ?? ($qObj?->level?->level_name_ar ?? '—') }}
-                    </div>
-                    <div class="grid grid-cols-2 gap-1.5 text-slate-600">
-                        <div><span class="text-2xs text-slate-400 block">الجامعة</span><strong class="text-slate-800">{{ $qObj?->university?->university_name_ar ?? '—' }}</strong></div>
-                        <div><span class="text-2xs text-slate-400 block">الدولة</span><strong class="text-slate-800">{{ $qObj?->country?->country_name_ar ?? '—' }}</strong></div>
-                        <div><span class="text-2xs text-slate-400 block">التقدير</span><strong class="text-slate-800">{{ $qObj?->grade?->grade_name_ar ?? '—' }}</strong></div>
-                        <div><span class="text-2xs text-slate-400 block">السنة</span><strong class="font-mono text-slate-800">{{ $qObj?->graduation_date ? $qObj->graduation_date->format('Y') : '—' }}</strong></div>
-                    </div>
-                </div>
-            @endforeach
-        </div>
-
-        @if($employee->isHourly())
-            @php
-                $mHourly = $employee->hourlyContractor;
-                $mLatestContract = $mHourly?->latestContract;
-            @endphp
-            <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs text-xs space-y-2">
-                <h4 class="font-black text-slate-800 border-b border-slate-100 pb-1.5">التعاقد والعقد الحالي</h4>
-                <div class="grid grid-cols-2 gap-2.5 text-compact">
-                    <div><span class="text-2xs text-slate-400 block">تصنيف الوظيفة</span><strong class="text-slate-800">{{ $mHourly ? \App\Support\StaffConstants::hourlyClassificationLabel($mHourly->job_classification) : 'غير محدد' }}</strong></div>
-                    <div><span class="text-2xs text-slate-400 block">أول تعاقد</span><strong class="font-mono text-slate-800">{{ $mHourly?->first_contract_date?->format('Y/m/d') ?? '—' }}</strong></div>
-                    <div><span class="text-2xs text-slate-400 block">رقم العقد</span><strong class="font-mono text-slate-800">{{ $mLatestContract?->contract_number ?? '—' }}</strong></div>
-                    <div><span class="text-2xs text-slate-400 block">الساعات الأسبوعية</span><strong class="text-slate-800">{{ $mLatestContract?->weekly_hours ?? $mHourly?->weekly_hours ?? '—' }} س</strong></div>
-                    <div><span class="text-2xs text-slate-400 block">المدة</span><strong class="font-mono text-slate-800">{{ ($mLatestContract?->contract_start_date ?? $mHourly?->contract_start_date)?->format('Y/m/d') ?? '—' }} → {{ ($mLatestContract?->contract_end_date ?? $mHourly?->contract_end_date)?->format('Y/m/d') ?? 'مفتوح' }}</strong></div>
-                    <div><span class="text-2xs text-slate-400 block">حالة العقد</span><strong class="text-slate-800">{{ $mLatestContract?->contract_status_label ?? '—' }}</strong></div>
-                </div>
-            </div>
-        @endif
-
-        <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs text-xs space-y-2">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                <h4 class="font-black text-slate-800">آخر قرار والملف الإلكتروني</h4>
-                @if($mFirstDocVersion)
-                    <a href="{{ route('archive.preview', $mFirstDocVersion->document_version_id) }}" target="_blank" class="px-2.5 py-0.5 rounded-md bg-primary/10 text-primary font-bold text-2xs">فتح الملف</a>
-                @endif
-            </div>
-            <div class="grid grid-cols-2 gap-2.5 text-compact">
-                <div><span class="text-2xs text-slate-400 block">رقم القرار</span><strong class="font-mono text-slate-800">{{ $latestDecision?->decision_number ?? '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">نوع القرار</span><strong class="text-slate-800">{{ $latestDecision?->type?->type_name_ar ?? '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">من / إلى</span><strong class="font-mono text-slate-800">{{ $latestDecision?->effective_start_date ? $latestDecision->effective_start_date->format('Y/m/d') : '—' }} → {{ $latestDecision?->effective_end_date ? $latestDecision->effective_end_date->format('Y/m/d') : '—' }}</strong></div>
-                <div><span class="text-2xs text-slate-400 block">حالة القرار</span><strong class="text-slate-800">{{ $latestDecision ? $latestDecision->effective_status_label : '—' }}</strong></div>
-            </div>
-            @if($employee->notes)
-                <div class="text-compact text-slate-600 pt-1.5 border-t border-slate-100"><span class="font-bold text-slate-700">ملاحظات:</span> {{ $employee->notes }}</div>
-            @endif
-        </div>
-    </div>
-@endif
-
-<!-- مساحة المعاينة الحاوية القابلة للتمرير والقرص باللمس (مخفية افتراضياً على الهاتف حتى يضغط المستخدم ورقة A4، ودائمة الظهور في الطباعة والديسكتوب) -->
-<div id="report-preview-container" data-employee-id="{{ $employee?->employee_id }}" class="allow-zoom {{ $employee ? 'hidden md:flex' : 'flex' }} print:!flex flex-1 overflow-auto no-scrollbar p-2 justify-center items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
+<!-- مساحة المعاينة الحاوية القابلة للتمرير والقرص باللمس (تظهر مباشرةً بورقة A4 على الهاتف والديسكتوب والطباعة) -->
+<div id="report-preview-container" data-employee-id="{{ $employee?->employee_id }}" class="allow-zoom flex print:!flex flex-1 overflow-auto no-scrollbar p-2 justify-start items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
     @if(!$employee)
         <div class="bg-white p-6 text-center rounded border border-slate-300 my-auto text-xs shadow-md max-w-sm mx-auto">
             <i class="fa-solid fa-user-tie text-3xl text-slate-300 mb-2 block"></i>
@@ -244,7 +100,7 @@
         @endphp
 
         <!-- مستند A4 الرسمي مع التحجيم الأصلي المدمج دون انفصال الطبقات -->
-        <div id="a4-paper" class="bg-white border border-slate-400 shadow-xl p-5 text-slate-900 text-xs space-y-2.5 print:border-none print:shadow-none print:p-0 print:max-w-none print:w-full shrink-0"
+        <div id="a4-paper" class="bg-white border border-slate-400 shadow-xl p-5 mx-auto text-slate-900 text-xs space-y-2.5 print:border-none print:shadow-none print:p-0 print:max-w-none print:w-full shrink-0"
              style="width: 800px; min-width: 800px; max-width: 800px; font-family: Arial, 'Cairo', Tahoma, sans-serif; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;">
 
             <!-- 1. الترويسة المعتمدة -->

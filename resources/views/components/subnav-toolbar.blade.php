@@ -44,7 +44,7 @@
             @if($hasFilter)
                 {{ $filter }}
             @else
-                <x-subnav-action icon="fa-solid fa-sliders" label="تصفية" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
+                <x-subnav-action icon="fa-solid fa-filter" label="تصفية" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
             @endif
         </div>
     @endif

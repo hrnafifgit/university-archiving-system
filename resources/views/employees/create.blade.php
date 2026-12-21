@@ -115,7 +115,7 @@
 @section('content')
 <div class="w-full max-w-[1440px] mx-auto pb-2">
     <form id="main-staff-form" data-is-edit="{{ $isEdit ? '1' : '0' }}" data-has-validation-errors="{{ $errors->any() ? '1' : '0' }}" data-server-errors='@json(array_values(array_unique($errors->all())))' @if($canUseStaffOcr) data-ocr-url="{{ route('employees.ocr_extract') }}" @endif method="POST" action="{{ $isEdit ? route('employees.update', $editEmployee->employee_id) : route('employees.store') }}" enctype="multipart/form-data"
-          class="bg-slate-50/50 border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+          class="bg-slate-50/50 border border-slate-200 rounded-2xl shadow-xs">
         @csrf
         @if($isEdit)
             @method('PUT')
@@ -147,8 +147,8 @@
             @include('employees.partials.create._step_documents')
         </div>
 
-        {{-- شريط التنقل السفلي بين الخطوات (السابق / التالي / الحفظ) --}}
-        <div class="bg-white border-t border-slate-200 px-3 py-2 flex items-center justify-between gap-2 select-none">
+        {{-- شريط التنقل السفلي العائم بين الخطوات (السابق / التالي / الحفظ) --}}
+        <div id="emp-wizard-footer" class="sticky bottom-0 z-30 bg-white/95 backdrop-blur-sm border-t border-slate-200 rounded-b-2xl shadow-[0_-6px_18px_-10px_rgba(15,23,42,0.22)] px-3 py-2.5 flex items-center justify-between gap-2 select-none">
             <x-button type="button" id="btn-step-prev" variant="secondary" size="sm" class="px-3 sm:px-4 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none shrink-0" icon="fa-solid fa-arrow-right">
                 السابق
             </x-button>

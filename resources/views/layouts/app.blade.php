@@ -22,13 +22,13 @@
     $canUseGlobalSearch = ! $isSelf || $isAdmin || $hasElevatedPerms || ! empty($directPerms);
     $isOwnProfileRoute = request()->routeIs('profile.self')
         || ($loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId);
-    $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute;
+    $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute && ! request()->routeIs('employees.import.*');
     $isDecisionsNavActive = request()->routeIs('decisions.*');
     $isReportsNavActive = request()->routeIs('reports.*');
     $isArchiveNavActive = request()->routeIs('archive.*');
     $isChangesNavActive = request()->routeIs('change_requests.*');
     $isMasterNavActive = request()->routeIs('master_data.*');
-    $isToolsNavActive = request()->routeIs('users.*', 'audit_logs.*', 'maintenance.*');
+    $isToolsNavActive = request()->routeIs('users.*', 'audit_logs.*', 'maintenance.*', 'employees.import.*');
     $toolsLandingRoute = $isSystemOwner ? route('users.index') : null;
     $visibleSidebarTabsCount = collect([
         $canViewDashboard,
@@ -200,10 +200,10 @@
                     <x-button type="submit"
                             variant="plain"
                             size="none"
-                            class="w-9 h-9 rounded-full border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600"
+                            class="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600"
                             title="تسجيل الخروج"
                             aria-label="تسجيل الخروج">
-                        <i class="fa-solid fa-right-from-bracket text-xs"></i>
+                        <i class="fa-solid fa-right-from-bracket text-[18px]"></i>
                     </x-button>
                 </form>
             </div>
@@ -235,18 +235,18 @@
     <div id="system-main-shell" class="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-canvas relative">
 
         {{-- شريط علوي مختصر للهاتف والتابلت (Mobile Top Header) يعرض زر إظهار القائمة عند إخفائها والهوية والبحث --}}
-        <header id="mobile-top-header" class="lg:hidden relative min-h-[52px] py-1.5 bg-white/90 backdrop-blur-xl border-b border-slate-200/80 px-3 flex items-center justify-between gap-2 shrink-0 select-none shadow-[0_8px_20px_-18px_rgb(22_29_24/0.5)]">
+        <header id="mobile-top-header" class="lg:hidden relative z-30 min-h-[60px] sm:min-h-[52px] py-2 sm:py-1.5 bg-white/95 border-b border-slate-200/80 px-3.5 sm:px-3 flex items-center justify-between gap-2.5 sm:gap-2 shrink-0 select-none shadow-[0_8px_20px_-18px_rgb(22_29_24/0.5)]">
             <div class="flex items-center gap-2 min-w-0">
                 <div id="mobile-sidebar-reopen-wrap" class="relative hidden shrink-0 lg:hidden">
                     <x-button type="button"
                             id="mobile-sidebar-reopen-btn"
                             variant="muted-soft"
-                            size="icon-sm"
+                            size="none"
                             onclick="toggleMobileSidebarVisibility(false)"
-                            class="relative shrink-0"
+                            class="relative shrink-0 w-9 h-9 sm:w-7 sm:h-7 rounded-md text-xs gap-0"
                             title="إظهار القائمة الجانبية"
                             aria-label="إظهار القائمة الجانبية">
-                        <i class="fa-solid fa-bars text-xs" aria-hidden="true"></i>
+                        <i class="fa-solid fa-bars text-sm sm:text-xs" aria-hidden="true"></i>
                         <span id="mobile-reopen-update-dot"
                               class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white pointer-events-none"
                               aria-hidden="true"></span>
@@ -255,8 +255,8 @@
 
                 <a href="{{ $homeRoute }}" class="flex items-center gap-1.5 min-w-0 shrink-0" title="{{ ($isSelf && ! $canViewDashboard) ? 'ملفي الشخصي' : 'الرئيسية' }}">
                     <span class="font-black text-gray-900 flex items-center gap-1 shrink-0">
-                        <span class="text-sm leading-none">جامعة إب</span>
-                        <span class="text-nano bg-gold/15 text-gold px-1 py-0.2 rounded font-bold">UAS</span>
+                        <span class="text-base sm:text-sm leading-none">جامعة إب</span>
+                        <span class="text-2xs sm:text-nano bg-gold/15 text-gold px-1.5 sm:px-1 py-0.5 sm:py-0.2 rounded font-bold">UAS</span>
                     </span>
                 </a>
             </div>
@@ -267,10 +267,10 @@
                             variant="muted-soft"
                             size="none"
                             onclick="openMobileGlobalSearch()"
-                            class="h-8 w-full max-w-[220px] min-w-[130px] sm:min-w-[165px] px-3 rounded-xl text-slate-500 justify-start gap-2 text-compact font-medium"
+                            class="h-9 sm:h-8 w-full max-w-[220px] min-w-[130px] sm:min-w-[165px] px-3.5 sm:px-3 rounded-xl text-slate-500 justify-start gap-2 text-xs sm:text-compact font-medium"
                             title="بحث شامل"
                             aria-label="بحث شامل">
-                        <i class="fa-solid fa-magnifying-glass text-compact text-primary/70 shrink-0"></i>
+                        <i class="fa-solid fa-magnifying-glass text-xs sm:text-compact text-primary/70 shrink-0"></i>
                         <span class="truncate">بحث شامل...</span>
                     </x-button>
                 @endif
@@ -278,7 +278,7 @@
 
             @if($canUseGlobalSearch)
                 {{-- شريط البحث السريع المدمج للهاتف (يعمل دون فتح قائمة عريضة) --}}
-                <div id="mobile-search-bar" class="hidden absolute inset-0 bg-white/95 backdrop-blur-xl px-2 items-center gap-1.5 z-40">
+                <div id="mobile-search-bar" class="hidden absolute inset-0 bg-white px-2.5 sm:px-2 items-center gap-1.5 z-40">
                     <div id="mobile-global-search-wrapper"
                          data-global-search-wrapper
                          data-search-url="{{ route('search.global', [], false) }}"
@@ -291,18 +291,18 @@
                                    autocomplete="off"
                                    placeholder="ابحث بالاسم، الرقم الوظيفي، القرار، أو الوثيقة..."
                                    aria-label="بحث شامل"
-                                   class="w-full bg-slate-50 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-primary/40 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-xl pr-8 pl-2.5 py-1.5 text-xs font-medium focus:outline-none">
+                                   class="w-full bg-slate-50 focus:bg-white text-slate-800 placeholder:text-slate-400 border border-primary/40 focus:border-primary focus:ring-1 focus:ring-primary/20 rounded-xl pr-8 pl-2.5 py-2 sm:py-1.5 text-sm sm:text-xs font-medium focus:outline-none">
                         </div>
                         <div data-global-search-dropdown
-                             class="hidden fixed top-14 right-2 left-2 bg-white border border-slate-200 rounded-2xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
+                             class="hidden fixed top-16 sm:top-14 right-2 left-2 bg-white border border-slate-200 rounded-2xl shadow-2xl z-[9980] overflow-hidden flex-col max-h-[72vh]">
                             <div class="overflow-y-auto p-2.5 space-y-2.5 text-xs divide-y divide-slate-100 max-h-[64vh]" data-global-search-results></div>
                         </div>
                     </div>
                     <x-button type="button"
                             variant="subtle"
-                            size="icon-sm"
+                            size="none"
                             onclick="closeMobileGlobalSearch()"
-                            class="rounded-lg border-transparent shrink-0"
+                            class="w-9 h-9 sm:w-7 sm:h-7 rounded-lg border-transparent shrink-0 text-xs gap-0"
                             title="إغلاق البحث"
                             aria-label="إغلاق البحث">
                         <i class="fa-solid fa-xmark"></i>

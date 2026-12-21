@@ -220,7 +220,7 @@ body.uas-app-shell .text-xs {
         pointer-events: none;
         will-change: transform, opacity;
         opacity: 0;
-        animation: uasMobileTabPeek 4.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        animation: uasMobileTabPeek 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
     .mobile-nav-peek-item > i {
         font-size: 1.2rem;
@@ -298,7 +298,7 @@ body.uas-app-shell .text-xs {
     }
     @media (prefers-reduced-motion: reduce) {
         .mobile-nav-peek-item {
-            animation: uasMobileTabPeekReduced 3.6s ease forwards;
+            animation: uasMobileTabPeekReduced 2.2s ease forwards;
         }
         .mobile-nav-peek-item .mobile-nav-peek-dot,
         .mobile-nav-peek-item .mobile-nav-peek-count,
@@ -389,17 +389,23 @@ body.uas-app-shell .text-xs {
         padding: 0.375rem 0.25rem !important;
     }
     #sidebar-bottom-actions {
-        display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        justify-items: center !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
         align-items: center !important;
-        gap: 0.35rem !important;
+        gap: 0.45rem !important;
     }
     #sidebar-bottom-actions > a,
     #sidebar-bottom-actions > form button,
     #sidebar-bottom-actions #header-alerts-toggle {
-        width: 1.75rem !important;
-        height: 1.75rem !important;
+        width: 2.5rem !important;
+        height: 2.5rem !important;
+    }
+    #sidebar-bottom-actions > a i,
+    #sidebar-bottom-actions > form button i,
+    #sidebar-bottom-actions #header-alerts-toggle i {
+        font-size: 1.35rem !important;
+        line-height: 1 !important;
     }
 }
 
@@ -585,10 +591,22 @@ body.uas-app-shell .text-xs {
     }
 }
 
-/* السماح بالزوم التفاعلي للأجزاء المخصصة فقط */
-#report-preview-container,
-.allow-zoom,
-[data-allow-zoom] {
+/* منع التكبير التلقائي لحقول الإدخال على الهواتف (iOS Safari) عند التركيز */
+@media (max-width: 1023.98px) {
+    #system-main-container :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea),
+    #system-modals-portal :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea),
+    #mobile-top-header input[type="search"] {
+        font-size: 16px;
+    }
+}
+
+/* السماح بالزوم التفاعلي للأجزاء المخصصة فقط، مع عزل معاينة A4 عن زوم المتصفح */
+#report-preview-container {
+    touch-action: pan-x pan-y;
+    overscroll-behavior: contain;
+}
+.allow-zoom:not(#report-preview-container),
+[data-allow-zoom]:not(#report-preview-container) {
     touch-action: pinch-zoom pan-x pan-y;
 }
 

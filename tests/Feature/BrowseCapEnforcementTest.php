@@ -203,7 +203,8 @@ class BrowseCapEnforcementTest extends TestCase
 
         $this->get(route('reports.decisions', ['page' => 5]))
             ->assertOk()
-            ->assertSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
+            ->assertSee('عرض أول 100')
+            ->assertDontSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
             ->assertSee('data-cap-reached="1"', false);
 
         // 2. سجل التدقيق (105 صف => page 5 فارغ)
@@ -249,7 +250,8 @@ class BrowseCapEnforcementTest extends TestCase
         }
         $this->get(route('archive.index', ['page' => 5]))
             ->assertOk()
-            ->assertSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
+            ->assertSee('عرض أول 100')
+            ->assertDontSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
             ->assertSee('data-cap-reached="1"', false);
 
         $uEmp5 = $this->getJson(route('archive.unit_employees', ['unitId' => $org['deptA1']->organizational_unit_id, 'page' => 5]))->assertOk();
@@ -276,7 +278,8 @@ class BrowseCapEnforcementTest extends TestCase
         }
         $this->get(route('change_requests.index', ['page' => 8]))
             ->assertOk()
-            ->assertSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
+            ->assertSee('عرض أول 100')
+            ->assertDontSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
             ->assertSee('data-cap-reached="1"', false);
 
         // 5. المستخدمين (perPage=20 => page 6 يعرض لافتة السقف)
@@ -300,7 +303,8 @@ class BrowseCapEnforcementTest extends TestCase
         }
         $this->get(route('users.index', ['page' => 6]))
             ->assertOk()
-            ->assertSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
+            ->assertSee('عرض أول 100')
+            ->assertDontSee('يرجى استخدام صندوق البحث من أجل البحث عن المطلوب')
             ->assertSee('data-cap-reached="1"', false);
     }
 

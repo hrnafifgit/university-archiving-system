@@ -1,7 +1,7 @@
 /**
  * Shared table row selection and document preview helpers.
  */
-const HIGHLIGHT_CLASSES = ['bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40'];
+const HIGHLIGHT_CLASSES = ['uas-row-selected'];
 
 export function isInteractiveTarget(event) {
     return Boolean(event?.target && event.target.closest('a, button, input, select, form'));

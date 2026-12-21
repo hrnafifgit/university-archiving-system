@@ -1,5 +1,6 @@
 @props([
     'closeId' => null,
+    'form' => null,
     'submitLabel' => 'حفظ',
     'cancelLabel' => 'إلغاء',
     'submitClass' => 'bg-primary hover:bg-primary-dark text-white',
@@ -22,6 +23,7 @@
     </x-button>
     <x-button
         type="submit"
+        :form="$form"
         variant="primary"
         size="md"
         class="{{ $submitClass }} text-xs px-4 rounded-md shadow-xs"

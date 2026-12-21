@@ -44,12 +44,12 @@
 
                 <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                     <table class="w-full text-right text-xs border-collapse">
-                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                        <thead class="bg-slate-200 text-slate-900 font-extrabold border-b-2 border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">رقم القرار</th>
-                                <th class="p-2.5 border-l border-slate-200">النوع</th>
-                                <th class="p-2.5 border-l border-slate-200">تاريخ الإصدار</th>
-                                <th class="p-2.5 border-l border-slate-200">الحالة</th>
+                                <th class="p-2.5 border-l border-slate-300">رقم القرار</th>
+                                <th class="p-2.5 border-l border-slate-300">النوع</th>
+                                <th class="p-2.5 border-l border-slate-300">تاريخ الإصدار</th>
+                                <th class="p-2.5 border-l border-slate-300">الحالة</th>
                                 <th class="p-2.5 text-center w-24">إجراء</th>
                             </tr>
                         </thead>

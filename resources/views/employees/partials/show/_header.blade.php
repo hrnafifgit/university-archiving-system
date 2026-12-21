@@ -38,6 +38,23 @@
                                 {{ $employee->employee_number }}
                             </span>
                         @endif
+                        @php
+                            $empAlertsView = $empAlertsSummary ?? null;
+                            $empOpenAlertsCount = (int) ($empAlertsView['open_count'] ?? 0);
+                            $showEmpAlertsBell = (bool) ($empAlertsView['can_view'] ?? false);
+                        @endphp
+                        @if($showEmpAlertsBell)
+                            <button type="button"
+                                    id="emp-alerts-bell-btn"
+                                    data-open-employee-alerts
+                                    title="التنبيهات الخاصة بهذا الكادر"
+                                    aria-label="التنبيهات الخاصة بهذا الكادر"
+                                    class="relative z-10 inline-flex items-center justify-center w-9 h-9 md:w-8 md:h-8 shrink-0 touch-manipulation select-none rounded-full border transition cursor-pointer {{ $empOpenAlertsCount > 0 ? 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100' : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-primary' }}">
+                                <i class="fa-regular fa-bell text-sm pointer-events-none"></i>
+                                <span id="emp-alerts-bell-badge"
+                                      class="{{ $empOpenAlertsCount > 0 ? '' : 'hidden' }} pointer-events-none absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white">{{ $empOpenAlertsCount > 99 ? '99+' : $empOpenAlertsCount }}</span>
+                            </button>
+                        @endif
                         @if(! $employee->is_active)
                             <span class="text-2xs font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">معطّل (نشط = 0)</span>
                         @endif

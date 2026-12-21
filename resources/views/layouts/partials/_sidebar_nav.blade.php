@@ -132,13 +132,13 @@
                @if($isToolsNavActive) data-nav-active="1" @endif
                class="sidebar-btn-wrapper flex items-center gap-2.5 px-3 py-2 leading-5 rounded-lg transition-colors group
                       {{ $isToolsNavActive ? 'bg-gold/10 text-dark font-bold' : 'text-gray-700 hover:bg-slate-50 hover:text-primary' }}"
-               title="أدوات النظام">
+               title="الإعدادات">
                 <span class="relative inline-flex items-center justify-center w-7 shrink-0">
                     <i class="sidebar-icon fa-solid fa-gears text-[21px] {{ $isToolsNavActive ? 'text-gold' : 'text-slate-400 group-hover:text-primary' }}"></i>
                     <span data-nav-dot="tools" class="hidden absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" title="توجد تحديثات جديدة"></span>
                 </span>
-                <span class="sidebar-text truncate sidebar-full-label">أدوات النظام</span>
-                <span class="sidebar-text truncate sidebar-short-label">الأدوات</span>
+                <span class="sidebar-text truncate sidebar-full-label">الإعدادات</span>
+                <span class="sidebar-text truncate sidebar-short-label">الإعدادات</span>
             </a>
             @endif
 

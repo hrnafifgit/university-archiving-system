@@ -27,10 +27,10 @@
             aria-haspopup="true"
             aria-expanded="false"
             aria-controls="header-alerts-popover"
-            class="relative w-9 h-9 rounded-full border border-slate-200 bg-white hover:border-primary hover:bg-primary-surface text-primary flex items-center justify-center transition cursor-pointer shadow-2xs"
+            class="relative w-10 h-10 rounded-full border border-slate-200 bg-white hover:border-primary hover:bg-primary-surface text-primary flex items-center justify-center transition cursor-pointer shadow-2xs"
             title="{{ $uName }} ({{ $uRole }})"
             aria-label="الحساب والتنبيهات">
-        <i class="fa-solid fa-user text-sm"></i>
+        <i class="fa-solid fa-user text-[18px]"></i>
         <span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
         <span id="header-alerts-badge"
               class="hidden absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs border border-white">

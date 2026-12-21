@@ -918,7 +918,9 @@ class ArchiveController extends Controller
             }, $downloadName, $headers);
         }
 
-        return back()->with('error', "الملف الفيزيائي ({$version->original_file_name}) غير موجود على القرص، البصمة الرقمية المسجلة: ".substr((string) $version->checksum_sha256, 0, 16).'...');
+        $fileName = $version->original_file_name ?: ($version->document?->document_title ?? 'الوثيقة');
+
+        return back()->with('error', "عذراً، تعذر تنزيل الملف ({$fileName}) لأنه غير متوفر حالياً. قد يكون السجل مُضافاً بدون مرفق إلكتروني أو لم يُرفع بعد؛ يُرجى رفع نسخة من الملف أو التواصل مع مدير النظام.");
     }
 
     /**

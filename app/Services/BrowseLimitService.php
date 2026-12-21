@@ -112,7 +112,7 @@ class BrowseLimitService
 
     public static function capNoticeMessage(int $actualTotal, int $cap = self::MAX_BROWSE_RECORDS): string
     {
-        return "عرض أول {$cap} من ".number_format($actualTotal).' سجل — يرجى استخدام صندوق البحث من أجل البحث عن المطلوب';
+        return "عرض أول {$cap}";
     }
 
     /**

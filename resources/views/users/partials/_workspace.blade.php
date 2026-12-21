@@ -56,11 +56,7 @@
             <input type="hidden" name="tab" value="users">
         @endif
     </form>
-    <form id="user-header-delete-form" method="POST" action="" data-confirm="" data-live-form="users" class="hidden">
-        @csrf
-        @method('DELETE')
-    </form>
-    <form id="user-header-toggle-form" method="POST" action="" data-live-form="users" class="hidden">
+    <form id="user-header-toggle-form" method="POST" action="" data-confirm="" data-live-form="users" class="hidden">
         @csrf
     </form>
     <form id="user-header-lock-form" method="POST" action="" data-live-form="users" class="hidden">

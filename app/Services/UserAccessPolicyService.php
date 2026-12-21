@@ -12,6 +12,7 @@ use App\Models\UnitType;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 
 /**
@@ -215,6 +216,77 @@ class UserAccessPolicyService
     public function hasSuperAdminRoleId(array $roleIds): bool
     {
         return $this->hasRoleCodeInIds($roleIds, 'SUPER_ADMIN');
+    }
+
+    /**
+     * قفل معاملة متزامن لحماية تغييرات عضوية وحالة مدراء النظام من التضارب (Race Condition).
+     */
+    public function lockSuperAdminMutations(): void
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['uas_super_admin_governance']);
+        }
+    }
+
+    /**
+     * عدد حسابات مدير النظام (SUPER_ADMIN) النشطة في النظام (مع إمكانية استثناء حساب محدد).
+     */
+    public function countActiveSuperAdmins(?string $excludeUserId = null): int
+    {
+        return AppUser::query()
+            ->where('app_users.is_active', true)
+            ->when($excludeUserId !== null && $excludeUserId !== '', fn ($q) => $q->where('app_users.user_id', '!=', $excludeUserId))
+            ->whereHas('roles', fn ($rq) => $rq->where('role_code', 'SUPER_ADMIN'))
+            ->count();
+    }
+
+    /**
+     * التحقق من صلاحية تنفيذ إجراء حساس على حساب مدير نظام (ترقية/تخفيض/تعطيل/حذف/قفل/منع).
+     * يعيد رسالة الخطأ العربية عند المنع، أو null عند السماح.
+     */
+    public function superAdminActionError(AppUser $actor, AppUser $target, string $action): ?string
+    {
+        $isPrimaryTarget = $target->isPrimarySystemOwner();
+        $isSelfTarget = (string) $actor->user_id === (string) $target->user_id;
+
+        if ($isPrimaryTarget) {
+            return match ($action) {
+                'demote', 'deactivate' => 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) أو تعطيل حساب مالك النظام الرئيسي (admin).',
+                'delete' => 'لا يمكن حذف أو تعطيل حساب مالك النظام الرئيسي (admin).',
+                'lock' => 'لا يمكن قفل حساب مالك النظام الرئيسي (admin).',
+                'deny' => 'لا يمكن تطبيق صلاحيات منع على حساب مالك النظام الرئيسي (admin) لضمان عدم إقفال النظام.',
+                'force_password_change', 'reset_2fa' => $isSelfTarget
+                    ? null
+                    : 'لا يمكن تنفيذ هذا الإجراء الأمني على حساب مالك النظام الرئيسي (admin) من حساب آخر.',
+                default => null,
+            };
+        }
+
+        if (! $actor->isPrimarySystemOwner()) {
+            return match ($action) {
+                'promote' => 'ترقية الحسابات إلى دور مدير النظام (SUPER_ADMIN) محصورة بحساب مالك النظام الرئيسي (admin) فقط.',
+                default => 'إدارة حسابات مدير النظام (SUPER_ADMIN) الإضافية محصورة بحساب مالك النظام الرئيسي (admin) فقط.',
+            };
+        }
+
+        if ($isSelfTarget && in_array($action, ['demote', 'deactivate', 'delete', 'lock'], true)) {
+            return match ($action) {
+                'demote' => 'لا يمكنك إزالة دور مدير النظام من حسابك الحالي أثناء تسجيل الدخول به.',
+                'deactivate', 'delete' => 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.',
+                'lock' => 'لا يمكنك قفل حسابك الحالي أثناء تسجيل الدخول به.',
+            };
+        }
+
+        if (
+            in_array($action, ['demote', 'deactivate', 'delete', 'lock'], true)
+            && $target->is_active
+            && $target->isSuperAdmin()
+            && $this->countActiveSuperAdmins((string) $target->user_id) < 1
+        ) {
+            return 'لا يمكن تنفيذ هذا الإجراء لأنه سيُبقي النظام بدون أي حساب مدير نظام (SUPER_ADMIN) نشط.';
+        }
+
+        return null;
     }
 
     public function hasReservedAdminRoleId(array $roleIds): bool
@@ -505,6 +577,7 @@ class UserAccessPolicyService
             ? 'تم تحديث صلاحيات حسابك، يرجى إعادة تسجيل الدخول.'
             : 'تم تحديث بيانات الأمان أو كلمة المرور، يرجى إعادة تسجيل الدخول.';
 
+        $broadcastTargets = [];
         foreach ($uniqueIds as $uid) {
             $uidStr = (string) $uid;
             AppUser::forgetAuthCache($uidStr);
@@ -519,8 +592,14 @@ class UserAccessPolicyService
             }
 
             if ($broadcast) {
+                $broadcastTargets[] = $uidStr;
+            }
+        }
+
+        if ($broadcast && ! empty($broadcastTargets)) {
+            foreach (array_chunk($broadcastTargets, 90) as $chunk) {
                 RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
-                    $uidStr,
+                    $chunk,
                     $eventAction,
                     $eventMessage
                 ));
