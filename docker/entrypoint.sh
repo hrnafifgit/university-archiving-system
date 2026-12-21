@@ -37,37 +37,55 @@ if [ ! -L /var/www/html/public/storage ]; then
     php /var/www/html/artisan storage:link --no-interaction
 fi
 
-# Wait for PostgreSQL when DB connection targets remote/container database
-if [ "$DB_CONNECTION" = "pgsql" ] || [ -n "$DATABASE_URL" ] || [ -n "$DB_HOST" ]; then
+# Wait for PostgreSQL when DB connection targets a remote/container database
+DB_CONFIGURED=false
+if [ -n "$DATABASE_URL" ] || [ -n "$DB_HOST" ] || [ -n "$DB_DATABASE" ] || [ -n "$DB_USERNAME" ]; then
+    DB_CONFIGURED=true
+fi
+
+if [ "$DB_CONNECTION" = "pgsql" ] || [ "$DB_CONFIGURED" = "true" ]; then
+    if [ "$DB_CONFIGURED" != "true" ]; then
+        echo "ERROR: DB_CONNECTION=pgsql but DATABASE_URL/DB_HOST/DB_DATABASE/DB_USERNAME is not configured." >&2
+        exit 1
+    fi
+
     echo "Waiting for database connection..."
     ATTEMPTS=0
     MAX_ATTEMPTS=30
+    LAST_DB_ERROR=""
     until php -r '
         $url = getenv("DATABASE_URL");
         if ($url) {
             $p = parse_url($url);
             $host = $p["host"] ?? "127.0.0.1";
             $port = $p["port"] ?? 5432;
-            $db   = ltrim($p["path"] ?? "/postgres", "/");
+            $db = ltrim($p["path"] ?? "/postgres", "/");
             $user = urldecode($p["user"] ?? "postgres");
             $pass = urldecode($p["pass"] ?? "");
         } else {
             $host = getenv("DB_HOST") ?: "127.0.0.1";
             $port = getenv("DB_PORT") ?: "5432";
-            $db   = getenv("DB_DATABASE") ?: "postgres";
+            $db = getenv("DB_DATABASE") ?: "postgres";
             $user = getenv("DB_USERNAME") ?: "postgres";
             $pass = getenv("DB_PASSWORD") ?: "";
         }
         try {
-            new PDO("pgsql:host={$host};port={$port};dbname={$db}", $user, $pass, [PDO::ATTR_TIMEOUT => 2]);
+            new PDO("pgsql:host={$host};port={$port};dbname={$db};sslmode=prefer", $user, $pass, [PDO::ATTR_TIMEOUT => 3]);
             exit(0);
         } catch (Throwable $e) {
+            fwrite(STDERR, $e->getMessage());
             exit(1);
         }
-    '; do
+    ' >/dev/null 2>/tmp/db-connect-error.log; do
         ATTEMPTS=$((ATTEMPTS + 1))
+        if [ "$ATTEMPTS" -eq 1 ]; then
+            echo "Database connection target could not be reached; checking Render/PostgreSQL settings:" >&2
+            cat /tmp/db-connect-error.log >&2
+        fi
         if [ "$ATTEMPTS" -ge "$MAX_ATTEMPTS" ]; then
             echo "ERROR: Database did not become ready after ${MAX_ATTEMPTS} attempts." >&2
+            echo "Last connection error:" >&2
+            cat /tmp/db-connect-error.log >&2
             exit 1
         fi
         sleep 2
@@ -76,7 +94,7 @@ if [ "$DB_CONNECTION" = "pgsql" ] || [ -n "$DATABASE_URL" ] || [ -n "$DB_HOST" ]
 fi
 
 # Run migrations and idempotent master seeders when auto-migrate is active (fail-fast on error)
-if [ "$AUTO_MIGRATE" = "true" ] || [ -n "$DATABASE_URL" ] || [ -n "$DB_HOST" ]; then
+if [ "$AUTO_MIGRATE" = "true" ] || [ "$DB_CONFIGURED" = "true" ]; then
     echo "Running database migrations..."
     php /var/www/html/artisan migrate --force --no-interaction
 
