@@ -651,7 +651,15 @@ class AppUser extends Model
             return Hash::driver('bcrypt')->check($plain, $hash);
         }
 
-        return Hash::check($plain, $hash);
+        if (str_starts_with($hash, '$argon2id$')) {
+            return Hash::driver('argon2id')->check($plain, $hash);
+        }
+
+        if (str_starts_with($hash, '$argon2i$')) {
+            return Hash::driver('argon')->check($plain, $hash);
+        }
+
+        return password_verify($plain, $hash);
     }
 
     /**
