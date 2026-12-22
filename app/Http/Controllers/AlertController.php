@@ -38,7 +38,7 @@ class AlertController extends Controller
     public function scan(Request $request)
     {
         $user = AppUser::current($request);
-        if (! $user || $user->isSelfOnly() || ! $user->hasPermission('dashboard.view')) {
+        if (! $user || ! $user->hasPermission('dashboard.view')) {
             if ($request->expectsJson()) {
                 return response()->json(['message' => 'غير مصرح لك بتشغيل فحص التنبيهات العام.'], 403);
             }
@@ -117,7 +117,7 @@ class AlertController extends Controller
             return response()->json(['message' => 'غير مصرح لك بعرض التنبيهات.'], 403);
         }
 
-        $isOwnProfile = $user->employee_id && (string) $user->employee_id === (string) $id;
+        $isOwnProfile = $user->ownsEmployeeRecord($id) && $user->canViewOwnProfile();
         if (! $isOwnProfile && ! $user->hasPermission('employees.view')) {
             return response()->json(['message' => 'غير مصرح لك بعرض تنبيهات هذا الكادر.'], 403);
         }
@@ -135,7 +135,7 @@ class AlertController extends Controller
     public function updateStatus(Request $request, string $id): JsonResponse|RedirectResponse
     {
         $user = AppUser::current($request);
-        if (! $user || $user->isSelfOnly() || ! $user->hasPermission('employees.update|change_requests.approve|archive.update|decisions.update|users.update')) {
+        if (! $user || ! $user->hasPermission('employees.update|change_requests.approve|archive.update|decisions.update|users.update')) {
             abort(403, 'لا تملك صلاحية تعديل حالة التنبيهات التشغيلية.');
         }
 

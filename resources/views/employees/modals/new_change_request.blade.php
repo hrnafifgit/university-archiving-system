@@ -2,9 +2,10 @@
     $crUser = \App\Models\AppUser::current();
     $crIsSuperAdmin = $crUser?->isSuperAdmin() ?? false;
     $crCanConfidential = $crUser?->canViewConfidentialDocuments() ?? false;
-    $crCanAcad = $crUser?->canAccessStaffType('academic') ?? false;
-    $crCanAdmin = $crUser?->canAccessStaffType('administrative') ?? false;
-    $crCanHourly = $crUser?->canAccessStaffType('hourly', $employee->hourlyContractor?->job_classification) ?? false;
+    $crIsOwnEmp = $crUser?->ownsEmployeeRecord((string) $employee->employee_id) ?? false;
+    $crCanAcad = $crIsOwnEmp || ($crUser?->canAccessStaffType('academic') ?? false);
+    $crCanAdmin = $crIsOwnEmp || ($crUser?->canAccessStaffType('administrative') ?? false);
+    $crCanHourly = $crIsOwnEmp || ($crUser?->canAccessStaffType('hourly', $employee->hourlyContractor?->job_classification) ?? false);
     $crRankMeta = $employee->isAcademic()
         ? app(\App\Services\CareerProgressionService::class)->rankSelectionMetaFor($employee)
         : ['current_rank' => null, 'next_rank' => null, 'allowed_ids' => [], 'held_ids' => []];

@@ -16,9 +16,24 @@
             }
         }
     }
+    $isSelfArchiveView = \App\Models\AppUser::current()?->isSelfOnly() ?? false;
 @endphp
 
-@if($faculties->count() > 0)
+@if($isSelfArchiveView && isset($documents) && $documents->count() > 0)
+    <div class="space-y-1.5">
+        <div class="px-2 py-1 text-2xs font-bold text-slate-500 border-b border-slate-100">وثائقي الشخصية ({{ $documents->count() }})</div>
+        <table class="w-full text-right text-xs border-collapse">
+            <tbody class="divide-y divide-slate-100">
+                @include('archive.partials._rows', [
+                    'documents' => $documents,
+                    'canUpdateArchive' => \App\Models\AppUser::canCurrent('archive.update'),
+                    'canCreateArchive' => \App\Models\AppUser::canCurrent('archive.create'),
+                    'canDeleteArchive' => (\App\Models\AppUser::current()?->isSystemOwner() ?? false) && \App\Models\AppUser::canCurrent('archive.delete'),
+                ])
+            </tbody>
+        </table>
+    </div>
+@elseif($faculties->count() > 0)
     <ul id="archive-center-tree-list" class="space-y-1 lg:space-y-0.5">
         @foreach($faculties as $fac)
             @php

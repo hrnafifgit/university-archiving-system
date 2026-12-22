@@ -35,16 +35,15 @@ final class DashboardContext
         public readonly array $activeModules,
         public readonly string $spatialLabel,
         public readonly string $categoryLabel,
+        public readonly ?string $selfEmployeeId = null,
     ) {}
 
     public static function fromUser(?AppUser $user, ?string $requestedCollegeId = null): self
     {
         $isSelf = $user ? $user->isSelfOnly() : false;
         $hasDashboardView = $user && ($user->isSuperAdmin() || $user->hasPermission('dashboard.view'));
-        $selfDefaultAndDash = array_merge(StaffConstants::ROLE_DEFAULT_PERMISSIONS['EMPLOYEE_SELF'] ?? [], ['dashboard.view']);
-        $hasOperationalPerms = $user && collect($user->effectivePermissions())
-            ->contains(fn (string $code): bool => ! in_array($code, $selfDefaultAndDash, true));
-        $showSelfPortal = $isSelf && ! ($hasDashboardView && $hasOperationalPerms);
+        $showSelfPortal = false;
+        $selfEmployeeId = $isSelf && ! empty($user?->employee_id) ? (string) $user->employee_id : null;
 
         $scopeUnitIds = $user?->accessibleUnitIds();
         $collegeId = $requestedCollegeId !== null && $requestedCollegeId !== '' && $requestedCollegeId !== 'all'
@@ -54,18 +53,18 @@ final class DashboardContext
             $collegeId = null;
         }
 
-        $allowedStaffTypes = $user ? $user->effectiveStaffTypes() : ['all'];
-        $dataDomain = ($user && ! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all';
+        $allowedStaffTypes = $isSelf ? ['all'] : ($user ? $user->effectiveStaffTypes() : ['all']);
+        $dataDomain = $isSelf ? 'all' : (($user && ! $user->isSuperAdmin()) ? ($user->data_domain ?? 'all') : 'all');
         $normalizedStaffTypes = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
 
         $effectiveUnitIds = $scopeUnitIds;
-        if ($user && ! $showSelfPortal) {
+        if ($user && ! $isSelf) {
             $effectiveUnitIds = app(StatisticsService::class)->resolveUnitFilter($collegeId, $scopeUnitIds);
         }
 
         $isSuper = $user ? $user->isSuperAdmin() : false;
-        $canEmployees = (bool) ($user && ($isSuper || $user->canAccessEmployeesDirectory()));
-        $canArchive = (bool) ($user && ($isSuper || $user->canAccessArchiveDirectory()));
+        $canEmployees = (bool) ($user && ($isSuper || $user->hasPermission('employees.view')));
+        $canArchive = (bool) ($user && ($isSuper || $user->hasPermission('archive.view')));
         $canDecisions = (bool) ($user && ($isSuper || $user->hasPermission('decisions.view')));
         $canChangeRequests = (bool) ($user && ($isSuper || $user->hasPermission('change_requests.view')));
         $canUsers = (bool) ($user && ($isSuper || $user->hasPermission('users.view')));
@@ -135,6 +134,7 @@ final class DashboardContext
             activeModules: $activeModules,
             spatialLabel: $spatialLabel,
             categoryLabel: $categoryLabel,
+            selfEmployeeId: $selfEmployeeId,
         );
     }
 
@@ -164,6 +164,8 @@ final class DashboardContext
             'confidential' => $this->canViewConfidentialDocuments,
             'unrestricted' => $this->isUniversityUnrestricted,
             'employee_id' => $this->user?->employee_id,
+            'is_self' => (bool) ($this->user?->isSelfOnly() ?? false),
+            'self_employee_id' => $this->selfEmployeeId,
             'user_id' => $userSpecific ? $this->user?->user_id : null,
             'perms' => $userSpecific ? $this->permissions : null,
         ]));

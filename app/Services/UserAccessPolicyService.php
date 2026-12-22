@@ -64,22 +64,6 @@ class UserAccessPolicyService
 
         $filtered = array_values(array_diff($permissionIds, $systemOnlyIds));
 
-        $isSelfTarget = ($role && $role->role_code === 'EMPLOYEE_SELF')
-            || ($targetUser && $targetUser->isSelfOnly());
-        if ($stripSelfExcluded && $isSelfTarget) {
-            $selfExcludedIds = AppPermission::where(function ($q) {
-                foreach (StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS as $idx => $prefix) {
-                    if ($idx === 0) {
-                        $q->where('permission_code', 'like', $prefix.'.%');
-                    } else {
-                        $q->orWhere('permission_code', 'like', $prefix.'.%');
-                    }
-                }
-            })->pluck('permission_id')->all();
-
-            $filtered = array_values(array_diff($filtered, $selfExcludedIds));
-        }
-
         if ($role && $role->role_code === 'SUPER_ADMIN') {
             $existingSystemIds = $role->permissions()
                 ->whereIn('app_permissions.permission_id', $systemOnlyIds)

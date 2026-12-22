@@ -46,10 +46,14 @@ class EmployeeController extends Controller
     {
         $user = $this->currentUser();
         $isPjaxPartial = $request->header('X-Pjax-Partial') === '1';
-        if ($user && ! $user->canAccessEmployeesDirectory() && ! $request->expectsJson() && (! $request->ajax() || $isPjaxPartial)) {
-            return $user->employee_id
-                ? redirect()->route('profile.self')
-                : redirect()->route('account.show');
+        if ($user && ! $user->canAccessEmployeesDirectory()) {
+            if (! $request->expectsJson() && (! $request->ajax() || $isPjaxPartial)) {
+                return $user->canViewOwnProfile()
+                    ? redirect()->route('profile.self')
+                    : redirect()->route('account.show');
+            }
+
+            abort(403, 'ليس لديك صلاحية للوصول إلى دليل الكادر.');
         }
 
         $isInactiveView = $request->input('is_active') === '0';
@@ -452,18 +456,8 @@ class EmployeeController extends Controller
     public function edit(string $id)
     {
         $user = $this->currentUser();
-        if ($user && $user->isSelfOnly()) {
-            $message = 'الحسابات ذات النطاق الشخصي لا تملك صلاحية التعديل المباشر؛ يمكنك رفع طلب تعديل للمراجعة والاعتماد.';
-            if (request()->expectsJson()) {
-                abort(403, $message);
-            }
-
-            return redirect()
-                ->route('employees.show', $id)
-                ->with('error', $message);
-        }
-
         $employee = $this->findVisibleEmployeeOrFail($id);
+        $this->authorizePolicy($user, 'update', $employee, 'لا تملك صلاحية تعديل بيانات هذا الكادر.');
         $employee->load([
             'academicStaff.rankHistories.academicRank',
             'administrativeStaff.gradeHistories.jobGrade',
@@ -488,7 +482,7 @@ class EmployeeController extends Controller
             $employee->isAdministrative() => 'administrative',
             default => 'academic',
         };
-        if ($user) {
+        if ($user && ! $user->isSelfOnly()) {
             $canAccessTargetType = $staffType === 'dual'
                 ? ($user->canAccessStaffType('academic') && $user->canAccessStaffType('administrative'))
                 : $user->canAccessStaffType($staffType, $employee->hourlyContractor?->job_classification);
@@ -600,18 +594,15 @@ class EmployeeController extends Controller
     public function update(UpdateEmployeeRequest $request, string $id)
     {
         $user = $this->currentUser();
-        if ($user && $user->isSelfOnly()) {
-            abort(403, 'الحسابات ذات النطاق الشخصي لا تملك صلاحية التعديل المباشر؛ يرجى رفع طلب تعديل للمراجعة والاعتماد.');
-        }
-
         $employee = $this->findVisibleEmployeeOrFail($id);
+        $this->authorizePolicy($user, 'update', $employee, 'لا تملك صلاحية تعديل بيانات هذا الكادر.');
         $validated = $request->validated();
 
-        if (! empty($validated['organizational_unit_id']) && $user && ! $user->canAccessUnit($validated['organizational_unit_id'])) {
+        if (! empty($validated['organizational_unit_id']) && $user && ! $user->isSelfOnly() && ! $user->canAccessUnit($validated['organizational_unit_id'])) {
             return back()->withInput()->withErrors(['organizational_unit_id' => 'لا تملك صلاحية نقل الكادر إلى وحدة خارج نطاق صلاحياتك.']);
         }
 
-        if ($user) {
+        if ($user && ! $user->isSelfOnly()) {
             $canUpdateTargetType = $validated['staff_type'] === 'dual'
                 ? ($user->canAccessStaffType('academic') && $user->canAccessStaffType('administrative'))
                 : $user->canAccessStaffType($validated['staff_type'], $validated['job_classification'] ?? null);
@@ -719,7 +710,7 @@ class EmployeeController extends Controller
     }
 
     /**
-     * عرض الملف الشخصي للمستخدم نفسه دون اشتراط صلاحية الاطلاع على دليل الكادر.
+     * عرض الملف الشخصي للمستخدم نفسه بالاعتماد على صلاحية profile.view المستقلة عن دليل الكادر.
      */
     public function myProfile()
     {
@@ -729,7 +720,11 @@ class EmployeeController extends Controller
                 ->with('error', 'حسابك غير مرتبط بسجل كادر لعرض الملف الشخصي.');
         }
 
-        return $this->show($user->employee_id);
+        if (! $user->canViewOwnProfile()) {
+            abort(403, 'ليس لديك صلاحية لعرض الملف الشخصي.');
+        }
+
+        return view('employees.show', $this->buildEmployeeShowViewData((string) $user->employee_id, true));
     }
 
     /**
@@ -737,7 +732,7 @@ class EmployeeController extends Controller
      */
     public function show($id)
     {
-        return view('employees.show', $this->buildEmployeeShowViewData((string) $id));
+        return view('employees.show', $this->buildEmployeeShowViewData((string) $id, false));
     }
 
     /**
@@ -745,9 +740,10 @@ class EmployeeController extends Controller
      */
     public function liveSections(Request $request, string $id): JsonResponse
     {
-        $viewData = $this->buildEmployeeShowViewData($id);
+        $viewData = $this->buildEmployeeShowViewData($id, false);
         $employee = $viewData['employee'];
         $user = $this->currentUser();
+        $isOwnProfile = (bool) ($viewData['isOwnProfile'] ?? false);
 
         $photoDocId = $employee->photoDocument?->document_id;
         $archivedDocs = $employee->documents
@@ -765,12 +761,13 @@ class EmployeeController extends Controller
         $canUpdateDecisions = $user?->hasPermission('decisions.update') ?? false;
         $canDeleteDecisions = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('decisions.delete') ?? false);
         $canManageDecisions = $canCreateDecisions || $canUpdateDecisions;
-        $canDownloadDocsZip = $user?->hasPermission('archive.view|employees.export|reports.view') ?? false;
+        $canDownloadDocsZip = ($isOwnProfile && ($user?->canViewOwnProfile() ?? false))
+            || ($user?->hasPermission('archive.view|employees.export|reports.view') ?? false);
         $canArchiveCreate = $user?->hasPermission('archive.create') ?? false;
         $canArchiveUpdate = $user?->hasPermission('archive.update') ?? false;
         $canDeleteDocs = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('archive.delete') ?? false);
         $canViewReports = $user?->hasPermission('reports.view') ?? false;
-        $canManageChangeRequests = $user?->hasPermission('change_requests.create') ?? false;
+        $canManageChangeRequests = $user?->canSubmitChangeRequestFor($employee) ?? false;
         $isSelf = $user?->isSelfOnly() ?? false;
         $hasConflict = $employee->hasDualRoleConflict();
         $empDecisions = $employee->decisions->sortByDesc('issue_date');
@@ -810,20 +807,25 @@ class EmployeeController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function buildEmployeeShowViewData(string $id): array
+    private function buildEmployeeShowViewData(string $id, bool $viaMyProfile = false): array
     {
         $user = $this->currentUser();
-        $sessionEmpId = session('logged_employee_id');
-        $isOwnProfile = ($user && $user->employee_id && (string) $user->employee_id === (string) $id)
-            || ($sessionEmpId && (string) $sessionEmpId === (string) $id);
-        if (! $isOwnProfile && (! $user || ! $user->hasPermission('employees.view'))) {
-            abort(403, 'ليس لديك صلاحية لعرض ملف هذا الموظف.');
-        }
+        $isOwnProfile = $user !== null && $user->ownsEmployeeRecord((string) $id);
 
-        $employee = $isOwnProfile
-            ? Employee::findOrFail($id)
-            : $this->findVisibleEmployeeOrFail($id);
-        $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية لعرض ملف هذا الموظف ضمن نطاقك.');
+        if ($viaMyProfile) {
+            abort_unless($user && $isOwnProfile && $user->canViewOwnProfile(), 403, 'ليس لديك صلاحية لعرض الملف الشخصي.');
+            $employee = Employee::findOrFail($id);
+            $this->authorizePolicy($user, 'viewOwnProfile', $employee, 'ليس لديك صلاحية لعرض الملف الشخصي.');
+        } elseif ($isOwnProfile) {
+            $employee = Employee::findOrFail($id);
+            $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية لعرض هذا الملف.');
+        } else {
+            if (! $user || ! $user->hasPermission('employees.view')) {
+                abort(403, 'ليس لديك صلاحية لعرض ملف هذا الموظف.');
+            }
+            $employee = $this->findVisibleEmployeeOrFail($id);
+            $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية لعرض ملف هذا الموظف ضمن نطاقك.');
+        }
 
         $visibleDocsScope = fn ($q) => $q->respectingConfidentiality($user);
 
@@ -908,7 +910,8 @@ class EmployeeController extends Controller
             'universities',
             'countries',
             'appointingAuthorities',
-            'empAlertsSummary'
+            'empAlertsSummary',
+            'isOwnProfile'
         );
     }
 

@@ -91,9 +91,10 @@ trait BuildsScopedEmployeeQueries
         ?array $unitIds,
         array $allowedStaffTypes = ['all'],
         string $dataDomain = 'all',
-        ?string $rankId = null
+        ?string $rankId = null,
+        ?string $selfEmployeeId = null
     ): array {
-        $query = $this->buildScopedEmployeeQuery($unitIds, $allowedStaffTypes, $dataDomain, $rankId, true);
+        $query = $this->buildScopedEmployeeQuery($unitIds, $allowedStaffTypes, $dataDomain, $rankId, true, $selfEmployeeId);
         $staffTypes = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
         $canAcademic = in_array('all', $staffTypes, true) || in_array('academic', $staffTypes, true);
         $canAdmin = in_array('all', $staffTypes, true) || in_array('administrative', $staffTypes, true);

@@ -96,7 +96,7 @@
     <div id="{{ $prefix }}_emp_wrapper" class="sm:col-span-2 relative" data-exclude-user-id="">
         <label class="block text-compact font-bold text-slate-600 mb-1">
             ربط بملف الكادر
-            <span id="{{ $prefix }}_emp_hint" class="text-2xs font-normal text-slate-400">(اختياري — مطلوب لحساب الموظف العادي لعرض ملفه الشخصي)</span>
+            <span id="{{ $prefix }}_emp_hint" class="text-2xs font-normal text-slate-400">(اختياري — مطلوب لعرض تبويب «الملف الشخصي» بصلاحية profile.view)</span>
         </label>
         <input type="hidden" name="employee_id" id="{{ $prefix }}_employee_id" value="">
         <div id="{{ $prefix }}_emp_selected" class="hidden mb-1.5 flex items-center justify-between gap-2 bg-primary/5 border border-primary/25 rounded px-2.5 py-1.5 text-xs">

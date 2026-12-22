@@ -4,6 +4,8 @@
 
 @php
     $canApproveCr = \App\Models\AppUser::canCurrent('change_requests.approve');
+    $canCreateOwnCr = $user->canRequestOwnProfileUpdate();
+    $isCrApprover = \App\Services\WorkflowService::actingApprovalLevel($user) !== null;
     $catLabels = \App\Support\StaffConstants::CHANGE_REQUEST_CATEGORIES;
     $statusClasses = [
         'pending'   => 'bg-white text-slate-700 border-slate-200',
@@ -27,7 +29,7 @@
         'rejected'  => 'مرفوض',
     ];
     $hasExplicitFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('search') || request()->filled('sla');
-    $defaultQueue = ($user->isSelfOnly() || $hasExplicitFilter) ? 'all' : 'my_turn';
+    $defaultQueue = (! $isCrApprover || $hasExplicitFilter) ? 'all' : 'my_turn';
     $activeQueue = request('queue', $defaultQueue);
     $activeCrFilterCount = collect(['request_type', 'sla'])
         ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
@@ -52,6 +54,15 @@
                 </div>
             </form>
         </x-slot:search>
+        @if($canCreateOwnCr)
+            <x-slot:actions>
+                <x-subnav-action :href="route('profile.self', ['action' => 'request_change'])"
+                                 variant="primary"
+                                 icon="fa-solid fa-plus"
+                                 label="طلب تعديل لملفي"
+                                 title="رفع طلب تعديل على بيانات ملفك الشخصي" />
+            </x-slot:actions>
+        @endif
     </x-subnav-toolbar>
 @endsection
 

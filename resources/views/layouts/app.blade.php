@@ -7,19 +7,29 @@
     $perms = $authUser ? $authUser->effectivePermissions() : session('logged_permissions', []);
     $directPerms = $authUser ? $authUser->directPermissionCodes() : [];
     $loggedEmpId = $authUser?->employee_id ?? session('logged_employee_id');
-    $hasElevatedPerms = $authUser
-        ? $authUser->hasElevatedPermissions()
-        : (! $isSelf || count(array_diff($perms, \App\Support\StaffConstants::ROLE_DEFAULT_PERMISSIONS['EMPLOYEE_SELF'] ?? [])) > 0);
+    $canViewProfileNav = $authUser
+        ? $authUser->canViewOwnProfile()
+        : (! empty($loggedEmpId) && in_array('profile.view', $perms, true));
     $canViewDashboard = $isAdmin || in_array('dashboard.view', $perms, true);
     $canViewAiSystem = (bool) config('services.ai_system.enabled', true) && $authUser?->hasPermission('ai_assistant.view');
-    $canViewEmployeesNav = $isAdmin || ((! $isSelf || $hasElevatedPerms || in_array('employees.view', $directPerms, true)) && in_array('employees.view', $perms, true));
+    $canViewEmployeesNav = $authUser
+        ? $authUser->canAccessEmployeesDirectory()
+        : ($isAdmin || in_array('employees.view', $perms, true));
     $canViewDecisionsNav = $isAdmin || in_array('decisions.view', $perms, true);
     $canViewReportsNav = $isAdmin || in_array('reports.view', $perms, true);
-    $canViewArchiveNav = $isAdmin || ((! $isSelf || $hasElevatedPerms || in_array('archive.view', $directPerms, true)) && in_array('archive.view', $perms, true));
-    $canViewChangesNav = $isAdmin || in_array('change_requests.view', $perms, true) || in_array('change_requests.create', $perms, true) || in_array('change_requests.approve', $perms, true);
+    $canViewArchiveNav = $authUser
+        ? $authUser->canAccessArchiveDirectory()
+        : ($isAdmin || in_array('archive.view', $perms, true));
+    $canViewChangesNav = $isAdmin || in_array('change_requests.view', $perms, true) || in_array('change_requests.approve', $perms, true);
     $canViewMasterNav = $isAdmin
         || ($authUser?->isUniversityScoped() && in_array('master_data.view', $perms, true));
-    $canUseGlobalSearch = ! $isSelf || $isAdmin || $hasElevatedPerms || ! empty($directPerms);
+    $canUseGlobalSearch = $isAdmin
+        || ! $isSelf
+        || ! empty($directPerms)
+        || in_array('employees.view', $perms, true)
+        || in_array('archive.view', $perms, true)
+        || in_array('decisions.view', $perms, true)
+        || in_array('reports.view', $perms, true);
     $isOwnProfileRoute = request()->routeIs('profile.self')
         || ($loggedEmpId && request()->routeIs('employees.show') && (string) request()->route('id') === (string) $loggedEmpId);
     $isEmployeesNavActive = request()->routeIs('employees.*') && ! $isOwnProfileRoute && ! request()->routeIs('employees.import.*');
@@ -41,7 +51,7 @@
         (bool) $toolsLandingRoute,
     ])->filter()->count();
     $showAccountLinksInline = $visibleSidebarTabsCount < 3;
-    $showOperationalAlerts = ! $isSelf || $hasElevatedPerms;
+    $showOperationalAlerts = ! $isSelf || $canViewDashboard;
 @endphp
 @if($isPjaxPartial)
 <!DOCTYPE html>
@@ -96,9 +106,9 @@
     <div id="system-top-progress" class="fixed top-0 left-0 right-0 h-[2.5px] z-[99999] pointer-events-none transition-[opacity,transform] duration-200 opacity-0 origin-right"></div>
 
     @php
-        $homeRoute = ($canViewDashboard && ! ($isSelf && ! $hasElevatedPerms))
+        $homeRoute = $canViewDashboard
             ? route('dashboard')
-            : (isset($currentUser) && $currentUser ? $currentUser->defaultLandingRoute() : ($loggedEmpId ? route('profile.self') : route('account.show')));
+            : (isset($currentUser) && $currentUser ? $currentUser->defaultLandingRoute() : ($canViewProfileNav ? route('profile.self') : route('account.show')));
 
         /* بيانات المستخدم والأفاتار والدور للملف الشخصي */
         $authUser = \App\Models\AppUser::current(request());
@@ -111,7 +121,7 @@
         $footerRoleDisplay = $footerUnitName
             ? "{$userRoleName} — {$footerUnitName}"
             : $userRoleName;
-        $profileLink = $loggedEmpId ? route('profile.self') : route('account.show');
+        $profileLink = $canViewProfileNav ? route('profile.self') : route('account.show');
     @endphp
 
     <!-- ========================================================================= -->
@@ -192,7 +202,8 @@
                         :userDisplayName="$userDisplayName"
                         :footerRoleDisplay="$footerRoleDisplay"
                         :showOperationalAlerts="$showOperationalAlerts"
-                        :showAccountButtons="! $showAccountLinksInline" />
+                        :showAccountButtons="! $showAccountLinksInline"
+                        :showProfileButton="false" />
                 @endif
 
                 <form method="POST" action="{{ route('logout') }}" class="inline-flex shrink-0">

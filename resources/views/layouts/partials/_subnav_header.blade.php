@@ -115,11 +115,12 @@
     } elseif ($isChangesNavActive) {
         $subnavTitle = 'الاعتمادات';
         $subnavIcon = 'fa-code-pull-request';
+        $isCrApprover = $authUser ? (\App\Services\WorkflowService::actingApprovalLevel($authUser) !== null) : false;
         $crHasFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('search') || request()->filled('sla');
-        $crQueue = request('queue', (($isSelf ?? false) || $crHasFilter) ? 'all' : 'my_turn');
+        $crQueue = request('queue', (! $isCrApprover || $crHasFilter) ? 'all' : 'my_turn');
         $crStatus = request('status');
 
-        if (! ($isSelf ?? false)) {
+        if ($isCrApprover) {
             $subnavItems[] = [
                 'label' => 'بانتظاري',
                 'icon' => 'fa-clock',

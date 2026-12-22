@@ -4,6 +4,7 @@ namespace App\Services\Concerns;
 
 use App\Models\AppUser;
 use App\Models\ChangeRequest;
+use App\Models\ChangeRequestApproval;
 use App\Models\Employee;
 use App\Services\AuditLogService;
 use App\Services\DocumentStorageService;
@@ -86,30 +87,24 @@ trait ManagesApprovalChain
         }
 
         $actingLevel = self::actingApprovalLevel($user);
-        $isCentralReviewer = $actingLevel === 'university'
-            || $user->hasAnyRole(['HR_MANAGER', 'ACADEMIC_AFFAIRS_MANAGER', 'LEGAL_AFFAIRS', 'ARCHIVE_OFFICER']);
-
-        if (! $isCentralReviewer) {
+        if ($actingLevel !== 'university') {
             return null;
         }
 
+        // التحقق بالاعتماد على الصلاحيات الفعلية والنطاق النوعي فقط دون ربط بأسماء أدوار صلبة
         return match ($authority) {
-            'archive' => ($user->hasAnyRole(['HR_MANAGER', 'ACADEMIC_AFFAIRS_MANAGER', 'LEGAL_AFFAIRS']) && ! $user->hasRole('ARCHIVE_OFFICER'))
-                || (! $user->hasRole('ARCHIVE_OFFICER') && ! $user->hasPermission('archive.create') && ! $user->hasPermission('archive.update'))
-                    ? 'هذا الطلب مخصص للأرشيف الرقمي والوثائق ويتطلب صلاحية اعتماد الأرشيف.'
-                    : null,
-            'legal_affairs' => ($user->hasAnyRole(['HR_MANAGER', 'ACADEMIC_AFFAIRS_MANAGER', 'ARCHIVE_OFFICER']) && ! $user->hasRole('LEGAL_AFFAIRS'))
-                || (! $user->hasRole('LEGAL_AFFAIRS') && ! $user->hasPermission('decisions.create') && ! $user->hasPermission('decisions.update'))
-                    ? 'هذا الطلب موجّه إلى جهة مختصة أخرى غير الشؤون القانونية.'
-                    : null,
-            'academic_affairs' => $user->hasAnyRole(['HR_MANAGER', 'ARCHIVE_OFFICER', 'LEGAL_AFFAIRS'])
-                || ! $user->canAccessStaffType('academic')
-                    ? 'هذا الطلب موجّه إلى الشؤون الأكاديمية ولا يدخل ضمن نطاقك الوظيفي.'
-                    : null,
-            'hr' => $user->hasAnyRole(['ACADEMIC_AFFAIRS_MANAGER', 'ARCHIVE_OFFICER', 'LEGAL_AFFAIRS'])
-                || ! $user->canAccessStaffType('administrative')
-                    ? 'هذا الطلب موجّه إلى الموارد البشرية ولا يدخل ضمن نطاقك الوظيفي.'
-                    : null,
+            'archive' => ! $user->hasPermission('archive.create|archive.update')
+                ? 'هذا الطلب مخصص للأرشيف الرقمي والوثائق ويتطلب صلاحية إضافة أو تعديل في الأرشيف.'
+                : null,
+            'legal_affairs' => ! $user->hasPermission('decisions.create|decisions.update')
+                ? 'هذا الطلب موجّه إلى الشؤون القانونية ويتطلب صلاحية إدارة القرارات الإدارية.'
+                : null,
+            'academic_affairs' => ! ($user->canAccessStaffType('academic') && ($user->hasPermission('employees.create|employees.update') || ($user->data_domain ?? '') === 'academic'))
+                ? 'هذا الطلب موجّه إلى الشؤون الأكاديمية ويتطلب نطاقاً أو صلاحية إدارة الكادر الأكاديمي.'
+                : null,
+            'hr' => ! ($user->canAccessStaffType('administrative') && ($user->hasPermission('employees.create|employees.update') || ($user->data_domain ?? '') === 'administrative'))
+                ? 'هذا الطلب موجّه إلى الموارد البشرية ويتطلب نطاقاً أو صلاحية إدارة الكادر الإداري.'
+                : null,
             default => null,
         };
     }
@@ -202,9 +197,10 @@ trait ManagesApprovalChain
             return false;
         }
 
-        $branchLevels = array_values(array_diff(StaffConstants::UNIT_SCOPED_LEVELS, ['university', 'department']));
+        $localDeptScopes = ['department', 'unit'];
+        $branchLevels = array_values(array_diff(StaffConstants::UNIT_SCOPED_LEVELS, ['university', 'department', 'unit']));
         $scopeMap = [
-            'dept' => ['department'],
+            'dept' => $localDeptScopes,
             'faculty' => $branchLevels,
             'university' => ['university'],
         ];
@@ -214,7 +210,8 @@ trait ManagesApprovalChain
 
         $pool = $candidates ?? self::activeApproverCandidates();
         $requester = $cr->requestedBy;
-        $reqDepth = ($requester && ! $requester->isSelfOnly() && $requester->scope_unit_id && $requester->scopeUnit)
+        $reqScope = $requester?->resolveAnchoredScopeLevel() ?? 'self';
+        $reqDepth = ($requester && $reqScope !== 'self' && $requester->scope_unit_id && $requester->scopeUnit)
             ? $requester->scopeUnit->hierarchyChain()->count()
             : null;
 
@@ -338,7 +335,7 @@ trait ManagesApprovalChain
             $reqScope = 'university';
         }
         $reqCanApprove = $requester
-            ? ($requester->hasPermission('change_requests.approve') && ! $requester->isSelfOnly())
+            ? ($requester->hasPermission('change_requests.approve') && $reqScope !== 'self')
             : false;
 
         $recordedLevels = $cr->approvals->pluck('approval_level')->unique()->all();
@@ -600,7 +597,7 @@ trait ManagesApprovalChain
             'submitted_at' => $now,
         ]);
 
-        \App\Models\ChangeRequestApproval::create([
+        ChangeRequestApproval::create([
             'request_id' => $changeRequest->request_id,
             'approver_user_id' => $user->user_id,
             'approval_level' => 'requester',

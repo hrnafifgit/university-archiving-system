@@ -69,8 +69,8 @@ class ChangeRequestController extends Controller
         }
         $myTurnSet = array_flip($myTurnIds);
 
-        // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المسؤول بعد (باستثناء الطلبات التي قدمها بنفسه)
-        if (! $user->isSelfOnly()) {
+        // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المعتمد بعد (باستثناء الطلبات التي قدمها بنفسه)
+        if ($actingLevel !== null) {
             $hiddenPipelineIds = $openItems
                 ->filter(fn (ChangeRequest $cr): bool => ! isset($myTurnSet[$cr->request_id])
                     && $cr->requested_by_user_id !== $user->user_id)
@@ -122,7 +122,7 @@ class ChangeRequestController extends Controller
         $query = clone $baseQuery;
 
         $hasExplicitFilter = $request->filled('status') || $request->filled('request_type') || $request->filled('competent_authority') || $request->filled('search');
-        $defaultQueue = ($user->isSelfOnly() || $hasExplicitFilter) ? 'all' : 'my_turn';
+        $defaultQueue = ($actingLevel === null || $hasExplicitFilter) ? 'all' : 'my_turn';
         $queueFilter = (string) $request->input('queue', $defaultQueue);
         if ($queueFilter === 'my_turn') {
             $query->whereIn('request_id', $myTurnIds ?: ['00000000-0000-0000-0000-000000000000']);
@@ -517,10 +517,6 @@ class ChangeRequestController extends Controller
         ]);
 
         $employee = Employee::findOrFail($validated['employee_id']);
-        if (! $user->canAccessEmployee($employee)) {
-            return response()->json(['ok' => false, 'error' => 'خارج نطاق الصلاحية.'], 403);
-        }
-
         $targetTable = $validated['target_table'] ?? 'employees';
         $category = $validated['change_category'] ?? match ($targetTable) {
             'academic_staff' => 'academic_data',
@@ -533,6 +529,9 @@ class ChangeRequestController extends Controller
             'documents' => 'document_upload',
             default => 'personal_data',
         };
+        if (! $user->canSubmitChangeRequestFor($employee, $targetTable, $category)) {
+            return response()->json(['ok' => false, 'error' => 'خارج نطاق الصلاحية.'], 403);
+        }
         $requestType = $validated['request_type'] ?? ($targetTable === 'documents' ? 'document_attachment' : 'modification');
 
         $routeInfo = WorkflowService::previewApprovalRoute($user, $employee, $category, $targetTable, $requestType);
@@ -556,13 +555,9 @@ class ChangeRequestController extends Controller
         $validated = $request->validated();
         $employee = Employee::findOrFail($validated['employee_id']);
 
-        $this->authorizePolicy($user, 'createChangeRequest', $employee);
-        if (! $user->canAccessEmployee($employee)) {
-            return back()->with('error', 'غير مصرح لك بتقديم طلب تعديل على ملف خارج نطاق صلاحيتك الإدارية.');
-        }
-
         $targetTable = $validated['target_table'] ?? null;
         $targetRecordId = $validated['target_record_id'] ?? null;
+        $this->authorizePolicy($user, 'createChangeRequest', [$employee, $targetTable, $validated['change_category']]);
         $requestedValues = $validated['requested_values'];
         foreach (array_keys($requestedValues) as $reqKey) {
             if (is_string($reqKey) && str_starts_with($reqKey, '_') && $reqKey !== '_employee_ids') {

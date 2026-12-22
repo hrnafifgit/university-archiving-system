@@ -12,12 +12,15 @@
         $isReturnedForRevisionMobile = $isOpenCr && $latestRevMobile && $latestRevMobile->action === 'revision_requested' && ! $alreadyResubmittedMobile;
         $stageLabel = $isReturnedForRevisionMobile
             ? 'مُعاد للتعديل'
-            : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage));
+            : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage, $req->competent_authority));
         $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
         $canProcessThisMobile = $isOpenCr && ! $isReturnedForRevisionMobile && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
         $canResubmitThisMobile = $isReturnedForRevisionMobile
-            && ($req->requested_by_user_id === $user->user_id || $user->isSuperAdmin())
-            && $user->hasPermission('change_requests.create');
+            && ($user->isSuperAdmin()
+                || ((string) $req->requested_by_user_id === (string) $user->user_id
+                    && ($req->employee
+                        ? $user->canSubmitChangeRequestFor($req->employee, $req->target_table, $req->change_category)
+                        : $user->hasPermission('employees.create|employees.update'))));
     @endphp
     <div class="px-3 py-2.5 space-y-1.5 text-xs">
         <div class="flex items-center justify-between gap-2">

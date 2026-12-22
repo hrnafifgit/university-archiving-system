@@ -64,6 +64,8 @@
             $canManageMasterDataScope = in_array($currentScopeLevel, ['university', 'system'], true);
             $matrixTargetIsPrimaryOwner = $matrixMode === 'users' && $activeMatrixUser && $activeMatrixUser->isPrimarySystemOwner();
             $matrixTargetIsDelegatedSuper = $matrixMode === 'users' && $activeMatrixUser && $activeMatrixUser->isSuperAdmin() && !$matrixTargetIsPrimaryOwner;
+            $matrixTargetIsSuperAdmin = ($matrixMode === 'roles' && $activeRole?->role_code === 'SUPER_ADMIN')
+                || ($matrixMode === 'users' && $activeMatrixUser?->isSuperAdmin());
         @endphp
 
         <form id="matrix-permissions-form"
@@ -183,6 +185,11 @@
                 </div>
             </div>
 
+            <div class="px-3 py-1.5 bg-sky-50/70 border-b border-sky-200/80 text-2xs text-sky-900 flex items-center gap-2 shrink-0">
+                <i class="fa-solid fa-circle-info text-sky-600 shrink-0"></i>
+                <span class="font-semibold">الصلاحية تحدّد الشاشات والعمليات المتاحة للمستخدم، بينما يحدّد النطاق الجغرافي والنوعي البيانات الظاهرة داخلها (في نطاق «الملف الشخصي» تظهر بيانات الموظف نفسه فقط).</span>
+            </div>
+
             @if($matrixTargetIsPrimaryOwner)
                 <div class="px-3 py-2 bg-slate-100 border-b border-slate-200 text-xs text-slate-700 flex items-center gap-2 shrink-0">
                     <i class="fa-solid fa-shield-halved text-slate-600 shrink-0"></i>
@@ -281,7 +288,13 @@
                                         <span class="w-6 h-6 rounded-md bg-slate-100 text-primary flex items-center justify-center shrink-0 text-compact">
                                             <i class="fa-solid {{ $screenMeta['icon'] }}"></i>
                                         </span>
-                                        <span class="truncate text-xs">{{ $screenMeta['name'] }}</span>
+                                        <span class="truncate text-xs"
+                                              title="{{ match($screenKey) {
+                                                  'profile' => 'عرض الملف الشخصي ووثائقه (عرض)، ورفع ومتابعة طلبات تعديل بياناته الشخصية التي تُطبَّق بعد الاعتماد (تعديل) — مستقل عن صف الاعتمادات',
+                                                  'employees' => 'إدارة واستعراض دليل الكادر وملفات الموظفين ضمن النطاق المؤسسي',
+                                                  'archive' => 'إدارة واستعراض مستودع الأرشيف المؤسسي ضمن النطاق',
+                                                  default => $screenMeta['name'],
+                                              } }}">{{ $screenMeta['name'] }}</span>
                                     </div>
                                     <label class="md:hidden inline-flex items-center gap-1.5 bg-primary/5 border border-primary/20 rounded-md px-2 py-1 cursor-pointer shrink-0">
                                         <input type="checkbox"
@@ -315,10 +328,24 @@
                                             $isDependentDisabled = !$isInherited && $actionKey !== 'view' && !$rowHasView;
                                             $isLockedForSuperAdmin = $isSuperAdminRoleRow;
                                             $isLockedByMasterScope = $screenKey === 'master_data' && !$canManageMasterDataScope;
-                                            $isChecked = $isLockedForSuperAdmin || (!$isDependentDisabled && ($matrixMode === 'roles'
+                                            $isLockedApproveOnSelf = $screenKey === 'change_requests' && $actionKey === 'approve' && $currentScopeLevel === 'self';
+                                            $isLockedOwnerOnly = !$matrixTargetIsSuperAdmin && (
+                                                $actionKey === 'delete'
+                                                || ($screenKey === 'master_data' && $actionKey !== 'view')
+                                            );
+                                            $isChecked = $isLockedForSuperAdmin || (!$isDependentDisabled && !$isLockedOwnerOnly && !$isLockedApproveOnSelf && ($matrixMode === 'roles'
                                                 ? in_array($perm->permission_id, $activeRolePermIds, true)
                                                 : in_array($perm->permission_id, $directPermIds, true)));
                                             $defaultTitle = "{$screenMeta['name']} — {$actionMeta['label']} ({$perm->permission_code})";
+                                            $lockedTitle = $isLockedByMasterScope
+                                                ? 'صلاحية الهيكل متاحة فقط لنطاق الجامعة ككل أو النظام الشامل'
+                                                : ($isLockedApproveOnSelf
+                                                    ? 'اعتماد الطلبات يتطلب نطاق قسم أو كلية أو جامعة (لا يمكن اعتماد الطلبات من نطاق الملف الشخصي لمنع تضارب المصالح)'
+                                                    : ($isLockedOwnerOnly
+                                                        ? 'هذه العملية محصورة بمدير النظام الأعلى فقط'
+                                                        : ($isLockedForSuperAdmin
+                                                            ? 'صلاحيات شاشة الصلاحيات لمدير النظام ثابتة ولا يمكن تعديلها'
+                                                            : ($isDependentDisabled ? 'يتطلب تفعيل صلاحية العرض أولاً' : $defaultTitle))));
                                         @endphp
 
                                         @if($isInherited)
@@ -356,9 +383,9 @@
                                                    {{ $isLockedForSuperAdmin ? 'data-matrix-locked="1"' : '' }}
                                                    onchange="onMatrixPermChange(this)"
                                                    {{ $isChecked ? 'checked' : '' }}
-                                                   {{ $isLockedForSuperAdmin || $isDependentDisabled || $isLockedByMasterScope ? 'disabled' : '' }}
-                                                   title="{{ $isLockedByMasterScope ? 'صلاحية الهيكل متاحة فقط لنطاق الجامعة ككل أو النظام الشامل' : ($isLockedForSuperAdmin ? 'صلاحيات شاشة الصلاحيات لمدير النظام ثابتة ولا يمكن تعديلها' : ($isDependentDisabled ? 'يتطلب تفعيل صلاحية العرض أولاً' : $defaultTitle)) }}"
-                                                   class="matrix-perm-chk w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary {{ $isLockedForSuperAdmin || $isDependentDisabled || $isLockedByMasterScope ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer' }}">
+                                                   {{ $isLockedForSuperAdmin || $isDependentDisabled || $isLockedByMasterScope || $isLockedOwnerOnly || $isLockedApproveOnSelf ? 'disabled' : '' }}
+                                                   title="{{ $lockedTitle }}"
+                                                   class="matrix-perm-chk w-4 h-4 rounded text-primary border-slate-300 focus:ring-primary {{ $isLockedForSuperAdmin || $isDependentDisabled || $isLockedByMasterScope || $isLockedOwnerOnly || $isLockedApproveOnSelf ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer' }}">
                                         @endif
                                         <span class="md:hidden text-2xs font-bold text-slate-700 select-none">{{ $actionMeta['label'] }}</span>
                                     @endif

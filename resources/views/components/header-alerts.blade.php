@@ -4,11 +4,13 @@
     'footerRoleDisplay' => null,
     'showOperationalAlerts' => true,
     'showAccountButtons' => true,
+    'showProfileButton' => true,
 ])
 
 @php
     $showOps = $showOperationalAlerts ?? true;
     $showAccBtns = $showAccountButtons ?? true;
+    $showProfBtn = $showProfileButton ?? true;
     $uName = $userDisplayName ?? (session('logged_username') ?: 'المستخدم');
     $uRole = $footerRoleDisplay ?? (session('logged_role_name') ?: 'مستخدم');
     $uProfile = $profileLink ?? route('account.show');
@@ -53,11 +55,13 @@
                 <button type="button" onclick="toggleHeaderAlerts()" class="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center font-bold text-base cursor-pointer shrink-0" aria-label="إغلاق">&times;</button>
             </div>
             @if($showAccBtns)
-            <div class="grid grid-cols-2 gap-1.5">
+            <div class="grid {{ $showProfBtn ? 'grid-cols-2' : 'grid-cols-1' }} gap-1.5">
+                @if($showProfBtn)
                 <a href="{{ $uProfile }}" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-compact transition">
                     <i class="fa-regular fa-id-badge text-primary"></i>
                     <span>الملف الشخصي</span>
                 </a>
+                @endif
                 <a href="{{ route('account.show') }}" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-compact transition">
                     <i class="fa-solid fa-gear text-slate-600"></i>
                     <span>ضبط الحساب</span>

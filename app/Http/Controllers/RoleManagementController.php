@@ -166,9 +166,8 @@ class RoleManagementController extends Controller
 
             $crossedSelfBoundary = $previousScopeLevel !== $scopeLevel
                 && ($previousScopeLevel === 'self' || $scopeLevel === 'self');
-            $upgradeStaleSelfUsers = $scopeLevel !== 'self' && $role->role_code === 'EMPLOYEE_SELF';
 
-            if ($applyToAll || $crossedSelfBoundary || $upgradeStaleSelfUsers) {
+            if ($applyToAll || $crossedSelfBoundary) {
                 $roleUsers = $role->users()
                     ->with(['employee.currentUnitAssignment.organizationalUnit.unitType', 'employee.currentUnitAssignment.organizationalUnit.parent.unitType'])
                     ->withCount('roles')
@@ -178,9 +177,8 @@ class RoleManagementController extends Controller
                         continue;
                     }
                     if (! $applyToAll) {
-                        $isStaleSelf = $upgradeStaleSelfUsers && $rUser->scope_level === 'self';
                         $matchesPreviousDefault = $crossedSelfBoundary && $rUser->scope_level === $previousScopeLevel;
-                        if (! $isStaleSelf && ! $matchesPreviousDefault) {
+                        if (! $matchesPreviousDefault) {
                             continue;
                         }
                     }

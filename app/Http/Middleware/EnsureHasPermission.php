@@ -24,7 +24,9 @@ class EnsureHasPermission
                     return response()->json(['message' => $message], 403);
                 }
 
-                return redirect()->route('dashboard')->with('error', $message);
+                $fallbackRoute = $user?->defaultLandingRoute() ?? route('dashboard');
+
+                return redirect()->to($fallbackRoute)->with('error', $message);
             }
 
             if (! $user->isUniversityScoped()) {
@@ -34,7 +36,9 @@ class EnsureHasPermission
                     return response()->json(['message' => $message], 403);
                 }
 
-                return redirect()->route('dashboard')->with('error', $message);
+                $fallbackRoute = $user?->defaultLandingRoute() ?? route('dashboard');
+
+                return redirect()->to($fallbackRoute)->with('error', $message);
             }
         }
 
@@ -54,6 +58,11 @@ class EnsureHasPermission
             abort(403, $message);
         }
 
-        return redirect()->route('dashboard')->with('error', $message);
+        $fallbackRoute = $user?->defaultLandingRoute() ?? route('dashboard');
+        if ($fallbackRoute === $request->fullUrl()) {
+            abort(403, $message);
+        }
+
+        return redirect()->to($fallbackRoute)->with('error', $message);
     }
 }

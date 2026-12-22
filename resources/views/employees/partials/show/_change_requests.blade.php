@@ -1,12 +1,15 @@
-        {{-- 8. سجل طلبات التعديل (إن وجد) --}}
-        @if($employee->changeRequests->count() > 0)
+        {{-- 8. سجل طلبات التعديل --}}
+        @if($employee->changeRequests->count() > 0 || $canManageChangeRequests)
             <section id="content-tab-change-requests" class="p-5 space-y-3 text-xs">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xs font-extrabold text-primary border-r-2 border-primary pr-2">سجل طلبات التعديل ({{ $employee->changeRequests->count() }})</h2>
-                    @if($canManageChangeRequests && !$canManage)
+                    @if($canManageChangeRequests)
                         <x-button type="button" variant="link-primary" size="inline" onclick="openModal('modal-new-change-request')">+ طلب تعديل</x-button>
                     @endif
                 </div>
+                @if($employee->changeRequests->count() === 0)
+                    <p class="text-slate-400 text-xs">لا توجد طلبات تعديل مسجلة لهذا الملف حتى الآن.</p>
+                @else
                 {{-- بطاقات الهاتف لطلبات التعديل --}}
                 <div class="md:hidden space-y-2.5">
                     @foreach($employee->changeRequests->sortByDesc('submitted_at') as $cr)
@@ -56,6 +59,7 @@
                         </tbody>
                     </table>
                 </div>
+                @endif
             </section>
         @endif
 

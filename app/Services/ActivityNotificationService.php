@@ -245,11 +245,10 @@ final class ActivityNotificationService
                 return false;
             } elseif ($tab === 'change_requests' && ! (
                 $user->hasPermission('change_requests.view')
-                || $user->hasPermission('change_requests.create')
                 || $user->hasPermission('change_requests.approve')
             )) {
                 return false;
-            } elseif ($tab === 'dashboard' && ($user->isSelfOnly() || ! $user->hasPermission('dashboard.view'))) {
+            } elseif ($tab === 'dashboard' && ! $user->hasPermission('dashboard.view')) {
                 return false;
             } elseif ($perm && ! $user->hasPermission($perm)) {
                 return false;

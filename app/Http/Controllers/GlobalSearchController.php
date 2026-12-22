@@ -61,15 +61,16 @@ class GlobalSearchController extends Controller
         }
 
         $isOwner = $user->isSystemOwner();
-        $canManageEmployees = $user->hasPermission('employees.view|employees.create|employees.update') || $user->isSelfOnly();
-        $canReportsIndividual = $user->hasPermission('reports.view') || $user->isSelfOnly();
-        $canSearchEmployees = $canManageEmployees || $user->hasPermission('reports.view');
+        $canViewOwnProfile = $user->canViewOwnProfile();
+        $canManageEmployees = $user->hasPermission('employees.view|employees.create|employees.update');
+        $canReportsIndividual = $user->hasPermission('reports.view');
+        $canSearchEmployees = $canManageEmployees || $canReportsIndividual || $canViewOwnProfile;
         $canManageDecisions = $user->hasPermission('decisions.view|decisions.create|decisions.update');
-        $canArchive = $user->hasPermission('archive.view|archive.create|archive.update') || $user->isSelfOnly();
+        $canArchive = $user->hasPermission('archive.view|archive.create|archive.update');
         $canSearchUnits = $context === 'master_data'
             ? ($user->isUniversityScoped() && $user->hasPermission('master_data.view'))
             : (! $user->isSelfOnly() && $user->hasPermission('employees.view|archive.view|reports.view|decisions.view|master_data.view'));
-        $canChangeRequests = $user->hasPermission('change_requests.view|change_requests.create|change_requests.approve') || $user->isSelfOnly();
+        $canChangeRequests = $user->hasPermission('change_requests.view|change_requests.approve');
         $canUsers = $isOwner && $user->hasPermission('users.view|roles.view');
         $canAuditLogs = $isOwner && $user->hasPermission('audit_logs.view');
 
@@ -123,7 +124,7 @@ class GlobalSearchController extends Controller
         // 2. القرارات الإدارية (مقيّد بـ EmployeeDecision::visibleTo)
         $shouldSearchDecisions = match ($context) {
             'decisions' => $canManageDecisions,
-            'all' => $canManageDecisions || $user->hasPermission('reports.view') || $user->isSelfOnly(),
+            'all' => $canManageDecisions || $user->hasPermission('reports.view') || $canViewOwnProfile,
             default => false,
         };
         if ($shouldSearchDecisions) {
@@ -161,7 +162,7 @@ class GlobalSearchController extends Controller
         // 3. الوثائق المؤرشفة (مقيّد بـ Document::visibleTo + السرية الصارمة)
         $shouldSearchDocs = match ($context) {
             'archive' => $canArchive,
-            'all' => $canArchive || $user->hasPermission('reports.view'),
+            'all' => $canArchive || $user->hasPermission('reports.view') || $canViewOwnProfile,
             default => false,
         };
         if ($shouldSearchDocs) {
@@ -201,7 +202,9 @@ class GlobalSearchController extends Controller
                         'subtitle' => ($doc->documentType?->type_name_ar ?? 'عام')
                             .($doc->employee ? ' • '.$doc->employee->full_name_ar : ''),
                         'badge' => $ver && ! empty($ver->storage_key) ? 'مؤرشف' : 'ورقي',
-                        'url' => route('archive.index', ['search' => $doc->document_title], false),
+                        'url' => $canArchive
+                            ? route('archive.index', ['search' => $doc->document_title], false)
+                            : ($user->ownsEmployeeRecord((string) $doc->employee_id) ? route('profile.self', [], false) : '#'),
                         'viewer' => $viewerPayload,
                     ];
                 })

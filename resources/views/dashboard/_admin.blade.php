@@ -150,8 +150,12 @@
 
     {{-- ملء الشاشة بدون سكرول على سطح المكتب لجميع الحالات، مع تمرير طبيعي على الهاتف --}}
     @if($panelCount === 0)
-        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-600 lg:flex-1 flex flex-col items-center justify-center">
-            <p class="font-bold text-slate-800">لا توجد إحصائيات متاحة</p>
+        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-600 lg:flex-1 flex flex-col items-center justify-center gap-2">
+            <span class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                <i class="fa-solid fa-chart-pie text-lg"></i>
+            </span>
+            <p class="font-bold text-slate-800 text-sm">لا توجد بيانات أو إحصائيات متاحة</p>
+            <p class="text-xs text-slate-500 max-w-md">لا توجد مؤشرات أو بيانات لعرضها ضمن صلاحياتك ونطاقك الحالي. يمكنك استخدام القائمة الجانبية للوصول إلى الشاشات المصرح بها.</p>
         </div>
     @else
         @include('dashboard._executive', ['modulePanels' => $panels, 'dashboardStaffTypes' => $dashboardStaffTypes ?? ['all']])

@@ -12,12 +12,15 @@
         $isReturnedForRevision = $isOpenRow && $latestRev && $latestRev->action === 'revision_requested' && ! $alreadyResubmitted;
         $stageLabel = $isReturnedForRevision
             ? 'مُعاد للتعديل'
-            : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage));
+            : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage, $req->competent_authority));
         $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
         $canProcessThisRow = $isOpenRow && ! $isReturnedForRevision && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
         $canResubmitThisRow = $isReturnedForRevision
-            && ($req->requested_by_user_id === $user->user_id || $user->isSuperAdmin())
-            && $user->hasPermission('change_requests.create');
+            && ($user->isSuperAdmin()
+                || ((string) $req->requested_by_user_id === (string) $user->user_id
+                    && ($req->employee
+                        ? $user->canSubmitChangeRequestFor($req->employee, $req->target_table, $req->change_category)
+                        : $user->hasPermission('employees.create|employees.update'))));
     @endphp
     <tr class="hover:bg-slate-50/80 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}">
         <td class="py-2.5 px-2.5 text-center text-slate-400 font-mono">{{ $requests->firstItem() + $idx }}</td>

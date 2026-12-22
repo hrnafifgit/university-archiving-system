@@ -300,6 +300,7 @@ abstract class TestCase extends BaseTestCase
             'appointing_authority_id' => $authority->appointing_authority_id,
             'exact_specialization_id' => $lookups['spec']->specialization_id,
             'appointment_qual_level_id' => $lookups['qualLevelPhd']->qualification_level_id,
+            'is_active' => true,
         ], $overrides));
 
         if (in_array($subtype, ['academic', 'dual'], true)) {

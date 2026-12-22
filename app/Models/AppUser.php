@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Models\Concerns\UsesActiveOnlyScope;
-use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -703,62 +702,91 @@ class AppUser extends Model
     }
 
     /**
-     * التحقق مما إذا كان المستخدم يملك صلاحيات إضافية تتجاوز نطاق بوابة الخدمة الذاتية الافتراضية.
+     * التحقق من ملكية المستخدم الحالي لسجل الكادر المطلوب.
      */
-    public function hasElevatedPermissions(): bool
+    public function ownsEmployeeRecord(?string $employeeId): bool
     {
-        if (! $this->isSelfOnly()) {
-            return true;
-        }
-
-        $selfDefaultCodes = StaffConstants::ROLE_DEFAULT_PERMISSIONS['EMPLOYEE_SELF'] ?? [];
-        foreach ($this->effectivePermissions() as $code) {
-            if (! in_array($code, $selfDefaultCodes, true)) {
-                return true;
-            }
-        }
-
-        $directCodes = $this->directPermissionCodes();
-
-        return in_array('employees.view', $directCodes, true)
-            || in_array('archive.view', $directCodes, true);
-    }
-
-    public function canAccessEmployeesDirectory(): bool
-    {
-        if (! $this->hasPermission('employees.view')) {
-            return false;
-        }
-
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
-    }
-
-    public function canAccessArchiveDirectory(): bool
-    {
-        if (! $this->hasPermission('archive.view')) {
-            return false;
-        }
-
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
+        return ! empty($employeeId)
+            && ! empty($this->employee_id)
+            && (string) $this->employee_id === (string) $employeeId;
     }
 
     /**
-     * المسار الافتراضي لتوجيه المستخدم بناءً على صلاحياته ونمطه (الخدمة الذاتية أو لوحة المؤشرات أو الشاشات المتاحة).
+     * التحقق من صلاحية المستخدم لعرض ملفه الشخصي (الخدمة الذاتية المستقلة عن دليل الكادر والأرشيف).
+     */
+    public function canViewOwnProfile(): bool
+    {
+        return (bool) $this->is_active
+            && ! empty($this->employee_id)
+            && $this->hasPermission('profile.view');
+    }
+
+    /**
+     * التحقق من صلاحية رفع طلب تعديل على الملف الشخصي (تُطبَّق بعد الاعتماد في شاشة الاعتمادات).
+     */
+    public function canRequestOwnProfileUpdate(): bool
+    {
+        return $this->canViewOwnProfile() && $this->hasPermission('profile.update');
+    }
+
+    /**
+     * التحقق الموحّد من أهلية رفع أو إعادة إرسال طلب تعديل على سجل كادر
+     * وفق صلاحية الشاشة المصدرية بدلاً من صلاحية change_requests.create.
+     */
+    public function canSubmitChangeRequestFor(Employee $employee, ?string $targetTable = null, ?string $category = null): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if (
+            $this->ownsEmployeeRecord((string) $employee->employee_id)
+            && $this->canRequestOwnProfileUpdate()
+            && $employee->is_active
+        ) {
+            return true;
+        }
+
+        if (! $this->canAccessEmployee($employee)) {
+            return false;
+        }
+
+        if ($targetTable === 'documents' || $category === 'document_upload') {
+            return $this->hasPermission('archive.create|archive.update');
+        }
+
+        if ($targetTable === 'employee_decisions') {
+            return $this->hasPermission('decisions.create|decisions.update');
+        }
+
+        return $this->hasPermission('employees.create|employees.update');
+    }
+
+    /**
+     * الوصول إلى شاشة دليل الكادر يخضع للصلاحية الصريحة فقط، بينما يحدّد النطاق البيانات الظاهرة داخلها.
+     */
+    public function canAccessEmployeesDirectory(): bool
+    {
+        return (bool) $this->is_active && $this->hasPermission('employees.view');
+    }
+
+    /**
+     * الوصول إلى شاشة الأرشيف يخضع للصلاحية الصريحة فقط، بينما يحدّد النطاق الوثائق الظاهرة داخلها.
+     */
+    public function canAccessArchiveDirectory(): bool
+    {
+        return (bool) $this->is_active && $this->hasPermission('archive.view');
+    }
+
+    /**
+     * المسار الافتراضي لتوجيه المستخدم بناءً على صلاحياته الفعلية فقط.
      */
     public function defaultLandingRoute(): string
     {
-        if ($this->isSelfOnly() && ! ($this->hasPermission('dashboard.view') && $this->hasElevatedPermissions())) {
-            return $this->employee_id ? route('profile.self') : route('account.show');
-        }
-
         if ($this->hasPermission('dashboard.view')) {
             return route('dashboard');
         }
@@ -779,11 +807,15 @@ class AppUser extends Model
             return route('archive.index');
         }
 
-        if ($this->hasPermission('change_requests.view') || $this->hasPermission('change_requests.create') || $this->hasPermission('change_requests.approve')) {
+        if ($this->canViewOwnProfile()) {
+            return route('profile.self');
+        }
+
+        if ($this->hasPermission('change_requests.view') || $this->hasPermission('change_requests.approve')) {
             return route('change_requests.index');
         }
 
-        if ($this->hasPermission('master_data.view')) {
+        if ($this->hasPermission('master_data.view') && ($this->isSuperAdmin() || $this->isUniversityScoped())) {
             return route('master_data.index');
         }
 
@@ -795,7 +827,7 @@ class AppUser extends Model
             return route('audit_logs.index');
         }
 
-        return $this->employee_id ? route('profile.self') : route('account.show');
+        return $this->canViewOwnProfile() ? route('profile.self') : route('account.show');
     }
 
     /**

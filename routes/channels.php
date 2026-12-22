@@ -32,7 +32,6 @@ Broadcast::channel('domain.employees', function (AppUser $user): bool {
 Broadcast::channel('domain.change-requests', function (AppUser $user): bool {
     return $user->isSuperAdmin()
         || $user->hasPermission('change_requests.view')
-        || $user->hasPermission('change_requests.create')
         || $user->hasPermission('change_requests.approve');
 });
 

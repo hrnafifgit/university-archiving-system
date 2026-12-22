@@ -37,7 +37,7 @@ final class BroadcastChannelMap
             $channels[] = 'domain.reports';
         }
 
-        if ($isAdmin || (! $isSelf && $user->hasPermission('dashboard.view'))) {
+        if ($isAdmin || $user->hasPermission('dashboard.view')) {
             $channels[] = 'domain.dashboard';
         }
 
@@ -48,7 +48,6 @@ final class BroadcastChannelMap
         if (
             $isAdmin
             || $user->hasPermission('change_requests.view')
-            || $user->hasPermission('change_requests.create')
             || $user->hasPermission('change_requests.approve')
         ) {
             $channels[] = 'domain.change-requests';

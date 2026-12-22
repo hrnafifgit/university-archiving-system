@@ -12,20 +12,23 @@
     $acadRank = $employee->current_academic_rank;
     $authUser = \App\Models\AppUser::current();
     $isSelf = $authUser?->isSelfOnly() ?? false;
+    $isOwnProfile = (bool) ($isOwnProfile ?? ($authUser?->ownsEmployeeRecord((string) $employee->employee_id) ?? false));
+    $canAccessEmployeesDir = (bool) ($authUser?->canAccessEmployeesDirectory() ?? false);
     $canCreateEmp = $authUser?->hasPermission('employees.create') ?? false;
-    $canUpdateEmp = ($authUser?->hasPermission('employees.update') ?? false) && ! $isSelf;
+    $canUpdateEmp = $authUser?->hasPermission('employees.update') ?? false;
     $canDeleteEmp = ($authUser?->isSystemOwner() ?? false) && ($authUser?->hasPermission('employees.delete') ?? false);
     $canManage = $canUpdateEmp;
     $canCreateDecisions = $authUser?->hasPermission('decisions.create') ?? false;
     $canUpdateDecisions = $authUser?->hasPermission('decisions.update') ?? false;
     $canDeleteDecisions = ($authUser?->isSystemOwner() ?? false) && ($authUser?->hasPermission('decisions.delete') ?? false);
     $canManageDecisions = $canCreateDecisions || $canUpdateDecisions;
-    $canDownloadDocsZip = $authUser?->hasPermission('archive.view|employees.export|reports.view') ?? false;
+    $canDownloadDocsZip = ($isOwnProfile && ($authUser?->canViewOwnProfile() ?? false))
+        || ($authUser?->hasPermission('archive.view|employees.export|reports.view') ?? false);
     $canArchiveCreate = $authUser?->hasPermission('archive.create') ?? false;
     $canArchiveUpdate = $authUser?->hasPermission('archive.update') ?? false;
     $canDeleteDocs = ($authUser?->isSystemOwner() ?? false) && ($authUser?->hasPermission('archive.delete') ?? false);
     $canViewReports = $authUser?->hasPermission('reports.view') ?? false;
-    $canManageChangeRequests = $authUser?->hasPermission('change_requests.create') ?? false;
+    $canManageChangeRequests = $authUser?->canSubmitChangeRequestFor($employee) ?? false;
     $hasConflict = $employee->hasDualRoleConflict();
     $empDecisions = $employee->decisions->sortByDesc('issue_date');
 @endphp
@@ -39,7 +42,7 @@
                              label="تعديل"
                              title="تعديل بيانات الكادر" />
         @endif
-        @if($canManageChangeRequests && !$canManage)
+        @if($canManageChangeRequests)
             <x-subnav-action onclick="openModal('modal-new-change-request')"
                              variant="secondary"
                              icon="fa-solid fa-code-pull-request"
@@ -71,7 +74,7 @@
                                  :title="$employee->is_active ? 'تعطيل ملف الكادر' : 'إعادة تفعيل ملف الكادر'" />
             </form>
         @endif
-        @if(! ($isSelf && ! ($authUser?->hasElevatedPermissions() ?? false)))
+        @if($canAccessEmployeesDir)
             <x-subnav-action :href="route('employees.index')"
                              variant="secondary"
                              icon="fa-solid fa-arrow-right"
@@ -142,4 +145,13 @@
     ];
 @endphp
 <script type="application/json" id="employee-show-config">@json($employeeShowConfig)</script>
+@if($canManageChangeRequests && request('action') === 'request_change')
+<script nonce="{{ $cspNonce ?? '' }}">
+    document.addEventListener('DOMContentLoaded', function () {
+        if (typeof openModal === 'function') {
+            openModal('modal-new-change-request');
+        }
+    });
+</script>
+@endif
 @endsection

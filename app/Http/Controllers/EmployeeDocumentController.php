@@ -124,15 +124,17 @@ class EmployeeDocumentController extends EmployeeOperationController
     public function downloadDocumentsZip(Request $request, string $id)
     {
         $user = $this->currentUser();
-        $isOwnProfile = $user && $user->employee_id && (string) $user->employee_id === (string) $id;
+        $isOwnProfile = $user !== null && $user->ownsEmployeeRecord((string) $id);
 
-        if (! $isOwnProfile && (! $user || ! $user->hasPermission('archive.view|employees.export'))) {
-            abort(403, 'غير مصرح لك بتنزيل حزمة وثائق الأرشيف.');
+        if ($isOwnProfile) {
+            abort_unless($user->canViewOwnProfile(), 403, 'غير مصرح لك بتنزيل حزمة وثائق ملفك الشخصي.');
+            $employee = Employee::findOrFail($id);
+        } else {
+            if (! $user || ! $user->hasPermission('archive.view|employees.export')) {
+                abort(403, 'غير مصرح لك بتنزيل حزمة وثائق الأرشيف.');
+            }
+            $employee = $this->findVisibleEmployeeOrFail($id);
         }
-
-        $employee = $isOwnProfile
-            ? Employee::findOrFail($id)
-            : $this->findVisibleEmployeeOrFail($id);
         $this->authorizePolicy($user, 'downloadArchive', $employee);
 
         $bundle = DocumentStorageService::buildEmployeeArchiveZip($employee, $user);

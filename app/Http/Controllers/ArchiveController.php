@@ -35,6 +35,14 @@ class ArchiveController extends Controller
     public function index(Request $request)
     {
         $user = AppUser::current($request);
+        if ($user && ! $user->canAccessArchiveDirectory()) {
+            $isPjaxPartial = $request->header('X-Pjax-Partial') === '1';
+            if (! $request->expectsJson() && (! $request->ajax() || $isPjaxPartial)) {
+                return redirect($user->canViewOwnProfile() ? route('profile.self') : route('account.show'));
+            }
+
+            abort(403, 'ليس لديك صلاحية للوصول إلى دليل الأرشيف.');
+        }
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
         $isInactiveView = $request->input('is_active') === '0';
         if ($isInactiveView && ! $user?->isSuperAdmin()) {
@@ -92,6 +100,16 @@ class ArchiveController extends Controller
         $documentTypes = ReferenceCacheService::documentTypes();
 
         $accessibleUnitIds = $user?->accessibleUnitIds();
+        if ($user && $user->isSelfOnly() && ! empty($user->employee_id) && $accessibleUnitIds === []) {
+            $ownUnitId = EmployeeUnitAssignment::query()
+                ->where('employee_id', $user->employee_id)
+                ->orderByDesc('is_primary_unit')
+                ->orderByDesc('start_date')
+                ->value('organizational_unit_id');
+            if ($ownUnitId) {
+                $accessibleUnitIds = [(string) $ownUnitId];
+            }
+        }
         $allArchiveUnits = OrganizationalUnit::query()
             ->when($accessibleUnitIds !== null, function ($q) use ($accessibleUnitIds) {
                 if (empty($accessibleUnitIds)) {
@@ -220,6 +238,7 @@ class ArchiveController extends Controller
     public function summary(Request $request)
     {
         $user = AppUser::current($request);
+        abort_unless($user && $user->canAccessArchiveDirectory(), 403, 'ليس لديك صلاحية للوصول إلى ملخص الأرشيف.');
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
         $filteredQuery = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged);
 
@@ -279,6 +298,7 @@ class ArchiveController extends Controller
     public function unitEmployees(Request $request, string $unitId)
     {
         $user = AppUser::current($request);
+        abort_unless($user && $user->canAccessArchiveDirectory(), 403, 'ليس لديك صلاحية للوصول إلى دليل الأرشيف.');
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
 
         $unitIds = OrganizationalUnit::selfAndDescendantIds($unitId);
@@ -323,6 +343,7 @@ class ArchiveController extends Controller
     public function employeeDocuments(Request $request, string $employeeId)
     {
         $user = AppUser::current($request);
+        abort_unless($user && $user->canAccessArchiveDirectory(), 403, 'ليس لديك صلاحية للوصول إلى دليل الأرشيف.');
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
 
         $employee = Employee::visibleTo($user)->findOrFail($employeeId);

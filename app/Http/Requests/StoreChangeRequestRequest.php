@@ -4,9 +4,11 @@ namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\AuthorizesEmployeeScopeRequest;
 use App\Models\AppUser;
+use App\Models\Employee;
 use App\Rules\ValidFileSignature;
 use App\Support\StaffConstants;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class StoreChangeRequestRequest extends FormRequest
@@ -15,7 +17,40 @@ class StoreChangeRequestRequest extends FormRequest
 
     public function authorize(): bool
     {
-        return $this->authorizeEmployeeRequest('change_requests.create', checkEmployeeScope: $this->filled('employee_id'));
+        $user = AppUser::current($this);
+        if (! $user || ! $user->is_active) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        $targetTable = $this->input('target_table');
+        $category = $this->input('change_category');
+        $targetTableStr = is_string($targetTable) ? $targetTable : null;
+        $categoryStr = is_string($category) ? $category : null;
+
+        if ($this->filled('employee_id') && Str::isUuid((string) $this->input('employee_id'))) {
+            $employee = Employee::find((string) $this->input('employee_id'));
+            if ($employee) {
+                return $user->canSubmitChangeRequestFor($employee, $targetTableStr, $categoryStr);
+            }
+        }
+
+        if ($user->canRequestOwnProfileUpdate()) {
+            return true;
+        }
+
+        if ($targetTableStr === 'documents' || $categoryStr === 'document_upload') {
+            return $user->hasPermission('archive.create|archive.update');
+        }
+
+        if ($targetTableStr === 'employee_decisions') {
+            return $user->hasPermission('decisions.create|decisions.update');
+        }
+
+        return $user->hasPermission('employees.create|employees.update');
     }
 
     protected function prepareForValidation(): void

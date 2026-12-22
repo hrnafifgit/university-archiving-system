@@ -146,13 +146,16 @@ class DashboardStatisticsService
         $counts = $this->getDashboardStaffCounts(
             $context->effectiveUnitIds,
             $context->allowedStaffTypes,
-            $context->dataDomain
+            $context->dataDomain,
+            null,
+            $context->selfEmployeeId
         );
         $matrixData = $this->matrixService->getSummaryStar1(
             $context->collegeId,
             $context->scopeUnitIds,
             $context->allowedStaffTypes,
-            $context->dataDomain
+            $context->dataDomain,
+            $context->selfEmployeeId
         );
 
         $types = $context->normalizedStaffTypes;
@@ -261,7 +264,8 @@ class DashboardStatisticsService
             $context->collegeId,
             $context->scopeUnitIds,
             $context->allowedStaffTypes,
-            $context->dataDomain
+            $context->dataDomain,
+            $context->selfEmployeeId
         );
         $totalStaff = (int) ($matrixData['totalStaff'] ?? 0);
         $qualCount = (int) ($matrixData['matrices']['qualifications']['total'] ?? 0);

@@ -22,6 +22,14 @@ class ContractPolicy
 
     public function print(AppUser $user, ContractorContract $contract): bool
     {
+        if (
+            $user->canViewOwnProfile()
+            && $user->ownsEmployeeRecord((string) $contract->employee_id)
+            && (($contract->is_active ?? true) || $user->isSuperAdmin())
+        ) {
+            return true;
+        }
+
         return $this->authorization->allows($user, 'employees.view|employees.export', $contract);
     }
 

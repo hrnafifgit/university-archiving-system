@@ -12,6 +12,14 @@ class DocumentPolicy
 
     public function view(AppUser $user, Document $document): bool
     {
+        if (
+            $user->canViewOwnProfile()
+            && $user->ownsEmployeeRecord((string) $document->employee_id)
+            && ($document->is_active || $user->isSuperAdmin())
+        ) {
+            return true;
+        }
+
         return $this->authorization->allows($user, 'archive.view', $document);
     }
 
