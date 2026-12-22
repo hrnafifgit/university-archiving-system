@@ -356,6 +356,20 @@
             domainSel.classList.toggle('cursor-not-allowed', !isUnitMode);
             domainSel.closest('div')?.classList.toggle('hidden', !isUnitMode);
         }
+        const summaryEl = document.getElementById(prefix + '_role_summary');
+        const roleSelectEl = document.getElementById(prefix + '_role_id');
+        if (summaryEl && roleSelectEl) {
+            const opt = roleSelectEl.options[roleSelectEl.selectedIndex];
+            const defaultScope = opt ? (opt.getAttribute('data-scope-level') || '') : '';
+            const baseSummary = opt ? (opt.getAttribute('data-summary') || '') : '';
+            if (isUnitMode && defaultScope === 'self') {
+                summaryEl.textContent = 'تم تخصيص نطاق مكاني على مستوى الوحدة لهذا الحساب (يتجاوز النطاق الافتراضي الشخصي للدور).';
+                summaryEl.classList.remove('hidden');
+            } else {
+                summaryEl.textContent = baseSummary;
+                summaryEl.classList.toggle('hidden', baseSummary === '');
+            }
+        }
         if (!isUnitMode) {
             if (scopeHidden) scopeHidden.value = 'self';
             window.selectUsersUnitById(prefix, '', false);
@@ -1182,6 +1196,25 @@
             }
             return true;
         }
+
+        document.addEventListener('submit', (e) => {
+            const form = e.target;
+            if (!(form instanceof HTMLFormElement)) return;
+            const prefix = form.id === 'form-edit-user'
+                ? 'edit'
+                : (form.id === 'form-create-user' ? 'create' : null);
+            if (!prefix) return;
+            const modeSel = document.getElementById(prefix + '_scope_mode');
+            const scopeHidden = document.getElementById(prefix + '_scope_level');
+            const unitInput = document.getElementById(prefix + '_scope_unit_id');
+            if (!modeSel || !scopeHidden) return;
+            if (modeSel.value === 'unit' && unitInput?.value) {
+                window.selectUsersUnitById(prefix, unitInput.value, false);
+            } else if (modeSel.value === 'self') {
+                scopeHidden.value = 'self';
+                if (unitInput) unitInput.value = '';
+            }
+        }, true);
 
         document.addEventListener('uas:live-form:users', (e) => {
             const redirectUrl = e?.detail?.redirect_url;

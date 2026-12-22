@@ -9,6 +9,7 @@ use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Models\ChangeRequest;
 use App\Models\ContractorContract;
 use App\Models\Employee;
@@ -221,14 +222,16 @@ class EmployeeOnboardingService
             }
 
             if (! empty($validated['_activate_user_id'])) {
-                AppUser::where('user_id', $validated['_activate_user_id'])
+                AppUser::withoutGlobalScope(ActiveOnlyScope::class)
+                    ->where('user_id', $validated['_activate_user_id'])
                     ->update([
                         'employee_id' => $employee->employee_id,
                         'is_active' => true,
                     ]);
             }
 
-            AppUser::where('employee_id', $employee->employee_id)
+            AppUser::withoutGlobalScope(ActiveOnlyScope::class)
+                ->where('employee_id', $employee->employee_id)
                 ->where('is_active', false)
                 ->get()
                 ->each(fn (AppUser $u) => $u->update(['is_active' => true]));

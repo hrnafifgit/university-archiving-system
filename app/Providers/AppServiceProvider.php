@@ -70,12 +70,12 @@ class AppServiceProvider extends ServiceProvider
             $identifier = strtolower(trim((string) (
                 $request->input('username')
                 ?: $request->input('target')
-                ?: $request->session()->get('pending_2fa_user_id', '')
+                ?: ''
             )));
 
             return [
-                Limit::perMinute(6)->by($identifier.'|'.$request->ip()),
-                Limit::perMinute(20)->by('ip:'.$request->ip()),
+                Limit::perMinute(20)->by($identifier.'|'.$request->ip()),
+                Limit::perMinute(60)->by('ip:'.$request->ip()),
             ];
         });
 

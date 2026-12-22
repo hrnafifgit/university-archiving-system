@@ -44,13 +44,13 @@
     </div>
 
     {{-- 2. الشبكة الرئيسية: العمود الأيمن (كلمة المرور + الأدوار) والعمود الأيسر (آخر العمليات) --}}
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:flex-1 lg:min-h-0">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start pb-2">
 
         {{-- العمود الأيمن: تحديث كلمة المرور + الأدوار والصلاحيات --}}
-        <div class="lg:col-span-5 flex flex-col gap-3 lg:min-h-0">
+        <div class="lg:col-span-5 flex flex-col gap-3">
 
             {{-- بطاقة تحديث كلمة المرور --}}
-            <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden shrink-0">
+            <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
                 <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-lock text-primary"></i>
@@ -58,7 +58,7 @@
                     </span>
                     <span class="text-2xs text-slate-500 font-medium">حماية الحساب</span>
                 </div>
-                <form method="POST" action="{{ route('account.password.update') }}" data-live-form="account" class="p-4 space-y-3 text-xs">
+                <form method="POST" action="{{ route('account.password.update') }}" data-live-form="account" class="p-4 space-y-2.5 text-xs">
                     @csrf
                     <div>
                         <label for="acc_current_password" class="block font-bold text-slate-700 mb-1">كلمة المرور الحالية</label>
@@ -110,64 +110,10 @@
                         </x-button>
                     </div>
                 </form>
-
-                {{-- إعدادات المصادقة الثنائية والأمان الشخصي --}}
-                <div class="border-t border-slate-100 p-4 space-y-3 bg-slate-50/40">
-                    <div class="flex items-center justify-between gap-2">
-                        <div>
-                            <div class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-                                <i class="fa-solid fa-shield-halved text-primary"></i>
-                                <span>المصادقة الثنائية (TOTP 2FA)</span>
-                            </div>
-                            <div class="text-2xs text-slate-500 mt-0.5">
-                                مهلة الجلسة: <strong class="font-mono text-slate-700">{{ config('session.lifetime', 120) }} دقيقة</strong>
-                                @if($user->password_changed_at)
-                                    • آخر تغيير لكلمة المرور: <strong class="font-mono text-slate-700" dir="ltr">{{ $user->password_changed_at->format('Y-m-d H:i') }}</strong>
-                                @endif
-                            </div>
-                        </div>
-                        <span class="px-2 py-0.5 rounded border text-2xs font-bold {{ $user->two_factor_enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
-                            {{ $user->two_factor_enabled ? 'مفعّلة' : 'غير مفعّلة' }}
-                        </span>
-                    </div>
-
-                    @if($user->two_factor_enabled)
-                        <form method="POST" action="{{ route('account.2fa.disable') }}" data-live-form="account" class="flex flex-wrap items-end gap-2 m-0">
-                            @csrf
-                            <div class="flex-1 min-w-[180px]">
-                                <label class="block text-2xs font-bold text-slate-600 mb-1">كلمة المرور لتعطيل 2FA</label>
-                                <input type="password" name="current_password" required class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs">
-                                @error('disable_2fa_password')<p class="text-2xs text-rose-600 font-bold mt-1">{{ $message }}</p>@enderror
-                            </div>
-                            <x-button type="submit" variant="secondary" size="sm" class="text-rose-700 border-rose-200 hover:bg-rose-50">
-                                تعطيل المصادقة الثنائية
-                            </x-button>
-                        </form>
-                    @elseif(!empty($pendingSetupSecret))
-                        <div class="bg-white border border-slate-200 rounded-lg p-3 space-y-2 text-xs">
-                            <div class="text-2xs text-slate-600 font-semibold">أضف هذا المفتاح السري في تطبيق المصادقة (Google Authenticator / Authy) ثم أدخل الرمز لتأكيد التفعيل:</div>
-                            <div class="font-mono text-xs font-extrabold text-primary bg-primary/5 border border-primary/20 rounded px-2.5 py-1.5 select-all text-center" dir="ltr">
-                                {{ $pendingSetupSecret }}
-                            </div>
-                            <form method="POST" action="{{ route('account.2fa.enable') }}" data-live-form="account" class="flex flex-wrap items-end gap-2 m-0 pt-1">
-                                @csrf
-                                <div class="flex-1 min-w-[150px]">
-                                    <label class="block text-2xs font-bold text-slate-600 mb-1">رمز التحقق (6 أرقام)</label>
-                                    <input type="text" name="code" inputmode="numeric" maxlength="6" required dir="ltr" placeholder="000000"
-                                           class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 font-mono text-xs text-center">
-                                    @error('two_factor_code')<p class="text-2xs text-rose-600 font-bold mt-1">{{ $message }}</p>@enderror
-                                </div>
-                                <x-button type="submit" variant="primary" size="sm">
-                                    تفعيل 2FA
-                                </x-button>
-                            </form>
-                        </div>
-                    @endif
-                </div>
             </div>
 
             {{-- بطاقة الأدوار والصلاحيات --}}
-            <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col lg:flex-1 lg:min-h-0">
+            <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col">
                 <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-user-tag text-primary"></i>
@@ -177,7 +123,7 @@
                         {{ count($effectivePermissions) }} صلاحية
                     </span>
                 </div>
-                <div class="p-4 space-y-3 text-xs lg:flex-1 lg:min-h-0 lg:overflow-y-auto no-scrollbar">
+                <div class="p-4 space-y-3 text-xs max-h-72 overflow-y-auto">
                     <div>
                         <div class="text-2xs font-bold text-slate-500 mb-1.5">الأدوار المسندة</div>
                         <div class="flex flex-wrap gap-1.5">
@@ -212,8 +158,10 @@
         </div>
 
         {{-- العمود الأيسر: سجل آخر العمليات --}}
-        <div class="lg:col-span-7 flex flex-col lg:min-h-0">
-            <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col flex-1 min-h-0">
+        <div class="lg:col-span-7 flex flex-col gap-3">
+
+            {{-- بطاقة سجل آخر العمليات --}}
+            <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col">
                 <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-clock-rotate-left text-primary"></i>
@@ -224,7 +172,7 @@
                     </span>
                 </div>
 
-                <div class="divide-y divide-slate-100 flex-1 min-h-0 overflow-y-auto no-scrollbar">
+                <div class="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
                     @forelse($recentLogs as $log)
                         @php $entityLabel = $log->entityLabel(); @endphp
                         <div class="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50/80 transition-colors">

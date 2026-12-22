@@ -4,6 +4,8 @@
 
     $resolveExecSpan = static function (int $idx, int $count): string {
         return match ($count) {
+            1 => 'lg:col-span-12',
+            2 => 'lg:col-span-6',
             3 => 'lg:col-span-4',
             4 => 'lg:col-span-6',
             5 => $idx < 2 ? 'lg:col-span-6' : 'lg:col-span-4',
@@ -12,12 +14,13 @@
             default => 'lg:col-span-3',
         };
     };
+    $isSparse = $totalPanels <= 2;
     $rowCls = $totalPanels <= 3 ? 'lg:grid-rows-1' : 'lg:grid-rows-2';
 
 @endphp
 
 <div class="lg:flex-1 lg:min-h-0 lg:h-full lg:overflow-y-auto no-scrollbar select-none" data-dashboard-executive-root data-dashboard-density="executive">
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 {{ $rowCls }} gap-2.5 lg:h-full lg:min-h-0 items-stretch">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 {{ $isSparse ? 'items-start' : $rowCls . ' lg:h-full lg:min-h-0 items-stretch' }} gap-2.5">
         @foreach($panels as $idx => $panel)
             @php
                 $key = $panel['key'];
@@ -33,7 +36,7 @@
             @endphp
 
             <section data-dashboard-panel="{{ $key }}"
-                     class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-2.5 flex flex-col justify-between gap-1.5 min-w-0 min-h-[165px] lg:min-h-0 lg:h-full overflow-hidden star1-print-sheet">
+                     class="{{ $spanCls }} dashboard-unified-card border border-slate-200 rounded-xl bg-white p-3 flex flex-col justify-between gap-2 min-w-0 {{ $isSparse ? 'min-h-[260px]' : 'min-h-[165px] lg:min-h-0 lg:h-full' }} overflow-hidden star1-print-sheet">
                 <div class="flex items-center justify-between gap-2 shrink-0 border-b border-slate-100 pb-1.5">
                     @if($primaryHref)
                         <a href="{{ $primaryHref }}" class="hover:text-primary transition min-w-0">

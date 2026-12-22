@@ -117,7 +117,7 @@ class EnsureAiInternalSecret
                     ], 401);
                 }
 
-                if (! Cache::add("ai_hmac_nonce:{$nonce}", 1, $ttl)) {
+                if (! Cache::add("ai_hmac_nonce:{$nonce}", 1, ($ttl * 2) + 5)) {
                     return response()->json([
                         'ok' => false,
                         'message' => 'تم رفض طلب مكرر (nonce مستخدم مسبقاً).',

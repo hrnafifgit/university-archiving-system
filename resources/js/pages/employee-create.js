@@ -1,5 +1,6 @@
 ﻿import { initIsoDateInputs } from '../modules/iso-date-input';
 import { initStaffOcr } from '../modules/staff-ocr';
+import { initEnterKeyNavigation } from '../modules/enter-navigation';
 
 (function () {
     const CREATE_DRAFT_KEY = 'uas:emp_create_draft:v1';
@@ -1360,7 +1361,7 @@ import { initStaffOcr } from '../modules/staff-ocr';
         mainForm.addEventListener('keydown', function (e) {
             const dateInput = e.target && e.target.closest ? e.target.closest('input[type="date"]') : null;
             if (!dateInput || dateInput.disabled || dateInput.readOnly) return;
-            if (e.key === 'Tab' || e.key === 'Escape') return;
+            if (e.key === 'Tab' || e.key === 'Escape' || e.key === 'Enter') return;
             if (e.key === 'Backspace' || e.key === 'Delete') {
                 e.preventDefault();
                 if (dateInput.value !== '') {
@@ -1370,7 +1371,7 @@ import { initStaffOcr } from '../modules/staff-ocr';
                 return;
             }
             e.preventDefault();
-            if ((e.key === 'Enter' || e.key === ' ') && typeof dateInput.showPicker === 'function') {
+            if (e.key === ' ' && typeof dateInput.showPicker === 'function') {
                 try {
                     dateInput.showPicker();
                 } catch (_) {}
@@ -1449,6 +1450,7 @@ import { initStaffOcr } from '../modules/staff-ocr';
         initIsoDateInputs(mainForm);
         initFullNameSuggestions(mainForm, liveValidate);
         initStaffOcr(mainForm);
+        initEnterKeyNavigation(mainForm);
     }
 
     if (!window.__uasEmpCreateBound) {

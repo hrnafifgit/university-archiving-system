@@ -694,7 +694,7 @@ class StatisticsService
             ->toArray();
 
         $matrixGender = [
-            'chart_title' => 'إحصائية عدد الذكور والإناث',
+            'chart_title' => 'احصائية عدد الذكور والاناث',
             'col_label' => 'الجنس',
             'header_label' => 'الجنس',
             'header_bg' => 'bg-[#244c6b]',
@@ -738,9 +738,9 @@ class StatisticsService
         }
 
         $matrixRanks = [
-            'chart_title' => 'إحصائية بحسب الرتبة العلمية',
-            'col_label' => 'الرتبة العلمية',
-            'header_label' => 'الرتبة العلمية',
+            'chart_title' => 'احصائية بحسب الدرجة الحالية',
+            'col_label' => 'الدرجة الحالية',
+            'header_label' => 'الدرجة الحالية',
             'header_bg' => 'bg-[#1c6b82]',
             'chart_id' => 'chartRanks',
             'rows' => $rankQuery,
@@ -822,9 +822,9 @@ class StatisticsService
         }
 
         $matrixPayroll = [
-            'chart_title' => 'إحصائية بحسب الدرجة الوظيفية',
-            'col_label' => 'الدرجة الوظيفية',
-            'header_label' => 'الدرجة الوظيفية',
+            'chart_title' => 'احصائية بحسب الحالة ك راتب',
+            'col_label' => 'الحالة بكشف الراتب',
+            'header_label' => 'الحالة بكشف الراتب',
             'header_bg' => 'bg-[#4d6637]',
             'chart_id' => 'chartPayroll',
             'rows' => $payQuery,
@@ -900,9 +900,9 @@ class StatisticsService
         }
 
         $matrixAcademicStatus = [
-            'chart_title' => 'إحصائية الكادر حسب الحالة الوظيفية',
-            'col_label' => 'الحالة الوظيفية',
-            'header_label' => 'الحالة الوظيفية',
+            'chart_title' => 'احصائية بحسب الحالة ش اكاديمية',
+            'col_label' => 'الحالة شئون اكاديمية',
+            'header_label' => 'الحالة شئون اكاديمية',
             'header_bg' => 'bg-[#783636]',
             'chart_id' => 'chartAcademicStatus',
             'rows' => $acadQuery,
@@ -924,6 +924,230 @@ class StatisticsService
         try {
             $version = (int) Cache::get('uas_stats_version', 1);
             $cacheKey = 'uas_v'.$version.'_official_matrices_population'.self::EMPLOYEE_POPULATION_CACHE_VERSION.'_'.md5(json_encode([$collegeId, $scopeUnitIds, $normalizedTypes, $dataDomain, $employeeId]));
+            Cache::put($cacheKey, $result, 180);
+        } catch (\Throwable) {
+            // ignore cache write failure
+        }
+
+        return $result;
+    }
+
+    /**
+     * حساب مصفوفات الإحصائيات التفصيلية والرسوم البيانية (النموذج الثاني: الإدارة، الوظيفة الحالية، المؤهل عند التعيين، الجهة، الحالة بكشف الراتب والوضع الحالي، الجنس).
+     */
+    public function computeAdministrativeMatrices(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all', ?string $employeeId = null): array
+    {
+        $normalizedTypes = StaffConstants::normalizeStaffTypes($allowedStaffTypes, $dataDomain);
+        $version = (int) Cache::get('uas_stats_version', 1);
+        $cacheKey = 'uas_v'.$version.'_admin_matrices_population'.self::EMPLOYEE_POPULATION_CACHE_VERSION.'_'.md5(json_encode([$collegeId, $scopeUnitIds, $normalizedTypes, $dataDomain, $employeeId]));
+
+        try {
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && ! empty($cached)) {
+                return $cached;
+            }
+        } catch (\Throwable) {
+            // ignore cache failure
+        }
+
+        $unitIds = $this->resolveUnitFilter($collegeId, $scopeUnitIds);
+        $baseQuery = $this->buildScopedEmployeeQuery($unitIds, $normalizedTypes, $dataDomain, null, true, $employeeId);
+        $scopedEmpIdsSub = (clone $baseQuery)->select('e.employee_id');
+        $totalEmployees = (clone $baseQuery)->distinct()->count('e.employee_id');
+
+        $latestUnitSub = DB::table('employee_organizational_units as eou')
+            ->where('eou.is_primary_unit', true)
+            ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_n WHERE eou_n.employee_id = eou.employee_id AND eou_n.is_primary_unit = true AND eou_n.start_date > eou.start_date)')
+            ->select('eou.employee_id', 'eou.organizational_unit_id');
+
+        // 1. الإدارة (الوحدة التنظيمية المباشرة)
+        $deptRows = DB::table('organizational_units as ou')
+            ->where('ou.is_active', true)
+            ->joinSub($latestUnitSub, 'lu', 'ou.organizational_unit_id', '=', 'lu.organizational_unit_id')
+            ->joinSub(clone $scopedEmpIdsSub, 'se', 'lu.employee_id', '=', 'se.employee_id')
+            ->select('ou.unit_name_ar as name', DB::raw('COUNT(DISTINCT se.employee_id) as count'))
+            ->groupBy('ou.organizational_unit_id', 'ou.unit_name_ar')
+            ->orderByDesc('count')
+            ->orderBy('ou.unit_name_ar')
+            ->get()
+            ->map(fn ($r) => ['name' => $r->name, 'count' => (int) $r->count])
+            ->toArray();
+
+        $assignedDeptTotal = array_sum(array_column($deptRows, 'count'));
+        if ($totalEmployees > $assignedDeptTotal) {
+            $deptRows[] = ['name' => 'غير محدد', 'count' => $totalEmployees - $assignedDeptTotal];
+        }
+
+        // 2. الوظيفة الحالية (job_titles)
+        $jobTitleRows = DB::table('job_titles as jt')
+            ->leftJoin('employment_records as er', function ($j): void {
+                $j->on('jt.job_title_id', '=', 'er.job_title_id')
+                    ->where('er.is_primary', true)
+                    ->whereNull('er.end_date');
+            })
+            ->joinSub(clone $scopedEmpIdsSub, 'se', 'er.employee_id', '=', 'se.employee_id')
+            ->select('jt.title_name_ar as name', DB::raw('COUNT(DISTINCT se.employee_id) as count'))
+            ->groupBy('jt.job_title_id', 'jt.title_name_ar')
+            ->orderByDesc('count')
+            ->orderBy('jt.title_name_ar')
+            ->get()
+            ->map(fn ($r) => ['name' => $r->name, 'count' => (int) $r->count])
+            ->toArray();
+
+        $assignedJobTotal = array_sum(array_column($jobTitleRows, 'count'));
+        if ($totalEmployees > $assignedJobTotal) {
+            $jobTitleRows[] = ['name' => 'غير محدد', 'count' => $totalEmployees - $assignedJobTotal];
+        }
+
+        // 3. المؤهل عند التعيين (appointment_qual_level_id)
+        $appQualRows = DB::table('qualification_levels as ql')
+            ->where('ql.is_active', true)
+            ->leftJoin('employees as emp_q', function ($j): void {
+                $j->on('ql.qualification_level_id', '=', 'emp_q.appointment_qual_level_id');
+            })
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'emp_q.employee_id', '=', 'se.employee_id')
+            ->select('ql.level_name_ar as name', DB::raw('COUNT(DISTINCT se.employee_id) as count'))
+            ->groupBy('ql.qualification_level_id', 'ql.level_name_ar', 'ql.level_order')
+            ->orderByDesc('ql.level_order')
+            ->get()
+            ->map(fn ($r) => ['name' => $r->name, 'count' => (int) $r->count])
+            ->toArray();
+
+        $assignedAppQualTotal = array_sum(array_column($appQualRows, 'count'));
+        if ($totalEmployees > $assignedAppQualTotal) {
+            $appQualRows[] = ['name' => 'غير محدد', 'count' => $totalEmployees - $assignedAppQualTotal];
+        }
+
+        // 4. الجهة (الفرع الأعلى / الكلية / المركز / رئاسة الجامعة)
+        $entityRows = DB::table('organizational_units as ou')
+            ->where('ou.is_active', true)
+            ->leftJoin('unit_types as ou_ut', 'ou.unit_type_id', '=', 'ou_ut.unit_type_id')
+            ->leftJoin('organizational_units as parent', function ($join): void {
+                $join->on('ou.parent_unit_id', '=', 'parent.organizational_unit_id')
+                    ->where('parent.is_active', true);
+            })
+            ->leftJoin('organizational_units as grandparent', function ($join): void {
+                $join->on('parent.parent_unit_id', '=', 'grandparent.organizational_unit_id')
+                    ->where('grandparent.is_active', true);
+            })
+            ->joinSub($latestUnitSub, 'lu', 'ou.organizational_unit_id', '=', 'lu.organizational_unit_id')
+            ->joinSub(clone $scopedEmpIdsSub, 'se', 'lu.employee_id', '=', 'se.employee_id')
+            ->selectRaw("CASE
+                WHEN COALESCE(ou_ut.is_top_branch, FALSE) = TRUE OR ou_ut.scope_level = 'faculty' THEN ou.unit_name_ar
+                WHEN grandparent.parent_unit_id IS NOT NULL THEN grandparent.unit_name_ar
+                WHEN parent.parent_unit_id IS NOT NULL THEN parent.unit_name_ar
+                ELSE ou.unit_name_ar
+            END as name, COUNT(DISTINCT se.employee_id) as count")
+            ->groupBy('name')
+            ->orderByDesc('count')
+            ->orderBy('name')
+            ->get()
+            ->map(fn ($r) => ['name' => $r->name, 'count' => (int) $r->count])
+            ->toArray();
+
+        $assignedEntityTotal = array_sum(array_column($entityRows, 'count'));
+        if ($totalEmployees > $assignedEntityTotal) {
+            $entityRows[] = ['name' => 'غير محدد', 'count' => $totalEmployees - $assignedEntityTotal];
+        }
+
+        // 5. الحالة بكشف الراتب والوضع الحالي
+        $statusRowsRaw = DB::table('employment_statuses as es')
+            ->where('es.is_active', true)
+            ->leftJoin('employment_records as er', function ($j): void {
+                $j->on('es.employment_status_id', '=', 'er.employment_status_id')
+                    ->where('er.is_primary', true)
+                    ->whereNull('er.end_date');
+            })
+            ->leftJoinSub(clone $scopedEmpIdsSub, 'se', 'er.employee_id', '=', 'se.employee_id')
+            ->select('es.status_name_ar as name', DB::raw('COUNT(DISTINCT se.employee_id) as payroll_count'))
+            ->groupBy('es.employment_status_id', 'es.status_name_ar')
+            ->orderByDesc('payroll_count')
+            ->orderBy('es.status_name_ar')
+            ->get()
+            ->map(fn ($r) => [
+                'name' => $r->name,
+                'payroll_count' => (int) $r->payroll_count,
+                'current_count' => 0,
+            ])
+            ->toArray();
+
+        $assignedStatusTotal = array_sum(array_column($statusRowsRaw, 'payroll_count'));
+        $statusRowsRaw[] = [
+            'name' => 'غير محدد',
+            'payroll_count' => max(0, $totalEmployees - $assignedStatusTotal),
+            'current_count' => $totalEmployees,
+        ];
+
+        // 6. الجنس
+        $genderRows = (clone $baseQuery)
+            ->select(
+                DB::raw("CASE
+                    WHEN LOWER(TRIM(e.gender)) IN ('m', 'male', 'ذكر') THEN 'ذكر'
+                    WHEN LOWER(TRIM(e.gender)) IN ('f', 'female', 'أنثى', 'انثى') THEN 'أنثى'
+                    ELSE 'غير محدد'
+                END as name"),
+                DB::raw('COUNT(DISTINCT e.employee_id) as count')
+            )
+            ->groupBy('name')
+            ->orderByDesc('count')
+            ->get()
+            ->map(fn ($g) => ['name' => $g->name, 'count' => (int) $g->count])
+            ->toArray();
+
+        $result = [
+            'department' => [
+                'chart_title' => 'رسم بياني بعدد الموظفين بحسب الادارة',
+                'col_label' => 'الادارة',
+                'rows' => $deptRows,
+                'total' => array_sum(array_column($deptRows, 'count')),
+                'labels' => array_column($deptRows, 'name'),
+                'data' => array_column($deptRows, 'count'),
+            ],
+            'jobTitle' => [
+                'chart_title' => 'رسم بياني بعدد الموظفين بحسب الوظيفة الحالية',
+                'col_label' => 'الوظيفة الحالية',
+                'rows' => $jobTitleRows,
+                'total' => array_sum(array_column($jobTitleRows, 'count')),
+                'labels' => array_column($jobTitleRows, 'name'),
+                'data' => array_column($jobTitleRows, 'count'),
+            ],
+            'appointmentQualification' => [
+                'chart_title' => 'رسم بياني بعدد الموظفين بحسب المؤهل عند التعيين',
+                'col_label' => 'المؤهل عند التعيين',
+                'rows' => $appQualRows,
+                'total' => array_sum(array_column($appQualRows, 'count')),
+                'labels' => array_column($appQualRows, 'name'),
+                'data' => array_column($appQualRows, 'count'),
+            ],
+            'entity' => [
+                'chart_title' => 'رسم بياني بعدد الموظفين بحسب الجهة',
+                'col_label' => 'الجهة',
+                'rows' => $entityRows,
+                'total' => array_sum(array_column($entityRows, 'count')),
+                'labels' => array_column($entityRows, 'name'),
+                'data' => array_column($entityRows, 'count'),
+            ],
+            'payrollAndCurrentStatus' => [
+                'chart_title' => 'رسم بياني بعدد الموظفين بحسب الحالة بكشف الراتب والوضع الحالي',
+                'col_label' => 'حالة الموظف',
+                'rows' => $statusRowsRaw,
+                'payroll_total' => array_sum(array_column($statusRowsRaw, 'payroll_count')),
+                'current_total' => array_sum(array_column($statusRowsRaw, 'current_count')),
+                'labels' => array_column($statusRowsRaw, 'name'),
+                'payroll_data' => array_column($statusRowsRaw, 'payroll_count'),
+                'current_data' => array_column($statusRowsRaw, 'current_count'),
+            ],
+            'gender' => [
+                'chart_title' => 'رسم بياني بعدد الموظفين بحسب الجنس',
+                'col_label' => 'الجنس',
+                'rows' => $genderRows,
+                'total' => array_sum(array_column($genderRows, 'count')),
+                'labels' => array_column($genderRows, 'name'),
+                'data' => array_column($genderRows, 'count'),
+            ],
+        ];
+
+        try {
             Cache::put($cacheKey, $result, 180);
         } catch (\Throwable) {
             // ignore cache write failure

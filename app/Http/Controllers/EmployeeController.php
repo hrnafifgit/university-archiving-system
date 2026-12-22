@@ -452,6 +452,17 @@ class EmployeeController extends Controller
     public function edit(string $id)
     {
         $user = $this->currentUser();
+        if ($user && $user->isSelfOnly()) {
+            $message = 'الحسابات ذات النطاق الشخصي لا تملك صلاحية التعديل المباشر؛ يمكنك رفع طلب تعديل للمراجعة والاعتماد.';
+            if (request()->expectsJson()) {
+                abort(403, $message);
+            }
+
+            return redirect()
+                ->route('employees.show', $id)
+                ->with('error', $message);
+        }
+
         $employee = $this->findVisibleEmployeeOrFail($id);
         $employee->load([
             'academicStaff.rankHistories.academicRank',
@@ -589,6 +600,10 @@ class EmployeeController extends Controller
     public function update(UpdateEmployeeRequest $request, string $id)
     {
         $user = $this->currentUser();
+        if ($user && $user->isSelfOnly()) {
+            abort(403, 'الحسابات ذات النطاق الشخصي لا تملك صلاحية التعديل المباشر؛ يرجى رفع طلب تعديل للمراجعة والاعتماد.');
+        }
+
         $employee = $this->findVisibleEmployeeOrFail($id);
         $validated = $request->validated();
 

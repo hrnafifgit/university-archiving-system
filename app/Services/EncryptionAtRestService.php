@@ -42,7 +42,15 @@ class EncryptionAtRestService
      */
     public static function decryptString(?string $value, string $context = 'pii'): ?string
     {
-        if ($value === null || $value === '' || ! str_starts_with($value, self::STRING_PREFIX)) {
+        if ($value === null || $value === '') {
+            return $value;
+        }
+
+        if (! str_starts_with($value, self::STRING_PREFIX)) {
+            if ((bool) config('app.strict_at_rest_encryption', false)) {
+                throw new \RuntimeException('تم رفض قيمة بيانات حساسة غير مشفّرة في وضع التشفير الصارم.');
+            }
+
             return $value;
         }
 
@@ -499,7 +507,7 @@ class EncryptionAtRestService
             mkdir($tmpDir, 0700, true);
         }
 
-        $tmpFile = $tmpDir.DIRECTORY_SEPARATOR.'dec_'.bin2hex(random_bytes(8)).'.zip';
+        $tmpFile = $tmpDir.DIRECTORY_SEPARATOR.'dec_'.bin2hex(random_bytes(8)).'.tmp';
 
         if (self::isStreamEncryptedFile($path)) {
             self::decryptStreamToFile($path, $tmpFile, $context);
@@ -595,10 +603,18 @@ class EncryptionAtRestService
      * تصدير حزمة مفتاح الاستعادة (.uas-key) مشفّرة بكلمة مرور عبر Argon2id + XChaCha20-Poly1305.
      * لا يُضمَّن APP_KEY أبداً كنص صريح داخل النسخة الاحتياطية.
      */
+    private const MIN_ARGON2_OPSLIMIT = SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE;
+
+    private const MAX_ARGON2_OPSLIMIT = 6;
+
+    private const MIN_ARGON2_MEMLIMIT = SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE;
+
+    private const MAX_ARGON2_MEMLIMIT = 536870912; // 512 MB cap against KDF DoS
+
     public static function exportRecoveryKeyBundle(string $passphrase): string
     {
-        if (mb_strlen($passphrase) < 10) {
-            throw new \InvalidArgumentException('يجب أن تتكون كلمة مرور حزمة مفتاح الاستعادة من 10 أحرف على الأقل.');
+        if (mb_strlen($passphrase) < 12) {
+            throw new \InvalidArgumentException('يجب أن تتكون كلمة مرور حزمة مفتاح الاستعادة من 12 حرفاً على الأقل.');
         }
 
         $primaryKey = trim((string) config('app.key'));
@@ -619,8 +635,8 @@ class EncryptionAtRestService
         }
 
         $salt = random_bytes(SODIUM_CRYPTO_PWHASH_SALTBYTES);
-        $opsLimit = SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE;
-        $memLimit = SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE;
+        $opsLimit = SODIUM_CRYPTO_PWHASH_OPSLIMIT_MODERATE;
+        $memLimit = SODIUM_CRYPTO_PWHASH_MEMLIMIT_MODERATE;
 
         $derivedKey = sodium_crypto_pwhash(
             SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES,
@@ -678,8 +694,9 @@ class EncryptionAtRestService
         if ($salt === false || strlen($salt) !== SODIUM_CRYPTO_PWHASH_SALTBYTES
             || $nonce === false || strlen($nonce) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES
             || $ciphertext === false || $ciphertext === ''
-            || $opsLimit <= 0 || $memLimit <= 0) {
-            throw new \RuntimeException('بيانات حزمة مفتاح الاستعادة تالفة أو ناقصة.');
+            || $opsLimit < self::MIN_ARGON2_OPSLIMIT || $opsLimit > self::MAX_ARGON2_OPSLIMIT
+            || $memLimit < self::MIN_ARGON2_MEMLIMIT || $memLimit > self::MAX_ARGON2_MEMLIMIT) {
+            throw new \RuntimeException('بيانات حزمة مفتاح الاستعادة تالفة أو تتجاوز الحدود الأمنية المسموحة.');
         }
 
         $derivedKey = sodium_crypto_pwhash(

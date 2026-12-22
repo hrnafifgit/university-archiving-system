@@ -17,7 +17,6 @@
             'email' => array_key_exists('email', $userAttrs) ? $userAttrs['email'] : null,
             'is_active' => (bool) $userItem->is_active,
             'force_password_change' => (bool) $userItem->force_password_change,
-            'two_factor_enabled' => (bool) $userItem->two_factor_enabled,
             'is_locked' => $userItem->isLocked(),
             'scope_level' => $userItem->scope_level,
             'scope_unit_id' => $userItem->scope_unit_id,

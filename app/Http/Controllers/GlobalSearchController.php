@@ -294,7 +294,6 @@ class GlobalSearchController extends Controller
                             'email' => array_key_exists('email', $attrs) ? $attrs['email'] : null,
                             'is_active' => (bool) $u->is_active,
                             'force_password_change' => (bool) $u->force_password_change,
-                            'two_factor_enabled' => (bool) $u->two_factor_enabled,
                             'is_locked' => $u->isLocked(),
                             'scope_level' => $u->scope_level,
                             'scope_unit_id' => $u->scope_unit_id,

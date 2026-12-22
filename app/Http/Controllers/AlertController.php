@@ -12,92 +12,12 @@ use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
 
 class AlertController extends Controller
 {
     public function __construct(
         private readonly OperationalAlertService $alertService
     ) {}
-
-    /**
-     * واجهة مركز الإشعارات والتنبيهات التشغيلية المستقلة.
-     */
-    public function index(Request $request): View|JsonResponse
-    {
-        $user = AppUser::current($request);
-        if (! $user) {
-            abort(403, 'غير مصرح لك بعرض الإشعارات.');
-        }
-
-        $alertsData = $this->alertService->alertsForUser($user, 100);
-        $allAlerts = collect($alertsData['alerts'] ?? []);
-
-        $selectedCategory = (string) $request->query('category', 'all');
-        $selectedSeverity = (string) $request->query('severity', 'all');
-        $searchQuery = trim((string) $request->query('search', ''));
-
-        $categoryCounts = $allAlerts->countBy('category')->all();
-        $severityCounts = $allAlerts->countBy('severity')->all();
-
-        $filteredAlerts = $allAlerts
-            ->when($selectedCategory !== 'all' && $selectedCategory !== '', fn ($col) => $col->where('category', $selectedCategory))
-            ->when($selectedSeverity !== 'all' && $selectedSeverity !== '', fn ($col) => $col->where('severity', $selectedSeverity))
-            ->when($searchQuery !== '', function ($col) use ($searchQuery) {
-                $needle = mb_strtolower($searchQuery);
-
-                return $col->filter(function (array $item) use ($needle): bool {
-                    $haystack = mb_strtolower(($item['title'] ?? '').' '.($item['summary'] ?? ''));
-
-                    return str_contains($haystack, $needle);
-                });
-            })
-            ->values();
-
-        $canScan = ! $user->isSelfOnly() && $user->hasPermission('dashboard.view');
-
-        $selectedPersistedType = (string) $request->query('alert_type', 'all');
-        $selectedPersistedStatus = (string) $request->query('status', 'open_all');
-        $activeTab = (string) $request->query('tab', 'all');
-        $persistedData = $this->alertService->persistedAlertsForUser(
-            $user,
-            $selectedPersistedType,
-            $selectedPersistedStatus,
-            $searchQuery,
-            15
-        );
-
-        $viewData = [
-            'alerts' => $filteredAlerts,
-            'totalActiveCount' => (int) ($alertsData['unread_count'] ?? $allAlerts->count()),
-            'dismissedCount' => (int) ($alertsData['dismissed_count'] ?? 0),
-            'scannedAt' => (string) ($alertsData['scanned_at'] ?? ''),
-            'categoryCounts' => $categoryCounts,
-            'severityCounts' => $severityCounts,
-            'selectedCategory' => $selectedCategory,
-            'selectedSeverity' => $selectedSeverity,
-            'searchQuery' => $searchQuery,
-            'canScan' => $canScan,
-            'persistedAlerts' => $persistedData['paginator'],
-            'persistedTypeCounts' => $persistedData['type_counts'],
-            'persistedStatusCounts' => $persistedData['status_counts'],
-            'persistedOpenCount' => $persistedData['open_count'],
-            'selectedPersistedType' => $selectedPersistedType,
-            'selectedPersistedStatus' => $selectedPersistedStatus,
-            'activeTab' => $activeTab,
-        ];
-
-        if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax'))) {
-            return response()->json([
-                'ok' => true,
-                'html' => view('alerts._workspace', $viewData)->render(),
-                'total_active_count' => $viewData['totalActiveCount'],
-                'filtered_count' => $filteredAlerts->count(),
-            ]);
-        }
-
-        return view('alerts.index', $viewData);
-    }
 
     /**
      * إرجاع ملخص التنبيهات التشغيلية المخزنة مؤقتاً للمستخدم الحالي بشكل غير متزامن.

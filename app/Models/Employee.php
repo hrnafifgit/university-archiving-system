@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Schema;
 
 class Employee extends Model
 {
@@ -49,8 +50,24 @@ class Employee extends Model
 
     protected $hidden = [
         'national_id',
+        'national_id_hash',
         'phone_number',
     ];
+
+    protected static ?bool $cachedHasNationalIdHashColumn = null;
+
+    public static function hasNationalIdHashColumn(): bool
+    {
+        if (self::$cachedHasNationalIdHashColumn === null) {
+            try {
+                self::$cachedHasNationalIdHashColumn = Schema::hasColumn('employees', 'national_id_hash');
+            } catch (\Throwable) {
+                self::$cachedHasNationalIdHashColumn = false;
+            }
+        }
+
+        return self::$cachedHasNationalIdHashColumn;
+    }
 
     public function getNationalIdAttribute($value): ?string
     {
@@ -61,8 +78,31 @@ class Employee extends Model
     {
         $trimmed = $value !== null ? trim((string) $value) : null;
         $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
-        $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
-        $this->attributes['national_id'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        if ($clean === null) {
+            $this->attributes['national_id'] = null;
+            if (self::hasNationalIdHashColumn()) {
+                $this->attributes['national_id_hash'] = null;
+            }
+
+            return;
+        }
+
+        try {
+            $plain = EncryptionAtRestService::decryptString($clean, 'pii');
+        } catch (\Throwable) {
+            $plain = $clean;
+        }
+
+        if ($plain !== null && str_starts_with($plain, EncryptionAtRestService::STRING_PREFIX)) {
+            $this->attributes['national_id'] = EncryptionAtRestService::encryptBytes($plain, 'pii');
+            $this->attributes['national_id'] = EncryptionAtRestService::STRING_PREFIX.base64_encode($this->attributes['national_id']);
+        } else {
+            $this->attributes['national_id'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        }
+
+        if (self::hasNationalIdHashColumn()) {
+            $this->attributes['national_id_hash'] = EncryptionAtRestService::blindIndex($plain, 'pii');
+        }
     }
 
     public function getPhoneNumberAttribute($value): ?string
@@ -74,8 +114,23 @@ class Employee extends Model
     {
         $trimmed = $value !== null ? trim((string) $value) : null;
         $clean = ($trimmed !== null && $trimmed !== '') ? $trimmed : null;
-        $plain = $clean !== null ? EncryptionAtRestService::decryptString($clean, 'pii') : null;
-        $this->attributes['phone_number'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        if ($clean === null) {
+            $this->attributes['phone_number'] = null;
+
+            return;
+        }
+
+        try {
+            $plain = EncryptionAtRestService::decryptString($clean, 'pii');
+        } catch (\Throwable) {
+            $plain = $clean;
+        }
+
+        if ($plain !== null && str_starts_with($plain, EncryptionAtRestService::STRING_PREFIX)) {
+            $this->attributes['phone_number'] = EncryptionAtRestService::STRING_PREFIX.base64_encode(EncryptionAtRestService::encryptBytes($plain, 'pii'));
+        } else {
+            $this->attributes['phone_number'] = EncryptionAtRestService::encryptString($plain, 'pii');
+        }
     }
 
     protected $casts = [
@@ -477,12 +532,15 @@ class Employee extends Model
 
             $sub->orWhereHas('unitAssignments', function (Builder $rec) use ($unitIds) {
                 $rec->whereIn('organizational_unit_id', $unitIds)
-                    ->where(function (Builder $activeOrFallback) {
-                        $activeOrFallback->where(function (Builder $primary) {
-                            $primary->where('is_primary_unit', true)
-                                ->whereRaw('NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_o WHERE eou_o.employee_id = employee_organizational_units.employee_id AND eou_o.is_primary_unit = true AND eou_o.start_date > employee_organizational_units.start_date)');
-                        })->orWhereDoesntHave('employee.unitAssignments', fn (Builder $p) => $p->where('is_primary_unit', true));
-                    });
+                    ->where('is_primary_unit', true)
+                    ->whereRaw(
+                        'NOT EXISTS (SELECT 1 FROM employee_organizational_units eou_o '
+                        .'WHERE eou_o.employee_id = employee_organizational_units.employee_id '
+                        .'AND eou_o.is_primary_unit = true '
+                        .'AND (eou_o.start_date > employee_organizational_units.start_date '
+                        .'OR (eou_o.start_date = employee_organizational_units.start_date '
+                        .'AND eou_o.organizational_unit_id > employee_organizational_units.organizational_unit_id)))'
+                    );
             });
         });
     }

@@ -151,9 +151,6 @@
     } elseif ($isOwnProfileRoute) {
         $subnavTitle = 'الملف الشخصي';
         $subnavIcon = 'fa-user';
-    } elseif (request()->routeIs('alerts.*')) {
-        $subnavTitle = 'الإشعارات والتنبيهات';
-        $subnavIcon = 'fa-bell';
     } elseif (request()->routeIs('account.*')) {
         $subnavTitle = 'إعدادات الحساب والأمان';
         $subnavIcon = 'fa-shield-halved';
@@ -164,6 +161,7 @@
 
     $matrixHeaderItems = [
         'star1' => ['label' => 'لوحة المؤشرات', 'icon' => 'fa-gauge-high'],
+        'star2' => ['label' => 'رسوم بيانية إجمالية', 'icon' => 'fa-chart-bar'],
         'eh1'   => ['label' => 'حسب القسم', 'icon' => 'fa-sitemap'],
         'eh2'   => ['label' => 'حالة الراتب', 'icon' => 'fa-money-check-dollar'],
         'eh3'   => ['label' => 'الحالة الأكاديمية', 'icon' => 'fa-graduation-cap'],
@@ -176,7 +174,7 @@
     ];
 @endphp
 
-@if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || $isDecisionsNavActive || request()->routeIs('alerts.*'))
+@if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || $isDecisionsNavActive)
 <div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 py-1.5 md:px-4 shrink-0 select-none print:hidden">
     <div id="system-subnav-content">
         <div class="flex flex-wrap {{ count($subnavItems) > 1 ? 'items-start' : 'items-center' }} justify-between gap-1.5 md:gap-2">

@@ -57,6 +57,7 @@ window.openApprovalModal = async function (btn) {
     const reqInfo = details.requester_info || {};
     const tgtInfo = details.target_info || {};
     const isOnBehalf = Boolean(details.is_on_behalf);
+    const isAccountReg = Boolean(details.is_account_registration);
     const reqName = reqInfo.name || details.requester || '—';
     const reqRole = reqInfo.role || 'مستخدم';
     const reqUnit = reqInfo.unit || '—';
@@ -64,11 +65,19 @@ window.openApprovalModal = async function (btn) {
 
     const headlineEl = document.getElementById('modalHeadlineText');
     if (headlineEl) {
-        if (isOnBehalf) {
+        if (isAccountReg) {
+            const regUsername = tgtInfo.username || '—';
+            headlineEl.innerHTML = `يقدّم <span class="text-primary">${escapeHtml(reqName)}</span> (<span class="font-mono text-slate-700">${escapeHtml(regUsername)}</span>) <span>طلب إنشاء حساب جديد</span> بانتظار المراجعة والاعتماد لتفعيل الدخول`;
+        } else if (isOnBehalf) {
             headlineEl.innerHTML = `يرفع <span class="text-primary">${escapeHtml(reqName)}</span> (${escapeHtml(reqRole)} — ${escapeHtml(reqUnit)}) <span>${escapeHtml(details.request_type || 'طلب')}</span> لتعديل بيانات الكادر <span class="text-slate-950 underline decoration-slate-300">${escapeHtml(empName)}</span>`;
         } else {
             headlineEl.innerHTML = `يرفع الكادر <span class="text-primary">${escapeHtml(empName)}</span> (${escapeHtml(tgtInfo.staff_type || '—')} — ${escapeHtml(tgtInfo.unit || '—')}) <span>${escapeHtml(details.request_type || 'طلب تعديل')}</span> لملفه الشخصي`;
         }
+    }
+
+    const changesTitleEl = document.getElementById('modalChangesTitle');
+    if (changesTitleEl) {
+        changesTitleEl.textContent = isAccountReg ? 'بيانات الحساب المطلوب اعتماده' : 'المطلوب تعديله';
     }
 
     document.getElementById('modalRequesterName').textContent = reqName;

@@ -42,7 +42,9 @@ class EnsureHasPermission
             return $next($request);
         }
 
-        $message = 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: '.$permission.').';
+        $message = app()->environment('production')
+            ? 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء.'
+            : 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: '.$permission.').';
 
         if ($request->expectsJson()) {
             return response()->json(['message' => $message], 403);

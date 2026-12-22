@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AppUser;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
+use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
@@ -308,10 +309,11 @@ class ReportController extends Controller
                 'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
                 'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
                 'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'star2' => $this->matrixService->getSummaryStar2($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain),
                 default => $this->matrixService->getSummaryStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain),
             };
 
-            if ($matrixCode !== 'star1' && ! empty($matrixData)) {
+            if (! in_array($matrixCode, ['star1', 'star2'], true) && ! empty($matrixData)) {
                 $matrixChartLabels = $matrixData['faculties'] ?? [];
                 $matrixChartDatasets = $matrixData['chartDatasets'] ?? [];
             }
@@ -393,6 +395,20 @@ class ReportController extends Controller
             });
 
         $stamp = now()->format('Ymd_His');
+        AuditLogService::log('REPORT_EXPORT', 'reports', null, null, [
+            'report_type' => (string) $request->input('type'),
+            'format' => 'csv',
+            'columns' => $selectedColumns,
+            'includes_pii' => (bool) ($user && $user->hasPermission('employees.view') && (in_array('national_id', $selectedColumns, true) || in_array('phone_number', $selectedColumns, true))),
+            'filters' => array_filter([
+                'faculty_id' => $request->input('faculty_id'),
+                'department_id' => $request->input('department_id'),
+                'staff_type' => $request->input('staff_type'),
+                'rank_id' => $request->input('rank_id'),
+                'status_id' => $request->input('status_id'),
+                'position_id' => $request->input('position_id'),
+            ], static fn ($v) => $v !== null && $v !== '' && $v !== 'all'),
+        ]);
 
         return $this->spreadsheet->streamCsv("uas_report_{$stamp}.csv", $headerRow, $rows);
     }

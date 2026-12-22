@@ -118,6 +118,9 @@ class EnsureDesktopAuthenticated
         }
 
         Session::put('logged_last_activity_at', now()->timestamp);
+        if ($user->enforcesSingleActiveSession()) {
+            Cache::put("user_active_session_seen_at:{$user->user_id}", now()->timestamp, now()->addHours(12));
+        }
 
         if ($user->force_password_change && ! $request->routeIs(['account.show', 'account.password.update', 'logout'])) {
             if ($request->expectsJson()) {

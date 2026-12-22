@@ -289,6 +289,31 @@
                     object-fit: contain !important;
                     display: block !important;
                 }
+            @elseif($matrixCode === 'star2')
+                @page {
+                    size: A4 portrait;
+                    margin: 0;
+                }
+                body.uas-app-shell {
+                    padding: 6mm 7mm !important;
+                    box-sizing: border-box !important;
+                }
+                #reports-workspace .star2-print-sheet {
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                }
+                #reports-workspace .star2-page {
+                    page-break-inside: avoid !important;
+                    break-inside: avoid !important;
+                }
+                #reports-workspace .star2-print-sheet canvas {
+                    width: 100% !important;
+                    height: 100% !important;
+                    max-width: 100% !important;
+                    max-height: 100% !important;
+                }
             @elseif($matrixCode === 'eh1')
                 @page {
                     size: A4 landscape;

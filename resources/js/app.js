@@ -643,52 +643,42 @@ window.addEventListener('load', () => {
    });
 });
 
+function normalizeViewportOnEntry() {
+    document.documentElement.style.zoom = '';
+    if (document.body) {
+        document.body.style.zoom = '';
+    }
+
+    const meta = document.querySelector('meta[name="viewport"]');
+    const standardContent = 'width=device-width, initial-scale=1.0';
+    if (meta && meta.getAttribute('content') !== standardContent) {
+        meta.setAttribute('content', standardContent);
+    }
+
+    // عند الدخول من واجهة تسجيل الدخول، أعد ضبط مقياس العرض للأجهزة اللمسية إلى 1.0 بسلاسة
+    if (document.body?.classList.contains('uas-auth')) {
+        if (meta && (window.visualViewport?.scale || 1) > 1.02) {
+            meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0');
+            requestAnimationFrame(() => {
+                meta.setAttribute('content', standardContent);
+                window.scrollTo(0, 0);
+            });
+        }
+    }
+}
+
+normalizeViewportOnEntry();
+window.addEventListener('pageshow', normalizeViewportOnEntry);
+
 if (!window.__uasZoomGuardBound) {
     window.__uasZoomGuardBound = true;
-    const isViewportZoomed = () => (window.visualViewport?.scale || 1) > 1.02;
-    const isZoomAllowedTarget = (target) => {
-        const el = target instanceof Element ? target : null;
-        return Boolean(el?.closest('#report-preview-container, .allow-zoom, [data-allow-zoom]'));
-    };
     const isInsideReportPreview = (target) => {
         const el = target instanceof Element ? target : null;
         return Boolean(el?.closest('#report-preview-container'));
     };
-    const preventPinch = (e) => {
-        if (e.touches && e.touches.length <= 1) return;
-        // إذا كانت الواجهة مكبّرة أصلاً، لا تمنع المستخدم من التصغير للعودة إلى 100%
-        if (isViewportZoomed() && !isInsideReportPreview(e.target)) return;
-        if (!isZoomAllowedTarget(e.target)) {
-            e.preventDefault();
-        }
-    };
-    const preventGesture = (e) => {
-        if (isViewportZoomed() && !isInsideReportPreview(e.target)) return;
-        if (!isZoomAllowedTarget(e.target)) e.preventDefault();
-    };
-    document.addEventListener('touchstart', preventPinch, { passive: false });
-    document.addEventListener('touchmove', preventPinch, { passive: false });
-    document.addEventListener('gesturestart', preventGesture, { passive: false });
-    document.addEventListener('gesturechange', preventGesture, { passive: false });
+    // الإبقاء على عزل معاينة التقارير A4 فقط، مع السماح للمستخدم بتعديل وإعادة ضبط الزوم (Ctrl+0 / Ctrl+± / Pinch) بحرية في كامل النظام
     document.addEventListener('wheel', (e) => {
-        if (e.ctrlKey && !isZoomAllowedTarget(e.target)) {
-            e.preventDefault();
-        }
-    }, { passive: false });
-    document.addEventListener('keydown', (e) => {
-        if (!document.body.classList.contains('uas-auth')) return;
-        if (!(e.ctrlKey || e.metaKey)) return;
-        const key = e.key;
-        if (
-            key === '+' ||
-            key === '-' ||
-            key === '=' ||
-            key === '_' ||
-            key === '0' ||
-            e.code === 'NumpadAdd' ||
-            e.code === 'NumpadSubtract' ||
-            e.code === 'Numpad0'
-        ) {
+        if (e.ctrlKey && isInsideReportPreview(e.target)) {
             e.preventDefault();
         }
     }, { passive: false });

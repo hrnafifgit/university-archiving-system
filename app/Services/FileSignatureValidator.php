@@ -13,8 +13,9 @@ final class FileSignatureValidator
 {
     private const DANGEROUS_EMBEDDED_EXTENSIONS = [
         'php', 'phtml', 'phar', 'php3', 'php4', 'php5', 'php7', 'php8',
-        'exe', 'dll', 'com', 'bat', 'cmd', 'sh', 'bash', 'ps1', 'vbs', 'js', 'mjs',
-        'html', 'htm', 'svg', 'jsp', 'asp', 'aspx', 'cgi', 'pl', 'py',
+        'exe', 'dll', 'com', 'bat', 'cmd', 'sh', 'bash', 'ps1', 'vbs', 'js', 'mjs', 'cjs',
+        'html', 'htm', 'xhtml', 'shtml', 'svg', 'svgz', 'xml', 'jsp', 'asp', 'aspx', 'cgi', 'pl', 'py',
+        'htaccess', 'htpasswd', 'ini', 'docm', 'xlsm', 'hta', 'jar',
     ];
 
     public const CANONICAL_MIMES = [
@@ -211,27 +212,35 @@ final class FileSignatureValidator
             return false;
         }
 
-        // فحص أول 512 كيلوبايت وآخر 128 كيلوبايت لاكتشاف حمولات Polyglot أو سكربتات مضمنة
         $fh = @fopen($path, 'rb');
         if (! $fh) {
             return true;
         }
 
-        $head = fread($fh, 524288) ?: '';
-        $tail = '';
-        if ($size > 524288) {
-            fseek($fh, max(0, $size - 131072));
-            $tail = fread($fh, 131072) ?: '';
-        }
-        fclose($fh);
+        try {
+            $overlap = '';
+            while (! feof($fh)) {
+                $chunk = fread($fh, 131072);
+                if ($chunk === false) {
+                    return true;
+                }
+                if ($chunk === '') {
+                    break;
+                }
 
-        $combined = $head."\n".$tail;
-        if (preg_match('/<\s*script\b|<\?\s*php\b/i', $combined) === 1) {
-            return true;
-        }
+                $window = $overlap.$chunk;
+                if (preg_match('/<\s*script\b|<\?\s*php\b/i', $window) === 1) {
+                    return true;
+                }
 
-        if ($isPdf && preg_match('/\/(?:JavaScript|JS|Launch)\b/i', $combined) === 1) {
-            return true;
+                if ($isPdf && preg_match('/\/(?:JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|RichMedia|XFA|SubmitForm)\b/i', $window) === 1) {
+                    return true;
+                }
+
+                $overlap = strlen($window) > 64 ? substr($window, -64) : $window;
+            }
+        } finally {
+            fclose($fh);
         }
 
         return false;

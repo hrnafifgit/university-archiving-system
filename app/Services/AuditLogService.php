@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
@@ -133,9 +134,6 @@ class AuditLogService
             'USER_REGISTER' => 'تم تسجيل مستخدم جديد',
             'PASSWORD_CHANGED' => 'تم تغيير كلمة المرور',
             'FORCE_PASSWORD_CHANGE' => 'تم فرض تغيير كلمة المرور',
-            'TWO_FACTOR_ENABLED' => 'تم تفعيل التحقق الثنائي',
-            'TWO_FACTOR_DISABLED' => 'تم تعطيل التحقق الثنائي',
-            'RESET_TWO_FACTOR' => 'تم إعادة تعيين التحقق الثنائي',
             'UPDATE_USER_DIRECT_PERMISSIONS' => 'تم تعديل الصلاحيات المباشرة لمستخدم',
             'CREATE_APP_ROLE' => 'تم إضافة دور جديد',
             'UPDATE_APP_ROLE' => 'تم تعديل بيانات دور',
@@ -167,18 +165,31 @@ class AuditLogService
         'current_password',
         'password_confirmation',
         'new_password',
+        'db_password',
+        'passphrase',
+        'recovery_key',
+        'signature',
+        'x_ai_signature',
+        'x_ai_internal_secret',
+        'sso_secret',
         'active_session_id',
+        'session_token',
+        'approval_token',
         'remember_token',
         'token',
-        'two_factor_secret',
         'token_hash',
         'raw_token',
         'plain_api_token',
         'api_token',
         'access_token',
         'refresh_token',
+        'authorization',
+        'cookie',
+        'set_cookie',
+        'otp',
         'secret',
         'app_key',
+        'previous_keys',
         'app_secret',
         'client_secret',
     ];
@@ -238,7 +249,7 @@ class AuditLogService
                 $normalizedResult = 'success';
             }
 
-            $record = AuditLog::create([
+            $recordData = [
                 'user_id' => $userId,
                 'action_code' => strtoupper($actionCode),
                 'entity_name' => strtolower($entityName),
@@ -247,7 +258,11 @@ class AuditLogService
                 'ip_address' => Request::ip() ?? '127.0.0.1',
                 'old_values' => self::redactSensitiveData($oldValues),
                 'new_values' => self::redactSensitiveData($newValues),
-            ]);
+            ];
+            if (self::hasActionResultColumn()) {
+                $recordData['action_result'] = $normalizedResult;
+            }
+            $record = AuditLog::create($recordData);
 
             self::invalidateAuditSummaryCache();
 
@@ -295,6 +310,21 @@ class AuditLogService
         }
     }
 
+    private static ?bool $cachedHasActionResultColumn = null;
+
+    private static function hasActionResultColumn(): bool
+    {
+        if (self::$cachedHasActionResultColumn === null) {
+            try {
+                self::$cachedHasActionResultColumn = Schema::hasColumn('audit_logs', 'action_result');
+            } catch (\Throwable) {
+                self::$cachedHasActionResultColumn = false;
+            }
+        }
+
+        return self::$cachedHasActionResultColumn;
+    }
+
     private static function isCriticalSecurityAction(string $actionCode, string $entityName): bool
     {
         return in_array($actionCode, [
@@ -304,6 +334,15 @@ class AuditLogService
             'QUICK_ROLE_LOGIN',
             'LOGOUT',
             'SESSION_REPLACED',
+            'PASSWORD_CHANGED',
+            'PASSWORD_CHANGE_FAILED',
+            'FORCE_PASSWORD_CHANGE',
+            'CREATE_APP_USER',
+            'DISABLE_APP_USER',
+            'LOCK_APP_USER',
+            'UNLOCK_APP_USER',
+            'PROMOTE_SUPER_ADMIN',
+            'DEMOTE_SUPER_ADMIN',
             'UPDATE_ROLE_PERMISSIONS',
             'UPDATE_USER_DIRECT_PERMISSIONS',
             'CREATE_APP_ROLE',
@@ -311,6 +350,10 @@ class AuditLogService
             'DELETE_APP_ROLE',
             'DOCUMENT_DOWNLOAD',
             'EMPLOYEE_ARCHIVE_ZIP_DOWNLOAD',
+            'REPORT_EXPORT',
+            'SYSTEM_BACKUP_DOWNLOAD',
+            'SYSTEM_BACKUP_RESTORE',
+            'SYSTEM_RECOVERY_KEY_EXPORT',
         ], true) || in_array($entityName, ['user_permissions', 'role_permissions'], true);
     }
 

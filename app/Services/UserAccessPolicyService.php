@@ -254,8 +254,11 @@ class UserAccessPolicyService
                 'demote', 'deactivate' => 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) أو تعطيل حساب مالك النظام الرئيسي (admin).',
                 'delete' => 'لا يمكن حذف أو تعطيل حساب مالك النظام الرئيسي (admin).',
                 'lock' => 'لا يمكن قفل حساب مالك النظام الرئيسي (admin).',
+                'unlock' => $isSelfTarget
+                    ? null
+                    : 'لا يمكن تنفيذ هذا الإجراء الأمني على حساب مالك النظام الرئيسي (admin) من حساب آخر.',
                 'deny' => 'لا يمكن تطبيق صلاحيات منع على حساب مالك النظام الرئيسي (admin) لضمان عدم إقفال النظام.',
-                'force_password_change', 'reset_2fa' => $isSelfTarget
+                'force_password_change' => $isSelfTarget
                     ? null
                     : 'لا يمكن تنفيذ هذا الإجراء الأمني على حساب مالك النظام الرئيسي (admin) من حساب آخر.',
                 default => null,
@@ -574,7 +577,7 @@ class UserAccessPolicyService
         $isPermissions = $reason === 'permissions';
         $eventAction = $isPermissions ? 'permissions_updated' : 'security_updated';
         $eventMessage = $isPermissions
-            ? 'تم تحديث صلاحيات حسابك، يرجى إعادة تسجيل الدخول.'
+            ? 'تم تحديث صلاحيات حسابك، جارٍ تطبيق التغييرات تلقائياً دون الحاجة لتسجيل الخروج.'
             : 'تم تحديث بيانات الأمان أو كلمة المرور، يرجى إعادة تسجيل الدخول.';
 
         $broadcastTargets = [];
@@ -582,11 +585,17 @@ class UserAccessPolicyService
             $uidStr = (string) $uid;
             AppUser::forgetAuthCache($uidStr);
 
-            Cache::put("user_session_invalid_before:{$uidStr}", $nowMs + 1, now()->addDays(30));
-            Cache::put("user_session_invalid_reason:{$uidStr}", $reason, now()->addDays(30));
+            if ($isPermissions) {
+                Cache::put("user_permissions_updated_at:{$uidStr}", $nowMs, now()->addHours(2));
+            } else {
+                Cache::put("user_session_invalid_before:{$uidStr}", $nowMs + 1, now()->addDays(30));
+                Cache::put("user_session_invalid_reason:{$uidStr}", $reason, now()->addDays(30));
+            }
 
             if ($uidStr === $currentLoggedId) {
-                Session::put('logged_session_issued_at', $nowMs + 1);
+                if (! $isPermissions) {
+                    Session::put('logged_session_issued_at', $nowMs + 1);
+                }
 
                 continue;
             }

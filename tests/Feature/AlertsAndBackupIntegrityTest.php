@@ -78,14 +78,7 @@ class AlertsAndBackupIntegrityTest extends TestCase
             $resp = $this->get(route('dashboard'));
             $resp->assertStatus(200)
                 ->assertSee('header-alerts-toggle')
-                ->assertSee(route('alerts.index'), false)
                 ->assertSee(route('alerts.summary'), false)
-                ->assertDontSee($empB->full_name_ar);
-
-            $alertsPageResp = $this->get(route('alerts.index'));
-            $alertsPageResp->assertStatus(200)
-                ->assertSee('مركز الإشعارات والتنبيهات التشغيلية')
-                ->assertSee($empA->full_name_ar)
                 ->assertDontSee($empB->full_name_ar);
 
             $summaryResp = $this->getJson(route('alerts.summary'))

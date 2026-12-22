@@ -11,8 +11,9 @@
     $currUnit = $employee->current_unit;
     $acadRank = $employee->current_academic_rank;
     $authUser = \App\Models\AppUser::current();
+    $isSelf = $authUser?->isSelfOnly() ?? false;
     $canCreateEmp = $authUser?->hasPermission('employees.create') ?? false;
-    $canUpdateEmp = $authUser?->hasPermission('employees.update') ?? false;
+    $canUpdateEmp = ($authUser?->hasPermission('employees.update') ?? false) && ! $isSelf;
     $canDeleteEmp = ($authUser?->isSystemOwner() ?? false) && ($authUser?->hasPermission('employees.delete') ?? false);
     $canManage = $canUpdateEmp;
     $canCreateDecisions = $authUser?->hasPermission('decisions.create') ?? false;
@@ -25,7 +26,6 @@
     $canDeleteDocs = ($authUser?->isSystemOwner() ?? false) && ($authUser?->hasPermission('archive.delete') ?? false);
     $canViewReports = $authUser?->hasPermission('reports.view') ?? false;
     $canManageChangeRequests = $authUser?->hasPermission('change_requests.create') ?? false;
-    $isSelf = $authUser?->isSelfOnly() ?? false;
     $hasConflict = $employee->hasDualRoleConflict();
     $empDecisions = $employee->decisions->sortByDesc('issue_date');
 @endphp

@@ -39,13 +39,13 @@ return [
         'enabled' => (bool) env('AI_CONNECTOR_ENABLED', true),
         'url' => env('AI_SYSTEM_URL') ?: env('AI_SERVICE_URL', 'http://127.0.0.1:8100'),
         'service_url' => env('AI_SERVICE_URL') ?: env('AI_SYSTEM_URL', 'http://127.0.0.1:8100'),
-        'sso_secret' => env('AI_SYSTEM_SSO_SECRET') ?: env('AI_INTERNAL_SECRET', ''),
+        'sso_secret' => env('AI_SYSTEM_SSO_SECRET', env('APP_ENV', 'production') === 'production' ? '' : env('AI_INTERNAL_SECRET', '')),
         'timeout' => (int) env('AI_SERVICE_TIMEOUT', 180),
     ],
 
     'ai' => [
         'url' => env('AI_SERVICE_URL', 'http://127.0.0.1:8100'),
-        'secret' => env('AI_INTERNAL_SECRET') ?: env('AI_SYSTEM_SSO_SECRET', ''),
+        'secret' => env('AI_INTERNAL_SECRET', env('APP_ENV', 'production') === 'production' ? '' : env('AI_SYSTEM_SSO_SECRET', '')),
         'timeout' => (int) env('AI_SERVICE_TIMEOUT', 180),
         'require_hmac' => filter_var(env('AI_REQUIRE_HMAC', true), FILTER_VALIDATE_BOOLEAN),
         'hmac_ttl' => (int) env('AI_HMAC_TTL', 120),

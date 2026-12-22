@@ -24,6 +24,24 @@ class BackupIntegrityService
 
     private const SNAPSHOT_EXCLUDED_TABLES = ['sessions', 'cache', 'cache_locks'];
 
+    private const MAX_RESTORE_ENTRIES = 50000;
+
+    private const MAX_RESTORE_ENTRY_BYTES = 536870912; // 512 MB
+
+    private const MAX_RESTORE_TOTAL_BYTES = 4294967296; // 4 GB
+
+    private const DANGEROUS_RESTORE_EXTENSIONS = [
+        'php', 'phtml', 'phar', 'php3', 'php4', 'php5', 'php7', 'php8',
+        'exe', 'dll', 'com', 'bat', 'cmd', 'sh', 'bash', 'ps1', 'vbs',
+        'js', 'mjs', 'cjs', 'html', 'htm', 'xhtml', 'shtml', 'svg', 'svgz',
+        'jsp', 'asp', 'aspx', 'cgi', 'pl', 'py', 'rb', 'htaccess', 'htpasswd',
+        'user', 'ini', 'env', 'jar', 'swf', 'hta', 'lnk', 'scr',
+    ];
+
+    private const PUBLIC_RESTORE_ALLOWED_EXTENSIONS = [
+        'pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'ico', 'txt', 'woff', 'woff2', 'ttf', 'eot', 'css',
+    ];
+
     /**
      * خريطة مجلدات التخزين والأصول داخل حزمة v2 (ZIP prefix => مسار مطلق على القرص).
      *
@@ -1272,6 +1290,25 @@ class BackupIntegrityService
         }
 
         $isEncrypted = EncryptionAtRestService::isEncryptedFile($archivePath);
+        if (! $isEncrypted) {
+            return [
+                'is_encrypted' => false,
+                'decrypt_ok' => false,
+                'zip_intact' => false,
+                'manifest' => null,
+                'schema_version' => 0,
+                'db_dump_method' => 'unknown',
+                'db_dump_entry' => '',
+                'key_fingerprint' => null,
+                'key_fingerprint_match' => false,
+                'inner_checksums_present' => false,
+                'inner_checksums_match' => false,
+                'inner_mismatches' => ['unencrypted_archive_rejected'],
+                'planned_files_count' => 0,
+                'planned_ai_files_count' => 0,
+                'valid' => false,
+            ];
+        }
         $zipPathToCheck = $archivePath;
         $tempDecrypted = null;
         $decryptOk = true;
@@ -1314,6 +1351,13 @@ class BackupIntegrityService
                     $schemaVersion = (int) ($manifest['schema_version'] ?? 1);
                     $dirMap = $schemaVersion >= 2 ? $this->storageDirectoryMap() : $this->legacyDirectoryMap();
 
+                    if ($zip->numFiles > self::MAX_RESTORE_ENTRIES) {
+                        $zip->close();
+                        throw new \RuntimeException('عدد الملفات داخل الحزمة يتجاوز الحد الأمني المسموح به.');
+                    }
+
+                    $totalUncompressedBytes = 0;
+                    $zipEntryNames = [];
                     for ($i = 0; $i < $zip->numFiles; $i++) {
                         $name = $zip->getNameIndex($i);
                         if (! is_string($name) || str_ends_with($name, '/')) {
@@ -1323,18 +1367,34 @@ class BackupIntegrityService
                             $zip->close();
                             throw new \RuntimeException("تم اكتشاف مسار غير آمن داخل الحزمة: {$name}");
                         }
+                        $stat = $zip->statIndex($i);
+                        $entrySize = (int) ($stat['size'] ?? 0);
+                        if ($entrySize < 0 || $entrySize > self::MAX_RESTORE_ENTRY_BYTES) {
+                            $zip->close();
+                            throw new \RuntimeException("حجم ملف داخل الحزمة يتجاوز الحد الأمني المسموح به: {$name}");
+                        }
+                        $totalUncompressedBytes += $entrySize;
+                        if ($totalUncompressedBytes > self::MAX_RESTORE_TOTAL_BYTES) {
+                            $zip->close();
+                            throw new \RuntimeException('إجمالي حجم الحزمة بعد فك الضغط يتجاوز الحد الأمني المسموح به.');
+                        }
+                        $zipEntryNames[] = $name;
+
                         foreach (array_keys($dirMap) as $prefix) {
                             if (str_starts_with($name, $prefix.'/')) {
+                                $this->assertSafeRestoreEntryExtension($prefix, $name);
                                 $plannedFiles++;
                                 break;
                             }
                         }
                         if (str_starts_with($name, 'ai/sqlite/') || str_starts_with($name, 'ai/data/') || str_starts_with($name, 'ai/rag/')) {
+                            $this->assertSafeRestoreEntryExtension('ai', $name);
                             $plannedAiFiles++;
                         }
                     }
 
                     $rawChecksums = $zip->getFromName('checksums.sha256');
+                    $verifiedEntries = [];
                     if (is_string($rawChecksums) && trim($rawChecksums) !== '') {
                         $innerChecksumsPresent = true;
                         $lines = preg_split('/\r?\n/', trim($rawChecksums)) ?: [];
@@ -1357,6 +1417,23 @@ class BackupIntegrityService
                             if (! hash_equals($expectedHash, hash_final($ctx))) {
                                 $innerChecksumsMatch = false;
                                 $innerMismatches[] = "mismatch:{$entryName}";
+                            } else {
+                                $verifiedEntries[$entryName] = true;
+                            }
+                        }
+                    } else {
+                        $innerChecksumsMatch = false;
+                        $innerMismatches[] = 'missing:checksums.sha256';
+                    }
+
+                    if ($innerChecksumsPresent) {
+                        foreach ($zipEntryNames as $entryName) {
+                            if ($entryName === 'checksums.sha256') {
+                                continue;
+                            }
+                            if (! isset($verifiedEntries[$entryName])) {
+                                $innerChecksumsMatch = false;
+                                $innerMismatches[] = "unlisted:{$entryName}";
                             }
                         }
                     }
@@ -1408,6 +1485,9 @@ class BackupIntegrityService
         $useMaintenanceMode = (bool) ($options['use_maintenance_mode'] ?? true);
 
         $inspection = $this->inspectArchiveFile($archivePath);
+        if (! $inspection['is_encrypted']) {
+            throw new \RuntimeException('تم رفض النسخة الاحتياطية: لا يُقبل استرداد ملفات غير مشفّرة بالكامل بتشفير النظام المعتمد (XChaCha20-Poly1305).');
+        }
         if (! $inspection['decrypt_ok']) {
             throw new \RuntimeException('تعذر فك تشفير ملف النسخة الاحتياطية باستخدام مفتاح الخادم الحالي (APP_KEY).');
         }
@@ -1489,6 +1569,8 @@ class BackupIntegrityService
                 stream_copy_to_stream($sqlStream, $out);
                 fclose($sqlStream);
                 fclose($out);
+
+                $this->assertSafePostgresDumpFile($sqlTmpPath);
 
                 $pg = $this->resolvePgsqlConnectionParams();
                 $canDropPublic = $this->canResetPublicSchemaDirectly();
@@ -1784,11 +1866,12 @@ SQL;
                 if ($rel === '' || ! $this->isSafeZipEntry($rel)) {
                     continue;
                 }
+                $this->assertSafeRestoreEntryExtension($prefix, $entryName);
 
                 $destPath = rtrim($targetRoot, '\\/').DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $rel);
                 $destDir = dirname($destPath);
                 if (! is_dir($destDir)) {
-                    mkdir($destDir, 0755, true);
+                    mkdir($destDir, str_starts_with($prefix, 'storage/private') || str_starts_with($prefix, 'storage/pending') ? 0700 : 0755, true);
                 }
 
                 $stream = $zip->getStream($entryName);
@@ -1802,16 +1885,105 @@ SQL;
 
                     continue;
                 }
-                stream_copy_to_stream($stream, $out);
+                $bytesWritten = 0;
+                while (! feof($stream)) {
+                    $chunk = fread($stream, 65536);
+                    if ($chunk === false) {
+                        fclose($stream);
+                        fclose($out);
+                        @unlink($tmpTarget);
+                        throw new \RuntimeException("تعذر قراءة الملف من الحزمة: {$entryName}");
+                    }
+                    $bytesWritten += strlen($chunk);
+                    if ($bytesWritten > self::MAX_RESTORE_ENTRY_BYTES) {
+                        fclose($stream);
+                        fclose($out);
+                        @unlink($tmpTarget);
+                        throw new \RuntimeException("حجم الملف المستخرج يتجاوز الحد الأمني: {$entryName}");
+                    }
+                    fwrite($out, $chunk);
+                }
                 fclose($stream);
                 fclose($out);
                 @rename($tmpTarget, $destPath);
+                if (str_starts_with($prefix, 'storage/private') || str_starts_with($prefix, 'storage/pending')) {
+                    @chmod($destPath, 0600);
+                }
                 $count++;
                 break;
             }
         }
 
         return $count;
+    }
+
+    private function assertSafeRestoreEntryExtension(string $prefix, string $entryName): void
+    {
+        $base = basename(str_replace('\\', '/', $entryName));
+        $lowerBase = strtolower($base);
+        if ($lowerBase === '.htaccess' || $lowerBase === '.htpasswd' || $lowerBase === '.user.ini' || $lowerBase === '.env') {
+            throw new \RuntimeException("تم رفض ملف إعدادات حساس أو غير آمن داخل الحزمة: {$entryName}");
+        }
+
+        $parts = explode('.', $lowerBase);
+        $ext = count($parts) > 1 ? end($parts) : '';
+        if ($ext !== '' && in_array($ext, self::DANGEROUS_RESTORE_EXTENSIONS, true)) {
+            throw new \RuntimeException("تم رفض ملف ذي امتداد محظور داخل الحزمة: {$entryName}");
+        }
+
+        if (count($parts) > 2) {
+            for ($i = 1; $i < count($parts) - 1; $i++) {
+                if (in_array($parts[$i], self::DANGEROUS_RESTORE_EXTENSIONS, true)) {
+                    throw new \RuntimeException("تم رفض ملف ذي امتداد مزدوج محظور داخل الحزمة: {$entryName}");
+                }
+            }
+        }
+
+        $isPublicTarget = in_array($prefix, ['assets/public_images', 'storage/public_archives', 'storage/public_photos'], true);
+        if ($isPublicTarget && $ext !== '' && ! in_array($ext, self::PUBLIC_RESTORE_ALLOWED_EXTENSIONS, true)) {
+            throw new \RuntimeException("تم رفض ملف بامتداد غير مسموح به في المجلد العام: {$entryName}");
+        }
+    }
+
+    /**
+     * التحقق من خلو ملف SQL من أوامر psql الميتا الخطرة (تنفيذ أوامر نظام التشغيل أو تضمين ملفات خارجية).
+     */
+    private function assertSafePostgresDumpFile(string $sqlPath): void
+    {
+        $fh = @fopen($sqlPath, 'rb');
+        if ($fh === false) {
+            throw new \RuntimeException('تعذر فتح ملف قاعدة البيانات للفحص الأمني.');
+        }
+
+        try {
+            $inCopyData = false;
+            while (($line = fgets($fh)) !== false) {
+                if ($inCopyData) {
+                    if (rtrim($line, "\r\n") === '\\.') {
+                        $inCopyData = false;
+                    }
+
+                    continue;
+                }
+
+                $trimmed = ltrim($line);
+                if (preg_match('/^COPY\s+.+\s+FROM\s+stdin\b/i', $trimmed)) {
+                    $inCopyData = true;
+
+                    continue;
+                }
+
+                if (preg_match('/^\\\\(?:!|i\b|ir\b|include\b|include_relative\b|o\s*\||g\s*\||w\s*\||copy\s+.*\bprogram\b)/i', $trimmed)) {
+                    throw new \RuntimeException('تم رفض ملف قاعدة البيانات لاحتوائه على أوامر psql تنفيذية أو غير آمنة.');
+                }
+
+                if (preg_match('/\bCOPY\b[^;]*\b(?:FROM|TO)\s+PROGRAM\b/i', $trimmed)) {
+                    throw new \RuntimeException('تم رفض ملف قاعدة البيانات لاحتوائه على تعليمة COPY PROGRAM غير الآمنة.');
+                }
+            }
+        } finally {
+            fclose($fh);
+        }
     }
 
     private function isSafeZipEntry(string $name): bool

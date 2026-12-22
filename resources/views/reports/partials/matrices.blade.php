@@ -6,6 +6,8 @@
                     {{-- 1. لوحة المؤشرات والمخططات البيانية star1 (مطابقة للواجهة الرئيسية والإكسل 1:1) --}}
                     @if($matrixCode === 'star1')
                         @include('reports.partials._star1_content')
+                    @elseif($matrixCode === 'star2')
+                        @include('reports.partials._star2_content')
                     @else
                         <!-- =================== الصفحة الأولى: ورقة الجدول الإحصائي A4 كاملة بالعرض =================== -->
                         <div id="matrix-table-container" class="print-table-sheet {{ $matrixCode === 'eh1' ? 'eh1-print-sheet' : '' }}">

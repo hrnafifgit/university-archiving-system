@@ -384,11 +384,21 @@ class ChangeRequestController extends Controller
             $editableValues[$k] = $v;
         }
 
+        $isAccountRegistration = $changeRequest->request_type === 'accreditation' && $changeRequest->target_table === 'app_users';
+        $requesterDisplayName = $isAccountRegistration
+            ? trim((string) ($reqValues['full_name_ar'] ?? $reqUser?->username ?? '—'))
+            : trim((string) ($reqUser?->display_name ?? ''));
+        if ($requesterDisplayName === '' || $requesterDisplayName === '—') {
+            $requesterDisplayName = (string) ($reqValues['full_name_ar'] ?? $reqUser?->username ?? '—');
+        }
+
         return response()->json([
             'ok' => true,
             'data' => [
                 'reference' => $changeRequest->reference_code,
-                'employee_name' => $employee?->full_name_ar ?? 'غير محدد',
+                'employee_name' => $isAccountRegistration
+                    ? ((string) ($reqValues['full_name_ar'] ?? $requesterDisplayName))
+                    : ($employee?->full_name_ar ?? 'غير محدد'),
                 'employee_number' => $employee?->employee_number ?? 'بدون رقم',
                 'staff_type' => $employee?->staff_type_label ?? '—',
                 'unit_name' => $targetUnitLabel,
@@ -397,21 +407,25 @@ class ChangeRequestController extends Controller
                 'target_table' => $changeRequest->target_table ?? '',
                 'target_record_id' => $changeRequest->target_record_id ?? '',
                 'change_category' => $changeRequest->change_category,
-                'category' => $changeRequest->category_label,
+                'category' => $isAccountRegistration ? 'حسابات المستخدمين' : $changeRequest->category_label,
                 'competent_authority' => $changeRequest->competent_authority_label,
-                'requester' => $reqUser?->display_name ?? $reqUser?->username ?? '—',
-                'is_on_behalf' => $isOnBehalf,
+                'requester' => $requesterDisplayName,
+                'is_on_behalf' => $isAccountRegistration ? false : $isOnBehalf,
+                'is_account_registration' => $isAccountRegistration,
                 'requester_info' => [
-                    'name' => $reqUser?->display_name ?? $reqUser?->username ?? '—',
-                    'role' => $reqRoleLabel,
-                    'unit' => $reqUnitLabel,
+                    'name' => $requesterDisplayName,
+                    'role' => $isAccountRegistration ? 'مسجل ذاتياً (طلب حساب جديد)' : $reqRoleLabel,
+                    'unit' => $isAccountRegistration ? 'بوابة إنشاء الحساب' : $reqUnitLabel,
                     'address' => trim((string) ($reqEmp?->address ?? '')),
                 ],
                 'target_info' => [
-                    'name' => $employee?->full_name_ar ?? 'غير محدد',
+                    'name' => $isAccountRegistration
+                        ? ((string) ($reqValues['full_name_ar'] ?? $requesterDisplayName))
+                        : ($employee?->full_name_ar ?? 'غير محدد'),
+                    'username' => (string) ($reqValues['username'] ?? $reqUser?->username ?? ''),
                     'employee_number' => $employee?->employee_number ?? 'بدون رقم',
-                    'staff_type' => $employee?->staff_type_label ?? '—',
-                    'unit' => $targetUnitLabel,
+                    'staff_type' => $isAccountRegistration ? 'حساب مستخدم' : ($employee?->staff_type_label ?? '—'),
+                    'unit' => $isAccountRegistration ? 'غير مربوط بسجل وظيفي بعد' : $targetUnitLabel,
                 ],
                 'submitted_at' => $changeRequest->submitted_at?->format('Y-m-d H:i') ?? '—',
                 'summary' => $changeRequest->action_summary,
@@ -462,9 +476,11 @@ class ChangeRequestController extends Controller
                 'Content-Type' => $mime,
                 'Content-Length' => (string) strlen($decoded['bytes']),
                 'Content-Disposition' => "{$disposition}; filename*=UTF-8''{$safeName}",
+                'Content-Security-Policy' => "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self'; frame-ancestors 'self'",
                 'X-Frame-Options' => 'SAMEORIGIN',
                 'X-Content-Type-Options' => 'nosniff',
                 'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                'Pragma' => 'no-cache',
             ]);
         }
 
@@ -548,7 +564,11 @@ class ChangeRequestController extends Controller
         $targetTable = $validated['target_table'] ?? null;
         $targetRecordId = $validated['target_record_id'] ?? null;
         $requestedValues = $validated['requested_values'];
-        unset($requestedValues['_staged_file']);
+        foreach (array_keys($requestedValues) as $reqKey) {
+            if (is_string($reqKey) && str_starts_with($reqKey, '_') && $reqKey !== '_employee_ids') {
+                unset($requestedValues[$reqKey]);
+            }
+        }
 
         if ($rejection = $this->authorizeChangeRequestMutation(
             $user,
@@ -631,7 +651,7 @@ class ChangeRequestController extends Controller
         $validated = $request->validated();
         $changeRequest = ChangeRequest::with(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals'])->findOrFail($id);
 
-        if (! $changeRequest->employee && ! ($changeRequest->request_type === 'accreditation' && $changeRequest->target_table === 'employees')) {
+        if (! $changeRequest->employee && ! ($changeRequest->request_type === 'accreditation' && in_array($changeRequest->target_table, ['employees', 'app_users'], true))) {
             abort(404, 'ملف الكادر المرتبط بالطلب غير موجود.');
         }
         $this->authorizePolicy($user, 'approve', $changeRequest);
@@ -750,7 +770,11 @@ class ChangeRequestController extends Controller
             return back()->with('error', $msg);
         }
 
-        unset($requestedValues['_staged_file']);
+        foreach (array_keys($requestedValues) as $reqKey) {
+            if (is_string($reqKey) && str_starts_with($reqKey, '_') && $reqKey !== '_employee_ids') {
+                unset($requestedValues[$reqKey]);
+            }
+        }
         if ($rejection = $this->authorizeChangeRequestMutation(
             $user,
             $changeRequest->target_table,

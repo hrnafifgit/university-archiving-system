@@ -577,28 +577,229 @@ if (!window.__uasRealtimeInitialized) {
         });
     }
 
+    function showLoginApprovalModal(payload) {
+        const meta = payload?.meta || {};
+        const approvalToken = meta.approval_token;
+        if (!approvalToken) return;
+
+        const existing = document.getElementById('uas-login-approval-modal');
+        if (existing && existing.dataset.approvalToken === approvalToken) return;
+        existing?.remove();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'uas-login-approval-modal';
+        overlay.dataset.approvalToken = approvalToken;
+        overlay.dir = 'rtl';
+        overlay.className = 'fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4';
+
+        const card = document.createElement('div');
+        card.className = 'bg-white border-2 border-black w-full max-w-sm shadow-xl';
+
+        const head = document.createElement('div');
+        head.className = 'border-b border-black px-4 py-3 flex items-center justify-between gap-3 bg-white';
+
+        const titleWrap = document.createElement('div');
+        const title = document.createElement('h3');
+        title.className = 'text-sm font-black text-black leading-tight';
+        title.textContent = 'طلب تسجيل دخول جديد';
+        titleWrap.appendChild(title);
+
+        const logoImg = document.createElement('img');
+        logoImg.src = '/images/logo.png';
+        logoImg.alt = 'شعار جامعة إب';
+        logoImg.className = 'h-7 w-auto object-contain shrink-0';
+
+        head.appendChild(titleWrap);
+        head.appendChild(logoImg);
+
+        const body = document.createElement('div');
+        body.className = 'p-4 space-y-3 text-xs text-black';
+
+        const subtitle = document.createElement('p');
+        subtitle.className = 'font-bold text-black text-center';
+        subtitle.textContent = 'محاولة دخول إلى حسابك من جهاز آخر.';
+        body.appendChild(subtitle);
+
+        const info = document.createElement('div');
+        info.className = 'border border-black divide-y divide-slate-300';
+
+        const addRow = (label, value, isMono = false) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-2 px-3 py-1.5 bg-white';
+            const l = document.createElement('span');
+            l.className = 'font-bold text-slate-700';
+            l.textContent = label;
+            const v = document.createElement('span');
+            v.className = 'font-bold text-black ' + (isMono ? 'font-mono' : '');
+            if (isMono) v.dir = 'ltr';
+            v.textContent = value || '—';
+            row.appendChild(l);
+            row.appendChild(v);
+            info.appendChild(row);
+        };
+
+        addRow('الجهاز', meta.device_label || 'متصفح ويب');
+        addRow('IP', meta.ip || '—', true);
+        addRow('الوقت', meta.requested_at || '—', true);
+        body.appendChild(info);
+
+        const actions = document.createElement('div');
+        actions.className = 'grid grid-cols-2 gap-2 pt-1';
+
+        const approveBtn = document.createElement('button');
+        approveBtn.type = 'button';
+        approveBtn.className = 'h-9 bg-black hover:bg-neutral-800 text-white text-xs font-bold border border-black transition cursor-pointer';
+        approveBtn.textContent = 'موافقة';
+
+        const denyBtn = document.createElement('button');
+        denyBtn.type = 'button';
+        denyBtn.className = 'h-9 bg-white hover:bg-slate-100 text-black text-xs font-bold border border-black transition cursor-pointer';
+        denyBtn.textContent = 'رفض';
+
+        const respond = async (decision) => {
+            denyBtn.disabled = true;
+            approveBtn.disabled = true;
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            try {
+                const res = await fetch('/login/approval/respond', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ approval_token: approvalToken, decision }),
+                });
+                const data = await res.json();
+                overlay.remove();
+                if (data.status === 'approved' && data.redirect) {
+                    window.showUasToast?.(data.message || 'تمت الموافقة.', 'info', 3000);
+                    setTimeout(() => window.location.assign(data.redirect), 600);
+                } else {
+                    window.showUasToast?.(data.message || 'تم رفض المحاولة.', res.ok ? 'warning' : 'error', 5000);
+                }
+            } catch (_) {
+                overlay.remove();
+                window.showUasToast?.('تعذر إرسال الرد حالياً.', 'error', 4000);
+            }
+        };
+
+        approveBtn.addEventListener('click', () => respond('approve'));
+        denyBtn.addEventListener('click', () => respond('deny'));
+
+        actions.appendChild(approveBtn);
+        actions.appendChild(denyBtn);
+        body.appendChild(actions);
+
+        card.appendChild(head);
+        card.appendChild(body);
+        overlay.appendChild(card);
+        document.body.appendChild(overlay);
+
+        const expiresIn = Math.max(10, Number(meta.expires_in) || 90);
+        setTimeout(() => {
+            if (document.body.contains(overlay)) {
+                overlay.remove();
+            }
+        }, expiresIn * 1000);
+    }
+
     function handleSecuritySignal(payload) {
         if (!payload || !payload.action) return;
+        if (payload.action === 'login_approval_requested') {
+            showLoginApprovalModal(payload);
+            return;
+        }
         const msg = payload.message || 'تم تحديث حالة الجلسة الأمنية.';
         const forceLogoutActions = [
             'session_replaced',
             'account_disabled',
             'account_locked',
-            'permissions_updated',
             'security_updated',
         ];
-        window.showUasToast?.(msg, forceLogoutActions.includes(payload.action) ? 'error' : 'info', 6000);
+        const isForceLogout = forceLogoutActions.includes(payload.action);
+        window.showUasToast?.(msg, isForceLogout ? 'error' : 'info', isForceLogout ? 6000 : 4000);
 
-        if (forceLogoutActions.includes(payload.action)) {
+        if (isForceLogout) {
             const loginUrl = document.body.dataset.loginUrl || '/login';
             setTimeout(() => {
                 window.location.assign(loginUrl);
             }, 1400);
+            return;
         }
+
+        if (payload.action === 'permissions_updated') {
+            if (window.__uasPermissionReloadPending) return;
+            window.__uasPermissionReloadPending = true;
+            setTimeout(async () => {
+                try {
+                    const res = await fetch(window.location.href, {
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        headers: { Accept: 'text/html' },
+                    });
+                    if (res.status === 403 || res.status === 404) {
+                        window.location.assign('/');
+                        return;
+                    }
+                    if (res.redirected && res.url) {
+                        window.location.assign(res.url);
+                        return;
+                    }
+                } catch (_) {
+                    // fallback to reloading current URL
+                }
+                window.location.reload();
+            }, 450);
+        }
+    }
+
+    function startLoginApprovalPolling() {
+        if (window.__uasLoginApprovalPollingStarted) return;
+        if (!document.getElementById('uas-realtime-config')) return;
+        window.__uasLoginApprovalPollingStarted = true;
+        let lastPermUpdatedAt = null;
+
+        const poll = async () => {
+            if (!window.__uasPermissionReloadPending) {
+                try {
+                    const res = await fetch('/login/approval/pending', {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin',
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (typeof data?.permissions_updated_at === 'number') {
+                            if (lastPermUpdatedAt === null) {
+                                lastPermUpdatedAt = data.permissions_updated_at;
+                            } else if (data.permissions_updated_at > lastPermUpdatedAt) {
+                                lastPermUpdatedAt = data.permissions_updated_at;
+                                handleSecuritySignal({
+                                    action: 'permissions_updated',
+                                    message: 'تم تحديث صلاحيات حسابك، جارٍ تطبيق التغييرات تلقائياً دون الحاجة لتسجيل الخروج.',
+                                });
+                                return;
+                            }
+                        }
+                        if (data && data.pending && !document.getElementById('uas-login-approval-modal')) {
+                            showLoginApprovalModal(data.pending);
+                        }
+                    }
+                } catch (_) {
+                    // ignore transient errors
+                }
+            }
+            window.setTimeout(poll, 3000);
+        };
+
+        window.setTimeout(poll, 1200);
     }
 
     function initEcho() {
         syncSidebarDirtyDots(true);
+        startLoginApprovalPolling();
         const cfg = readConfig();
         if (!cfg || !cfg.enabled || !cfg.key) {
             updateStatusIndicator('offline');

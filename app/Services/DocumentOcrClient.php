@@ -88,6 +88,14 @@ class DocumentOcrClient
         }
 
         $baseUrl = $this->baseUrl();
+        if (app()->environment('production') && ! str_starts_with(strtolower($baseUrl), 'https://')) {
+            return [
+                'ok' => false,
+                'available' => false,
+                'status' => 503,
+                'error' => 'يجب ضبط عنوان خدمة الذكاء الاصطناعي ببروتوكول HTTPS في بيئة الإنتاج.',
+            ];
+        }
         $timeout = max(60, (int) config('services.ai_system.timeout', 180));
 
         $payload = array_merge([
@@ -97,11 +105,13 @@ class DocumentOcrClient
                 'display_name' => (string) $user->display_name,
             ],
         ], $body);
+        $jsonBody = (string) json_encode($payload, JSON_UNESCAPED_UNICODE);
 
         try {
             $response = Http::timeout($timeout)
-                ->withHeaders($this->signedHeaders($user, 'POST', $path))
-                ->post("{$baseUrl}{$path}", $payload);
+                ->withHeaders($this->signedHeaders($user, 'POST', $path, $jsonBody))
+                ->withBody($jsonBody, 'application/json')
+                ->post("{$baseUrl}{$path}");
 
             if ($response->failed()) {
                 Log::warning('Document OCR extract upstream error', [
@@ -137,25 +147,29 @@ class DocumentOcrClient
     }
 
     /**
-     * يولّد ترويسات المصادقة الموقعة بـ HMAC-SHA256 المطابقة لعقد AI/app/main.py.
+     * يولّد ترويسات المصادقة الموقعة بـ HMAC-SHA256 v2 (مع nonce وبصمة SHA-256 للجسم لمنع Replay والتلاعب).
      *
      * @return array<string, string>
      */
-    private function signedHeaders(AppUser $user, string $method, string $path): array
+    private function signedHeaders(AppUser $user, string $method, string $path, string $rawBody = ''): array
     {
-        $secret = (string) config('services.ai_system.sso_secret', '');
+        $secret = (string) (config('services.ai.secret') ?: config('services.ai_system.sso_secret', ''));
         $timestamp = (string) time();
+        $nonce = bin2hex(random_bytes(16));
         $userId = (string) $user->user_id;
+        $bodyHash = hash('sha256', $rawBody);
 
         $headers = [
             'Accept' => 'application/json',
             'X-AI-Internal-Secret' => $secret,
             'X-AI-Timestamp' => $timestamp,
+            'X-AI-Nonce' => $nonce,
+            'X-AI-Body-Sha256' => $bodyHash,
             'X-AI-User-Id' => $userId,
         ];
 
         if ($secret !== '') {
-            $canonical = $timestamp.'|'.$userId.'|'.strtoupper($method).'|/'.ltrim($path, '/');
+            $canonical = $timestamp.'|'.$nonce.'|'.$userId.'|'.strtoupper($method).'|/'.ltrim($path, '/').'||'.$bodyHash;
             $headers['X-AI-Signature'] = hash_hmac('sha256', $canonical, $secret);
         }
 

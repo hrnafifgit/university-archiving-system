@@ -5,10 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Services\AuditLogService;
-use App\Services\EncryptionAtRestService;
-use App\Support\TotpAuthenticator;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -35,26 +31,13 @@ class AccountSecurityController extends Controller
 
         $effectivePermissions = $user->effectivePermissions();
 
-        $pendingSetupSecret = null;
-        $twoFactorUri = null;
-        if (! $user->two_factor_enabled) {
-            $pendingSetupSecret = (string) Session::get('pending_2fa_setup_secret');
-            if ($pendingSetupSecret === '') {
-                $pendingSetupSecret = TotpAuthenticator::generateSecret();
-                Session::put('pending_2fa_setup_secret', $pendingSetupSecret);
-            }
-            $twoFactorUri = TotpAuthenticator::provisioningUri($pendingSetupSecret, $user->username);
-        }
-
         if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
             return response()->json([
                 'ok' => true,
                 'html' => view('account.partials._security_workspace', compact(
                     'user',
                     'recentLogs',
-                    'effectivePermissions',
-                    'pendingSetupSecret',
-                    'twoFactorUri'
+                    'effectivePermissions'
                 ))->render(),
             ]);
         }
@@ -62,9 +45,7 @@ class AccountSecurityController extends Controller
         return view('account.show', compact(
             'user',
             'recentLogs',
-            'effectivePermissions',
-            'pendingSetupSecret',
-            'twoFactorUri'
+            'effectivePermissions'
         ));
     }
 
@@ -80,14 +61,20 @@ class AccountSecurityController extends Controller
 
         $validated = $request->validate([
             'current_password' => 'required|string',
-            'password' => ['required', 'string', Password::min(8)->letters()->mixedCase()->numbers(), 'confirmed'],
+            'password' => ['required', 'string', 'different:current_password', Password::min(8)->letters()->mixedCase()->numbers(), 'confirmed'],
         ], [
             'current_password.required' => 'يرجى إدخال كلمة المرور الحالية للتحقق.',
+            'password.different' => 'يجب أن تختلف كلمة المرور الجديدة عن كلمة المرور الحالية.',
             'password.min' => 'يجب ألا تقل كلمة المرور الجديدة عن 8 خانات وتضم أحرفاً وأرقاماً.',
             'password.confirmed' => 'تأكيد كلمة المرور الجديدة غير متطابق.',
         ]);
 
         if (! AppUser::verifyPasswordHash($validated['current_password'], $user->password_hash)) {
+            AuditLogService::log('PASSWORD_CHANGE_FAILED', 'app_users', $user->user_id, null, [
+                'username' => $user->username,
+                'reason' => 'invalid_current_password',
+            ], 'failure', $user->user_id);
+
             if ($request->expectsJson()) {
                 return response()->json([
                     'ok' => false,
@@ -128,97 +115,6 @@ class AccountSecurityController extends Controller
         $message = 'تم تحديث كلمة المرور وتأمين جلستك وإلغاء الجلسات السابقة بنجاح.';
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'message' => $message]);
-        }
-
-        return redirect()->route('account.show')->with('success', $message);
-    }
-
-    /**
-     * تفعيل المصادقة الثنائية TOTP بعد التحقق من الرمز
-     */
-    public function enableTwoFactor(Request $request): JsonResponse|RedirectResponse
-    {
-        $user = AppUser::current($request);
-        if (! $user) {
-            abort(403);
-        }
-
-        $validated = $request->validate([
-            'code' => 'required|string|size:6',
-        ]);
-
-        $secret = (string) Session::get('pending_2fa_setup_secret', '');
-        if ($secret === '' || ! TotpAuthenticator::verifyCode($secret, (string) $validated['code'])) {
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'ok' => false,
-                    'message' => 'رمز التحقق غير صحيح أو منتهي الصلاحية.',
-                    'errors' => ['code' => ['رمز التحقق غير صحيح أو منتهي الصلاحية.']],
-                ], 422);
-            }
-
-            return back()->withErrors(['two_factor_code' => 'رمز التحقق غير صحيح أو منتهي الصلاحية.']);
-        }
-
-        $user->forceFill([
-            'two_factor_enabled' => true,
-            'two_factor_secret' => EncryptionAtRestService::encryptString($secret, '2fa'),
-        ])->save();
-
-        Session::forget('pending_2fa_setup_secret');
-
-        AuditLogService::log('TWO_FACTOR_ENABLED', 'app_users', $user->user_id, null, [
-            'username' => $user->username,
-            'two_factor_enabled' => true,
-        ]);
-
-        $message = 'تم تفعيل المصادقة الثنائية (2FA) لحسابك بنجاح.';
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'two_factor_enabled' => true, 'message' => $message]);
-        }
-
-        return redirect()->route('account.show')->with('success', $message);
-    }
-
-    /**
-     * تعطيل المصادقة الثنائية TOTP بعد التحقق من كلمة المرور الحالية
-     */
-    public function disableTwoFactor(Request $request): JsonResponse|RedirectResponse
-    {
-        $user = AppUser::current($request);
-        if (! $user) {
-            abort(403);
-        }
-
-        $validated = $request->validate([
-            'current_password' => 'required|string',
-        ]);
-
-        if (! AppUser::verifyPasswordHash($validated['current_password'], $user->password_hash)) {
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'ok' => false,
-                    'message' => 'كلمة المرور الحالية غير صحيحة.',
-                    'errors' => ['current_password' => ['كلمة المرور الحالية غير صحيحة.']],
-                ], 422);
-            }
-
-            return back()->withErrors(['disable_2fa_password' => 'كلمة المرور الحالية غير صحيحة.']);
-        }
-
-        $user->forceFill([
-            'two_factor_enabled' => false,
-            'two_factor_secret' => null,
-        ])->save();
-
-        AuditLogService::log('TWO_FACTOR_DISABLED', 'app_users', $user->user_id, null, [
-            'username' => $user->username,
-            'two_factor_enabled' => false,
-        ]);
-
-        $message = 'تم تعطيل المصادقة الثنائية لحسابك.';
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'two_factor_enabled' => false, 'message' => $message]);
         }
 
         return redirect()->route('account.show')->with('success', $message);

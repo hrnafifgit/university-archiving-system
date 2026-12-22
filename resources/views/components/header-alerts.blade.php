@@ -17,7 +17,6 @@
 <div class="relative z-[9950] shrink-0" id="header-alerts-wrapper"
      data-csrf="{{ csrf_token() }}"
      data-summary-url="{{ route('alerts.summary') }}"
-     data-alerts-url="{{ route('alerts.index') }}"
      data-scan-url="{{ route('alerts.scan') }}"
      data-dismiss-url="{{ route('alerts.dismiss') }}"
      data-reset-url="{{ route('alerts.reset') }}">
@@ -91,7 +90,6 @@
 
             <div class="bg-slate-50 border-t border-slate-200 px-3 py-2 flex items-center justify-between gap-2 text-compact text-slate-500 shrink-0">
                 <div id="header-alerts-footer-actions" class="flex items-center gap-2"></div>
-                <a href="{{ route('alerts.index') }}" class="text-primary hover:underline font-bold shrink-0">عرض الكل</a>
             </div>
         @endif
     </div>

@@ -107,16 +107,27 @@ class BackupMaintenanceController extends Controller
         }
 
         $request->validate([
-            'backup_file' => 'required|file|mimes:zip|max:524288',
+            'backup_file' => 'required|file|max:524288',
             'restore_db' => 'nullable|boolean',
             'restore_files' => 'nullable|boolean',
             'restore_ai' => 'nullable|boolean',
             'confirm_restore' => 'accepted',
         ], [
-            'backup_file.required' => 'يرجى اختيار ملف النسخة الاحتياطية (.zip) من جهازك.',
-            'backup_file.mimes' => 'يجب أن يكون الملف بصيغة ZIP صالحة.',
+            'backup_file.required' => 'يرجى اختيار ملف النسخة الاحتياطية المشفّرة (.zip.enc أو .zip).',
             'confirm_restore.accepted' => 'يرجى تأكيد الموافقة على استبدال البيانات الحالية مع أخذ نسخة أمان تلقائية أولاً.',
         ]);
+
+        $uploaded = $request->file('backup_file');
+        $originalName = $uploaded->getClientOriginalName();
+        $lowerOriginal = strtolower($originalName);
+        if (! str_ends_with($lowerOriginal, '.zip.enc') && ! str_ends_with($lowerOriginal, '.zip') && ! str_ends_with($lowerOriginal, '.enc')) {
+            $msg = 'يجب أن يكون ملف النسخة الاحتياطية المشفّرة بامتداد .zip.enc أو .zip أو .enc.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 422);
+            }
+
+            return back()->with('error', $msg);
+        }
 
         $restoreDb = $request->boolean('restore_db', true);
         $restoreFiles = $request->boolean('restore_files', true);
@@ -131,20 +142,30 @@ class BackupMaintenanceController extends Controller
             return back()->with('error', $msg);
         }
 
-        $uploaded = $request->file('backup_file');
-        $originalName = $uploaded->getClientOriginalName();
         $tmpUploadDir = storage_path('app/private/tmp');
         if (! is_dir($tmpUploadDir)) {
             mkdir($tmpUploadDir, 0700, true);
         }
-        $tmpPath = $tmpUploadDir.DIRECTORY_SEPARATOR.'upload_restore_'.uniqid().'.zip';
+        $tmpPath = $tmpUploadDir.DIRECTORY_SEPARATOR.'upload_restore_'.bin2hex(random_bytes(8)).'.enc';
         $uploaded->move($tmpUploadDir, basename($tmpPath));
+
+        if (! EncryptionAtRestService::isEncryptedFile($tmpPath)) {
+            @unlink($tmpPath);
+            $msg = 'تم رفض الملف: لا يُقبل استرداد إلا النسخ الاحتياطية المشفّرة بالكامل بتشفير النظام المعتمد (XChaCha20-Poly1305).';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 422);
+            }
+
+            return back()->with('error', $msg);
+        }
 
         try {
             $result = $this->backupService->restoreFromArchiveFile($tmpPath, [
                 'restore_db' => $restoreDb,
                 'restore_files' => $restoreFiles,
                 'restore_ai' => $restoreAi,
+                'require_encrypted' => true,
+                'ignore_key_mismatch' => false,
                 'actor' => $user->username ?? 'admin',
                 'source_name' => $originalName,
                 'create_safety_backup' => true,
@@ -181,26 +202,30 @@ class BackupMaintenanceController extends Controller
 
     public function download(string $filename)
     {
-        $this->authorizeSystemOwner();
+        $user = $this->authorizeSystemOwner();
         $path = $this->backupService->resolveSafeBackupPath($filename);
-        $headers = [
+
+        if (! EncryptionAtRestService::isEncryptedFile($path)) {
+            abort(422, 'النسخة الاحتياطية غير مشفّرة بالتشفير المعتمد ولا يُسمح بتنزيل نسخ غير مشفّرة.');
+        }
+
+        $safeBase = basename($path);
+        $downloadName = str_ends_with(strtolower($safeBase), '.enc') ? $safeBase : $safeBase.'.enc';
+
+        AuditLogService::log('SYSTEM_BACKUP_DOWNLOAD', 'system_backups', null, null, [
+            'filename' => $safeBase,
+            'download_name' => $downloadName,
+            'encrypted' => true,
+            'cipher' => EncryptionAtRestService::CIPHER_NAME,
+            'actor' => $user->username ?? 'admin',
+        ]);
+
+        return response()->download($path, $downloadName, [
+            'Content-Type' => 'application/octet-stream',
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
-        ];
-
-        if (EncryptionAtRestService::isEncryptedFile($path)) {
-            $tmpZip = EncryptionAtRestService::decryptToTempFile($path, 'backup');
-            register_shutdown_function(static function () use ($tmpZip): void {
-                if (is_file($tmpZip)) {
-                    @unlink($tmpZip);
-                }
-            });
-
-            return response()->download($tmpZip, basename($path), $headers)->deleteFileAfterSend(true);
-        }
-
-        return response()->download($path, basename($path), $headers);
+        ]);
     }
 
     public function exportRecoveryKey(Request $request)
@@ -211,9 +236,9 @@ class BackupMaintenanceController extends Controller
         }
 
         $validated = $request->validate([
-            'passphrase' => 'required|string|min:10|max:200|confirmed',
+            'passphrase' => 'required|string|min:12|max:200|confirmed',
         ], [
-            'passphrase.min' => 'يجب ألا تقل كلمة مرور حزمة مفتاح الاستعادة عن 10 أحرف.',
+            'passphrase.min' => 'يجب ألا تقل كلمة مرور حزمة مفتاح الاستعادة عن 12 حرفاً.',
             'passphrase.confirmed' => 'تأكيد كلمة مرور حزمة مفتاح الاستعادة غير متطابق.',
         ]);
 

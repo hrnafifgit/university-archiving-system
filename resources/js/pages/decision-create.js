@@ -1,5 +1,6 @@
 import { initIsoDateInputs } from '../modules/iso-date-input';
 import { initDecisionOcr } from '../modules/decision-ocr';
+import { initEnterKeyNavigation } from '../modules/enter-navigation';
 
 /**
  * Decisions create & edit single-page form: employee multi-picker, validation, and file uploads.
@@ -567,6 +568,8 @@ function initDecisionCreatePage() {
         const firstInvalid = form.querySelector('.border-rose-500');
         firstInvalid?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     }
+
+    initEnterKeyNavigation(form, { ignoreSelector: '#decision-emp-search-input' });
 
 }
 

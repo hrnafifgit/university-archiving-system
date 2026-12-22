@@ -324,6 +324,7 @@ class UserController extends Controller
             'role_id' => 'nullable|exists:app_roles,role_id',
             'role_ids' => 'required_without:role_id|array|min:1',
             'role_ids.*' => 'exists:app_roles,role_id',
+            'scope_mode_ui' => 'nullable|in:self,unit',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,academic,administrative,self',
@@ -365,7 +366,7 @@ class UserController extends Controller
         }
 
         $username = strtolower(trim($validated['username']));
-        if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+        if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->whereRaw('LOWER(username) = ?', [$username])->exists()) {
             return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً.', [
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً.',
             ]);
@@ -411,7 +412,7 @@ class UserController extends Controller
                 DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['app_users_username_'.$username]);
             }
 
-            if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+            if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->whereRaw('LOWER(username) = ?', [$username])->exists()) {
                 DB::rollBack();
 
                 return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً.', [
@@ -509,6 +510,7 @@ class UserController extends Controller
             'role_id' => 'nullable|exists:app_roles,role_id',
             'role_ids' => 'required_without:role_id|array|min:1',
             'role_ids.*' => 'exists:app_roles,role_id',
+            'scope_mode_ui' => 'nullable|in:self,unit',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,academic,administrative,self',
@@ -540,6 +542,10 @@ class UserController extends Controller
 
         if ($wasSuperAdmin && ! $isPrimaryTarget && ! $actingUser->isPrimarySystemOwner()) {
             abort(403, 'تعديل حسابات مدير النظام (SUPER_ADMIN) الإضافية محصور بحساب مالك النظام الرئيسي (admin) فقط.');
+        }
+
+        if ($isPrimaryTarget && ! $actingUser->isPrimarySystemOwner()) {
+            abort(403, 'تعديل بيانات أو كلمة مرور حساب مالك النظام الرئيسي (admin) محصور بصاحب الحساب نفسه فقط.');
         }
 
         if ($isPrimaryTarget && (! $hasSuperRole || ! $isActive)) {
@@ -591,7 +597,7 @@ class UserController extends Controller
             }
         }
 
-        if (AppUser::where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = LOWER(?)', [$newUsername])->exists()) {
+        if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = LOWER(?)', [$newUsername])->exists()) {
             return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.', [
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.',
             ]);
@@ -656,7 +662,7 @@ class UserController extends Controller
                 ]);
             }
 
-            if (AppUser::where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = ?', [$newUsername])->exists()) {
+            if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = ?', [$newUsername])->exists()) {
                 DB::rollBack();
 
                 return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.', [
@@ -706,7 +712,9 @@ class UserController extends Controller
                 'data_domain' => $dataDomain,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'is_active' => $isActive,
-                'force_password_change' => $request->boolean('force_password_change'),
+                'force_password_change' => $request->has('force_password_change')
+                    ? $request->boolean('force_password_change')
+                    : (bool) $user->force_password_change,
             ];
 
             if ($passwordChanged) {
@@ -851,6 +859,7 @@ class UserController extends Controller
             'permission_expires' => 'nullable|array',
             'permission_expires.*' => 'nullable|date',
             'default_expires_at' => 'nullable|date',
+            'scope_mode_ui' => 'nullable|in:self,unit',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,academic,administrative,self',
@@ -1116,6 +1125,12 @@ class UserController extends Controller
     public function unlockAccount(string $id)
     {
         $user = $this->resolveManageableTargetUser($id);
+        $actingUser = AppUser::current();
+        if ($actingUser && $user->isSuperAdmin()) {
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'unlock')) {
+                abort(403, $superErr);
+            }
+        }
         $user->forceFill([
             'failed_login_attempts' => 0,
             'locked_until' => null,
@@ -1215,31 +1230,6 @@ class UserController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
 
         return $this->liveSuccessResponse(request(), "سيتم إلزام المستخدم [{$user->username}] بتغيير كلمة المرور عند الدخول التالي.", [
-            'user_id' => (string) $user->user_id,
-        ]);
-    }
-
-    public function resetTwoFactor(string $id)
-    {
-        $user = $this->resolveManageableTargetUser($id);
-        $actingUser = AppUser::current();
-        if ($actingUser && $user->isSuperAdmin()) {
-            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'reset_2fa')) {
-                return $this->liveErrorResponse(request(), $superErr);
-            }
-        }
-        $user->forceFill([
-            'two_factor_enabled' => false,
-            'two_factor_secret' => null,
-        ])->save();
-
-        AuditLogService::log('RESET_TWO_FACTOR', 'app_users', $user->user_id, null, [
-            'username' => $user->username,
-        ]);
-
-        RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
-
-        return $this->liveSuccessResponse(request(), "تمت إعادة تعيين المصادقة الثنائية للمستخدم [{$user->username}].", [
             'user_id' => (string) $user->user_id,
         ]);
     }
@@ -1363,16 +1353,35 @@ class UserController extends Controller
         bool $hasSuperRole,
         ?AppUser $existingUser = null
     ): array {
+        $scopeModeUi = $validated['scope_mode_ui'] ?? null;
+        $requestedUnitId = ! empty($validated['scope_unit_id']) ? (string) $validated['scope_unit_id'] : null;
+        $requestedScope = $validated['scope_level'] ?? null;
+
+        if ($scopeModeUi === 'unit') {
+            if (! $requestedUnitId) {
+                return ['unit', 'all', null, [], false, [
+                    'scope_unit_id' => 'يجب تحديد الوحدة التنظيمية المرتبطة بهذا النطاق المكاني.',
+                ]];
+            }
+            $selectedUnitForMode = OrganizationalUnit::with('unitType')->find($requestedUnitId);
+            if ($selectedUnitForMode) {
+                $requestedScope = $selectedUnitForMode->effectiveScopeLevel();
+            }
+        } elseif ($scopeModeUi === 'self') {
+            $requestedScope = 'self';
+            $requestedUnitId = null;
+        }
+
         [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->policy->resolveRoleScopeAndDomain(
             $roleIds,
-            $validated['scope_level'] ?? null,
+            $requestedScope,
             $validated['data_domain'] ?? null,
-            $validated['scope_unit_id'] ?? null,
+            $requestedUnitId,
             null,
             $request->boolean('role_driven')
         );
 
-        if ($scopeLevel === 'self' && ! empty($validated['scope_unit_id'])) {
+        if ($scopeLevel === 'self' && ! empty($requestedUnitId)) {
             return [$scopeLevel, 'self', null, [], false, [
                 'scope_unit_id' => 'لا يمكن إسناد وحدة تنظيمية أو نطاق لمستخدم على مستوى الملف الشخصي.',
             ]];

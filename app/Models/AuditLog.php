@@ -20,6 +20,7 @@ class AuditLog extends Model
     protected $fillable = [
         'user_id',
         'action_code',
+        'action_result',
         'entity_name',
         'entity_id',
         'occurred_at',
@@ -36,12 +37,20 @@ class AuditLog extends Model
 
     public function actionResultLabel(): string
     {
-        return 'ناجحة';
+        return match (strtolower((string) ($this->action_result ?? 'success'))) {
+            'failure' => 'فاشلة',
+            'denied' => 'مرفوضة',
+            default => 'ناجحة',
+        };
     }
 
     public function actionResultBadgeClass(): string
     {
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return match (strtolower((string) ($this->action_result ?? 'success'))) {
+            'failure' => 'bg-rose-50 text-rose-700 border-rose-200',
+            'denied' => 'bg-amber-50 text-amber-700 border-amber-200',
+            default => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        };
     }
 
     public const ACTION_LABELS = [

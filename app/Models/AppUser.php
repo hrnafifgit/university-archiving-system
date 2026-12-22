@@ -44,8 +44,6 @@ class AppUser extends Model
         'locked_until',
         'password_changed_at',
         'force_password_change',
-        'two_factor_enabled',
-        'two_factor_secret',
     ];
 
     public const UNIVERSITY_ADMIN_ROLES = [
@@ -87,7 +85,6 @@ class AppUser extends Model
 
     protected $hidden = [
         'password_hash',
-        'two_factor_secret',
     ];
 
     protected $casts = [
@@ -97,7 +94,6 @@ class AppUser extends Model
         'locked_until' => 'datetime',
         'password_changed_at' => 'datetime',
         'force_password_change' => 'boolean',
-        'two_factor_enabled' => 'boolean',
     ];
 
     public function isLocked(): bool
@@ -118,15 +114,6 @@ class AppUser extends Model
     public function getAuthIdentifierForBroadcasting(): string
     {
         return (string) $this->user_id;
-    }
-
-    public function decryptedTwoFactorSecret(): ?string
-    {
-        if (empty($this->two_factor_secret)) {
-            return null;
-        }
-
-        return EncryptionAtRestService::decryptString((string) $this->two_factor_secret, '2fa');
     }
 
     public function employee(): BelongsTo
@@ -500,6 +487,14 @@ class AppUser extends Model
             return true;
         }
 
+        // إذا مُنعت صلاحية العرض لشاشة معينة، تُمنع تلقائياً كافة العمليات التابعة لها
+        if (str_contains($permissionCode, '.') && ! str_ends_with($permissionCode, '.view')) {
+            [$screen] = explode('.', $permissionCode, 2);
+            if ($screen !== '' && in_array($screen.'.view', $denied, true)) {
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -700,11 +695,11 @@ class AppUser extends Model
     }
 
     /**
-     * فرض سياسة الجلسة الواحدة النشطة على حسابات الإدارة والمسؤولين (خارج الخدمة الذاتية فقط).
+     * فرض سياسة الجلسة الواحدة النشطة على جميع حسابات النظام (الإدارة والموظفين).
      */
     public function enforcesSingleActiveSession(): bool
     {
-        return ! $this->isSelfOnly();
+        return true;
     }
 
     /**
@@ -825,8 +820,11 @@ class AppUser extends Model
                 return null;
             }
 
-            if (! $unit && ($this->isSuperAdmin() || $this->scope_level === 'university' || $this->scope_level === 'system')) {
+            if (! $unit && $this->isSuperAdmin()) {
                 return null;
+            }
+            if (! $unit) {
+                return $this->cachedAccessibleUnitIds = [];
             }
 
             return $this->cachedAccessibleUnitIds = OrganizationalUnit::selfAndDescendantIds($this->scope_unit_id);
@@ -907,14 +905,13 @@ class AppUser extends Model
         $latestPrimaryUnitId = $employee->unitAssignments()
             ->where('is_primary_unit', true)
             ->orderByDesc('start_date')
+            ->orderByDesc('organizational_unit_id')
             ->value('organizational_unit_id');
         if ($latestPrimaryUnitId !== null) {
             return in_array($latestPrimaryUnitId, $allowedUnits, true);
         }
 
-        return $employee->unitAssignments()
-            ->whereIn('organizational_unit_id', $allowedUnits)
-            ->exists();
+        return false;
     }
 
     public function hasUnrestrictedDomain(): bool

@@ -59,7 +59,7 @@ class EmployeePolicy
 
     public function downloadArchive(AppUser $user, Employee $employee): bool
     {
-        return $this->authorization->allows($user, 'archive.view|employees.export|reports.view', $employee);
+        return $this->authorization->allows($user, 'archive.view|employees.export', $employee);
     }
 
     public function printContract(AppUser $user, Employee $employee): bool

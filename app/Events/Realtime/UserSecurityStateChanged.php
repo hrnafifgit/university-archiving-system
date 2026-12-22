@@ -14,11 +14,13 @@ class UserSecurityStateChanged implements ShouldBroadcastNow
 
     /**
      * @param  string|list<string>  $userIdOrIds
+     * @param  array<string, mixed>  $meta
      */
     public function __construct(
         string|array $userIdOrIds,
         public readonly string $action,
         public readonly ?string $message = null,
+        public readonly array $meta = [],
     ) {
         $ids = is_array($userIdOrIds) ? $userIdOrIds : [$userIdOrIds];
         $this->userIds = array_values(array_unique(array_filter(array_map('strval', $ids))));
@@ -49,6 +51,7 @@ class UserSecurityStateChanged implements ShouldBroadcastNow
         return [
             'action' => $this->action,
             'message' => $this->message,
+            'meta' => $this->meta,
             'ts' => now()->timestamp,
         ];
     }

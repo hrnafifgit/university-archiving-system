@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl" class="min-h-full touch-manipulation">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex, nofollow">
     <title>تسجيل الدخول — جامعة إب</title>
@@ -31,6 +31,36 @@
 
                     <form id="login-form" method="POST" action="{{ route('login.post') }}" class="p-5 sm:p-6 2xl:p-7 space-y-3.5 sm:space-y-4">
                         @csrf
+
+                        @php
+                            $lockoutUntilTs = (int) session('login_lockout_until', 0);
+                            $isLockoutActive = $lockoutUntilTs > now()->timestamp;
+                            $remainingAttempts = session('login_remaining_attempts');
+                        @endphp
+
+                        @if($isLockoutActive)
+                            <div id="login-lockout-box"
+                                 data-lockout-until="{{ $lockoutUntilTs }}"
+                                 class="border border-black bg-white px-3.5 py-2.5 text-center space-y-1">
+                                <div class="text-xs font-black text-black">تم حظر هذا المتصفح مؤقتاً</div>
+                                <div class="text-[11px] font-bold text-slate-700">
+                                    الوقت المتبقي للمحاولة:
+                                    <span id="login-lockout-timer" class="font-mono font-black text-black text-xs" dir="ltr">--:--</span>
+                                </div>
+                            </div>
+                        @elseif($remainingAttempts !== null && (int) $remainingAttempts > 0)
+                            @php
+                                $remCount = (int) $remainingAttempts;
+                                $remText = match ($remCount) {
+                                    1 => 'محاولة واحدة',
+                                    2 => 'محاولتان',
+                                    default => $remCount . ' محاولات',
+                                };
+                            @endphp
+                            <div class="border border-black bg-white px-3 py-2 text-center text-[11px] font-bold text-black">
+                                المحاولات المتبقية قبل الحظر المؤقت: <span class="font-black">{{ $remText }}</span>
+                            </div>
+                        @endif
 
                         <div class="uas-auth-field">
                             <label for="username" class="block text-xs font-bold text-slate-700 mb-1.5">اسم المستخدم   </label>
@@ -97,6 +127,45 @@
     </div>
 
     <script nonce="{{ $cspNonce ?? '' }}">
+        (function () {
+            const lockoutBox = document.getElementById('login-lockout-box');
+            const timerEl = document.getElementById('login-lockout-timer');
+            const submitBtn = document.getElementById('login-submit-btn');
+
+            if (lockoutBox && timerEl) {
+                const targetMs = Number(lockoutBox.dataset.lockoutUntil || 0) * 1000;
+                const setLocked = (locked) => {
+                    if (!submitBtn) return;
+                    submitBtn.disabled = locked;
+                    submitBtn.classList.toggle('opacity-50', locked);
+                    submitBtn.classList.toggle('pointer-events-none', locked);
+                };
+
+                const fmt = (sec) => {
+                    const s = Math.max(0, Math.floor(sec));
+                    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+                    const ss = String(s % 60).padStart(2, '0');
+                    return mm + ':' + ss;
+                };
+
+                let timerId = null;
+                const tick = () => {
+                    const left = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+                    timerEl.textContent = fmt(left);
+                    if (left <= 0) {
+                        if (timerId) clearInterval(timerId);
+                        lockoutBox.remove();
+                        setLocked(false);
+                        return;
+                    }
+                    setLocked(true);
+                };
+
+                tick();
+                timerId = setInterval(tick, 500);
+            }
+        })();
+
         document.getElementById('login-form')?.addEventListener('submit', function () {
             const pwd = document.getElementById('password');
             if (pwd && pwd.type === 'text') {

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\UsesActiveOnlyScope;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
 use App\Services\WorkflowService;
@@ -51,7 +52,8 @@ class ChangeRequest extends Model
 
     public function requestedBy(): BelongsTo
     {
-        return $this->belongsTo(AppUser::class, 'requested_by_user_id', 'user_id');
+        return $this->belongsTo(AppUser::class, 'requested_by_user_id', 'user_id')
+            ->withoutGlobalScope(ActiveOnlyScope::class);
     }
 
     public function approvals(): HasMany
@@ -142,6 +144,10 @@ class ChangeRequest extends Model
 
     public function getRequestTypeLabelAttribute(): string
     {
+        if ($this->request_type === 'accreditation' && $this->target_table === 'app_users') {
+            return 'طلب إنشاء حساب جديد';
+        }
+
         return StaffConstants::changeRequestTypeLabel($this->request_type);
     }
 
@@ -186,6 +192,10 @@ class ChangeRequest extends Model
         }
 
         if ($this->request_type === 'accreditation') {
+            if ($this->target_table === 'app_users') {
+                return $this->notes ?: 'طلب إنشاء وتفعيل حساب مستخدم جديد';
+            }
+
             return $this->notes ?: 'إدراج كادر جديد في السجل الرسمي';
         }
 
@@ -454,6 +464,9 @@ class ChangeRequest extends Model
 
             if (! empty($requested['full_name_ar'])) {
                 $rows[] = ['field' => 'full_name_ar', 'label' => 'الاسم الكامل', 'old' => '—', 'new' => (string) $requested['full_name_ar']];
+            }
+            if (! empty($requested['username'])) {
+                $rows[] = ['field' => 'username', 'label' => 'اسم المستخدم', 'old' => '—', 'new' => (string) $requested['username']];
             }
             if (! empty($requested['employee_number'])) {
                 $rows[] = ['field' => 'employee_number', 'label' => 'الرقم الوظيفي', 'old' => '—', 'new' => (string) $requested['employee_number']];

@@ -136,7 +136,7 @@ class RoleManagementController extends Controller
                 $scopeLevel = $selectedUnit->effectiveScopeLevel();
             }
             if ($scopeLevel === 'unit') {
-                $scopeLevel = 'faculty';
+                return $this->liveErrorResponse($request, 'لا يمكن ترقية نطاق الوحدة تلقائياً؛ يرجى اختيار وحدة تنظيمية محددة لتعيين مستواها الفعلي.');
             }
             if ($scopeLevel === 'system') {
                 return $this->liveErrorResponse($request, 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');

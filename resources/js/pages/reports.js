@@ -565,14 +565,16 @@ function makeBarOptions(xTicksOverrides = {}) {
         layout: { padding: { top: 14 } },
         scales: {
             y: {
+                position: 'right',
                 beginAtZero: true,
-                ticks: { font: { size: 8 }, precision: 0 },
-                grid: { color: '#e2e8f0', borderDash: [3, 3] },
-                border: { display: false },
+                ticks: { font: { size: 8, weight: '600' }, color: '#000000', precision: 0 },
+                grid: { color: '#9ca3af', lineWidth: 0.6 },
+                border: { color: '#7f7f7f' },
             },
             x: {
-                ticks: Object.assign({ font: { size: 8, weight: '600' }, maxRotation: 35, minRotation: 0 }, xTicksOverrides),
+                ticks: Object.assign({ font: { size: 8, weight: '700' }, color: '#000000', maxRotation: 35, minRotation: 0 }, xTicksOverrides),
                 grid: { display: false },
+                border: { color: '#7f7f7f' },
             },
         },
     };
@@ -583,16 +585,15 @@ function renderStar1Charts(m) {
     window.Chart.defaults.font.size = 9;
 
     safeCreateChart('chart-gender', {
-        type: 'doughnut',
+        type: 'pie',
         data: {
             labels: m.gender?.labels || [],
             datasets: [
                 {
                     data: m.gender?.data || [],
-                    backgroundColor: ['#14532d', '#16a34a', '#94a3b8'],
-                    borderWidth: 2,
+                    backgroundColor: ['#4f81bd', '#c0504d', '#94a3b8'],
+                    borderWidth: 1.5,
                     borderColor: '#ffffff',
-                    borderRadius: 4,
                 },
             ],
         },
@@ -600,15 +601,14 @@ function renderStar1Charts(m) {
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
-            cutout: '56%',
             plugins: {
                 legend: {
-                    position: 'bottom',
-                    labels: { boxWidth: 10, padding: 6, font: { size: 8.5, weight: 'bold' }, usePointStyle: true },
+                    position: 'right',
+                    labels: { boxWidth: 10, padding: 6, font: { size: 9, weight: 'bold' } },
                 },
                 datalabels: {
-                    color: '#000000',
-                    font: { weight: 'bold', size: 9.5 },
+                    color: '#ffffff',
+                    font: { weight: 'bold', size: 10 },
                     formatter: (val) => (val > 0 ? val : ''),
                 },
             },
@@ -616,21 +616,28 @@ function renderStar1Charts(m) {
     });
 
     const star1Bars = [
-        { id: 'chart-rank', key: 'ranks', color: '#15803d', maxBarThickness: 28, ticks: {} },
-        { id: 'chart-appointment', key: 'position', color: '#6366f1', maxBarThickness: 28, ticks: {} },
+        { id: 'chart-rank', key: 'ranks', color: '#c0504d', maxBarThickness: 26, ticks: {} },
+        { id: 'chart-appointment', key: 'position', color: '#c0504d', maxBarThickness: 26, ticks: {} },
         {
             id: 'chart-payroll',
             key: 'payroll',
-            color: '#10b981',
-            maxBarThickness: 28,
+            color: '#c0504d',
+            maxBarThickness: 24,
             ticks: { maxRotation: 35, font: { size: 8, weight: '600' } },
         },
         {
             id: 'chart-qualification',
             key: 'qualifications',
-            color: '#16a34a',
+            color: '#c0504d',
             maxBarThickness: 24,
             ticks: { maxRotation: 40, font: { size: 7.5, weight: '600' } },
+        },
+        {
+            id: 'chart-academic',
+            key: 'academicStatus',
+            color: '#c0504d',
+            maxBarThickness: 22,
+            ticks: { maxRotation: 50, font: { size: 7.5, weight: '600' }, autoSkip: false },
         },
     ];
 
@@ -639,45 +646,161 @@ function renderStar1Charts(m) {
             type: 'bar',
             data: {
                 labels: m[key]?.labels || [],
-                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 5, maxBarThickness }],
+                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 0, maxBarThickness }],
             },
             options: makeBarOptions(ticks),
         });
     });
+}
 
-    safeCreateChart('chart-academic', {
+function renderStar2Charts(m) {
+    window.Chart.defaults.font.family = 'Cairo, sans-serif';
+    window.Chart.defaults.font.size = 9;
+
+    const makeRightAxisBarOptions = (maxRotation) => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        layout: { padding: { top: 16, left: 4, right: 4 } },
+        plugins: {
+            legend: { display: false },
+            datalabels: {
+                anchor: 'end',
+                align: 'top',
+                offset: 1,
+                font: { weight: 'bold', size: 8.5 },
+                color: '#000000',
+                formatter: (val) => (val > 0 ? val : ''),
+            },
+        },
+        scales: {
+            x: {
+                ticks: {
+                    maxRotation,
+                    minRotation: maxRotation > 45 ? 70 : 0,
+                    font: { size: 7.5, weight: '700' },
+                    color: '#000000',
+                    autoSkip: false,
+                },
+                grid: { display: false },
+                border: { color: '#7f7f7f' },
+            },
+            y: {
+                position: 'right',
+                beginAtZero: true,
+                ticks: { font: { size: 8.5, weight: '600' }, color: '#000000', precision: 0 },
+                grid: { color: '#9ca3af', lineWidth: 0.6 },
+                border: { color: '#7f7f7f' },
+            },
+        },
+    });
+
+    const singleBars = [
+        { id: 'star2-chart-department', key: 'department', maxBarThickness: 14, maxRotation: 85 },
+        { id: 'star2-chart-job-title', key: 'jobTitle', maxBarThickness: 14, maxRotation: 85 },
+        { id: 'star2-chart-app-qual', key: 'appointmentQualification', maxBarThickness: 24, maxRotation: 25 },
+        { id: 'star2-chart-entity', key: 'entity', maxBarThickness: 18, maxRotation: 80 },
+    ];
+
+    singleBars.forEach(({ id, key, maxBarThickness, maxRotation }) => {
+        safeCreateChart(id, {
+            type: 'bar',
+            data: {
+                labels: m[key]?.labels || [],
+                datasets: [
+                    {
+                        data: m[key]?.data || [],
+                        backgroundColor: '#c0504d',
+                        borderRadius: 0,
+                        maxBarThickness,
+                    },
+                ],
+            },
+            options: makeRightAxisBarOptions(maxRotation),
+        });
+    });
+
+    const st = m.payrollAndCurrentStatus || {};
+    safeCreateChart('star2-chart-status', {
         type: 'bar',
         data: {
-            labels: m.academicStatus?.labels || [],
-            datasets: [{ data: m.academicStatus?.data || [], backgroundColor: '#b91c1c', borderRadius: 4, maxBarThickness: 16 }],
+            labels: st.labels || [],
+            datasets: [
+                {
+                    label: 'الحالة ك راتب',
+                    data: st.payroll_data || [],
+                    backgroundColor: '#c0504d',
+                    borderRadius: 0,
+                    maxBarThickness: 16,
+                },
+                {
+                    label: 'الوضع الحالي',
+                    data: st.current_data || [],
+                    backgroundColor: '#00b050',
+                    borderRadius: 0,
+                    maxBarThickness: 16,
+                },
+            ],
         },
         options: {
-            indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
-            layout: { padding: { left: 18, right: 4 } },
+            layout: { padding: { top: 16, left: 4, right: 4 } },
             plugins: {
                 legend: { display: false },
                 datalabels: {
                     anchor: 'end',
-                    align: 'end',
-                    offset: 2,
-                    font: { weight: 'bold', size: 8.5 },
+                    align: 'top',
+                    offset: 1,
+                    font: { weight: 'bold', size: 8 },
                     color: '#000000',
                     formatter: (val) => (val > 0 ? val : ''),
                 },
             },
             scales: {
                 x: {
-                    beginAtZero: true,
-                    ticks: { font: { size: 8 }, precision: 0 },
-                    grid: { color: '#e2e8f0', borderDash: [3, 3] },
-                    border: { display: false },
+                    ticks: { maxRotation: 30, font: { size: 7.5, weight: '700' }, color: '#000000', autoSkip: false },
+                    grid: { display: false },
+                    border: { color: '#7f7f7f' },
                 },
                 y: {
-                    ticks: { font: { size: 8.5, weight: '600' }, autoSkip: false },
-                    grid: { display: false },
+                    position: 'right',
+                    beginAtZero: true,
+                    ticks: { font: { size: 8.5, weight: '600' }, color: '#000000', precision: 0 },
+                    grid: { color: '#9ca3af', lineWidth: 0.6 },
+                    border: { color: '#7f7f7f' },
+                },
+            },
+        },
+    });
+
+    safeCreateChart('star2-chart-gender', {
+        type: 'pie',
+        data: {
+            labels: m.gender?.labels || [],
+            datasets: [
+                {
+                    data: m.gender?.data || [],
+                    backgroundColor: ['#4f81bd', '#c0504d', '#94a3b8'],
+                    borderWidth: 1,
+                    borderColor: '#ffffff',
+                },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: {
+                legend: {
+                    position: 'left',
+                    labels: { boxWidth: 8, padding: 6, font: { size: 9, weight: 'bold' }, color: '#000000' },
+                },
+                datalabels: {
+                    color: '#000000',
+                    font: { weight: 'bold', size: 10 },
+                    formatter: (val) => (val > 0 ? val : ''),
                 },
             },
         },
@@ -705,6 +828,8 @@ function initMatricesCharts() {
 
     if (cfg.matrixCode === 'star1') {
         renderStar1Charts(cfg.matrices || {});
+    } else if (cfg.matrixCode === 'star2') {
+        renderStar2Charts(cfg.matrices || {});
     } else {
         window.matrixChartInstance = safeCreateChart('chart-matrix-clustered', {
             type: 'bar',

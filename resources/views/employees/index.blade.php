@@ -8,7 +8,8 @@
         ->count();
     $empIndexUser = \App\Models\AppUser::current();
     $canCreateEmp = $empIndexUser ? $empIndexUser->hasPermission('employees.create') : \App\Models\AppUser::canCurrent('employees.create');
-    $canUpdateEmp = $empIndexUser ? $empIndexUser->hasPermission('employees.update') : \App\Models\AppUser::canCurrent('employees.update');
+    $canUpdateEmp = ($empIndexUser ? $empIndexUser->hasPermission('employees.update') : \App\Models\AppUser::canCurrent('employees.update'))
+        && ! ($empIndexUser?->isSelfOnly() ?? false);
     $canDisableEmp = ($empIndexUser?->isSystemOwner() ?? false) && ($empIndexUser ? $empIndexUser->hasPermission('employees.delete') : \App\Models\AppUser::canCurrent('employees.delete'));
 @endphp
 

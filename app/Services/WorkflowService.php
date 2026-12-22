@@ -7,6 +7,7 @@ use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Models\ChangeRequest;
 use App\Models\ChangeRequestApproval;
 use App\Models\ContractorContract;
@@ -212,15 +213,29 @@ class WorkflowService
 
     private static function recordBelongsToEmployee(string $employeeId, string $table, string $recordId): bool
     {
+        $parts = explode('|', $recordId, 2);
+
         return match ($table) {
             'employees' => $recordId === $employeeId && Employee::where('employee_id', $recordId)->exists(),
             'academic_staff' => $recordId === $employeeId && AcademicStaff::where('employee_id', $recordId)->exists(),
             'administrative_staff' => $recordId === $employeeId && AdministrativeStaff::where('employee_id', $recordId)->exists(),
             'hourly_contractors' => $recordId === $employeeId && HourlyContractor::where('employee_id', $recordId)->exists(),
             'contractor_contracts' => ContractorContract::where('employee_id', $employeeId)->where('contract_id', $recordId)->exists(),
-            'employee_organizational_units' => EmployeeUnitAssignment::where('employee_id', $employeeId)->exists(),
-            'academic_rank_histories' => AcademicRankHistory::where('employee_id', $employeeId)->exists(),
-            'administrative_grade_histories' => AdministrativeGradeHistory::where('employee_id', $employeeId)->exists(),
+            'employee_organizational_units' => count($parts) === 2
+                && EmployeeUnitAssignment::where('employee_id', $employeeId)
+                    ->where('organizational_unit_id', $parts[0])
+                    ->where('start_date', $parts[1])
+                    ->exists(),
+            'academic_rank_histories' => count($parts) === 2
+                && AcademicRankHistory::where('employee_id', $employeeId)
+                    ->where('academic_rank_id', $parts[0])
+                    ->where('start_date', $parts[1])
+                    ->exists(),
+            'administrative_grade_histories' => count($parts) === 2
+                && AdministrativeGradeHistory::where('employee_id', $employeeId)
+                    ->where('job_grade_id', $parts[0])
+                    ->where('start_date', $parts[1])
+                    ->exists(),
             'employment_records' => EmploymentRecord::where('employee_id', $employeeId)->where('employment_record_id', $recordId)->exists(),
             'employee_qualifications' => EmployeeQualification::where('employee_id', $employeeId)->where('qualification_id', $recordId)->exists(),
             default => false,
@@ -604,11 +619,28 @@ class WorkflowService
             } elseif ($action === 'approved') {
                 if ($resolvedLevel === 'system') {
                     if ($lockedRequest->request_type === 'accreditation' && $lockedRequest->employee_id === null) {
-                        $createdEmployee = app(EmployeeOnboardingService::class)->materializeApprovedEmployeeRequest($lockedRequest);
-                        $lockedRequest->update([
-                            'employee_id' => $createdEmployee->employee_id,
-                            'status' => 'applied',
-                        ]);
+                        if ($lockedRequest->target_table === 'app_users') {
+                            $activateUserId = $lockedRequest->requested_values['_activate_user_id']
+                                ?? $lockedRequest->target_record_id;
+                            if (! $activateUserId) {
+                                throw new \RuntimeException('تعذر تفعيل الحساب لعدم توفر معرّف المستخدم المرتبط بالطلب.');
+                            }
+                            $targetUser = AppUser::withoutGlobalScope(ActiveOnlyScope::class)
+                                ->where('user_id', $activateUserId)
+                                ->lockForUpdate()
+                                ->first();
+                            if (! $targetUser) {
+                                throw new \RuntimeException('تعذر تفعيل الحساب لأن سجل المستخدم المرتبط بالطلب غير موجود.');
+                            }
+                            $targetUser->update(['is_active' => true]);
+                            $lockedRequest->update(['status' => 'applied']);
+                        } else {
+                            $createdEmployee = app(EmployeeOnboardingService::class)->materializeApprovedEmployeeRequest($lockedRequest);
+                            $lockedRequest->update([
+                                'employee_id' => $createdEmployee->employee_id,
+                                'status' => 'applied',
+                            ]);
+                        }
                     } else {
                         // قفل صف الكادر لمنع تضارب وتكدس الاعتمادات المتزامنة لطلبات مختلفة لنفس الموظف
                         $employee = $lockedRequest->employee_id
@@ -641,12 +673,19 @@ class WorkflowService
                             throw new \RuntimeException('تعذر تطبيق التعديلات المعتمدة على السجلات بسبب تعارض مع قيود قاعدة البيانات؛ تم التراجع عن الاعتماد.');
                         }
                         if ($lockedRequest->request_type === 'accreditation' && $lockedRequest->employee_id) {
-                            AppUser::where('employee_id', $lockedRequest->employee_id)
-                                ->where('is_active', false)
-                                ->get()
-                                ->each(function (AppUser $linkedUser): void {
-                                    $linkedUser->update(['is_active' => true]);
-                                });
+                            $activateUserId = is_array($lockedRequest->requested_values)
+                                ? ($lockedRequest->requested_values['_activate_user_id'] ?? null)
+                                : null;
+                            if (is_string($activateUserId) && $activateUserId !== '') {
+                                $pendingUser = AppUser::withoutGlobalScope(ActiveOnlyScope::class)
+                                    ->where('user_id', $activateUserId)
+                                    ->where('employee_id', $lockedRequest->employee_id)
+                                    ->where('is_active', false)
+                                    ->first();
+                                if ($pendingUser) {
+                                    $pendingUser->update(['is_active' => true]);
+                                }
+                            }
                         }
                     }
                 } else {
@@ -808,10 +847,20 @@ class WorkflowService
                         case 'document_versions':
                             $docIdForVer = (string) ($data['document_id'] ?? $changeRequest->target_record_id ?? '');
                             $verIdToActivate = (string) ($data['document_version_id'] ?? '');
-                            if ($docIdForVer === '' || $verIdToActivate === '') {
+                            if ($docIdForVer === '') {
+                                throw new \RuntimeException('بيانات الوثيقة غير مكتملة لاعتماد الطلب.');
+                            }
+                            $docForVer = Document::where('document_id', $docIdForVer)->lockForUpdate()->firstOrFail();
+
+                            if (! empty($rawData['_staged_file']) && is_array($rawData['_staged_file'])) {
+                                DocumentStorageService::promoteStagedVersion($docForVer, $rawData['_staged_file']);
+                                $appliedToTarget = true;
+                                break;
+                            }
+
+                            if ($verIdToActivate === '') {
                                 throw new \RuntimeException('بيانات إصدار الوثيقة غير مكتملة لاعتماد الطلب.');
                             }
-                            Document::where('document_id', $docIdForVer)->lockForUpdate()->firstOrFail();
                             $verRow = DocumentVersion::where('document_id', $docIdForVer)
                                 ->where('document_version_id', $verIdToActivate)
                                 ->firstOrFail();

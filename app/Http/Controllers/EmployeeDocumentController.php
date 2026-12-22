@@ -126,7 +126,7 @@ class EmployeeDocumentController extends EmployeeOperationController
         $user = $this->currentUser();
         $isOwnProfile = $user && $user->employee_id && (string) $user->employee_id === (string) $id;
 
-        if (! $isOwnProfile && (! $user || ! $user->hasPermission('archive.view|employees.export|reports.view'))) {
+        if (! $isOwnProfile && (! $user || ! $user->hasPermission('archive.view|employees.export'))) {
             abort(403, 'غير مصرح لك بتنزيل حزمة وثائق الأرشيف.');
         }
 

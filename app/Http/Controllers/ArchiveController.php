@@ -777,6 +777,43 @@ class ArchiveController extends Controller
             'document_file.max' => 'حجم الملف يتجاوز الحد الأقصى المسموح به (50 ميجابايت).',
         ]);
 
+        if ($user && ! $user->isSuperAdmin()) {
+            $stagedFile = DocumentStorageService::stagePendingWorkflowDocument(
+                $document->employee,
+                $request->file('document_file'),
+                ['pdf', 'jpg', 'jpeg', 'png'],
+                'document_file'
+            );
+
+            $createdRequest = WorkflowService::submitChangeRequest(
+                $user,
+                $document->employee,
+                'document_upload',
+                [
+                    'document_id' => (string) $document->document_id,
+                    '_staged_file' => $stagedFile,
+                ],
+                'document_versions',
+                (string) $document->document_id,
+                null,
+                "طلب رفع إصدار جديد للوثيقة: {$document->document_title}",
+                'document_attachment'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $user->user_id,
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            ));
+
+            $msg = 'تم إرسال طلب رفع الإصدار الجديد للوثيقة إلى سلسلة الاعتمادات، ولن يُفعّل إلا بعد موافقة مدير النظام.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'pending_approval' => true, 'request_id' => $createdRequest->request_id, 'message' => $msg]);
+            }
+
+            return back()->with('success', $msg);
+        }
+
         $version = DocumentStorageService::storeNewVersion($document, $request->file('document_file'));
 
         StaffConstants::clearStatsCache();

@@ -169,8 +169,8 @@ class AiStateBridgeController extends Controller
         }
         $validated = $request->validate([
             'role' => ['required', 'in:user,assistant'],
-            'content' => ['required', 'string'],
-            'metadata' => ['nullable', 'array'],
+            'content' => ['required', 'string', 'max:32000'],
+            'metadata' => ['nullable', 'array', 'max:50'],
             'message_id' => ['nullable', 'uuid'],
         ]);
 
@@ -225,8 +225,8 @@ class AiStateBridgeController extends Controller
             return response()->json(['ok' => false, 'message' => 'معرّف جلسة غير صالح.'], 422);
         }
         $validated = $request->validate([
-            'turns' => ['required', 'array'],
-            'entities' => ['required', 'array'],
+            'turns' => ['required', 'array', 'max:100'],
+            'entities' => ['required', 'array', 'max:100'],
         ]);
 
         $session = AiChatSession::query()
@@ -276,12 +276,15 @@ class AiStateBridgeController extends Controller
         ]);
 
         $sessionId = $validated['session_id'] ?? null;
-        if ($sessionId && ! AiChatSession::query()->where('session_id', $sessionId)->exists()) {
-            $sessionId = null;
+        if ($sessionId && ! AiChatSession::query()->where('session_id', $sessionId)->where('user_id', $user->user_id)->exists()) {
+            return response()->json(['ok' => false, 'message' => 'الجلسة غير تابعة لهذا المستخدم.'], 403);
         }
         $messageId = $validated['message_id'] ?? null;
-        if ($messageId && ! AiChatMessage::query()->where('message_id', $messageId)->exists()) {
-            $messageId = null;
+        if ($messageId && ! AiChatMessage::query()
+            ->where('message_id', $messageId)
+            ->whereHas('session', fn ($sq) => $sq->where('user_id', $user->user_id))
+            ->exists()) {
+            return response()->json(['ok' => false, 'message' => 'الرسالة غير تابعة لهذا المستخدم.'], 403);
         }
 
         $fb = AiFeedback::query()->create([
@@ -309,12 +312,17 @@ class AiStateBridgeController extends Controller
 
     public function feedbackSummary(Request $request): JsonResponse
     {
+        $user = $this->aiUser($request);
         $limit = max(1, min(100, (int) $request->query('limit_flagged', 20)));
-        $up = AiFeedback::query()->where('rating', 'up')->count();
-        $down = AiFeedback::query()->where('rating', 'down')->count();
+        $baseQuery = AiFeedback::query();
+        if (! $user->isSuperAdmin()) {
+            $baseQuery->where('user_id', $user->user_id);
+        }
+        $up = (clone $baseQuery)->where('rating', 'up')->count();
+        $down = (clone $baseQuery)->where('rating', 'down')->count();
         $total = $up + $down;
 
-        $flagged = AiFeedback::query()
+        $flagged = (clone $baseQuery)
             ->where('rating', 'down')
             ->orderByDesc('created_at')
             ->limit($limit)
@@ -334,8 +342,12 @@ class AiStateBridgeController extends Controller
 
     public function listDevNotes(Request $request): JsonResponse
     {
+        $user = $this->aiUser($request);
         $status = $request->query('status');
         $query = AiDevelopmentNote::query()->orderByDesc('created_at')->limit(100);
+        if (! $user->isSuperAdmin()) {
+            $query->where('created_by_user_id', $user->user_id);
+        }
         if (is_string($status) && $status !== '') {
             $query->where('status', $status);
         }
@@ -356,6 +368,25 @@ class AiStateBridgeController extends Controller
             'session_id' => ['nullable', 'uuid'],
             'message_id' => ['nullable', 'uuid'],
         ]);
+
+        if (! empty($validated['feedback_id']) && ! $user->isSuperAdmin() && ! AiFeedback::query()
+            ->where('feedback_id', $validated['feedback_id'])
+            ->where('user_id', $user->user_id)
+            ->exists()) {
+            return response()->json(['ok' => false, 'message' => 'التقييم المرجعي غير تابع لهذا المستخدم.'], 403);
+        }
+        if (! empty($validated['session_id']) && ! $user->isSuperAdmin() && ! AiChatSession::query()
+            ->where('session_id', $validated['session_id'])
+            ->where('user_id', $user->user_id)
+            ->exists()) {
+            return response()->json(['ok' => false, 'message' => 'الجلسة غير تابعة لهذا المستخدم.'], 403);
+        }
+        if (! empty($validated['message_id']) && ! $user->isSuperAdmin() && ! AiChatMessage::query()
+            ->where('message_id', $validated['message_id'])
+            ->whereHas('session', fn ($sq) => $sq->where('user_id', $user->user_id))
+            ->exists()) {
+            return response()->json(['ok' => false, 'message' => 'الرسالة غير تابعة لهذا المستخدم.'], 403);
+        }
 
         $note = AiDevelopmentNote::query()->create([
             'note_id' => (string) Str::uuid(),
@@ -393,12 +424,15 @@ class AiStateBridgeController extends Controller
         ]);
 
         $sessionId = $validated['session_id'] ?? null;
-        if ($sessionId && ! AiChatSession::query()->where('session_id', $sessionId)->exists()) {
-            $sessionId = null;
+        if ($sessionId && ! AiChatSession::query()->where('session_id', $sessionId)->where('user_id', $user->user_id)->exists()) {
+            return response()->json(['ok' => false, 'message' => 'الجلسة غير تابعة لهذا المستخدم.'], 403);
         }
         $messageId = $validated['message_id'] ?? null;
-        if ($messageId && ! AiChatMessage::query()->where('message_id', $messageId)->exists()) {
-            $messageId = null;
+        if ($messageId && ! AiChatMessage::query()
+            ->where('message_id', $messageId)
+            ->whereHas('session', fn ($sq) => $sq->where('user_id', $user->user_id))
+            ->exists()) {
+            return response()->json(['ok' => false, 'message' => 'الرسالة غير تابعة لهذا المستخدم.'], 403);
         }
 
         $count = 0;

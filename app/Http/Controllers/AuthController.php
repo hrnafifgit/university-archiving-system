@@ -9,12 +9,12 @@ use App\Models\Employee;
 use App\Models\EmploymentStatus;
 use App\Models\JobPosition;
 use App\Models\OrganizationalUnit;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Services\AuditLogService;
 use App\Services\EncryptionAtRestService;
 use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
-use App\Support\TotpAuthenticator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +26,321 @@ use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
 {
-    public function showLogin()
+    /**
+     * شاشة انتظار موافقة الجهاز النشط للجهاز الثاني.
+     */
+    public function showPendingApproval(Request $request, string $token)
+    {
+        if (Session::get('pending_login_approval_token') !== $token) {
+            return redirect()->route('login')->with('error', 'طلب الموافقة غير صالح أو منتهي الصلاحية.');
+        }
+
+        $payload = Cache::get("login_approval:{$token}");
+        if (! is_array($payload) || ($payload['status'] ?? '') !== 'pending' || (int) ($payload['expires_at'] ?? 0) <= now()->timestamp) {
+            Session::forget('pending_login_approval_token');
+
+            return redirect()->route('login')->with('error', 'انتهت مهلة انتظار موافقة الجهاز النشط. يرجى المحاولة من جديد.');
+        }
+
+        return view('auth.pending-approval', [
+            'token' => $token,
+            'remainingSeconds' => max(1, (int) $payload['expires_at'] - now()->timestamp),
+            'deviceLabel' => (string) ($payload['device_label'] ?? 'متصفح غير معروف'),
+            'ip' => (string) ($payload['ip'] ?? ''),
+        ]);
+    }
+
+    /**
+     * فحص حالة طلب الموافقة (Polling) وإتمام الدخول مرة واحدة عند الموافقة.
+     */
+    public function checkPendingApprovalStatus(Request $request, string $token)
+    {
+        if (Session::get('pending_login_approval_token') !== $token) {
+            return response()->json([
+                'ok' => false,
+                'status' => 'invalid',
+                'message' => 'طلب الموافقة غير صالح.',
+                'redirect' => route('login'),
+            ], 403);
+        }
+
+        $cacheKey = "login_approval:{$token}";
+        $payload = Cache::get($cacheKey);
+        if (! is_array($payload)) {
+            Session::forget('pending_login_approval_token');
+
+            return response()->json([
+                'ok' => false,
+                'status' => 'expired',
+                'message' => 'انتهت مهلة انتظار موافقة الجهاز النشط.',
+                'redirect' => route('login'),
+            ]);
+        }
+
+        $locked = false;
+        $lockKey = "login_approval_lock:{$token}";
+        $lock = Cache::lock($lockKey, 5);
+        if (! $lock->get()) {
+            return response()->json([
+                'ok' => true,
+                'status' => 'pending',
+                'remaining_seconds' => max(1, (int) ($payload['expires_at'] ?? 0) - now()->timestamp),
+            ]);
+        }
+
+        try {
+            $payload = Cache::get($cacheKey);
+            if (! is_array($payload)) {
+                Session::forget('pending_login_approval_token');
+
+                return response()->json([
+                    'ok' => false,
+                    'status' => 'expired',
+                    'message' => 'انتهت مهلة انتظار موافقة الجهاز النشط.',
+                    'redirect' => route('login'),
+                ]);
+            }
+
+            $status = (string) ($payload['status'] ?? 'pending');
+            if ($status === 'pending' && (int) ($payload['expires_at'] ?? 0) <= now()->timestamp) {
+                Cache::forget($cacheKey);
+                Session::forget('pending_login_approval_token');
+                AuditLogService::log('LOGIN_APPROVAL_TIMEOUT', 'app_users', $payload['user_id'] ?? null, null, [
+                    'new_ip' => $payload['ip'] ?? null,
+                ]);
+
+                return response()->json([
+                    'ok' => false,
+                    'status' => 'expired',
+                    'message' => 'انتهت مهلة انتظار موافقة الجهاز النشط دون رد. تم رفض الدخول حمايةً للحساب.',
+                    'redirect' => route('login'),
+                ]);
+            }
+
+            if ($status === 'denied') {
+                Cache::forget($cacheKey);
+                Session::forget('pending_login_approval_token');
+
+                return response()->json([
+                    'ok' => false,
+                    'status' => 'denied',
+                    'message' => 'تم رفض طلب الدخول من قِبل الجهاز النشط.',
+                    'redirect' => route('login'),
+                ]);
+            }
+
+            if ($status === 'approved') {
+                Cache::forget($cacheKey);
+                Session::forget('pending_login_approval_token');
+                $user = AppUser::where('user_id', $payload['user_id'] ?? '')
+                    ->where('is_active', true)
+                    ->first();
+
+                if (! $user || ! $user->canAuthenticate()) {
+                    return response()->json([
+                        'ok' => false,
+                        'status' => 'expired',
+                        'message' => 'تعذر إتمام الدخول؛ الحساب غير متاح حالياً.',
+                        'redirect' => route('login'),
+                    ]);
+                }
+
+                $this->establishUserSession($request, $user, 'LOGIN_APPROVED_BY_ACTIVE_SESSION');
+
+                return response()->json([
+                    'ok' => true,
+                    'status' => 'approved',
+                    'redirect' => $user->defaultLandingRoute(),
+                ]);
+            }
+
+            return response()->json([
+                'ok' => true,
+                'status' => 'pending',
+                'remaining_seconds' => max(0, (int) ($payload['expires_at'] ?? 0) - now()->timestamp),
+            ]);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * إلغاء طلب الموافقة من الجهاز الثاني.
+     */
+    public function cancelPendingApproval(Request $request, string $token)
+    {
+        if (Session::get('pending_login_approval_token') === $token) {
+            $payload = Cache::get("login_approval:{$token}");
+            if (is_array($payload) && ! empty($payload['user_id'])) {
+                Cache::forget("user_pending_login_approval:{$payload['user_id']}");
+            }
+            Cache::forget("login_approval:{$token}");
+            Session::forget('pending_login_approval_token');
+        }
+
+        return redirect()->route('login')->with('info', 'تم إلغاء طلب تسجيل الدخول.');
+    }
+
+    /**
+     * فحص وجود طلب موافقة دخول معلق للجهاز النشط (آلية احتياطية موثوقة بجانب Reverb).
+     */
+    public function pendingLoginApproval(Request $request)
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['ok' => true, 'pending' => null, 'permissions_updated_at' => 0]);
+        }
+
+        $permUpdatedAt = (int) Cache::get("user_permissions_updated_at:{$user->user_id}", 0);
+
+        if (! $user->enforcesSingleActiveSession()) {
+            return response()->json(['ok' => true, 'pending' => null, 'permissions_updated_at' => $permUpdatedAt]);
+        }
+
+        $token = Cache::get("user_pending_login_approval:{$user->user_id}");
+        // تحديث نبض النشاط طالما أن المتصفح مفتوح فعلياً، وتوقفه فور إغلاق المتصفح
+        $activeHash = Cache::get("user_active_session:{$user->user_id}");
+        $sessionToken = Session::get('logged_session_token');
+        if (is_string($activeHash) && is_string($sessionToken) && $sessionToken !== '' && hash_equals($activeHash, hash('sha256', $sessionToken))) {
+            Cache::put("user_active_session_seen_at:{$user->user_id}", now()->timestamp, now()->addHours(12));
+        }
+        if (! is_string($token) || $token === '') {
+            return response()->json(['ok' => true, 'pending' => null, 'permissions_updated_at' => $permUpdatedAt]);
+        }
+
+        $payload = Cache::get("login_approval:{$token}");
+        if (! is_array($payload) || ($payload['status'] ?? '') !== 'pending' || (string) ($payload['user_id'] ?? '') !== (string) $user->user_id) {
+            Cache::forget("user_pending_login_approval:{$user->user_id}");
+
+            return response()->json(['ok' => true, 'pending' => null, 'permissions_updated_at' => $permUpdatedAt]);
+        }
+
+        $remaining = (int) ($payload['expires_at'] ?? 0) - now()->timestamp;
+        if ($remaining <= 0) {
+            Cache::forget("user_pending_login_approval:{$user->user_id}");
+
+            return response()->json(['ok' => true, 'pending' => null, 'permissions_updated_at' => $permUpdatedAt]);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'permissions_updated_at' => $permUpdatedAt,
+            'pending' => [
+                'action' => 'login_approval_requested',
+                'message' => 'توجد محاولة تسجيل دخول جديدة إلى حسابك من جهاز آخر.',
+                'meta' => [
+                    'approval_token' => $token,
+                    'ip' => (string) ($payload['ip'] ?? ''),
+                    'device_label' => (string) ($payload['device_label'] ?? 'متصفح ويب'),
+                    'requested_at' => (string) ($payload['requested_at'] ?? ''),
+                    'expires_in' => $remaining,
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * رد الجهاز الأول (المتصل حالياً) على طلب تسجيل الدخول الجديد.
+     */
+    public function respondToLoginApproval(Request $request)
+    {
+        $user = AppUser::current($request);
+        if (! $user) {
+            return response()->json(['ok' => false, 'message' => 'غير مصرح.'], 401);
+        }
+
+        $validated = $request->validate([
+            'approval_token' => 'required|string|max:128',
+            'decision' => 'required|in:approve,deny',
+        ]);
+
+        $token = $validated['approval_token'];
+        $cacheKey = "login_approval:{$token}";
+        $lock = Cache::lock("login_approval_lock:{$token}", 5);
+        if (! $lock->get()) {
+            return response()->json(['ok' => false, 'message' => 'الطلب قيد المعالجة حالياً، يرجى المحاولة بعد لحظة.'], 409);
+        }
+
+        try {
+            $payload = Cache::get($cacheKey);
+
+            if (! is_array($payload) || (string) ($payload['user_id'] ?? '') !== (string) $user->user_id || ($payload['status'] ?? '') !== 'pending') {
+                return response()->json(['ok' => false, 'message' => 'طلب الموافقة غير موجود أو منتهي الصلاحية.'], 404);
+            }
+
+            if ((int) ($payload['expires_at'] ?? 0) <= now()->timestamp) {
+                Cache::forget($cacheKey);
+
+                return response()->json(['ok' => false, 'message' => 'انتهت مهلة الطلب.'], 410);
+            }
+
+            if ($validated['decision'] === 'approve') {
+                $payload['status'] = 'approved';
+                Cache::put($cacheKey, $payload, now()->addSeconds(60));
+                Cache::forget("user_pending_login_approval:{$user->user_id}");
+                Cache::forget("user_active_session:{$user->user_id}");
+                Cache::forget("user_active_session_seen_at:{$user->user_id}");
+
+                AuditLogService::log('LOGIN_APPROVED_BY_ACTIVE_SESSION', 'app_users', $user->user_id, null, [
+                    'username' => $user->username,
+                    'new_ip' => $payload['ip'] ?? null,
+                    'device_label' => $payload['device_label'] ?? null,
+                ]);
+
+                AppUser::clearSessionState();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return response()->json([
+                    'ok' => true,
+                    'status' => 'approved',
+                    'message' => 'تمت الموافقة على دخول الجهاز الجديد وإنهاء هذه الجلسة.',
+                    'redirect' => route('login'),
+                ]);
+            }
+
+            $payload['status'] = 'denied';
+            Cache::put($cacheKey, $payload, now()->addSeconds(60));
+            Cache::forget("user_pending_login_approval:{$user->user_id}");
+
+            AuditLogService::log('LOGIN_DENIED_BY_ACTIVE_SESSION', 'app_users', $user->user_id, null, [
+                'username' => $user->username,
+                'blocked_ip' => $payload['ip'] ?? null,
+                'device_label' => $payload['device_label'] ?? null,
+            ]);
+
+            return response()->json([
+                'ok' => true,
+                'status' => 'denied',
+                'message' => 'تم رفض محاولة الدخول بنجاح. نوصي بتغيير كلمة المرور إذا لم تكن أنت من حاول الدخول.',
+            ]);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function summarizeUserAgent(string $ua): string
+    {
+        $browser = match (true) {
+            str_contains($ua, 'Edg/') => 'Microsoft Edge',
+            str_contains($ua, 'Chrome/') => 'Google Chrome',
+            str_contains($ua, 'Firefox/') => 'Mozilla Firefox',
+            str_contains($ua, 'Safari/') => 'Safari',
+            default => 'متصفح ويب',
+        };
+        $os = match (true) {
+            str_contains($ua, 'Windows') => 'Windows',
+            str_contains($ua, 'Android') => 'Android',
+            str_contains($ua, 'iPhone') || str_contains($ua, 'iPad') => 'iOS',
+            str_contains($ua, 'Mac OS') => 'macOS',
+            str_contains($ua, 'Linux') => 'Linux',
+            default => 'جهاز غير معروف',
+        };
+
+        return "{$browser} — {$os}";
+    }
+
+    public function showLogin(Request $request)
     {
         if (Session::has('logged_user_id')) {
             return $this->redirectToLanding();
@@ -37,7 +351,13 @@ class AuthController extends Controller
             $quickLoginOptions = $this->buildQuickLoginOptions();
         }
 
-        return view('auth.login', compact('quickLoginOptions'));
+        $browser = $this->resolveLoginBrowserClient($request);
+        $response = response()->view('auth.login', compact('quickLoginOptions'));
+        if ($browser['cookie']) {
+            $response->withCookie($browser['cookie']);
+        }
+
+        return $response;
     }
 
     public function showRegister()
@@ -46,11 +366,7 @@ class AuthController extends Controller
             return $this->redirectToLanding();
         }
 
-        $units = OrganizationalUnit::where('is_active', true)
-            ->orderBy('unit_name_ar')
-            ->get();
-
-        return view('auth.register', compact('units'));
+        return view('auth.register');
     }
 
     public function register(Request $request)
@@ -69,18 +385,18 @@ class AuthController extends Controller
             'national_id' => 'nullable|string|max:50',
             'employee_number' => 'nullable|string|max:50',
             'phone_number' => 'nullable|string|max:40',
-            'gender' => 'required|in:male,female,M,F,ذكر,أنثى',
+            'gender' => 'nullable|in:male,female,M,F,ذكر,أنثى',
             'organizational_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
         ], [
             'username.unique' => 'اسم المستخدم هذا محجوز مسبقاً، يرجى اختيار اسم مستخدم آخر.',
             'username.alpha_dash' => 'يجب أن يحتوي اسم المستخدم على أحرف إنجليزية وأرقام وشرطات فقط بدون مسافات.',
             'password.min' => 'يجب ألا تقل كلمة المرور عن 8 خانات وتضم أحرفاً وأرقاماً لضمان الحماية.',
             'password.confirmed' => 'تأكيد كلمة المرور غير متطابق مع كلمة المرور المدخلة.',
-            'full_name_ar.required' => 'الاسم الكامل الرباعي مطلوب للتحقق من هوية الكادر.',
+            'full_name_ar.required' => 'الاسم الكامل مطلوب للتحقق من هوية مقدم الطلب.',
         ]);
 
         $username = $validated['username'];
-        if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+        if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->whereRaw('LOWER(username) = ?', [$username])->exists()) {
             return back()->withInput()->withErrors([
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً، يرجى اختيار اسم مستخدم آخر.',
             ]);
@@ -89,37 +405,31 @@ class AuthController extends Controller
         $empNumber = ! empty($validated['employee_number']) ? trim($validated['employee_number']) : null;
         $natId = ! empty($validated['national_id']) ? trim($validated['national_id']) : null;
 
-        // منع ربط أي حساب عام مجهول بسجل موظف قائم أو كشف أسماء المستخدمين أو تعديل بياناته
+        // منع ربط أي حساب عام مجهول بسجل موظف قائم باستخدام البصمة العمياء دون مسح كامل الجدول
         $matchedEmployee = null;
         if ($empNumber) {
             $matchedEmployee = Employee::where('employee_number', $empNumber)->first();
         }
         if (! $matchedEmployee && $natId) {
-            $natIdMatches = Employee::whereNotNull('national_id')
-                ->get(['employee_id', 'national_id'])
-                ->first(fn (Employee $emp): bool => hash_equals((string) ($emp->national_id ?? ''), $natId));
-            $matchedEmployee = $natIdMatches;
+            $candidates = EncryptionAtRestService::blindIndexCandidates($natId, 'pii');
+            if (! empty($candidates) && Employee::hasNationalIdHashColumn()) {
+                $matchedEmployee = Employee::query()
+                    ->whereIn('national_id_hash', $candidates)
+                    ->first(['employee_id']);
+            }
         }
 
         if ($matchedEmployee) {
             AuditLogService::log('REGISTER_EXISTING_MATCH_BLOCKED', 'employees', $matchedEmployee->employee_id, null, [
                 'attempted_username' => $username,
-            ]);
+            ], 'denied');
 
             return back()->withInput($request->except(['password', 'password_confirmation']))
-                ->with('error', 'تعذر إتمام التسجيل الذاتي بالبيانات المدخلة؛ إذا كان لديك سجل وظيفي قائم فيرجى التواصل مع إدارة النظام لتفعيل حسابك.');
+                ->with('error', 'تعذر إتمام التسجيل الذاتي بالبيانات المدخلة؛ يرجى مراجعة البيانات أو التواصل مع إدارة النظام لتفعيل حسابك.');
         }
 
         DB::beginTransaction();
         try {
-            $staffType = $validated['staff_type'] ?? 'academic';
-            $isDual = $staffType === 'dual' || $request->boolean('is_dual_role');
-            $today = now()->toDateString();
-
-            $activeStatus = EmploymentStatus::defaultActive();
-            $defaultPos = JobPosition::where('position_name_ar', 'مثبت')->first()
-                ?? JobPosition::first();
-
             $user = AppUser::create([
                 'employee_id' => null,
                 'username' => $username,
@@ -135,45 +445,75 @@ class AuthController extends Controller
                 $user->roles()->attach($selfRole->role_id);
             }
 
-            $hourlyClassification = $staffType === 'hourly'
-                ? StaffConstants::normalizeHourlyClassification($validated['job_classification'] ?? null)
-                : null;
-            $authority = ($staffType === 'hourly' ? $hourlyClassification === 'academic' : in_array($staffType, ['academic', 'dual'], true))
-                ? 'academic_affairs'
-                : 'hr';
+            $hasEmployeeOnboardingData = ! empty($validated['staff_type']) || $empNumber !== null;
 
-            $deferredPayload = array_filter([
-                'full_name_ar' => trim($validated['full_name_ar']),
-                'employee_number' => $empNumber,
-                'national_id' => $natId,
-                'gender' => StaffConstants::normalizeGender($validated['gender']) ?? StaffConstants::GENDER_MALE,
-                'phone_number' => ! empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
-                'notes' => $isDual ? Employee::appendDualNoteText(null) : null,
-                'staff_type' => $staffType,
-                'is_dual_role' => $isDual,
-                'job_classification' => $hourlyClassification,
-                'organizational_unit_id' => $validated['organizational_unit_id'] ?? null,
-                'employment_status_id' => $activeStatus?->employment_status_id,
-                'job_position_id' => $defaultPos?->job_position_id,
-                'start_date' => $today,
-                'contract_start_date' => $staffType === 'hourly' ? $today : null,
-                'contract_end_date' => $staffType === 'hourly' ? $today : null,
-                '_activate_user_id' => $user->user_id,
-            ], fn ($v) => $v !== null && $v !== '');
+            if ($hasEmployeeOnboardingData) {
+                $staffType = $validated['staff_type'] ?? 'academic';
+                $isDual = $staffType === 'dual' || $request->boolean('is_dual_role');
+                $today = now()->toDateString();
 
-            WorkflowService::submitChangeRequest(
-                $user,
-                null,
-                'personal_data',
-                $deferredPayload,
-                'employees',
-                null,
-                null,
-                'طلب اعتماد تسجيل ذاتي لكادر جديد بانتظار المراجعة والاعتماد: '.trim($validated['full_name_ar']),
-                'accreditation',
-                $authority,
-                'web_portal'
-            );
+                $activeStatus = EmploymentStatus::defaultActive();
+                $defaultPos = JobPosition::where('position_name_ar', 'مثبت')->first()
+                    ?? JobPosition::first();
+
+                $hourlyClassification = $staffType === 'hourly'
+                    ? StaffConstants::normalizeHourlyClassification($validated['job_classification'] ?? null)
+                    : null;
+                $authority = ($staffType === 'hourly' ? $hourlyClassification === 'academic' : in_array($staffType, ['academic', 'dual'], true))
+                    ? 'academic_affairs'
+                    : 'hr';
+
+                $deferredPayload = array_filter([
+                    'full_name_ar' => trim($validated['full_name_ar']),
+                    'employee_number' => $empNumber,
+                    'national_id' => $natId,
+                    'gender' => StaffConstants::normalizeGender($validated['gender'] ?? null) ?? StaffConstants::GENDER_MALE,
+                    'phone_number' => ! empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
+                    'notes' => $isDual ? Employee::appendDualNoteText(null) : null,
+                    'staff_type' => $staffType,
+                    'is_dual_role' => $isDual,
+                    'job_classification' => $hourlyClassification,
+                    'organizational_unit_id' => $validated['organizational_unit_id'] ?? null,
+                    'employment_status_id' => $activeStatus?->employment_status_id,
+                    'job_position_id' => $defaultPos?->job_position_id,
+                    'start_date' => $today,
+                    'contract_start_date' => $staffType === 'hourly' ? $today : null,
+                    'contract_end_date' => $staffType === 'hourly' ? $today : null,
+                    '_activate_user_id' => $user->user_id,
+                ], fn ($v) => $v !== null && $v !== '');
+
+                WorkflowService::submitChangeRequest(
+                    $user,
+                    null,
+                    'personal_data',
+                    $deferredPayload,
+                    'employees',
+                    null,
+                    null,
+                    'طلب اعتماد تسجيل ذاتي لكادر جديد بانتظار المراجعة والاعتماد: '.trim($validated['full_name_ar']),
+                    'accreditation',
+                    $authority,
+                    'web_portal'
+                );
+            } else {
+                WorkflowService::submitChangeRequest(
+                    $user,
+                    null,
+                    'personal_data',
+                    [
+                        'username' => $username,
+                        'full_name_ar' => trim($validated['full_name_ar']),
+                        '_activate_user_id' => $user->user_id,
+                    ],
+                    'app_users',
+                    $user->user_id,
+                    null,
+                    'طلب تفعيل حساب مستخدم جديد بانتظار المراجعة والاعتماد: '.trim($validated['full_name_ar']),
+                    'accreditation',
+                    'system',
+                    'web_portal'
+                );
+            }
 
             AuditLogService::log('USER_REGISTER', 'app_users', $user->user_id, null, [
                 'username' => $username,
@@ -202,6 +542,68 @@ class AuthController extends Controller
         ]);
 
         $loginIdentifier = trim($request->username);
+        $clientIp = (string) ($request->ip() ?? '0.0.0.0');
+        $browser = [
+            'id' => $clientIp,
+            'fingerprint' => 'ip:'.hash('sha256', $clientIp),
+            'cookie' => null,
+        ];
+        $browserLockKey = $this->browserLockCacheKey($loginIdentifier, $browser['fingerprint']);
+        $ipSprayLockKey = $this->ipSprayLockCacheKey($clientIp);
+
+        // التحقق أولاً من الحظر الخاص بمصدر الطلب (IP + اسم المستخدم أو IP عام ضد التخمين الموزع) دون حظر حساب المستخدم نفسه أبداً
+        $ipSprayState = $this->getBrowserLockState($ipSprayLockKey);
+        if ($ipSprayState['is_locked']) {
+            $secondsRemaining = max(1, $ipSprayState['locked_until'] - now()->timestamp);
+            $minutesRemaining = max(1, (int) ceil($secondsRemaining / 60));
+
+            AuditLogService::log(
+                'LOGIN_FAILED',
+                'app_users',
+                null,
+                null,
+                [
+                    'attempted_username' => $request->username,
+                    'reason' => 'ip_spray_locked',
+                    'lock_level' => $ipSprayState['lock_level'],
+                    'source_ip_hash' => substr($browser['fingerprint'], 3, 16),
+                ],
+                'failure',
+                null
+            );
+
+            return back()
+                ->withInput($request->only('username'))
+                ->with('login_lockout_until', $ipSprayState['locked_until'])
+                ->with('error', "تم حظر محاولات تسجيل الدخول من هذا العنوان مؤقتاً بعد محاولات فاشلة متكررة. حاول بعد {$minutesRemaining} دقيقة.");
+        }
+
+        $browserLockState = $this->getBrowserLockState($browserLockKey);
+        if ($browserLockState['is_locked']) {
+            $secondsRemaining = max(1, $browserLockState['locked_until'] - now()->timestamp);
+            $minutesRemaining = max(1, (int) ceil($secondsRemaining / 60));
+
+            AuditLogService::log(
+                'LOGIN_FAILED',
+                'app_users',
+                null,
+                null,
+                [
+                    'attempted_username' => $request->username,
+                    'reason' => 'source_locked',
+                    'lock_level' => $browserLockState['lock_level'],
+                    'source_ip_hash' => substr($browser['fingerprint'], 3, 16),
+                ],
+                'failure',
+                null
+            );
+
+            return back()
+                ->withInput($request->only('username'))
+                ->with('login_lockout_until', $browserLockState['locked_until'])
+                ->with('error', "تم حظر تسجيل الدخول من هذا الجهاز/العنوان لهذا المستخدم مؤقتاً بعد محاولات فاشلة متكررة. حاول بعد {$minutesRemaining} دقيقة.");
+        }
+
         $identifierHash = EncryptionAtRestService::blindIndex($loginIdentifier, 'pii');
 
         // الأولوية للمطابقة الحتمية باسم المستخدم الفريد، ثم للبحث عبر معرفات الموظف مع التحقق من كل مرشح عند التصادم
@@ -224,11 +626,16 @@ class AuthController extends Controller
                     $user->user_id
                 );
 
-                return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
+                return $this->withBrowserCookie(
+                    back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.'),
+                    $browser['cookie']
+                );
             }
 
+            // قفل إداري يدوي على الحساب (إن فُرض من مدير النظام) يظل محترماً، لكن محاولات الدخول الخاطئة لا تقفل الحساب أبداً
             if ($user->isLocked()) {
-                $minutesRemaining = max(1, (int) now()->diffInMinutes($user->locked_until, false));
+                $secondsRemaining = max(1, (int) ($user->locked_until->getTimestamp() - now()->getTimestamp()));
+                $minutesRemaining = max(1, (int) ceil($secondsRemaining / 60));
                 AuditLogService::log(
                     'LOGIN_FAILED',
                     'app_users',
@@ -239,19 +646,22 @@ class AuthController extends Controller
                     $user->user_id
                 );
 
-                return back()->withInput($request->only('username'))->with('error', "تم قفل الحساب مؤقتاً بعد محاولات دخول فاشلة متكررة. حاول بعد {$minutesRemaining} دقيقة.");
+                return $this->withBrowserCookie(
+                    back()
+                        ->withInput($request->only('username'))
+                        ->with('login_lockout_until', $user->locked_until->getTimestamp())
+                        ->with('error', "تم قفل الحساب مؤقتاً من قِبل الإدارة. حاول بعد {$minutesRemaining} دقيقة."),
+                    $browser['cookie']
+                );
             }
 
             if (AppUser::verifyPasswordHash($request->password, $user->password_hash)) {
-                return $this->completePasswordVerification($request, $user);
+                $this->clearBrowserLockState($browserLockKey);
+
+                return $this->withBrowserCookie($this->completePasswordVerification($request, $user), $browser['cookie']);
             }
 
-            $attempts = $this->recordFailedLoginAttempt($user, (string) $request->username);
-            if ($attempts >= 5) {
-                return back()->withInput($request->only('username'))->with('error', 'تم قفل الحساب مؤقتاً لمدة 15 دقيقة بسبب تكرار محاولات الدخول الخاطئة.');
-            }
-
-            return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
+            return $this->handleBrowserFailedAttempt($request, $browserLockKey, $browser, $user);
         }
 
         $candidates = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
@@ -268,93 +678,20 @@ class AuthController extends Controller
                 continue;
             }
             if (AppUser::verifyPasswordHash($request->password, $candidate->password_hash)) {
-                return $this->completePasswordVerification($request, $candidate);
+                $this->clearBrowserLockState($browserLockKey);
+
+                return $this->withBrowserCookie($this->completePasswordVerification($request, $candidate), $browser['cookie']);
             }
         }
 
         $singleCandidate = $candidates->count() === 1 ? $candidates->first() : null;
-        if ($singleCandidate) {
-            $this->recordFailedLoginAttempt($singleCandidate, (string) $request->username);
-        } else {
-            AuditLogService::log(
-                'LOGIN_FAILED',
-                'app_users',
-                null,
-                null,
-                ['attempted_username' => $request->username],
-                'failure',
-                null
-            );
-        }
 
-        return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
-    }
-
-    public function showTwoFactorChallenge(Request $request)
-    {
-        $pendingId = Session::get('pending_2fa_user_id');
-        $expiresAt = (int) Session::get('pending_2fa_expires_at', 0);
-
-        if (! $pendingId || $expiresAt < now()->timestamp) {
-            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
-
-            return redirect()->route('login')->with('error', 'انتهت جلسة التحقق بخطوتين؛ يرجى تسجيل الدخول مجدداً.');
-        }
-
-        return view('auth.two_factor');
-    }
-
-    public function verifyTwoFactorChallenge(Request $request)
-    {
-        $request->validate([
-            'code' => 'required|string|size:6',
-        ]);
-
-        $pendingId = Session::get('pending_2fa_user_id');
-        $expiresAt = (int) Session::get('pending_2fa_expires_at', 0);
-
-        if (! $pendingId || $expiresAt < now()->timestamp) {
-            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
-
-            return redirect()->route('login')->with('error', 'انتهت صلاحية رمز التحقق؛ يرجى تسجيل الدخول مجدداً.');
-        }
-
-        $user = AppUser::with(['roles.permissions', 'directPermissions', 'employee', 'scopeUnit'])
-            ->where('user_id', $pendingId)
-            ->where('is_active', true)
-            ->first();
-
-        if (! $user || ! $user->canAuthenticate() || $user->isLocked()) {
-            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
-
-            return redirect()->route('login')->with('error', 'الحساب غير متاح أو مقفل حالياً.');
-        }
-
-        $secret = $user->decryptedTwoFactorSecret();
-        $codeInput = (string) $request->input('code');
-        $replayKey = "totp_used:{$user->user_id}:".hash('sha256', $codeInput);
-        if (! $secret || ! TotpAuthenticator::verifyCode($secret, $codeInput) || ! Cache::add($replayKey, 1, 120)) {
-            $attempts = $this->recordFailedLoginAttempt($user, $user->username, 'invalid_2fa_code');
-            if ($attempts >= 5) {
-                Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
-
-                return redirect()->route('login')->with('error', 'تم قفل الحساب مؤقتاً بسبب تكرار إدخال رمز تحقق خاطئ.');
-            }
-
-            return back()->withErrors(['code' => 'رمز المصادقة الثنائية غير صحيح أو منتهي الصلاحية.']);
-        }
-
-        Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
-        $this->establishUserSession($request, $user, 'LOGIN');
-
-        return $this->redirectToLanding($user)->with('success', 'تم التحقق وتسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
+        return $this->handleBrowserFailedAttempt($request, $browserLockKey, $browser, $singleCandidate);
     }
 
     private function completePasswordVerification(Request $request, AppUser $user)
     {
         if (! $user->canAuthenticate()) {
-            Session::forget(['pending_2fa_user_id', 'pending_2fa_expires_at']);
-
             return back()->withInput($request->only('username'))->with('error', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو تم تعطيل الحساب.');
         }
 
@@ -362,14 +699,60 @@ class AuthController extends Controller
             $user->forceFill(['password_hash' => Hash::make($request->password)])->save();
         }
 
-        if ($user->two_factor_enabled && $user->decryptedTwoFactorSecret()) {
-            $request->session()->regenerate();
-            Session::put([
-                'pending_2fa_user_id' => $user->user_id,
-                'pending_2fa_expires_at' => now()->addMinutes(5)->timestamp,
-            ]);
+        if ($user->enforcesSingleActiveSession()) {
+            $previousTokenHash = Cache::get("user_active_session:{$user->user_id}");
+            $lastSeenAt = (int) Cache::get("user_active_session_seen_at:{$user->user_id}", 0);
+            $isRecentlyActive = is_string($previousTokenHash)
+                && $previousTokenHash !== ''
+                && $lastSeenAt > 0
+                && (now()->timestamp - $lastSeenAt) < 60;
 
-            return redirect()->route('auth.2fa.show');
+            if ($isRecentlyActive) {
+                $rateKey = "login_approval_rate:{$user->user_id}";
+                $attempts = (int) Cache::get($rateKey, 0);
+                if ($attempts >= 3) {
+                    return back()->with('error', 'تم إرسال عدة طلبات موافقة دخول مؤخراً لهذا الحساب. يرجى الانتظار بضع دقائق ثم المحاولة.');
+                }
+                Cache::put($rateKey, $attempts + 1, now()->addMinutes(5));
+
+                $approvalToken = bin2hex(random_bytes(32));
+                $expiresIn = 90;
+                $deviceLabel = $this->summarizeUserAgent((string) $request->userAgent());
+                $requestedAt = now()->format('H:i:s');
+
+                Cache::put("login_approval:{$approvalToken}", [
+                    'user_id' => (string) $user->user_id,
+                    'status' => 'pending',
+                    'ip' => (string) $request->ip(),
+                    'device_label' => $deviceLabel,
+                    'requested_at' => $requestedAt,
+                    'expires_at' => now()->timestamp + $expiresIn,
+                ], now()->addSeconds($expiresIn + 30));
+                Cache::put("user_pending_login_approval:{$user->user_id}", $approvalToken, now()->addSeconds($expiresIn + 30));
+
+                $request->session()->put('pending_login_approval_token', $approvalToken);
+
+                AuditLogService::log('LOGIN_APPROVAL_REQUESTED', 'app_users', $user->user_id, null, [
+                    'username' => $user->username,
+                    'new_ip' => $request->ip(),
+                    'device_label' => $deviceLabel,
+                ]);
+
+                RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+                    (string) $user->user_id,
+                    'login_approval_requested',
+                    'توجد محاولة تسجيل دخول جديدة إلى حسابك من جهاز آخر.',
+                    [
+                        'approval_token' => $approvalToken,
+                        'ip' => (string) $request->ip(),
+                        'device_label' => $deviceLabel,
+                        'requested_at' => $requestedAt,
+                        'expires_in' => $expiresIn,
+                    ]
+                ));
+
+                return redirect()->route('login.pending', ['token' => $approvalToken]);
+            }
         }
 
         $this->establishUserSession($request, $user, 'LOGIN');
@@ -377,32 +760,171 @@ class AuthController extends Controller
         return $this->redirectToLanding($user)->with('success', 'تم تسجيل الدخول بنجاح إلى نظام الأرشفة الجامعي.');
     }
 
-    private function recordFailedLoginAttempt(AppUser $user, string $attemptedUsername, string $reason = 'invalid_password'): int
+    /**
+     * @return array{id: string, fingerprint: string, cookie: ?\Symfony\Component\HttpFoundation\Cookie}
+     */
+    private function resolveLoginBrowserClient(Request $request): array
     {
-        $attempts = ((int) $user->failed_login_attempts) + 1;
-        $lockedUntil = $attempts >= 5 ? now()->addMinutes(15) : $user->locked_until;
+        $cookieName = 'uas_login_client_id';
+        $existing = (string) $request->cookie($cookieName, '');
+        $hasValidCookie = Str::isUuid($existing);
+        $clientId = $hasValidCookie ? $existing : (string) Str::uuid();
+        $cookie = $hasValidCookie ? null : cookie(
+            $cookieName,
+            $clientId,
+            60 * 24 * 365,
+            '/',
+            null,
+            $request->isSecure(),
+            true,
+            false,
+            'lax'
+        );
 
-        $user->forceFill([
-            'failed_login_attempts' => $attempts,
+        $fingerprint = $hasValidCookie
+            ? 'cid:'.$clientId
+            : 'ua:'.hash('sha256', (string) $request->ip().'|'.(string) $request->userAgent());
+
+        return ['id' => $clientId, 'fingerprint' => $fingerprint, 'cookie' => $cookie];
+    }
+
+    private function withBrowserCookie($response, $cookie)
+    {
+        if ($cookie && method_exists($response, 'withCookie')) {
+            return $response->withCookie($cookie);
+        }
+
+        return $response;
+    }
+
+    private function browserLockCacheKey(string $identifier, string $fingerprint): string
+    {
+        return 'uas_login_source_lock:'.hash('sha256', strtolower(trim($identifier)).'|'.$fingerprint);
+    }
+
+    private function ipSprayLockCacheKey(string $ip): string
+    {
+        return 'uas_login_ip_spray_lock:'.hash('sha256', trim($ip));
+    }
+
+    /**
+     * @return array{failed_attempts: int, lock_level: int, locked_until: int, is_locked: bool}
+     */
+    private function getBrowserLockState(string $cacheKey): array
+    {
+        $state = Cache::get($cacheKey);
+        if (! is_array($state)) {
+            return ['failed_attempts' => 0, 'lock_level' => 0, 'locked_until' => 0, 'is_locked' => false];
+        }
+
+        $lockedUntil = (int) ($state['locked_until'] ?? 0);
+
+        return [
+            'failed_attempts' => (int) ($state['failed_attempts'] ?? 0),
+            'lock_level' => (int) ($state['lock_level'] ?? 0),
             'locked_until' => $lockedUntil,
-        ])->save();
+            'is_locked' => $lockedUntil > now()->timestamp,
+        ];
+    }
+
+    private function clearBrowserLockState(string $cacheKey): void
+    {
+        Cache::forget($cacheKey);
+    }
+
+    /**
+     * زيادة عداد الحظر الذري لمصدر الطلب فقط (IP + اسم المستخدم، وIP عام ضد التخمين الموزّع).
+     * لا يُقفَل حساب المستخدم نفسه نهائياً بسبب المحاولات الفاشلة حتى لا يتمكن المهاجم من تعطيل حساب مستخدم بريء.
+     */
+    private function handleBrowserFailedAttempt(Request $request, string $browserLockKey, array $browser, ?AppUser $user = null)
+    {
+        $maxAttempts = 5;
+        $maxSprayAttempts = 20;
+        $baseMinutes = 3;
+        $maxMinutes = 240; // 4 ساعات كحد أقصى للمضاعفة
+
+        $clientIp = (string) ($request->ip() ?? '0.0.0.0');
+        $ipSprayLockKey = $this->ipSprayLockCacheKey($clientIp);
+
+        $incrementLock = function (string $key, int $threshold) use ($baseMinutes, $maxMinutes): array {
+            $lock = Cache::lock('lock:'.$key, 3);
+            $lock->block(2);
+            try {
+                $state = $this->getBrowserLockState($key);
+                $attempts = $state['failed_attempts'] + 1;
+                $lockLevel = $state['lock_level'];
+                $lockedUntil = $state['is_locked'] ? $state['locked_until'] : 0;
+
+                if ($attempts >= $threshold) {
+                    $lockLevel++;
+                    $lockMinutes = (int) min($maxMinutes, $baseMinutes * (2 ** ($lockLevel - 1)));
+                    $lockedUntil = now()->timestamp + ($lockMinutes * 60);
+                    $attempts = 0;
+                }
+
+                $newState = [
+                    'failed_attempts' => $attempts,
+                    'lock_level' => $lockLevel,
+                    'locked_until' => $lockedUntil,
+                ];
+                Cache::put($key, $newState, now()->addHours(24));
+
+                return $newState;
+            } finally {
+                $lock->release();
+            }
+        };
+
+        $sourceState = $incrementLock($browserLockKey, $maxAttempts);
+        $sprayState = $incrementLock($ipSprayLockKey, $maxSprayAttempts);
+
+        $effectiveLockedUntil = max((int) $sourceState['locked_until'], (int) $sprayState['locked_until']);
+        $attempts = (int) $sourceState['failed_attempts'];
+        $lockLevel = (int) max($sourceState['lock_level'], $sprayState['lock_level']);
+
+        if ($user) {
+            $user->forceFill([
+                'failed_login_attempts' => ((int) $user->failed_login_attempts) + 1,
+            ])->save();
+        }
 
         AuditLogService::log(
             'LOGIN_FAILED',
             'app_users',
-            $user->user_id,
+            $user?->user_id,
             null,
             [
-                'attempted_username' => $attemptedUsername,
-                'reason' => $reason,
-                'failed_attempts' => $attempts,
-                'locked_until' => $lockedUntil?->toIso8601String(),
+                'attempted_username' => $request->username,
+                'reason' => $effectiveLockedUntil > 0 ? 'source_locked' : 'invalid_password',
+                'source_ip_hash' => substr($browser['fingerprint'], 3, 16),
+                'source_failed_attempts' => $sourceState['locked_until'] > 0 ? $maxAttempts : $attempts,
+                'lock_level' => $lockLevel,
+                'locked_until' => $effectiveLockedUntil > 0 ? date('c', $effectiveLockedUntil) : null,
             ],
             'failure',
-            $user->user_id
+            $user?->user_id
         );
 
-        return $attempts;
+        if ($effectiveLockedUntil > 0) {
+            $lockMinutes = (int) max(1, ceil(($effectiveLockedUntil - now()->timestamp) / 60));
+
+            return back()
+                ->withInput($request->only('username'))
+                ->with('login_lockout_until', $effectiveLockedUntil)
+                ->with('error', "تم حظر تسجيل الدخول من هذا الجهاز/العنوان مؤقتاً لمدة {$lockMinutes} دقائق بسبب تكرار المحاولات الخاطئة.");
+        }
+
+        $remaining = max(0, $maxAttempts - $attempts);
+        $remainingLabel = match ($remaining) {
+            1 => 'محاولة واحدة',
+            2 => 'محاولتان',
+            default => "{$remaining} محاولات",
+        };
+
+        return back()
+            ->withInput($request->only('username'))
+            ->with('login_remaining_attempts', $remaining)
+            ->with('error', "اسم المستخدم أو كلمة المرور غير صحيحة. تبقت {$remainingLabel} قبل حظر هذا العنوان مؤقتاً.");
     }
 
     private function isQuickLoginEnabled(): bool
@@ -491,6 +1013,7 @@ class AuthController extends Controller
         ]);
         if ($enforceSingleSession) {
             Cache::put("user_active_session:{$user->user_id}", $sessionTokenHash, now()->addHours(12));
+            Cache::put("user_active_session_seen_at:{$user->user_id}", now()->timestamp, now()->addHours(12));
         }
 
         if ($enforceSingleSession && $previousTokenHash && ! hash_equals($previousTokenHash, $sessionTokenHash)) {
@@ -673,6 +1196,7 @@ class AuthController extends Controller
                 $activeHash = Cache::get("user_active_session:{$userId}");
                 if (is_string($activeHash) && hash_equals($activeHash, hash('sha256', (string) $sessionToken))) {
                     Cache::forget("user_active_session:{$userId}");
+                    Cache::forget("user_active_session_seen_at:{$userId}");
                 }
             }
 
