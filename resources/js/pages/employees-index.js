@@ -97,6 +97,10 @@ if (!window.__uasEmployeesBound) {
         });
     }
 
+    document.addEventListener('uas:live-form:employees', () => {
+        if (!document.getElementById('employees-tbody')) return;
+        refreshEmployeesDirectoryLive();
+    });
     document.addEventListener('uas:page-load', resetEmployeesSelection);
     resetEmployeesSelection();
 }

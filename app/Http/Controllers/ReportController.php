@@ -146,8 +146,7 @@ class ReportController extends Controller
         $appliedFilters = [];
         $availableColumns = $reportType === 'custom_builder' ? $this->availableCustomColumns() : [];
         $selectedColumns = $reportType === 'custom_builder' ? $this->resolveSelectedColumns($request, $availableColumns) : [];
-        $hasGeneratedCustom = $reportType === 'custom_builder'
-            && ($request->boolean('generated') || $request->has('columns') || $request->boolean('print') || $request->boolean('ajax'));
+        $hasGeneratedCustom = $reportType === 'custom_builder';
         $customReportData = [];
         $customPaginator = null;
         $customHasMore = false;

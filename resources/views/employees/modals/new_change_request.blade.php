@@ -16,7 +16,7 @@
     $activeGradeHist = $employee->administrativeStaff?->currentGradeAssignment;
 @endphp
 
-<x-modal id="modal-new-change-request" title="تقديم طلب اعتماد أو تعديل رسمي" icon="fa-solid fa-code-pull-request" iconClass="text-amber-400" headerClass="bg-indigo-900 text-white border-b border-indigo-800" maxWidth="max-w-2xl">
+<x-modal id="modal-new-change-request" title="تقديم طلب اعتماد أو تعديل رسمي" icon="fa-solid fa-code-pull-request" iconClass="text-amber-400" headerClass="bg-indigo-900 text-white border-b border-indigo-800" maxWidth="max-w-2xl" :staticBackdrop="true">
     <form id="cr-form" method="POST" action="{{ route('change_requests.store') }}" enctype="multipart/form-data"
           data-employee-id="{{ $employee->employee_id }}"
           data-preview-url="{{ route('change_requests.preview_route') }}"

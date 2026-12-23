@@ -103,7 +103,10 @@
                     ['type' => 'number', 'name' => 'rank_order', 'editId' => 'edit_rank_order', 'label' => 'الترتيب', 'required' => true, 'defaultValue' => 1],
                 ]],
                 ['fields' => [['name' => 'rank_name_ar', 'editId' => 'edit_rank_name_ar', 'label' => 'الاسم بالعربية', 'required' => true]]],
-                ['fields' => [['type' => 'select', 'name' => 'min_qualification_level_id', 'editId' => 'edit_rank_min_qual', 'label' => 'أدنى مؤهل مطلوب', 'options' => $qualOptions]]],
+                ['fields' => [
+                    ['type' => 'select', 'name' => 'min_qualification_level_id', 'editId' => 'edit_rank_min_qual', 'label' => 'أدنى مؤهل مطلوب', 'options' => $qualOptions],
+                    ['type' => 'select', 'name' => 'max_qualification_level_id', 'editId' => 'edit_rank_max_qual', 'label' => 'أعلى مؤهل مسموح', 'options' => $qualOptions],
+                ]],
             ],
         ],
         [

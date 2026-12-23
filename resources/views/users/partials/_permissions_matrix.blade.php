@@ -191,11 +191,6 @@
                                     <option value="{{ $domKey }}" {{ $selectedMatrixDomain === $domKey ? 'selected' : '' }}>{{ $domLabel }}</option>
                                 @endforeach
                             </select>
-                        @else
-                            <span class="hidden sm:inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-md px-2 py-1 text-2xs font-semibold text-slate-500">
-                                <i class="fa-solid fa-user-check text-primary/70"></i>
-                                <span>النطاق (الوحدة أو الملف الشخصي) يُحدَّد لكل مستخدم على حدة</span>
-                            </span>
                         @endif
                     </div>
 
@@ -206,11 +201,6 @@
                         تحديد الكل
                     </x-button>
                 </div>
-            </div>
-
-            <div class="px-3 py-1.5 bg-sky-50/70 border-b border-sky-200/80 text-2xs text-sky-900 flex items-center gap-2 shrink-0">
-                <i class="fa-solid fa-circle-info text-sky-600 shrink-0"></i>
-                <span class="font-semibold">الصلاحية تحدّد الشاشات والعمليات المتاحة للمستخدم، بينما يحدّد النطاق الجغرافي والنوعي البيانات الظاهرة داخلها (في نطاق «الملف الشخصي» تظهر بيانات الموظف نفسه فقط).</span>
             </div>
 
             @if($matrixTargetIsPrimaryOwner)

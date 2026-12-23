@@ -31,7 +31,6 @@
     $hasExplicitFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('search') || request()->filled('sla');
     $defaultQueue = (! $isCrApprover || $hasExplicitFilter) ? 'all' : 'my_turn';
     $activeQueue = $queueFilter ?? request('queue', $defaultQueue);
-    $returnedCountBadge = (int) ($stats['returned_mine'] ?? $returnedMineCount ?? 0);
     $mineCountBadge = (int) ($stats['mine'] ?? 0);
     $myTurnCountBadge = (int) ($stats['my_turn'] ?? count($myTurnIds ?? []));
     $activeCrFilterCount = collect(['request_type', 'sla'])
@@ -65,7 +64,7 @@
                              :badge="$activeCrFilterCount > 0 ? $activeCrFilterCount : null"
                              icon="fa-solid fa-filter" label="تصفية" title="إظهار أسهم التصفية في أعمدة الجدول" />
         </x-slot:filter>
-        @if($canCreateOwnCr)
+        @if($canCreateOwnCr && ! $user->isSuperAdmin())
             <x-slot:actions>
                 <x-subnav-action :href="route('profile.self', ['action' => 'request_change'])"
                                  variant="primary"
@@ -79,78 +78,54 @@
 
 @section('content')
 <div id="cr-live-workspace" data-live-url="{{ request()->fullUrl() }}" class="flex-1 flex flex-col gap-1.5 min-h-0 lg:overflow-hidden">
-    @if($returnedCountBadge > 0 && $activeQueue !== 'returned')
-        <div class="shrink-0 bg-amber-50 border border-amber-300 border-r-4 border-r-amber-500 rounded-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2 text-amber-900 font-bold">
-                <i class="fa-solid fa-rotate-left text-amber-600"></i>
-                <span>لديك {{ $returnedCountBadge }} {{ $returnedCountBadge === 1 ? 'طلب مُعاد' : 'طلبات مُعادة' }} للمراجعة والتعديل وإعادة الإرسال.</span>
-            </div>
-            <a href="{{ route('change_requests.index', ['queue' => 'returned']) }}"
-               class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold text-compact transition shrink-0">
-                <i class="fa-solid fa-pen-to-square"></i>
-                <span>عرض وتعديل الآن</span>
+    {{-- شريط التبديل الرسمي الموحّد بين قوائم الاعتمادات --}}
+    <div class="shrink-0 flex items-center overflow-x-auto no-scrollbar select-none">
+        <div class="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5 text-compact" role="tablist" aria-label="قوائم الاعتمادات">
+            @if($isCrApprover)
+                <a href="{{ route('change_requests.index', ['queue' => 'my_turn']) }}"
+                   role="tab"
+                   aria-selected="{{ $activeQueue === 'my_turn' ? 'true' : 'false' }}"
+                   @class([
+                       'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
+                       'bg-primary text-white shadow-2xs' => $activeQueue === 'my_turn',
+                       'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'my_turn',
+                   ])>
+                    <span>للمراجعة</span>
+                    <span @class([
+                        'min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-2xs font-mono leading-none',
+                        'bg-white/20 text-white' => $activeQueue === 'my_turn',
+                        'bg-slate-200/80 text-slate-700' => $activeQueue !== 'my_turn',
+                    ])>{{ $myTurnCountBadge }}</span>
+                </a>
+            @endif
+
+            <a href="{{ route('change_requests.index', ['queue' => 'mine']) }}"
+               role="tab"
+               aria-selected="{{ $activeQueue === 'mine' ? 'true' : 'false' }}"
+               @class([
+                   'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
+                   'bg-primary text-white shadow-2xs' => $activeQueue === 'mine',
+                   'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'mine',
+               ])>
+                <span>طلباتي</span>
+                <span @class([
+                    'min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-2xs font-mono leading-none',
+                    'bg-white/20 text-white' => $activeQueue === 'mine',
+                    'bg-slate-200/80 text-slate-700' => $activeQueue !== 'mine',
+                ])>{{ $mineCountBadge }}</span>
+            </a>
+
+            <a href="{{ route('change_requests.index', ['queue' => 'all']) }}"
+               role="tab"
+               aria-selected="{{ $activeQueue === 'all' ? 'true' : 'false' }}"
+               @class([
+                   'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
+                   'bg-primary text-white shadow-2xs' => $activeQueue === 'all',
+                   'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'all',
+               ])>
+                <span>الكل</span>
             </a>
         </div>
-    @endif
-
-    {{-- شريط التبديل بين قوائم الاعتمادات وطلباتي والمعادة للتعديل --}}
-    <div class="shrink-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs select-none">
-        @if($isCrApprover)
-            <a href="{{ route('change_requests.index', ['queue' => 'my_turn']) }}"
-               @class([
-                   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-bold whitespace-nowrap transition',
-                   'bg-primary text-white border-primary shadow-2xs' => $activeQueue === 'my_turn',
-                   'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' => $activeQueue !== 'my_turn',
-               ])>
-                <span>بانتظار مراجعتي</span>
-                <span @class([
-                    'px-1.5 py-0.2 rounded-full text-2xs font-mono',
-                    'bg-white/20 text-white' => $activeQueue === 'my_turn',
-                    'bg-slate-100 text-slate-700' => $activeQueue !== 'my_turn',
-                ])>{{ $myTurnCountBadge }}</span>
-            </a>
-        @endif
-
-        <a href="{{ route('change_requests.index', ['queue' => 'returned']) }}"
-           @class([
-               'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-bold whitespace-nowrap transition',
-               'bg-amber-600 text-white border-amber-600 shadow-2xs' => $activeQueue === 'returned',
-               'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100' => $activeQueue !== 'returned' && $returnedCountBadge > 0,
-               'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' => $activeQueue !== 'returned' && $returnedCountBadge === 0,
-           ])>
-            <i class="fa-solid fa-rotate-left text-2xs"></i>
-            <span>مُعادة للتعديل</span>
-            @if($returnedCountBadge > 0)
-                <span @class([
-                    'px-1.5 py-0.2 rounded-full text-2xs font-mono font-extrabold',
-                    'bg-white/25 text-white' => $activeQueue === 'returned',
-                    'bg-amber-600 text-white' => $activeQueue !== 'returned',
-                ])>{{ $returnedCountBadge }}</span>
-            @endif
-        </a>
-
-        <a href="{{ route('change_requests.index', ['queue' => 'mine']) }}"
-           @class([
-               'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-bold whitespace-nowrap transition',
-               'bg-primary text-white border-primary shadow-2xs' => $activeQueue === 'mine',
-               'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' => $activeQueue !== 'mine',
-           ])>
-            <span>طلباتي</span>
-            <span @class([
-                'px-1.5 py-0.2 rounded-full text-2xs font-mono',
-                'bg-white/20 text-white' => $activeQueue === 'mine',
-                'bg-slate-100 text-slate-700' => $activeQueue !== 'mine',
-            ])>{{ $mineCountBadge }}</span>
-        </a>
-
-        <a href="{{ route('change_requests.index', ['queue' => 'all']) }}"
-           @class([
-               'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-bold whitespace-nowrap transition',
-               'bg-primary text-white border-primary shadow-2xs' => $activeQueue === 'all',
-               'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' => $activeQueue !== 'all',
-           ])>
-            <span>الكل</span>
-        </a>
     </div>
 
     {{-- سجل الطلبات (بطاقات للهاتف + جدول مكتبي هادئ للديسكتوب) --}}
@@ -162,13 +137,12 @@
         </div>
 
         {{-- جدول الديسكتوب --}}
-        <div class="hidden md:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative">
-            <table class="w-full min-w-[860px] table-fixed text-right text-xs border-collapse">
-                <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
+        <div class="hidden md:block flex-1 overflow-y-auto overflow-x-hidden no-scrollbar min-h-0 relative">
+            <table class="w-full table-fixed text-right text-xs border-collapse">
+                <thead class="bg-slate-50 text-slate-800 font-bold sticky top-0 z-20 select-none text-compact border-b border-slate-200">
                     <tr>
-                        <th class="py-2.5 px-2 w-10 text-center text-slate-500">#</th>
-                        <th class="py-2.5 px-2.5 w-[17%] text-slate-900">الكادر المعني</th>
-                        <th class="py-2.5 px-2 w-[14%] text-slate-700">
+                        <th class="py-2.5 px-3 w-[22%] text-slate-900">الكادر المعني</th>
+                        <th class="py-2.5 px-2.5 w-[15%] text-slate-700">
                             <x-excel-col-filter
                                 label="نوع الطلب"
                                 name="request_type"
@@ -177,8 +151,8 @@
                                 :options="\App\Support\StaffConstants::CHANGE_REQUEST_TYPES"
                                 allLabel="كل الأنواع" />
                         </th>
-                        <th class="py-2.5 px-2 w-[10%] text-slate-700">مقدم الطلب</th>
-                        <th class="py-2.5 px-2 w-28 text-center text-slate-700">
+                        <th class="py-2.5 px-2.5 w-[16%] text-slate-700">مقدم الطلب</th>
+                        <th class="py-2.5 px-2 w-[11%] text-center text-slate-700">
                             <x-excel-col-filter
                                 label="التاريخ"
                                 name="sla"
@@ -188,10 +162,8 @@
                                 allLabel="كل الطلبات"
                                 align="center" />
                         </th>
-                        <th class="py-2.5 px-2.5 text-slate-700">التعديل المطلوب</th>
-                        <th class="py-2.5 px-2 w-[11%] text-center text-slate-700">المرحلة</th>
-                        <th class="py-2.5 px-2 w-32 text-center text-slate-700">الحالة</th>
-                        <th class="py-2.5 px-2 w-28 text-center text-slate-700">إجراءات</th>
+                        <th class="py-2.5 px-2 w-[15%] text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-2.5 w-[21%] text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
                 <tbody id="cr-tbody" class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
@@ -211,8 +183,6 @@
             searchTarget="input[name='search']" />
     </div>
 </div>
-
-@include('change_requests.partials._resubmit_modal')
 
 <x-modal id="approvalModal" title="مراجعة واعتماد الطلب" icon="fa-solid fa-stamp" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-2xl">
         <x-slot:headerActions>
@@ -289,7 +259,6 @@
                     <label class="block font-bold text-slate-700 mb-1">القرار:</label>
                     <select name="action" id="modalActionSelect" required class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-primary">
                         <option value="approved">موافقة</option>
-                        <option value="revision_requested">إعادة لمقدم الطلب للتعديل</option>
                         <option value="rejected">رفض</option>
                     </select>
                 </div>

@@ -33,25 +33,6 @@ if (!window.__uasAuditLogsPageBound) {
         return s;
     }
 
-    window.toggleAuditRawJson = function () {
-        const rawWrap = document.getElementById('auditRawJsonWrap');
-        const diffWrap = document.getElementById('auditDiffTableWrap');
-        const label = document.getElementById('toggleRawJsonLabel');
-        if (!rawWrap || !diffWrap || !label) return;
-        const showingRaw = !rawWrap.classList.contains('hidden');
-        if (showingRaw) {
-            rawWrap.classList.add('hidden');
-            rawWrap.classList.remove('flex');
-            diffWrap.classList.remove('hidden');
-            label.textContent = 'عرض البيانات الخام';
-        } else {
-            rawWrap.classList.remove('hidden');
-            rawWrap.classList.add('flex');
-            diffWrap.classList.add('hidden');
-            label.textContent = 'عرض جدول المقارنة';
-        }
-    };
-
     window.openPayloadModalFromBtn = function (btn) {
         const payload = JSON.parse(btn.getAttribute('data-audit-payload') || '{}');
         window.openPayloadModal(
@@ -73,9 +54,6 @@ if (!window.__uasAuditLogsPageBound) {
         document.getElementById('auditMetaIp').textContent = meta.ip || '127.0.0.1';
         document.getElementById('auditMetaTime').textContent = meta.occurredAt || '—';
 
-        document.getElementById('oldValuesPre').textContent = oldVals ? JSON.stringify(oldVals, null, 2) : '— لا توجد قيم سابقة —';
-        document.getElementById('newValuesPre').textContent = newVals ? JSON.stringify(newVals, null, 2) : '— لا توجد قيم جديدة —';
-
         const oldObj = oldVals && typeof oldVals === 'object' && !Array.isArray(oldVals) ? oldVals : {};
         const newObj = newVals && typeof newVals === 'object' && !Array.isArray(newVals) ? newVals : {};
         const keys = Array.from(new Set([...Object.keys(oldObj), ...Object.keys(newObj)]));
@@ -84,7 +62,7 @@ if (!window.__uasAuditLogsPageBound) {
         tbody.innerHTML = '';
 
         if (keys.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="3" class="p-4 text-center text-slate-400">لا توجد تفاصيل حقول للمقارنة — يمكنك عرض البيانات الخام.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="3" class="p-4 text-center text-slate-400">لا توجد تفاصيل حقول للمقارنة.</td></tr>';
         } else {
             keys.forEach((k) => {
                 const oStr = formatAuditVal(oldObj[k]);
@@ -114,10 +92,6 @@ if (!window.__uasAuditLogsPageBound) {
             });
         }
 
-        document.getElementById('auditRawJsonWrap').classList.add('hidden');
-        document.getElementById('auditRawJsonWrap').classList.remove('flex');
-        document.getElementById('auditDiffTableWrap').classList.remove('hidden');
-        document.getElementById('toggleRawJsonLabel').textContent = 'عرض البيانات الخام';
         if (typeof window.openModal === 'function') {
             window.openModal('payloadModal');
         } else {

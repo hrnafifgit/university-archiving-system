@@ -599,7 +599,8 @@ class ArchiveController extends Controller
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'change_requests',
                 (string) $user->user_id,
-                $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+                $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+                $employee->primaryCategory()
             ));
 
             $msg = 'تم إرسال طلب أرشفة الوثيقة إلى سلسلة الاعتمادات، ولن تُعتمد فعلياً إلا بعد موافقة مدير النظام.';
@@ -617,7 +618,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         $msg = 'تمت أرشفة الوثيقة في المستودع الرقمي المحمي بنجاح وحفظ الملف إلكترونياً.';
@@ -731,7 +733,8 @@ class ArchiveController extends Controller
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'change_requests',
                 (string) $user->user_id,
-                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+                $document->employee?->primaryCategory()
             ));
 
             $msg = 'تم إرسال طلب تعديل بيانات الوثيقة إلى سلسلة الاعتمادات، ولن يُطبّق إلا بعد موافقة مدير النظام.';
@@ -759,7 +762,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = 'تم تحديث البيانات الوصفية للوثيقة بنجاح.';
@@ -824,7 +828,8 @@ class ArchiveController extends Controller
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'change_requests',
                 (string) $user->user_id,
-                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+                $document->employee?->primaryCategory()
             ));
 
             $msg = 'تم إرسال طلب رفع الإصدار الجديد للوثيقة إلى سلسلة الاعتمادات، ولن يُفعّل إلا بعد موافقة مدير النظام.';
@@ -842,7 +847,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = "تم رفع النسخة الجديدة (الإصدار v{$version->version_number}) للوثيقة بنجاح وتحديث البصمة الرقمية.";
@@ -1015,7 +1021,8 @@ class ArchiveController extends Controller
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'change_requests',
                 (string) $user->user_id,
-                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+                $document->employee?->primaryCategory()
             ));
 
             $msg = "تم إرسال طلب اعتماد الإصدار (v{$version->version_number}) إلى سلسلة الاعتمادات، ولن يُفعّل إلا بعد موافقة مدير النظام.";
@@ -1043,7 +1050,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = "تم اعتماد الإصدار (v{$version->version_number}) كنسخة حالية للوثيقة بنجاح.";
@@ -1108,7 +1116,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = "تم حذف الإصدار (v{$old['version_number']}) بنجاح.";

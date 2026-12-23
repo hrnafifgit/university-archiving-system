@@ -391,25 +391,26 @@
                 </span>
                 <x-button type="button" variant="plain" size="none" onclick="closeQuickAdd()" class="text-white/80 hover:text-white hover:bg-white/10 w-8 h-8 rounded-lg text-base" aria-label="إغلاق">&times;</x-button>
             </div>
-            <form id="quickAddForm" onsubmit="submitQuickAdd(event)" class="p-4 text-xs space-y-3">
-                <input type="hidden" id="quickAddType">
-                <input type="hidden" id="quickAddTargetSelectId">
-                <input type="hidden" id="quickAddParentId">
-                
-                <div>
-                    <label id="quickAddLabel" class="block font-bold mb-1 text-slate-700">اسم العنصر الجديد:</label>
-                    <input type="text" id="quickAddInput" required class="w-full border border-slate-300 px-3 py-2 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs font-bold rounded-xl" placeholder="اكتب الاسم هنا...">
-                </div>
+            <div class="flex-1 overflow-y-auto min-h-0">
+                <form id="quickAddForm" onsubmit="submitQuickAdd(event)" class="p-4 text-xs space-y-3">
+                    <input type="hidden" id="quickAddType">
+                    <input type="hidden" id="quickAddTargetSelectId">
+                    <input type="hidden" id="quickAddParentId">
+                    
+                    <div>
+                        <label id="quickAddLabel" class="block font-bold mb-1 text-slate-700">اسم العنصر الجديد:</label>
+                        <input type="text" id="quickAddInput" required class="w-full border border-slate-300 px-3 py-2 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs font-bold rounded-xl" placeholder="اكتب الاسم هنا...">
+                    </div>
 
-                <div id="quickAddError" class="hidden text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-2 rounded-lg text-compact"></div>
-
-                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                    <x-button type="button" variant="subtle" size="sm" class="px-3.5 border-transparent font-semibold" onclick="closeQuickAdd()">إلغاء</x-button>
-                    <x-button type="submit" id="quickAddSubmitBtn" variant="primary" size="sm" class="px-4" icon="fa-solid fa-check">
-                        حفظ وإدراج
-                    </x-button>
-                </div>
-            </form>
+                    <div id="quickAddError" class="hidden text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-2 rounded-lg text-compact"></div>
+                </form>
+            </div>
+            <div class="flex justify-end gap-2 px-4 py-2.5 bg-white/95 backdrop-blur-sm border-t border-slate-200 shadow-[0_-6px_16px_-10px_rgba(15,23,42,0.18)] shrink-0">
+                <x-button type="button" variant="subtle" size="sm" class="px-3.5 border-transparent font-semibold" onclick="closeQuickAdd()">إلغاء</x-button>
+                <x-button type="submit" id="quickAddSubmitBtn" form="quickAddForm" variant="primary" size="sm" class="px-4" icon="fa-solid fa-check">
+                    حفظ وإدراج
+                </x-button>
+            </div>
         </div>
     </div>
     @endif

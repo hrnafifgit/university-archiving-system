@@ -8,9 +8,9 @@ use Illuminate\Console\Command;
 
 class ScanOperationalAlertsCommand extends Command
 {
-    protected $signature = 'uas:alerts-scan {--monthly : توليد وتحديث تنبيهات جدول alerts الشهرية} {--queue : Dispatch scan onto the queue instead of running synchronously}';
+    protected $signature = 'uas:alerts-scan {--daily : تشغيل الفحص اليومي وتحديث/حذف تنبيهات جدول alerts} {--monthly : اسم بديل للفحص الدوري لتحديث وحذف تنبيهات جدول alerts} {--queue : Dispatch scan onto the queue instead of running synchronously}';
 
-    protected $description = 'فحص وتحديث التنبيهات التشغيلية والشهرية (التقاعد 35 سنة، عقود الساعات، الوثائق الإلزامية، الصلاحيات، طلبات التعديل)';
+    protected $description = 'فحص وتحديث التنبيهات اليومية والتشغيلية (التقاعد 35 سنة، عقود الساعات، الوثائق الإلزامية، الهوية، الصورة، المؤهلات بدون وثيقة، الصلاحيات، طلبات التعديل)';
 
     public function handle(OperationalAlertService $alertService): int
     {
@@ -21,16 +21,16 @@ class ScanOperationalAlertsCommand extends Command
             return self::SUCCESS;
         }
 
-        if ($this->option('monthly')) {
-            $stats = $alertService->scanMonthlyPersistedAlerts();
-            $this->info("اكتمل الفحص الشهري للتنبيهات: تم إنشاء/تحديث {$stats['upserted']} تنبيه.");
+        if ($this->option('daily') || $this->option('monthly')) {
+            $stats = $alertService->scanDailyPersistedAlerts();
+            $this->info("اكتمل الفحص اليومي للتنبيهات: تم إنشاء/تحديث {$stats['upserted']} تنبيه، وحذف {$stats['deleted']} تنبيه تمت معالجته.");
 
             return self::SUCCESS;
         }
 
-        $alertService->scanMonthlyPersistedAlerts();
+        $stats = $alertService->scanDailyPersistedAlerts();
         $result = $alertService->scanAndCache(true);
-        $this->info('اكتمل فحص التنبيهات التشغيلية: تم رصد '.count($result['items']).' تنبيه.');
+        $this->info('اكتمل فحص التنبيهات: رُصد '.count($result['items'])." تنبيه فوري، حُدّث {$stats['upserted']}، وحُذف {$stats['deleted']}.");
 
         return self::SUCCESS;
     }

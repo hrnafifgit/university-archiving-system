@@ -99,6 +99,19 @@ if (!window.__uasLiveFormsBound) {
             } else if (domain === 'change-requests') {
                 document.dispatchEvent(new CustomEvent('uas:rt:change-requests', { detail: { reason: 'local_action', local: true } }));
             }
+
+            // تحديث تلقائي شامل للواجهة والتبويبات الرئيسية بعد أي تعديل أو حذف أو حفظ
+            const skipAutoReload = form.hasAttribute('data-live-skip-reload') || domain === 'alerts';
+            if (!skipAutoReload && !refreshTarget) {
+                const targetUrl = data?.redirect_url || window.location.href;
+                if (typeof window.pjaxNavigate === 'function') {
+                    window.pjaxNavigate(targetUrl, false);
+                } else {
+                    window.location.href = targetUrl;
+                }
+            } else if (domain === 'account' && typeof window.pjaxNavigate === 'function') {
+                // إبقاء شارة التنبيهات والقائمة الجانبية محدثة بعد تغيير الحساب
+            }
         } catch (err) {
             console.error('Live form error:', err);
             window.showUasToast?.('حدث خطأ في الاتصال أثناء تنفيذ الإجراء.', 'error', 4000);

@@ -4,16 +4,11 @@ namespace App\Services\Concerns;
 
 use App\Models\AppUser;
 use App\Models\ChangeRequest;
-use App\Models\ChangeRequestApproval;
 use App\Models\Employee;
-use App\Services\AuditLogService;
-use App\Services\DocumentStorageService;
-use App\Services\OperationalAlertService;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 
 trait ManagesApprovalChain
 {
@@ -473,6 +468,10 @@ trait ManagesApprovalChain
         string $action,
         string $level
     ): ?array {
+        if (! in_array($action, ['approved', 'rejected'], true)) {
+            return ['code' => 422, 'message' => 'الإجراء المسموح به للطلب هو القبول أو الرفض فقط.'];
+        }
+
         if (! self::userCanAccessChangeRequestTarget($user, $cr)) {
             return ['code' => 403, 'message' => 'غير مصرح لك بمعالجة طلب تعديل خارج نطاق وحدتك الإدارية.'];
         }
@@ -507,7 +506,7 @@ trait ManagesApprovalChain
         }
 
         // السماح لمدير النظام بالرفض من أي مرحلة
-        $isSuperAdminOverride = $user->isSuperAdmin() && in_array($action, ['rejected', 'revision_requested'], true);
+        $isSuperAdminOverride = $user->isSuperAdmin() && $action === 'rejected';
 
         if (! $isSuperAdminOverride) {
             // يجب أن يكون المستخدم في المرحلة الصحيحة
@@ -531,174 +530,6 @@ trait ManagesApprovalChain
     public static function resolveApprovalLevel(AppUser $user): ?string
     {
         return self::actingApprovalLevel($user);
-    }
-
-    public static function resubmitChangeRequest(
-        ChangeRequest $changeRequest,
-        AppUser $user,
-        array $requestedValues,
-        ?string $notes = null
-    ): ChangeRequest {
-        if ((string) $changeRequest->requested_by_user_id !== (string) $user->user_id) {
-            throw new \RuntimeException('لا يملك حق تعديل وإعادة إرسال الطلب إلا مقدم الطلب نفسه.');
-        }
-
-        if (! in_array($changeRequest->status, ['pending', 'in_review'], true)) {
-            throw new \RuntimeException('لا يمكن تعديل طلب مغلق أو معتمد.');
-        }
-
-        $latestApproval = $changeRequest->approvals()
-            ->orderByDesc('acted_at')
-            ->orderByDesc('approval_id')
-            ->first();
-        $alreadyResubmitted = $latestApproval
-            && $changeRequest->submitted_at
-            && $latestApproval->acted_at
-            && $changeRequest->submitted_at->gt($latestApproval->acted_at);
-        if (! $latestApproval || $latestApproval->action !== 'revision_requested' || $alreadyResubmitted) {
-            throw new \RuntimeException('يمكن تعديل الطلب وإعادة إرساله فقط عند إعادته للمراجعة.');
-        }
-
-        $table = trim((string) ($changeRequest->target_table ?? ''));
-        $existingValues = is_array($changeRequest->requested_values) ? $changeRequest->requested_values : [];
-        $stagedFile = null;
-        $candidateStaged = $requestedValues['_staged_file'] ?? ($existingValues['_staged_file'] ?? null);
-        if (is_array($candidateStaged)) {
-            $stagedKey = (string) ($candidateStaged['storage_key'] ?? '');
-            if ($stagedKey !== '' && DocumentStorageService::isSafeRelativeStorageKey($stagedKey) && str_starts_with($stagedKey, 'pending_workflow_docs/')) {
-                $stagedFile = [
-                    'storage_key' => $stagedKey,
-                    'original_file_name' => (string) ($candidateStaged['original_file_name'] ?? basename($stagedKey)),
-                    'mime_type' => (string) ($candidateStaged['mime_type'] ?? 'application/pdf'),
-                    'file_size_bytes' => (int) ($candidateStaged['file_size_bytes'] ?? 0),
-                    'checksum_sha256' => (string) ($candidateStaged['checksum_sha256'] ?? ''),
-                ];
-            }
-        }
-
-        $filteredValues = self::filterResubmitValues($changeRequest, $requestedValues);
-
-        if (empty($filteredValues) && $stagedFile === null) {
-            throw new \RuntimeException('لا توجد حقول صالحة أو مسموحة للتعديل في الطلب.');
-        }
-
-        if ($table !== '') {
-            $employee = $changeRequest->employee ?? ($changeRequest->employee_id ? Employee::find($changeRequest->employee_id) : null);
-            if ($employee) {
-                $payloadErrors = self::validateChangeRequestPayload(
-                    $employee,
-                    $table,
-                    $changeRequest->target_record_id,
-                    $filteredValues,
-                    (string) $changeRequest->change_category
-                );
-                if (! empty($payloadErrors)) {
-                    throw new \RuntimeException((string) reset($payloadErrors));
-                }
-            }
-        }
-
-        $encryptedValues = self::encryptPiiFields($filteredValues) ?? [];
-        if ($stagedFile !== null) {
-            $encryptedValues['_staged_file'] = $stagedFile;
-        }
-        // الحفاظ على المرفقات الداخلية المؤقتة لطلبات اعتماد الكوادر الجديدة عند إعادة الإرسال
-        foreach (['_staged_photo', '_staged_documents', '_activate_user_id'] as $internalKey) {
-            if (array_key_exists($internalKey, $existingValues) && ! array_key_exists($internalKey, $encryptedValues)) {
-                $encryptedValues[$internalKey] = $existingValues[$internalKey];
-            }
-        }
-
-        $now = now();
-        $changeRequest->update([
-            'status' => 'pending',
-            'requested_values' => $encryptedValues,
-            'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : $changeRequest->notes,
-            'submitted_at' => $now,
-        ]);
-
-        ChangeRequestApproval::create([
-            'request_id' => $changeRequest->request_id,
-            'approver_user_id' => $user->user_id,
-            'approval_level' => 'requester',
-            'action' => 'resubmitted',
-            'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : 'تم تعديل البيانات وإعادة إرسال الطلب للمراجعة.',
-            'acted_at' => $now,
-        ]);
-
-        AuditLogService::log('RESUBMIT_CHANGE_REQUEST', 'change_requests', $changeRequest->request_id, null, [
-            'requested_by' => $user->username,
-            'target_table' => $table !== '' ? $table : null,
-            'updated_fields' => array_keys($filteredValues),
-        ]);
-
-        DB::afterCommit(function () {
-            OperationalAlertService::clearSnapshotCache();
-            StaffConstants::clearStatsCache();
-        });
-
-        return $changeRequest->fresh();
-    }
-
-    /**
-     * تصفية الحقول المعاد إرسالها وفق الجدول المستهدف أو الفئة المعتمدة مع حظر الحقول غير المصرح بها والقيم المركبة.
-     *
-     * @param  array<string, mixed>  $requestedValues
-     * @return array<string, scalar|null>
-     */
-    private static function filterResubmitValues(ChangeRequest $changeRequest, array $requestedValues): array
-    {
-        $table = trim((string) ($changeRequest->target_table ?? ''));
-
-        if ($table !== '') {
-            $filtered = StaffConstants::filterWorkflowValues($table, $requestedValues);
-        } else {
-            $category = (string) $changeRequest->change_category;
-            $allowedKeys = match ($category) {
-                'personal_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['employees'],
-                'academic_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['academic_staff'],
-                'admin_data' => array_values(array_unique(array_merge(
-                    StaffConstants::WORKFLOW_ALLOWED_FIELDS['administrative_staff'],
-                    StaffConstants::WORKFLOW_ALLOWED_FIELDS['administrative_grade_histories']
-                ))),
-                'hourly_data' => array_values(array_unique(array_merge(
-                    StaffConstants::WORKFLOW_ALLOWED_FIELDS['hourly_contractors'],
-                    StaffConstants::WORKFLOW_ALLOWED_FIELDS['contractor_contracts']
-                ))),
-                'unit_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['employee_organizational_units'],
-                'rank_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['academic_rank_histories'],
-                'employment_data' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['employment_records'],
-                'qualification' => StaffConstants::WORKFLOW_ALLOWED_FIELDS['employee_qualifications'],
-                'document_upload' => [
-                    'document_type_id',
-                    'document_title',
-                    'document_date',
-                    'is_confidential',
-                    'qualification_id',
-                    'decision_id',
-                ],
-                'other' => array_values(array_unique(array_merge(
-                    StaffConstants::WORKFLOW_ALLOWED_FIELDS['employees'],
-                    ['reason', 'summary', 'details', 'document_title']
-                ))),
-                default => [],
-            };
-
-            $filtered = array_intersect_key($requestedValues, array_flip($allowedKeys));
-            if (array_key_exists('gender', $filtered)) {
-                $normalizedGender = StaffConstants::normalizeGender(is_scalar($filtered['gender']) ? (string) $filtered['gender'] : null);
-                if ($normalizedGender !== null) {
-                    $filtered['gender'] = $normalizedGender;
-                } else {
-                    unset($filtered['gender']);
-                }
-            }
-        }
-
-        return array_filter(
-            $filtered,
-            static fn (mixed $value): bool => $value === null || is_scalar($value)
-        );
     }
 
     public static function getScopedQuery(AppUser $user): Builder

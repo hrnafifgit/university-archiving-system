@@ -977,12 +977,16 @@ class EmployeeController extends Controller
             'is_active' => false,
             'is_active_record' => false,
         ]);
-        StaffConstants::clearStatsCache();
+        StaffConstants::clearStatsCache(
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
+        );
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         if (request()->expectsJson()) {
@@ -1020,12 +1024,16 @@ class EmployeeController extends Controller
             'is_active' => true,
             'is_active_record' => true,
         ]);
-        StaffConstants::clearStatsCache();
+        StaffConstants::clearStatsCache(
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
+        );
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         if (request()->expectsJson()) {
@@ -1122,11 +1130,16 @@ class EmployeeController extends Controller
             'count' => $employees->count(),
             'employee_ids' => $employees->pluck('employee_id')->all(),
         ]);
-        StaffConstants::clearStatsCache();
+        StaffConstants::clearStatsCache(
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
+        );
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
-            $user?->user_id ? (string) $user->user_id : null
+            $user?->user_id ? (string) $user->user_id : null,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         $label = $activeFlag ? 'إعادة تنشيط' : 'أرشفة وتعطيل';

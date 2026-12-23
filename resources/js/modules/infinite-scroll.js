@@ -60,15 +60,6 @@ function syncInitialBrowseCapStates() {
         el.classList.remove('uas-search-cap-active');
         el.dataset.capActive = '0';
     });
-
-    document.querySelectorAll('[data-browse-cap-banner]').forEach((banner) => {
-        const isReached = banner.dataset.capReached === '1' || !banner.classList.contains('hidden');
-        const selector = banner.dataset.searchTarget || banner.dataset.focusSearch || '';
-        const text = banner.querySelector('[data-browse-cap-text]')?.textContent?.trim() || '';
-        if (isReached) {
-            setBrowseCapSearchState(selector, true, text);
-        }
-    });
 }
 
 function initInfiniteScrollContainers() {
@@ -107,15 +98,8 @@ function initInfiniteScrollContainers() {
             }, { passive: true });
         }
 
-        function showBrowseCapBanner(message) {
-            if (!capBanner) return;
-            const textEl = capBanner.querySelector('[data-browse-cap-text]');
-            const resolvedMessage = message || textEl?.textContent?.trim() || '';
-            if (textEl && resolvedMessage) textEl.textContent = resolvedMessage;
-            capBanner.dataset.capReached = '1';
-            capBanner.classList.remove('hidden');
-            const selector = capBanner.dataset.searchTarget || capBanner.dataset.focusSearch || '';
-            setBrowseCapSearchState(selector, true, resolvedMessage);
+        function showBrowseCapBanner() {
+            // Browse cap disabled — all records are browsable without a 100-item ceiling.
         }
 
         let nextPage = 2;
@@ -210,10 +194,6 @@ function initInfiniteScrollContainers() {
                         });
                     }
                     document.dispatchEvent(new CustomEvent('uas:infinite-appended', { detail: { container } }));
-                    if (data.browseCapReached) {
-                        hasMorePages = false;
-                        showBrowseCapBanner(data.browseCapMessage);
-                    }
                     setTimeout(() => {
                         if (myToken === resetToken) {
                             checkViewportFill();
@@ -222,9 +202,6 @@ function initInfiniteScrollContainers() {
                     }, 120);
                 } else {
                     hasMorePages = false;
-                    if (data.browseCapReached) {
-                        showBrowseCapBanner(data.browseCapMessage);
-                    }
                     updateScrollIndicator();
                 }
             } catch (err) {

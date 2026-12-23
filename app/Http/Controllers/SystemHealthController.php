@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Events\Realtime\SidebarTabUpdated;
+use App\Models\SystemPolicy;
 use App\Services\AuditLogService;
 use App\Services\BackupIntegrityService;
 use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
+use App\Services\SystemPolicyService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Console\Scheduling\Schedule;
@@ -97,12 +99,15 @@ class SystemHealthController extends Controller
             // ignore
         }
 
+        $policies = SystemPolicyService::all()->values();
+
         $viewData = compact(
             'dbHealth',
             'queueStats',
             'cacheStats',
             'runtime',
-            'scheduledTasks'
+            'scheduledTasks',
+            'policies'
         );
 
         if ($request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->get('ajax') == '1')) {
@@ -223,5 +228,54 @@ class SystemHealthController extends Controller
         }
 
         return back()->with('success', $message);
+    }
+
+    public function updatePolicies(Request $request)
+    {
+        $user = $this->authorizeSystemOwner();
+        $policies = SystemPolicy::all()->keyBy('policy_key');
+        $rules = [];
+        foreach ($policies as $key => $policy) {
+            if ($policy->value_type === 'mode') {
+                $rules["policies.{$key}"] = 'required|in:block,warn,off';
+            } elseif ($policy->value_type === 'integer') {
+                $rules["policies.{$key}"] = 'required|integer|min:0|max:100';
+            } else {
+                $rules["policies.{$key}"] = 'nullable|in:0,1';
+            }
+        }
+
+        $validated = $request->validate($rules);
+        $now = now();
+        $updated = [];
+        foreach ($policies as $key => $policy) {
+            if (! array_key_exists($key, $validated['policies'] ?? [])) {
+                continue;
+            }
+            $newVal = (string) $validated['policies'][$key];
+            if ($policy->policy_value !== $newVal) {
+                $policy->update([
+                    'policy_value' => $newVal,
+                    'updated_at' => $now,
+                ]);
+                $updated[$key] = $newVal;
+            }
+        }
+
+        SystemPolicyService::clearCache();
+        ReferenceCacheService::clearCache();
+        AuditLogService::log('SYSTEM_POLICIES_UPDATE', 'system_policies', null, null, $updated);
+
+        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+            'maintenance',
+            $user?->user_id ? (string) $user->user_id : null
+        ));
+
+        $message = 'تم حفظ سياسات وضوابط الكادر بنجاح.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message, 'updated' => $updated]);
+        }
+
+        return redirect()->route('maintenance.system.index')->with('success', $message);
     }
 }

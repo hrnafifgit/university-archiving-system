@@ -271,6 +271,8 @@ final class StaffConstants
         'rank_data' => 'الرتبة العلمية والتدرج',
         'employment_data' => 'التعيين والسجل الوظيفي',
         'qualification' => 'المؤهلات العلمية',
+        'decision' => 'القرارات الإدارية',
+        'employment' => 'التعيين والسجل الوظيفي',
         'document_upload' => 'الوثائق والأرشيف',
         'other' => 'تعديل بيانات عامة',
     ];
@@ -1008,7 +1010,7 @@ final class StaffConstants
     /**
      * مسح ذاكرة التخزين المؤقت للإحصائيات مع رفع إصدار المفاتيح المفلترة.
      */
-    public static function clearStatsCache(): void
+    public static function clearStatsCache(?string $unitId = null, ?string $staffType = null): void
     {
         Cache::forget('dashboard_core_metrics');
         $version = (int) Cache::get('uas_stats_version', 1);
@@ -1018,12 +1020,15 @@ final class StaffConstants
         OperationalAlertService::clearSnapshotCache();
 
         $actorId = AppUser::current()?->user_id;
+        $throttleKey = 'dashboard_metrics'.($unitId ? ':'.$unitId : '');
         RealtimeDispatcher::dispatchThrottled(
-            'dashboard_metrics',
+            $throttleKey,
             1,
             static fn () => new SidebarTabUpdated(
                 tab: 'dashboard',
                 actorUserId: $actorId ? (string) $actorId : null,
+                unitId: $unitId,
+                staffType: $staffType,
                 title: 'تحديث إحصائيات الرئيسية',
                 summary: 'تم تحديث مؤشرات وإحصائيات لوحة التحكم الرئيسية.',
                 actionCode: 'DASHBOARD_REFRESH',

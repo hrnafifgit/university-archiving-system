@@ -49,8 +49,49 @@ if (!window.__uasExcelFilterBound) {
 
     window.toggleExcelFilters = function (triggerBtn) {
         const main = document.getElementById('system-main-container') || document;
-        const willActivate = !main.classList.contains('excel-filters-active');
+        const activeFilters = Array.from(main.querySelectorAll('[data-excel-filter][data-filter-active="1"]'));
+        const isCurrentlyActive = main.classList.contains('excel-filters-active') || triggerBtn?.getAttribute('aria-pressed') === 'true';
+        const willActivate = !isCurrentlyActive;
         closeActiveExcelMenu();
+
+        // عند إلغاء التفعيل مع وجود فلاتر نشطة، تُمسح جميع الفلاتر ويعود الجدول للوضع الافتراضي بدون فلترة
+        if (!willActivate && activeFilters.length > 0) {
+            let targetForm = null;
+            activeFilters.forEach((wrapper) => {
+                const input = wrapper.querySelector('[data-excel-filter-input]');
+                if (input) {
+                    input.value = '';
+                }
+                const formId = wrapper.getAttribute('data-filter-form');
+                const form = formId ? document.getElementById(formId) : input?.form;
+                if (form && !targetForm) {
+                    targetForm = form;
+                }
+            });
+
+            if (targetForm) {
+                const actionUrl = new URL(targetForm.getAttribute('action') || window.location.href, window.location.origin);
+                const params = new URLSearchParams(window.location.search);
+                activeFilters.forEach((wrapper) => {
+                    const name = wrapper.getAttribute('data-filter-name');
+                    if (name) params.delete(name);
+                });
+                targetForm.querySelectorAll('[data-excel-filter-input]').forEach((inp) => {
+                    if (inp.name) params.delete(inp.name);
+                });
+                params.delete('page');
+
+                const queryStr = params.toString();
+                const cleanUrl = actionUrl.pathname + (queryStr ? `?${queryStr}` : '');
+                if (typeof window.pjaxNavigate === 'function') {
+                    window.pjaxNavigate(cleanUrl);
+                } else {
+                    window.location.href = cleanUrl;
+                }
+                return;
+            }
+        }
+
         applyExcelFilterVisibility(willActivate, main);
 
         if (triggerBtn instanceof HTMLElement) {

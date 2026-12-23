@@ -187,6 +187,7 @@ class AuditLog extends Model
         'SYSTEM_BACKUP_DELETE' => 'حذف نسخة احتياطية',
         'SYSTEM_RECOVERY_KEY_EXPORT' => 'تصدير مفتاح الاستعادة',
         'SYSTEM_MAINTENANCE_RUN' => 'تشغيل صيانة النظام',
+        'SYSTEM_POLICIES_UPDATE' => 'تحديث سياسات وضوابط الكادر',
         'FAILED_JOB_RETRY' => 'إعادة محاولة مهمة متعثرة',
         'FAILED_JOBS_FLUSH' => 'مسح المهام المتعثرة',
 
@@ -237,6 +238,7 @@ class AuditLog extends Model
         'api_tokens' => 'مفاتيح الربط البرمجي',
         'reports' => 'التقارير',
         'system_backups' => 'النسخ الاحتياطية',
+        'system_policies' => 'سياسات وضوابط الكادر',
         'failed_jobs' => 'المهام المتعثرة',
         'ai_assistant' => 'المساعد الذكي',
         'system' => 'النظام العام',

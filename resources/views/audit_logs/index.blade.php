@@ -209,11 +209,6 @@
 </div>
 
 <x-modal id="payloadModal" title="تفاصيل العملية المسجلة" titleId="modalTitle" icon="fa-solid fa-file-lines" iconClass="text-white/90" headerClass="bg-primary text-white" closeBtnClass="text-white/80 hover:text-white" maxWidth="max-w-4xl">
-    <x-slot:headerActions>
-        <x-button id="toggleRawJsonBtn" onclick="toggleAuditRawJson()" variant="plain" size="xs" class="px-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded">
-            <i class="fa-solid fa-code ml-1"></i> <span id="toggleRawJsonLabel">عرض البيانات الخام</span>
-        </x-button>
-    </x-slot:headerActions>
     <x-slot:subheader>
         <div id="auditMetaStrip" class="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-compact text-slate-600 shrink-0">
             <span>رقم السجل: <strong id="auditMetaEntityId" class="font-mono text-slate-800" dir="ltr">—</strong></span>
@@ -221,35 +216,19 @@
             <span>التوقيت: <strong id="auditMetaTime" class="font-mono text-slate-800" dir="ltr">—</strong></span>
         </div>
     </x-slot:subheader>
-    <div class="p-3.5 sm:p-4 space-y-3">
-                <div id="auditDiffTableWrap" class="border border-slate-200 rounded-lg overflow-x-auto">
-                    <table class="w-full text-right text-xs border-collapse">
-                        <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-compact">
-                            <tr>
-                                <th class="p-2.5 w-44">الحقل</th>
-                                <th class="p-2.5 text-slate-700 border-r border-slate-200">القيمة السابقة</th>
-                                <th class="p-2.5 text-slate-900 border-r border-slate-200">القيمة الجديدة</th>
-                            </tr>
-                        </thead>
-                        <tbody id="auditDiffTbody" class="divide-y divide-slate-100"></tbody>
-                    </table>
-                </div>
-
-                <div id="auditRawJsonWrap" class="hidden flex-col md:flex-row gap-3">
-                    <div class="flex-1 flex flex-col">
-                        <h4 class="text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                            <i class="fa-regular fa-file text-slate-500"></i> القيم السابقة
-                        </h4>
-                        <pre id="oldValuesPre" class="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-xs font-mono overflow-auto no-scrollbar flex-1 max-h-72 leading-relaxed text-left" dir="ltr"></pre>
-                    </div>
-
-                    <div class="flex-1 flex flex-col">
-                        <h4 class="text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                            <i class="fa-regular fa-file-lines text-slate-500"></i> القيم الجديدة
-                        </h4>
-                        <pre id="newValuesPre" class="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-xs font-mono overflow-auto no-scrollbar flex-1 max-h-72 leading-relaxed text-left" dir="ltr"></pre>
-                    </div>
-                </div>
+    <div class="p-3.5 sm:p-4">
+        <div id="auditDiffTableWrap" class="border border-slate-200 rounded-lg overflow-x-auto">
+            <table class="w-full text-right text-xs border-collapse">
+                <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-compact">
+                    <tr>
+                        <th class="p-2.5 w-44">الحقل</th>
+                        <th class="p-2.5 text-slate-700 border-r border-slate-200">القيمة السابقة</th>
+                        <th class="p-2.5 text-slate-900 border-r border-slate-200">القيمة الجديدة</th>
+                    </tr>
+                </thead>
+                <tbody id="auditDiffTbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+        </div>
     </div>
     <x-slot:footer>
         <div class="p-3 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">

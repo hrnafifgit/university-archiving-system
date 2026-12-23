@@ -221,6 +221,11 @@ final class ActivityNotificationService
         $tab = (string) $notification->tab;
         $isAdmin = $user->isSuperAdmin();
 
+        // المستخدم ذو النطاق الذاتي (الملف الشخصي فقط) لا يستقبل إشعارات أنشطة الآخرين أو الرئيسية العامة
+        if (! $isAdmin && $user->isSelfOnly()) {
+            return false;
+        }
+
         // تبويبات النظام الحساسة
         if (in_array($tab, ['users', 'audit_logs', 'maintenance'], true)) {
             if (! $user->isSystemOwner()) {
@@ -234,6 +239,14 @@ final class ActivityNotificationService
             }
 
             return true;
+        }
+
+        $accessibleUnitIds = $isAdmin ? null : $user->accessibleUnitIds();
+        $isUnitScoped = ! $isAdmin && $accessibleUnitIds !== null;
+
+        // تبويب البيانات المرجعية محصور بمدير النظام أو النطاق الجامعي
+        if ($tab === 'master_data' && $isUnitScoped) {
+            return false;
         }
 
         // التحقق من الصلاحية المطلوبة
@@ -255,14 +268,20 @@ final class ActivityNotificationService
             }
         }
 
-        // التحقق من النطاق الجغرافي / الوحدة
-        if (! $isAdmin && $notification->unit_id !== null && ! $user->canAccessUnit((string) $notification->unit_id)) {
-            return false;
+        // التحقق الصارم من النطاق الجغرافي للوحدة:
+        // إذا كان المستخدم مقيّداً بكلية أو قسم أو وحدة، يُحظر أي إشعار بلا وحدة محددة أو خارج نطاق وحداته.
+        if ($isUnitScoped) {
+            $notifUnitId = trim((string) ($notification->unit_id ?? ''));
+            if ($notifUnitId === '' || ! $user->canAccessUnit($notifUnitId)) {
+                return false;
+            }
         }
 
-        // التحقق من نوع الكادر
-        if (! $isAdmin && $notification->staff_type !== null && ! $user->canAccessStaffType((string) $notification->staff_type)) {
-            return false;
+        // التحقق من نوع الكادر (أكاديمي / إداري / متعاقد)
+        if (! $isAdmin && $notification->staff_type !== null && trim((string) $notification->staff_type) !== '') {
+            if (! $user->canAccessStaffType((string) $notification->staff_type)) {
+                return false;
+            }
         }
 
         return true;
@@ -277,7 +296,7 @@ final class ActivityNotificationService
     {
         $users = AppUser::query()
             ->where('is_active', true)
-            ->with(['roles.permissions', 'directPermissions'])
+            ->with(['roles.permissions', 'directPermissions', 'scopeUnit'])
             ->get();
 
         $ids = [];

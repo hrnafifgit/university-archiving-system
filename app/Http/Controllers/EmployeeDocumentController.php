@@ -82,7 +82,8 @@ class EmployeeDocumentController extends EmployeeOperationController
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         return $this->respondEmployeeMutation($request, $employee, 'تم أرشفة الوثيقة وربطها بالملف الرقمي بنجاح.');
@@ -112,7 +113,8 @@ class EmployeeDocumentController extends EmployeeOperationController
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         return $this->respondEmployeeMutation(request(), $employee, 'تم حذف الوثيقة وإصداراتها من المستودع الرقمي بنجاح.');

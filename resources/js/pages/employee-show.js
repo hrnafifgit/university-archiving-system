@@ -86,43 +86,6 @@ window.openEditDocMetaModal = function (btn) {
     window.openModal('modal-edit-doc-meta');
 };
 
-window.openEmployeeDecisionModal = function (btn) {
-    const cfg = getEmployeeShowConfig();
-    const form = document.getElementById('form-employee-decision');
-    if (!form) return;
-    const methodEl = document.getElementById('emp_dec_method');
-    const titleEl = document.getElementById('emp_dec_modal_title');
-    const stmtEl = document.getElementById('emp_dec_statement');
-
-    if (btn) {
-        const dec = JSON.parse(btn.getAttribute('data-dec') || '{}');
-        form.action = btn.getAttribute('data-update-url') || '';
-        methodEl.value = 'PUT';
-        titleEl.textContent = 'تعديل بيانات القرار الإداري';
-        document.getElementById('emp_dec_type_id').value = dec.decision_type_id || '';
-        document.getElementById('emp_dec_number').value = dec.decision_number || '';
-        document.getElementById('emp_dec_issue_date').value = dec.issue_date ? String(dec.issue_date).substring(0, 10) : '';
-        document.getElementById('emp_dec_start_date').value = dec.effective_start_date ? String(dec.effective_start_date).substring(0, 10) : '';
-        document.getElementById('emp_dec_end_date').value = dec.effective_end_date ? String(dec.effective_end_date).substring(0, 10) : '';
-        document.getElementById('emp_dec_is_valid').value = dec.is_valid ? '1' : '0';
-        if (stmtEl) stmtEl.value = dec.statement || '';
-        document.getElementById('emp_dec_existing_doc_id').value = '';
-    } else {
-        form.action = cfg.decisionsStoreUrl || '';
-        methodEl.value = 'POST';
-        titleEl.textContent = 'إصدار قرار إداري للكادر';
-        document.getElementById('emp_dec_type_id').selectedIndex = 0;
-        document.getElementById('emp_dec_number').value = '';
-        document.getElementById('emp_dec_issue_date').value = cfg.today || '';
-        document.getElementById('emp_dec_start_date').value = cfg.today || '';
-        document.getElementById('emp_dec_end_date').value = '';
-        document.getElementById('emp_dec_is_valid').value = '1';
-        if (stmtEl) stmtEl.value = '';
-        document.getElementById('emp_dec_existing_doc_id').value = '';
-    }
-    window.openModal('modal-employee-decision');
-};
-
 window.editAssignment = function (btnOrHist) {
     const isEl = btnOrHist instanceof HTMLElement;
     const hist = isEl ? JSON.parse(btnOrHist.getAttribute('data-hist') || '{}') : btnOrHist;
@@ -877,61 +840,37 @@ if (!window.__uasEmployeeAlertsBound) {
 
         const data = cachedEmpAlertsData || { items: [], open_count: 0, resolved_count: 0 };
         const allItems = Array.isArray(data.items) ? data.items : [];
-        syncEmpAlertsBellCount(data.open_count, data.resolved_count);
+        const activeItems = allItems.filter((item) => Boolean(item.is_open));
+        syncEmpAlertsBellCount(activeItems.length, 0);
 
-        const filtered = allItems.filter((item) => (activeEmpAlertsTab === 'open' ? Boolean(item.is_open) : !item.is_open));
-
-        if (filtered.length === 0) {
-            listEl.innerHTML = `<div class="py-8 text-center text-slate-400">${
-                activeEmpAlertsTab === 'open' ? 'لا توجد تنبيهات نشطة.' : 'لا توجد تنبيهات معالَجة.'
-            }</div>`;
+        if (activeItems.length === 0) {
+            listEl.innerHTML = '<div class="py-8 text-center text-slate-400 font-medium">لا توجد تنبيهات نشطة لهذا الكادر.</div>';
             return;
         }
 
-        listEl.innerHTML = filtered.map((item) => {
+        listEl.innerHTML = activeItems.map((item) => {
             const metaParts = [];
+            if (item.type_label) metaParts.push(escapeAlertHtml(item.type_label));
             if (item.summary) metaParts.push(escapeAlertHtml(item.summary));
-            else if (item.due_date) metaParts.push(`تاريخ الاستحقاق: ${escapeAlertHtml(item.due_date)}`);
-            if (item.handled_by) metaParts.push(`عولج بواسطة: ${escapeAlertHtml(item.handled_by)}`);
+            else if (item.due_date) metaParts.push(`تاريخ الرصد/الاستحقاق: ${escapeAlertHtml(item.due_date)}`);
 
             const metaHtml = metaParts.length > 0
                 ? `<div class="text-compact text-slate-500 leading-relaxed">${metaParts.join(' · ')}</div>`
                 : '';
 
-            const controlsHtml = item.can_manage && item.update_url
-                ? `<select onchange="updateEmployeeAlertStatus(this, '${escapeAlertHtml(item.update_url)}')"
-                           data-prev-status="${escapeAlertHtml(item.status)}"
-                           class="bg-white border border-slate-300 rounded px-2 py-1 text-2xs font-semibold text-slate-700 focus:outline-none focus:border-primary shrink-0">
-                        <option value="open" ${item.status === 'open' ? 'selected' : ''}>مفتوح</option>
-                        <option value="in_progress" ${item.status === 'in_progress' ? 'selected' : ''}>قيد المعالجة</option>
-                        <option value="resolved" ${item.status === 'resolved' ? 'selected' : ''}>تمت المعالجة</option>
-                        <option value="dismissed" ${item.status === 'dismissed' ? 'selected' : ''}>متجاهل</option>
-                   </select>`
-                : '';
+            const dotClass = item.severity === 'danger' ? 'bg-rose-500' : (item.severity === 'warning' ? 'bg-amber-500' : 'bg-slate-400');
 
             return `
-                <div class="py-2.5 flex items-start justify-between gap-3">
-                    <div class="min-w-0 space-y-0.5">
+                <div class="py-2.5 flex items-start gap-2.5">
+                    <span class="mt-1.5 w-2 h-2 rounded-full ${dotClass} shrink-0" aria-hidden="true"></span>
+                    <div class="min-w-0 space-y-0.5 flex-1">
                         <div class="font-bold text-slate-900 leading-snug">${escapeAlertHtml(item.title)}</div>
                         ${metaHtml}
                     </div>
-                    ${controlsHtml}
                 </div>
             `;
         }).join('');
     }
-
-    window.filterEmployeeAlertsTab = function (tab) {
-        activeEmpAlertsTab = tab === 'resolved' ? 'resolved' : 'open';
-        document.querySelectorAll('[data-emp-alert-tab]').forEach((btn) => {
-            const isActive = btn.getAttribute('data-emp-alert-tab') === activeEmpAlertsTab;
-            btn.classList.toggle('border-primary', isActive);
-            btn.classList.toggle('text-primary', isActive);
-            btn.classList.toggle('border-transparent', !isActive);
-            btn.classList.toggle('text-slate-500', !isActive);
-        });
-        renderEmployeeAlerts();
-    };
 
     window.refreshEmployeeAlerts = async function () {
         const cfg = getEmpShowCfg();
@@ -960,46 +899,9 @@ if (!window.__uasEmployeeAlertsBound) {
         if (!cachedEmpAlertsData && cfg.empAlertsSummary) {
             cachedEmpAlertsData = cfg.empAlertsSummary;
         }
-        activeEmpAlertsTab = 'open';
         window.openModal?.('modal-employee-alerts');
-        window.filterEmployeeAlertsTab('open');
+        renderEmployeeAlerts();
         window.refreshEmployeeAlerts();
-    };
-
-    window.updateEmployeeAlertStatus = async function (selectEl, updateUrl) {
-        if (!selectEl || !updateUrl) return;
-        const prev = selectEl.getAttribute('data-prev-status') || 'open';
-        const nextStatus = selectEl.value;
-        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-        selectEl.disabled = true;
-
-        try {
-            const body = new FormData();
-            body.append('status', nextStatus);
-            const res = await fetch(updateUrl, {
-                method: 'POST',
-                body,
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
-                },
-                credentials: 'same-origin',
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                selectEl.value = prev;
-                window.showUasToast?.(data.message || 'تعذر تحديث حالة التنبيه.', 'error', 4000);
-                return;
-            }
-            window.showUasToast?.('تم تحديث حالة التنبيه بنجاح.', 'success', 2800);
-            await window.refreshEmployeeAlerts();
-        } catch (_) {
-            selectEl.value = prev;
-            window.showUasToast?.('حدث خطأ في الاتصال أثناء تحديث التنبيه.', 'error', 4000);
-        } finally {
-            selectEl.disabled = false;
-        }
     };
 
     document.addEventListener('uas:page-load', () => {

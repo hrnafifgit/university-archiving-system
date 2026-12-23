@@ -50,7 +50,7 @@ class AlertController extends Controller
             ScanOperationalAlertsJob::dispatch();
         } else {
             $this->alertService->scanAndCache(true);
-            $this->alertService->scanMonthlyPersistedAlerts();
+            $this->alertService->scanDailyPersistedAlerts();
             RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('manual_scan'));
         }
 

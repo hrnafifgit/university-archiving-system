@@ -18,7 +18,7 @@ class ProcessChangeRequestRequest extends FormRequest
     {
         return [
             // approval_level محذوف: يُحدَّد تلقائياً من صلاحية المستخدم في الـ Controller
-            'action' => 'required|in:approved,rejected,revision_requested',
+            'action' => 'required|in:approved,rejected',
             'notes' => 'nullable|string|max:1000',
         ];
     }

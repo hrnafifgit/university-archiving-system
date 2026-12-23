@@ -8,6 +8,7 @@ use App\Models\QualificationLevel;
 use App\Rules\ValidFileSignature;
 use App\Services\ArabicSearchService;
 use App\Services\CareerProgressionService;
+use App\Services\SystemPolicyService;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
@@ -324,16 +325,11 @@ class StoreEmployeeRequest extends FormRequest
                     $rankId = $currentRankRow['academic_rank_id'] ?? null;
                 }
 
-                if ($rankId && $effectiveQualId) {
+                if ($rankId && $effectiveQualId && SystemPolicyService::mode('rank_qual_compatibility_mode', 'block') === 'block') {
                     $compatError = $careerService->validateRankQualificationCompatibility($rankId, $effectiveQualId);
                     if ($compatError) {
                         $validator->errors()->add('academic_rank_id', $compatError);
                         $validator->errors()->add('appointment_qual_level_id', $compatError);
-                    }
-                } elseif ($effectiveQualId) {
-                    $ql = QualificationLevel::find($effectiveQualId);
-                    if ($ql && $careerService->isQualificationBelowBachelor($ql)) {
-                        $validator->errors()->add('appointment_qual_level_id', "لا يمكن تسجيل كادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل المحدد: {$ql->level_name_ar}).");
                     }
                 }
             }
@@ -356,41 +352,16 @@ class StoreEmployeeRequest extends FormRequest
                 }
             }
 
-            // 4. قصر حقل التقدير على مستوى البكالوريوس فقط + التحقق من تسلسل المؤهلات وتوافق المسار (عند الإضافة فقط)
-            if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
-                if (! $this->isUpdateRequest()) {
-                    $batchErrors = $careerService->validateQualificationBatch(
-                        $data['qualifications'],
-                        $staffType,
-                        $data['job_classification'] ?? null,
-                        null
-                    );
-                    foreach ($batchErrors as $fieldKey => $msg) {
-                        $validator->errors()->add($fieldKey, $msg);
-                    }
-                }
-
-                $bachelorIds = QualificationLevel::where('level_name_ar', 'like', '%بكالوريوس%')
-                    ->pluck('qualification_level_id')
-                    ->map(fn ($id) => (int) $id)
-                    ->all();
-                $existingQualifications = $routeEmployee !== null
-                    ? $routeEmployee->qualifications()->get()->keyBy('qualification_id')
-                    : collect();
-
-                foreach ($data['qualifications'] as $qIdx => $qual) {
-                    if (! empty($qual['qualification_grade_id']) && ! empty($qual['qualification_level_id'])
-                        && ! in_array((int) $qual['qualification_level_id'], $bachelorIds, true)) {
-                        $qualId = $qual['qualification_id'] ?? null;
-                        $existingQual = $qualId ? $existingQualifications->get($qualId) : null;
-                        $isUnchangedLegacyGrade = $existingQual !== null
-                            && (int) $existingQual->qualification_level_id === (int) $qual['qualification_level_id']
-                            && (int) ($existingQual->qualification_grade_id ?? 0) === (int) $qual['qualification_grade_id'];
-
-                        if (! $isUnchangedLegacyGrade) {
-                            $validator->errors()->add("qualifications.{$qIdx}.qualification_grade_id", 'حقل التقدير مخصص لمؤهل البكالوريوس فقط.');
-                        }
-                    }
+            // 4. التحقق الديناميكي من تسلسل المؤهلات وتوافق المسار (عند الإضافة فقط، دون قيود نصية ثابتة على التقدير)
+            if (! empty($data['qualifications']) && is_array($data['qualifications']) && ! $this->isUpdateRequest()) {
+                $batchErrors = $careerService->validateQualificationBatch(
+                    $data['qualifications'],
+                    $staffType,
+                    $data['job_classification'] ?? null,
+                    null
+                );
+                foreach ($batchErrors as $fieldKey => $msg) {
+                    $validator->errors()->add($fieldKey, $msg);
                 }
             }
         });

@@ -54,7 +54,7 @@
     <form id="custom-builder-form"
           method="GET"
           action="{{ route('reports.index') }}"
-          class="bg-white border border-slate-200 rounded-lg shadow-xs shrink-0 print:hidden flex flex-col w-full max-w-full overflow-hidden {{ ! $isCustomGenerated ? 'flex-1 min-h-0' : '' }}">
+          class="bg-white border border-slate-200 rounded-lg shadow-xs shrink-0 print:hidden flex flex-col w-full max-w-full overflow-hidden">
         <input type="hidden" name="type" value="custom_builder">
         <input type="hidden" name="generated" value="1">
         <input type="hidden" name="staff_type" id="custom-staff-type-input" value="{{ $currentCustomStaff }}">
@@ -105,11 +105,11 @@
                               size="xs"
                               onclick="toggleColumnsPanel()"
                               id="btn-toggle-columns"
-                              class="px-2.5 text-xs gap-1.5 rounded-md {{ ! $isCustomGenerated ? 'bg-primary/10 border-primary/40 text-primary' : '' }}"
+                              class="px-2.5 text-xs gap-1.5 rounded-md bg-primary/10 border-primary/40 text-primary"
                               title="إظهار أو طي لوحة اختيار الأعمدة">
                         <i id="icon-toggle-columns" class="fa-solid fa-table-columns text-compact"></i>
-                        <span id="text-toggle-columns">{{ $isCustomGenerated ? 'تعديل الأعمدة' : 'الأعمدة المختارة' }}</span>
-                        <span id="custom-selected-count-badge" class="bg-primary/10 text-primary font-mono px-1.5 py-0.5 rounded-full text-2xs leading-none font-bold">{{ count($selectedColumns) }}</span>
+                        <span id="text-toggle-columns">الحقول والأعمدة</span>
+                        <span id="custom-selected-count-badge" class="bg-primary text-white font-mono px-1.5 py-0.5 rounded-full text-2xs leading-none font-bold">{{ count($selectedColumns) }}</span>
                     </x-button>
 
                     @if($hasCustomFilter || $isCustomGenerated)
@@ -143,59 +143,56 @@
             </div>
         </div>
 
-        {{-- لوحة اختيار الأعمدة المنظمة حسب الفئات الرسمية --}}
+        {{-- لوحة اختيار الأعمدة مفتوحة مباشرة فوق الجدول لتسهيل العمل في شاشة واحدة --}}
         <div id="columns-selection-panel"
-             data-default-open="{{ ! $isCustomGenerated ? '1' : '0' }}"
-             class="{{ $isCustomGenerated ? 'hidden border-t-0' : 'flex-1 flex flex-col min-h-0' }} bg-white w-full max-w-full overflow-hidden">
+             data-default-open="1"
+             class="bg-white w-full max-w-full overflow-hidden border-t border-slate-100">
 
-            <div class="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-                <div>
-                    <h3 class="text-xs sm:text-sm font-extrabold text-slate-800">اختيار أعمدة التقرير المخصص</h3>
-                    <p class="text-2xs-plus text-slate-500 mt-0.5">حدّد الحقول المطلوب تضمينها في الكشف الرسمي ثم اضغط «{{ $isCustomGenerated ? 'تحديث التقرير' : 'إنشاء وعرض التقرير' }}».</p>
-                </div>
-                <div class="flex flex-wrap items-center gap-2 text-compact">
-                    <x-button type="button" variant="secondary" size="xs" onclick="selectDefaultCustomColumns()" class="px-2.5 rounded-md">
+            <div class="px-3 py-1.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50/40 shrink-0">
+                <span class="font-bold text-slate-700">اختر الحقول المطلوب عرضها في الجدول أدناه ثم اضغط «تحديث التقرير»:</span>
+                <div class="flex flex-wrap items-center gap-1.5 text-compact">
+                    <x-button type="button" variant="secondary" size="xs" onclick="selectDefaultCustomColumns()" class="px-2 py-0.5 rounded">
                         الافتراضي
                     </x-button>
-                    <x-button type="button" variant="secondary" size="xs" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = true); updateColumnsCount();" class="px-2.5 rounded-md">
+                    <x-button type="button" variant="secondary" size="xs" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = true); updateColumnsCount();" class="px-2 py-0.5 rounded">
                         تحديد الكل
                     </x-button>
-                    <x-button type="button" variant="secondary" size="xs" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = false); updateColumnsCount();" class="px-2.5 rounded-md text-slate-600">
+                    <x-button type="button" variant="secondary" size="xs" onclick="document.querySelectorAll('.cb-col-check').forEach(c => c.checked = false); updateColumnsCount();" class="px-2 py-0.5 rounded text-slate-600">
                         إلغاء التحديد
                     </x-button>
                 </div>
             </div>
 
-            <div class="p-3 sm:p-4 overflow-y-auto no-scrollbar {{ $isCustomGenerated ? 'max-h-[42vh]' : 'flex-1 min-h-0' }}">
-                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div class="p-2.5 overflow-y-auto no-scrollbar max-h-[210px]">
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-2">
                     @foreach($customColumnGroups as $groupLabel => $groupMeta)
                         @php
                             $groupKeys = array_values(array_filter($groupMeta['keys'], fn ($k) => isset($availableColumns[$k])));
                         @endphp
                         @if(! empty($groupKeys))
-                            <fieldset data-col-group class="border border-slate-200 rounded-lg bg-slate-50/40 overflow-hidden flex flex-col">
-                                <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                                    <span class="flex items-center gap-2 text-xs font-extrabold text-slate-800">
-                                        <i class="fa-solid {{ $groupMeta['icon'] }} text-slate-500 text-compact"></i>
-                                        <span>{{ $groupLabel }}</span>
+                            <fieldset data-col-group class="border border-slate-200 rounded-md bg-slate-50/40 overflow-hidden flex flex-col">
+                                <div class="px-2 py-1 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-1.5">
+                                    <span class="flex items-center gap-1.5 text-2xs font-extrabold text-slate-800 truncate">
+                                        <i class="fa-solid {{ $groupMeta['icon'] }} text-slate-500 text-[10px]"></i>
+                                        <span class="truncate">{{ $groupLabel }}</span>
                                     </span>
                                     <button type="button"
                                             onclick="toggleCustomColGroup(this)"
                                             class="text-2xs font-bold text-primary hover:underline cursor-pointer shrink-0">
-                                        تبديل المجموعة
+                                        الكل
                                     </button>
                                 </div>
-                                <div class="p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                <div class="p-1.5 flex flex-wrap gap-1">
                                     @foreach($groupKeys as $cKey)
                                         @php $cLabel = $availableColumns[$cKey]; @endphp
-                                        <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-white border border-slate-200 hover:border-primary/40 hover:bg-slate-50 cursor-pointer transition select-none text-compact font-semibold text-slate-800">
+                                        <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white border border-slate-200 hover:border-primary/40 hover:bg-slate-50 cursor-pointer transition select-none text-2xs font-semibold text-slate-800">
                                             <input type="checkbox"
                                                    name="columns[]"
                                                    value="{{ $cKey }}"
                                                    onchange="updateColumnsCount()"
-                                                   class="cb-col-check w-3.5 h-3.5 accent-primary rounded cursor-pointer shrink-0"
+                                                   class="cb-col-check w-3 h-3 accent-primary rounded cursor-pointer shrink-0"
                                                    {{ in_array($cKey, $selectedColumns, true) ? 'checked' : '' }}>
-                                            <span class="leading-snug">{{ $cLabel }}</span>
+                                            <span class="leading-none">{{ $cLabel }}</span>
                                         </label>
                                     @endforeach
                                 </div>
@@ -204,15 +201,6 @@
                     @endforeach
                 </div>
             </div>
-
-            @if($isCustomGenerated)
-                <button type="button"
-                        onclick="toggleColumnsPanel()"
-                        class="w-full bg-slate-50 hover:bg-slate-100 border-t border-slate-200 py-1.5 text-center cursor-pointer text-2xs-plus font-bold text-slate-600 hover:text-primary transition flex items-center justify-center gap-1.5 select-none shrink-0">
-                    <i class="fa-solid fa-chevron-up text-2xs"></i>
-                    <span>طي لوحة اختيار الأعمدة</span>
-                </button>
-            @endif
         </div>
     </form>
 

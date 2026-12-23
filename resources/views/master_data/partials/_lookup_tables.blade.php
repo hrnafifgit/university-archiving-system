@@ -51,13 +51,15 @@
             'pk' => 'academic_rank_id',
             'updateRoute' => 'master_data.ranks.update',
             'destroyRoute' => 'master_data.ranks.destroy',
-            'editClick' => $editBtn('form-edit-rank', 'modal-edit-rank', ['rank_name_ar' => 'edit_rank_name_ar', 'rank_order' => 'edit_rank_order', 'min_qualification_level_id' => 'edit_rank_min_qual']),
+            'editClick' => $editBtn('form-edit-rank', 'modal-edit-rank', ['rank_name_ar' => 'edit_rank_name_ar', 'rank_order' => 'edit_rank_order', 'min_qualification_level_id' => 'edit_rank_min_qual', 'max_qualification_level_id' => 'edit_rank_max_qual']),
             'mobilePrimary' => fn ($i) => $i->rank_name_ar,
             'mobileCode' => fn ($i) => "#{$i->rank_order}",
             'mobileSub' => fn ($i) => '—',
             'columns' => [
                 ['label' => 'الترتيب', 'tdClass' => 'font-mono font-bold', 'render' => fn ($i) => $i->rank_order],
                 ['label' => 'الاسم بالعربية', 'tdClass' => 'font-bold text-slate-800', 'render' => fn ($i) => $i->rank_name_ar],
+                ['label' => 'أدنى مؤهل', 'tdClass' => 'text-slate-600', 'render' => fn ($i) => $qualificationLevels->firstWhere('qualification_level_id', $i->min_qualification_level_id)?->level_name_ar ?? '—'],
+                ['label' => 'أعلى مؤهل', 'tdClass' => 'text-slate-600', 'render' => fn ($i) => $qualificationLevels->firstWhere('qualification_level_id', $i->max_qualification_level_id)?->level_name_ar ?? '—'],
             ],
         ],
         [

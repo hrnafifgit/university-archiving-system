@@ -175,7 +175,11 @@
     ];
 @endphp
 
-@if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || $isDecisionsNavActive)
+@php
+    $isEmployeeProfileView = request()->routeIs('employees.show') || ($isOwnProfileRoute ?? false);
+@endphp
+
+@if(! $isEmployeeProfileView && (!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || $isDecisionsNavActive))
 <div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 py-1.5 md:px-4 shrink-0 select-none print:hidden">
     <div id="system-subnav-content">
         <div class="flex flex-wrap {{ count($subnavItems) > 1 ? 'items-start' : 'items-center' }} justify-between gap-1.5 md:gap-2">

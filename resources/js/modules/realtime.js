@@ -393,6 +393,11 @@ if (!window.__uasRealtimeInitialized) {
                 renderApprovalsBadge(data.pending_approvals_count);
             }
             const counts = data?.counts || {};
+            if (cfg?.isSelfOnly) {
+                saveDirtyTabs(new Set());
+                renderDirtyDots();
+                return;
+            }
             const activeKey = getActiveTabKey();
             const prevDirty = readDirtyTabs();
             const dirty = new Set();
@@ -541,6 +546,8 @@ if (!window.__uasRealtimeInitialized) {
         // أي تحديث في بقية التبويبات يضع نقطة حمراء، وإذا كان المستخدم داخل التبويب نفسه يعرض إشعار النظام الأخضر الخفيف
         channel.listen('.sidebar.tab_updated', (payload) => {
             if (isSelfEvent(payload)) return;
+            const cfg = readConfig();
+            if (cfg?.isSelfOnly) return;
             const navKey = TAB_TO_SIDEBAR_KEY[String(payload?.tab || '')] || '';
             const activeKey = getActiveTabKey();
             if (navKey === 'change_requests') {

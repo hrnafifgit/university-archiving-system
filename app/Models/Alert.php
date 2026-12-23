@@ -36,6 +36,12 @@ class Alert extends Model
 
     public const TYPE_MISSING_MANDATORY_DOC = 'missing_mandatory_doc';
 
+    public const TYPE_MISSING_NATIONAL_ID = 'missing_national_id';
+
+    public const TYPE_MISSING_PHOTO = 'missing_photo';
+
+    public const TYPE_QUALIFICATION_WITHOUT_DOC = 'qualification_without_doc';
+
     public const TYPE_PERMISSION_EXPIRING = 'permission_expiring';
 
     public const TYPE_LABELS = [
@@ -46,6 +52,9 @@ class Alert extends Model
         self::TYPE_SABBATICAL_ENDING => 'قرب انتهاء تفرغ علمي',
         self::TYPE_CONTRACT_EXPIRING => 'قرب انتهاء عقد',
         self::TYPE_MISSING_MANDATORY_DOC => 'نقص وثيقة إلزامية',
+        self::TYPE_MISSING_NATIONAL_ID => 'نقص البطاقة الشخصية / الهوية',
+        self::TYPE_MISSING_PHOTO => 'نقص الصورة الشخصية',
+        self::TYPE_QUALIFICATION_WITHOUT_DOC => 'مؤهل علمي بدون وثيقة مرفقة',
         self::TYPE_PERMISSION_EXPIRING => 'انتهاء صلاحية مباشرة',
     ];
 
@@ -57,6 +66,9 @@ class Alert extends Model
         self::TYPE_SABBATICAL_ENDING => ['employees.view', 'decisions.view'],
         self::TYPE_CONTRACT_EXPIRING => ['employees.view', 'decisions.view'],
         self::TYPE_MISSING_MANDATORY_DOC => ['archive.view', 'employees.view'],
+        self::TYPE_MISSING_NATIONAL_ID => ['employees.view'],
+        self::TYPE_MISSING_PHOTO => ['archive.view', 'employees.view'],
+        self::TYPE_QUALIFICATION_WITHOUT_DOC => ['archive.view', 'employees.view'],
         self::TYPE_PERMISSION_EXPIRING => ['users.view', 'employees.view'],
     ];
 
@@ -68,6 +80,9 @@ class Alert extends Model
         self::TYPE_SABBATICAL_ENDING => ['employees.update', 'decisions.update'],
         self::TYPE_CONTRACT_EXPIRING => ['employees.update', 'decisions.update'],
         self::TYPE_MISSING_MANDATORY_DOC => ['archive.update', 'employees.update'],
+        self::TYPE_MISSING_NATIONAL_ID => ['employees.update'],
+        self::TYPE_MISSING_PHOTO => ['archive.update', 'employees.update'],
+        self::TYPE_QUALIFICATION_WITHOUT_DOC => ['archive.update', 'employees.update'],
         self::TYPE_PERMISSION_EXPIRING => ['users.update'],
     ];
 

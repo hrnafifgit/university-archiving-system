@@ -1,4 +1,4 @@
-<x-modal id="modal-contract" title="إضافة عقد متعاقد جديد" titleId="contract-modal-title" icon="fa-solid fa-file-contract" iconClass="text-amber-300" headerClass="bg-amber-900 text-white border-b border-amber-950" maxWidth="max-w-lg">
+<x-modal id="modal-contract" title="إضافة عقد متعاقد جديد" titleId="contract-modal-title" icon="fa-solid fa-file-contract" iconClass="text-amber-300" headerClass="bg-amber-900 text-white border-b border-amber-950" maxWidth="max-w-lg" :staticBackdrop="true">
         <form id="form-contract" method="POST" action="{{ route('employees.contracts.store', $employee->employee_id) }}" data-live-form="employees" data-live-modal="modal-contract" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             <input type="hidden" name="_method" id="contract-form-method" value="POST">

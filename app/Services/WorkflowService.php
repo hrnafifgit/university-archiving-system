@@ -338,6 +338,15 @@ class WorkflowService
                 'qualification_grade_id' => 'nullable|integer|exists:qualification_grades,qualification_grade_id',
                 'graduation_date' => 'nullable|date',
             ],
+            'employee_decisions' => [
+                'decision_type_id' => ($isNewRecord ? 'required' : 'sometimes|required').'|integer|exists:decision_types,decision_type_id',
+                'decision_number' => 'nullable|string|max:100',
+                'issue_date' => ($isNewRecord ? 'required' : 'sometimes|required').'|date',
+                'effective_start_date' => ($isNewRecord ? 'required' : 'sometimes|required').'|date',
+                'effective_end_date' => 'nullable|date|after_or_equal:effective_start_date',
+                'is_valid' => 'nullable|boolean',
+                'statement' => 'nullable|string|max:4000',
+            ],
             default => [],
         };
     }
@@ -701,12 +710,6 @@ class WorkflowService
                     // موافقة وسيطة → يتقدم الطلب للمرحلة التالية في التسلسل
                     $lockedRequest->update(['status' => 'in_review']);
                 }
-            } elseif ($action === 'revision_requested') {
-                // إعادة للمراجعة → يبقى الطلب مفتوحاً
-                $lockedRequest->update([
-                    'status' => 'in_review',
-                    'notes' => $notes ?: $lockedRequest->notes,
-                ]);
             }
 
             AuditLogService::log('CHANGE_REQUEST_APPROVAL', 'change_requests', $lockedRequest->request_id, null, [
@@ -750,9 +753,6 @@ class WorkflowService
         $approverCandidates = self::activeApproverCandidates();
         $count = 0;
         foreach ($openItems as $cr) {
-            if ($cr->isReturnedForRevision()) {
-                continue;
-            }
             if ((string) $cr->requested_by_user_id === (string) $user->user_id && ! $user->isSuperAdmin()) {
                 continue;
             }

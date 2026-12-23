@@ -1,28 +1,11 @@
 @forelse ($requests as $req)
     @php
         $isOpenCr = in_array($req->status, ['pending', 'in_review']);
-        $slaHours = $req->submitted_at ? (int) \Carbon\Carbon::parse($req->submitted_at)->diffInHours(now()) : 0;
-        $isSlaOverdue = $isOpenCr && $slaHours > 48;
-        $currentStage = $stageByRequestId[$req->request_id] ?? null;
-        $latestRevMobile = $req->latestRevisionApproval();
-        $isReturnedForRevisionMobile = $latestRevMobile !== null;
-        $stageLabel = $isReturnedForRevisionMobile
-            ? 'مُعاد للتعديل'
-            : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage, $req->competent_authority));
         $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
-        $canProcessThisMobile = $isOpenCr && ! $isReturnedForRevisionMobile && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
-        $canResubmitThisMobile = $isReturnedForRevisionMobile
-            && (string) $req->requested_by_user_id === (string) $user->user_id
-            && ($user->isSuperAdmin()
-                || ($req->employee
-                    ? $user->canSubmitChangeRequestFor($req->employee, $req->target_table, $req->change_category)
-                    : $user->hasPermission('employees.create|employees.update')));
-        $mobileStatusClass = $isReturnedForRevisionMobile
-            ? 'bg-amber-50 text-amber-800 border-amber-300 font-bold'
-            : ($statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200');
-        $mobileStatusLabel = $isReturnedForRevisionMobile
-            ? 'مُعاد للتعديل'
-            : ($statusLabels[$req->status] ?? $req->status);
+        $canProcessThisMobile = $isOpenCr && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
+        $rejectionNoteMobile = $req->status === 'rejected' ? (string) ($req->rejection_reason ?? '') : '';
+        $mobileStatusClass = $statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200';
+        $mobileStatusLabel = $statusLabels[$req->status] ?? $req->status;
     @endphp
     <div class="px-3 py-2.5 space-y-1.5 text-xs">
         <div class="flex items-center justify-between gap-2">
@@ -47,14 +30,14 @@
             <span class="font-mono text-slate-400 shrink-0">{{ $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d') : '—' }}</span>
         </div>
 
-        @if($isReturnedForRevisionMobile && $latestRevMobile?->notes)
-            <div class="rounded bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-2xs font-semibold text-amber-900">
-                <i class="fa-solid fa-circle-exclamation text-amber-600 ml-1"></i>ملاحظة المراجع: {{ $latestRevMobile->notes }}
+        @if($rejectionNoteMobile !== '')
+            <div class="rounded bg-rose-50/70 border border-rose-200 px-2.5 py-1.5 text-2xs font-semibold text-rose-900">
+                <i class="fa-solid fa-circle-xmark text-rose-600 ml-1"></i>سبب الرفض: {{ $rejectionNoteMobile }}
             </div>
         @endif
 
         @php $formattedChanges = $req->formatted_changes; @endphp
-        @if(count($formattedChanges) > 0 || $canResubmitThisMobile || $canProcessThisMobile)
+        @if(count($formattedChanges) > 0 || $canProcessThisMobile)
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 @if(count($formattedChanges) > 0)
                     <details class="text-2xs-plus">
@@ -71,33 +54,17 @@
                 @else
                     <span></span>
                 @endif
-                <div class="flex items-center gap-1.5 shrink-0">
-                    @if($canResubmitThisMobile)
-                        <x-button type="button"
-                                variant="warning"
-                                size="xs"
-                                data-resubmit-url="{{ route('change_requests.resubmit', $req->request_id) }}"
-                                data-details-url="{{ route('change_requests.details', $req->request_id) }}"
-                                :data-proposed="json_encode($req->requested_values ?? [], JSON_UNESCAPED_UNICODE)"
-                                data-notes="{{ $req->notes ?? '' }}"
-                                data-emp-name="{{ $req->employee?->full_name_ar ?? ($req->requested_values['full_name_ar'] ?? '') }}"
-                                onclick="openResubmitModal(this)"
-                                class="px-2.5 rounded">
-                            تعديل وإرسال
-                        </x-button>
-                    @endif
-                    @if($canProcessThisMobile)
-                        <x-button type="button"
-                                variant="primary"
-                                size="xs"
-                                data-process-url="{{ route('change_requests.process', $req->request_id) }}"
-                                data-details-url="{{ route('change_requests.details', $req->request_id) }}"
-                                onclick="openApprovalModal(this)"
-                                class="px-2.5 rounded">
-                            مراجعة
-                        </x-button>
-                    @endif
-                </div>
+                @if($canProcessThisMobile)
+                    <x-button type="button"
+                              variant="primary"
+                              size="xs"
+                              data-process-url="{{ route('change_requests.process', $req->request_id) }}"
+                              data-details-url="{{ route('change_requests.details', $req->request_id) }}"
+                              onclick="openApprovalModal(this)"
+                              class="px-2.5 rounded">
+                        مراجعة
+                    </x-button>
+                @endif
             </div>
         @endif
     </div>

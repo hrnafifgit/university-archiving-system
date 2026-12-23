@@ -3,7 +3,7 @@
             <div class="flex items-center justify-between">
                 <h2 class="text-xs font-extrabold text-primary border-r-2 border-gold pr-2">القرارات الإدارية ({{ $empDecisions->count() }})</h2>
                 @if($canCreateDecisions)
-                    <x-button type="button" variant="link-primary" size="inline" onclick="openEmployeeDecisionModal()">+ إصدار قرار</x-button>
+                    <x-button :href="route('decisions.create', ['employee_id' => $employee->employee_id, 'redirect_to' => 'employee'])" variant="link-primary" size="inline">+ إصدار قرار</x-button>
                 @endif
             </div>
 
@@ -50,7 +50,7 @@
                                 <th class="p-2.5 border-l border-slate-300">النوع</th>
                                 <th class="p-2.5 border-l border-slate-300">تاريخ الإصدار</th>
                                 <th class="p-2.5 border-l border-slate-300">الحالة</th>
-                                <th class="p-2.5 text-center w-24">إجراء</th>
+                                <th class="p-2.5 text-left w-28">إجراء</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-200">
@@ -61,20 +61,22 @@
                                     <td class="p-2.5 border-l border-slate-200 font-semibold text-slate-800">{{ $dec->type?->type_name_ar ?? 'قرار إداري' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $dec->issue_date ? $dec->issue_date->format('Y-m-d') : '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700 font-semibold">{{ $dec->effective_status_label }}</td>
-                                    <td class="p-2.5 text-center whitespace-nowrap">
-                                        @if($decVerFirst)
-                                            <a href="{{ route('archive.preview', $decVerFirst->document_version_id) }}" target="_blank" class="text-primary" title="معاينة"><i class="fa-solid fa-file-pdf"></i></a>
-                                        @endif
-                                        @if($canUpdateDecisions)
-                                            <x-button :href="route('decisions.edit', ['id' => $dec->decision_id, 'redirect_to' => 'employee'])" variant="icon-ghost" size="inline" title="تعديل القرار" class="mr-1"><i class="fa-solid fa-pen-to-square"></i></x-button>
-                                        @endif
-                                        @if($canDeleteDecisions)
-                                            <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
-                                                @csrf @method('DELETE')
-                                                <input type="hidden" name="redirect_to" value="employee">
-                                                <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
-                                            </form>
-                                        @endif
+                                    <td class="p-2.5 text-left whitespace-nowrap">
+                                        <div class="flex items-center justify-end gap-2">
+                                            @if($decVerFirst)
+                                                <a href="{{ route('archive.preview', $decVerFirst->document_version_id) }}" target="_blank" class="text-primary w-5 text-center" title="معاينة"><i class="fa-solid fa-file-pdf"></i></a>
+                                            @endif
+                                            @if($canUpdateDecisions)
+                                                <x-button :href="route('decisions.edit', ['id' => $dec->decision_id, 'redirect_to' => 'employee'])" variant="icon-ghost" size="inline" class="w-5 text-center" title="تعديل القرار"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            @endif
+                                            @if($canDeleteDecisions)
+                                                <form method="POST" action="{{ route('decisions.destroy', $dec->decision_id) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline-flex">
+                                                    @csrf @method('DELETE')
+                                                    <input type="hidden" name="redirect_to" value="employee">
+                                                    <x-button type="submit" variant="icon-danger" size="inline" class="w-5 text-center"><i class="fa-solid fa-trash-can"></i></x-button>
+                                                </form>
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach

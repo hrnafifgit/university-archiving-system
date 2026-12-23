@@ -318,17 +318,42 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
         return staffTypeRadio ? staffTypeRadio.value : 'academic';
     }
 
+    function getDynamicPolicies() {
+        const mainForm = document.getElementById('main-staff-form');
+        try {
+            const parsed = JSON.parse(mainForm?.dataset?.policies || '{}');
+            return {
+                rank_qual_compatibility_mode: parsed.rank_qual_compatibility_mode || 'block',
+                rank_progression_strict_mode: parsed.rank_progression_strict_mode || 'block',
+                qual_prerequisite_mode: parsed.qual_prerequisite_mode || 'block',
+                min_age_academic: Number.isFinite(Number(parsed.min_age_academic)) ? Number(parsed.min_age_academic) : 20,
+                min_age_administrative: Number.isFinite(Number(parsed.min_age_administrative)) ? Number(parsed.min_age_administrative) : 18,
+                min_graduation_age: Number.isFinite(Number(parsed.min_graduation_age)) ? Number(parsed.min_graduation_age) : 15,
+            };
+        } catch (_) {
+            return {
+                rank_qual_compatibility_mode: 'block',
+                rank_progression_strict_mode: 'block',
+                qual_prerequisite_mode: 'block',
+                min_age_academic: 20,
+                min_age_administrative: 18,
+                min_graduation_age: 15,
+            };
+        }
+    }
+
     function getMinLegalAge() {
+        const policies = getDynamicPolicies();
         const staffType = getCurrentStaffType();
         if (staffType === 'academic' || staffType === 'dual') {
-            return 20;
+            return policies.min_age_academic;
         }
         if (staffType === 'hourly') {
             const jobClassEl = document.getElementById('job_classification');
             const jobClassVal = (jobClassEl?.value || '').trim();
-            return (jobClassVal === 'academic' || jobClassVal === 'أكاديمي') ? 20 : 18;
+            return (jobClassVal === 'academic' || jobClassVal === 'أكاديمي') ? policies.min_age_academic : policies.min_age_administrative;
         }
-        return 18;
+        return policies.min_age_administrative;
     }
 
     function parseStrictDateInput(el, minYear) {
@@ -768,8 +793,10 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
                 }
             });
 
+            const policies = getDynamicPolicies();
+            const qualPrereqMode = policies.qual_prerequisite_mode;
             orderedSelected.forEach(function (item) {
-                if (!isEditMode && item.prereqId !== '' && item.prereqOrder !== '') {
+                if (!isEditMode && qualPrereqMode === 'block' && item.prereqId !== '' && item.prereqOrder !== '') {
                     const preOrd = parseInt(item.prereqOrder, 10);
                     const hasPrereq = orderedSelected.some(function (other) {
                         return other.order >= preOrd && other.order < item.order;
@@ -781,6 +808,14 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
                             item.sel,
                             'لا يمكن تسجيل مؤهل (' + item.name + ') قبل تسجيل المؤهل المتطلب له (' + (item.prereqName || 'المؤهل السابق') + ' على الأقل).'
                         );
+                    }
+                } else if (!isEditMode && qualPrereqMode === 'warn' && forceToast && item.prereqId !== '' && item.prereqOrder !== '') {
+                    const preOrd = parseInt(item.prereqOrder, 10);
+                    const hasPrereq = orderedSelected.some(function (other) {
+                        return other.order >= preOrd && other.order < item.order;
+                    });
+                    if (!hasPrereq) {
+                        window.showUasToast?.('تنبيه: مؤهل (' + item.name + ') يفضّل تسجيل (' + (item.prereqName || 'المؤهل السابق') + ') قبله.', 'warning', 4000);
                     }
                 }
 
@@ -799,8 +834,9 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
             });
         }
 
-        // 4. فحص التوافق بين الرتبة العلمية والمؤهل العلمي للأكاديمي (عند الإضافة فقط؛ يُسمح بالتعديل الطبيعي)
-        if (!isEditMode && (staffType === 'academic' || staffType === 'dual') && (includesTab('specialty') || includesTab('qualifications'))) {
+        // 4. فحص التوافق الديناميكي بين الرتبة والمؤهل وفق سياسة النظام وأعمدة min/max من قاعدة البيانات فقط (بدون أي نصوص أو أرقام ثابتة)
+        const rankCompatMode = getDynamicPolicies().rank_qual_compatibility_mode;
+        if (!isEditMode && rankCompatMode !== 'off' && (staffType === 'academic' || staffType === 'dual') && (includesTab('specialty') || includesTab('qualifications'))) {
             let qualOrder = 0;
             let qualName = '';
             let qualSourceTab = 'personal';
@@ -829,47 +865,41 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
                 });
             }
 
-            let rankOrder = 0;
             let rankName = '';
+            let minQualOrder = 0;
+            let minQualName = '';
+            let maxQualOrder = 0;
+            let maxQualName = '';
             let firstRankEl = null;
             document.querySelectorAll('#rank-histories-list .rank-select').forEach(function (rSel) {
-                if (!rankOrder && rSel.selectedIndex > 0) {
+                if (!firstRankEl && rSel.selectedIndex > 0) {
                     const opt = rSel.options[rSel.selectedIndex];
-                    rankOrder = parseInt(opt.getAttribute('data-rank-order') || '0', 10);
                     rankName = opt.text.trim();
+                    minQualOrder = parseInt(opt.getAttribute('data-min-qual-order') || '0', 10);
+                    minQualName = (opt.getAttribute('data-min-qual-name') || '').trim();
+                    maxQualOrder = parseInt(opt.getAttribute('data-max-qual-order') || '0', 10);
+                    maxQualName = (opt.getAttribute('data-max-qual-name') || '').trim();
                     firstRankEl = rSel;
                 }
             });
 
             let compatError = null;
-            if (qualOrder > 0 && qualOrder < 6) {
-                compatError = 'لا يمكن تسجيل كادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل الحالي: ' + qualName + ').';
-            } else if (qualOrder > 0 && rankOrder > 0) {
-                const isDoctorate = qualOrder >= 9;
-                const isMaster = qualOrder === 8;
-                const isBachelor = qualOrder === 6 || qualOrder === 7;
-
-                if (isDoctorate) {
-                    if (rankOrder === 1) {
-                        compatError = 'تضارب غير منطقي: لا يمكن تعيين حامل مؤهل (' + qualName + ') برتبة (معيد)؛ رتبة معيد مخصصة لحملة البكالوريوس، والرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.';
-                    } else if (rankOrder === 2) {
-                        compatError = 'تضارب في المؤهل والرتبة: حامل مؤهل (' + qualName + ') يستحق رتبة (أستاذ مساعد) فما فوق وليس (مدرس).';
-                    }
-                } else if (isBachelor) {
-                    if (rankOrder >= 3) {
-                        compatError = 'تضارب في المؤهل والرتبة: لا يمكن منح رتبة (' + rankName + ') لحامل مؤهل البكالوريوس؛ هذه الرتب تشترط الحصول على درجة الدكتوراه والتدرج العلمي.';
-                    } else if (rankOrder === 2) {
-                        compatError = 'تضارب في المؤهل والرتبة: رتبة (مدرس) تشترط الحصول على درجة الماجستير على الأقل.';
-                    }
-                } else if (isMaster && rankOrder >= 3) {
-                    compatError = 'تضارب في المؤهل والرتبة: لا يمكن منح رتبة (' + rankName + ') لحامل مؤهل الماجستير؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه.';
+            if (firstRankEl && qualOrder > 0) {
+                if (minQualOrder > 0 && qualOrder < minQualOrder) {
+                    compatError = 'رتبة (' + rankName + ') تشترط الحصول على مؤهل (' + (minQualName || 'المطلوب') + ') على الأقل، والمؤهل الحالي هو (' + qualName + ').';
+                } else if (maxQualOrder > 0 && qualOrder > maxQualOrder) {
+                    compatError = 'رتبة (' + rankName + ') لا تُمنح لحاملي مؤهل أعلى من (' + (maxQualName || 'المسموح') + ')، والمؤهل الحالي هو (' + qualName + ').';
                 }
             }
 
             if (compatError) {
-                const errTab = firstRankEl ? (includesTab('specialty') ? 'specialty' : qualSourceTab) : qualSourceTab;
-                const targetEl = firstRankEl || qualHighlightEl;
-                markFieldError(fieldErrors, errTab, targetEl, compatError);
+                if (rankCompatMode === 'block') {
+                    const errTab = firstRankEl ? (includesTab('specialty') ? 'specialty' : qualSourceTab) : qualSourceTab;
+                    const targetEl = firstRankEl || qualHighlightEl;
+                    markFieldError(fieldErrors, errTab, targetEl, compatError);
+                } else if (rankCompatMode === 'warn' && forceToast) {
+                    window.showUasToast?.('تنبيه: ' + compatError, 'warning', 4500);
+                }
             }
         }
 

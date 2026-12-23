@@ -8,9 +8,10 @@
     'closeBtnClass' => 'text-white/80 hover:text-white',
     'icon' => null,
     'iconClass' => '',
+    'staticBackdrop' => false,
 ])
 
-<div id="{{ $id }}" {{ $attributes->merge(['class' => 'hidden fixed inset-0 z-[9970] bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4']) }} data-modal-backdrop="{{ $id }}">
+<div id="{{ $id }}" {{ $attributes->merge(['class' => 'hidden fixed inset-0 z-[9970] bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4']) }} data-modal-backdrop="{{ $id }}" @if($staticBackdrop) data-static-backdrop="1" @endif>
     <div class="bg-white rounded-xl w-full {{ $maxWidth }} max-h-[90dvh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
         <div class="{{ $headerClass }} px-4 sm:px-5 py-3 flex items-center justify-between gap-2 shrink-0">
             <div class="min-w-0">
@@ -32,10 +33,12 @@
 
         {{ $subheader ?? '' }}
 
-        <div class="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar min-h-0">
+        <div class="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar min-h-0" data-modal-scroll-body>
             {{ $slot }}
         </div>
 
-        {{ $footer ?? '' }}
+        <div data-modal-footer-slot class="shrink-0">
+            {{ $footer ?? '' }}
+        </div>
     </div>
 </div>

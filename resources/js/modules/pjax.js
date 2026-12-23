@@ -277,6 +277,97 @@ if (!window.__uasPjaxInitialized) {
 
     window.pjaxNavigate = pjaxNavigate;
 
+    let searchRefreshAbort = null;
+    async function pjaxSearchRefresh(url) {
+        if (USE_FULL_PAGE_NAVIGATION_TRIAL) {
+            window.location.assign(url);
+            return;
+        }
+        const currMain = document.getElementById('system-main-container');
+        if (!currMain) {
+            window.location.assign(url);
+            return;
+        }
+
+        const bar = document.getElementById('system-top-progress');
+        if (searchRefreshAbort) searchRefreshAbort.abort();
+        searchRefreshAbort = new AbortController();
+
+        currMain.classList.add('opacity-65', 'transition-opacity', 'duration-150');
+        if (bar) {
+            bar.style.opacity = '1';
+            bar.style.transform = 'scaleX(0.55)';
+        }
+
+        try {
+            const res = await fetch(url, {
+                headers: { 'X-Pjax-Partial': '1', 'X-Requested-With': 'XMLHttpRequest' },
+                signal: searchRefreshAbort.signal,
+            });
+            if (!res.ok || (res.redirected && res.url.includes('/login'))) {
+                return;
+            }
+            const contentType = res.headers.get('content-type') || '';
+            if (!contentType.includes('text/html')) {
+                return;
+            }
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const nextMain = doc.getElementById('system-main-container');
+            const liveCurrMain = document.getElementById('system-main-container');
+            if (!nextMain || !liveCurrMain) return;
+
+            // Replace ONLY the results container so #system-subnav-header and the active search input keep focus & cursor intact.
+            liveCurrMain.replaceWith(nextMain);
+
+            // Sync result-count badges inside #system-subnav-header without touching the search input DOM node.
+            ['[data-result-count]', '[data-users-result-count]'].forEach((selector) => {
+                const nextBadges = doc.querySelectorAll(`#system-subnav-header ${selector}`);
+                const currBadges = document.querySelectorAll(`#system-subnav-header ${selector}`);
+                currBadges.forEach((badge, idx) => {
+                    if (nextBadges[idx]) {
+                        badge.textContent = nextBadges[idx].textContent;
+                    }
+                });
+            });
+
+            // Sync reset link disabled state in header if present without rebuilding the header.
+            const nextResetLinks = doc.querySelectorAll('#system-subnav-header a[title*="إعادة"], #system-subnav-header a[aria-label*="إعادة"]');
+            const currResetLinks = document.querySelectorAll('#system-subnav-header a[title*="إعادة"], #system-subnav-header a[aria-label*="إعادة"]');
+            currResetLinks.forEach((el, idx) => {
+                if (nextResetLinks[idx]) {
+                    el.className = nextResetLinks[idx].className;
+                    if (nextResetLinks[idx].hasAttribute('aria-disabled')) {
+                        el.setAttribute('aria-disabled', nextResetLinks[idx].getAttribute('aria-disabled'));
+                    } else {
+                        el.removeAttribute('aria-disabled');
+                    }
+                }
+            });
+
+            const finalUrl = res.url || url;
+            if (window.history?.replaceState) {
+                window.history.replaceState({ pjax: true, url: finalUrl }, '', finalUrl);
+            }
+
+            await executePjaxScripts([document.getElementById('system-main-container')]);
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+        } finally {
+            const refreshedMain = document.getElementById('system-main-container');
+            refreshedMain?.classList.remove('opacity-65');
+            if (bar) {
+                bar.style.transform = 'scaleX(1)';
+                setTimeout(() => {
+                    bar.style.opacity = '0';
+                    bar.style.transform = 'scaleX(0)';
+                }, 120);
+            }
+        }
+    }
+
+    window.pjaxSearchRefresh = pjaxSearchRefresh;
+
     window.teleportModalToPortal = function (modalEl) {
         const portal = document.getElementById('system-modals-portal');
         if (!portal || !modalEl || modalEl.parentElement === portal) return;

@@ -8,6 +8,7 @@ import './modules/alerts-badge';
 import './modules/sidebar';
 import './modules/quick-add';
 import './modules/infinite-scroll';
+import './modules/fast-scroll';
 import './modules/doc-viewer';
 import './modules/global-search';
 import './modules/excel-filter';
@@ -15,12 +16,46 @@ import './modules/unit-tree-dropdown';
 import { bootstrapSearchableSelects } from './modules/searchable-select';
 import { initPjaxShell } from './modules/pjax';
 
+let autoModalFormCounter = 0;
+
+function pinModalFooters(root = document) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    const modals = [];
+    if (root instanceof Element && root.matches('[data-modal-backdrop]')) {
+        modals.push(root);
+    }
+    root.querySelectorAll('[data-modal-backdrop]').forEach((m) => modals.push(m));
+
+    modals.forEach((modal) => {
+        const scrollBody = modal.querySelector('[data-modal-scroll-body]');
+        const footerSlot = modal.querySelector('[data-modal-footer-slot]');
+        if (!scrollBody || !footerSlot) return;
+
+        scrollBody.querySelectorAll('[data-modal-footer]').forEach((footer) => {
+            const ownerForm = footer.closest('form');
+            if (ownerForm) {
+                if (!ownerForm.id) {
+                    autoModalFormCounter += 1;
+                    ownerForm.id = `uas-auto-modal-form-${autoModalFormCounter}`;
+                }
+                footer.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]').forEach((btn) => {
+                    if (!btn.hasAttribute('form')) {
+                        btn.setAttribute('form', ownerForm.id);
+                    }
+                });
+            }
+            footerSlot.appendChild(footer);
+        });
+    });
+}
+
 window.openModal = function (id, trigger = null) {
     const el = document.getElementById(id);
     if (!el) return;
     if (typeof window.teleportModalToPortal === 'function') {
         window.teleportModalToPortal(el);
     }
+    pinModalFooters(el);
     el.classList.remove('hidden');
     el.dispatchEvent(new CustomEvent('uas:modal-open', {
         bubbles: true,
@@ -140,20 +175,6 @@ window.filterEmployeeAlertsTab = window.filterEmployeeAlertsTab || lazyEmployeeS
 window.refreshEmployeeAlerts = window.refreshEmployeeAlerts || lazyEmployeeShowAction('refreshEmployeeAlerts');
 window.updateEmployeeAlertStatus = window.updateEmployeeAlertStatus || lazyEmployeeShowAction('updateEmployeeAlertStatus');
 
-function lazyChangeRequestsAction(actionName) {
-    const fallback = (...args) => import('./pages/change-requests')
-        .then(() => {
-            const handler = window[actionName];
-            if (typeof handler === 'function' && handler !== fallback) return handler(...args);
-        })
-        .catch((error) => console.error(`Could not load change request action: ${actionName}`, error));
-    return fallback;
-}
-
-window.openResubmitModal = window.openResubmitModal || lazyChangeRequestsAction('openResubmitModal');
-window.closeResubmitModal = window.closeResubmitModal || lazyChangeRequestsAction('closeResubmitModal');
-window.prepareResubmitForm = window.prepareResubmitForm || lazyChangeRequestsAction('prepareResubmitForm');
-
 window.switchCreateTab = window.switchCreateTab || lazyEmployeeCreateAction('switchCreateTab');
 window.nextCreateTab = window.nextCreateTab || lazyEmployeeCreateAction('nextCreateTab');
 window.prevCreateTab = window.prevCreateTab || lazyEmployeeCreateAction('prevCreateTab');
@@ -238,13 +259,22 @@ if (!window.__uasCoreBound) {
         }
     });
 
-    document.addEventListener('DOMContentLoaded', restoreModalAfterValidation);
-    document.addEventListener('uas:page-load', restoreModalAfterValidation);
-    if (document.readyState !== 'loading') restoreModalAfterValidation();
+    document.addEventListener('DOMContentLoaded', () => {
+        pinModalFooters(document);
+        restoreModalAfterValidation();
+    });
+    document.addEventListener('uas:page-load', () => {
+        pinModalFooters(document);
+        restoreModalAfterValidation();
+    });
+    if (document.readyState !== 'loading') {
+        pinModalFooters(document);
+        restoreModalAfterValidation();
+    }
 
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
-            document.querySelectorAll('[data-modal-backdrop]:not(.hidden)').forEach(function (modal) {
+            document.querySelectorAll('[data-modal-backdrop]:not(.hidden):not([data-static-backdrop="1"])').forEach(function (modal) {
                 if (modal.id) {
                     window.closeModal(modal.id);
                 } else {
@@ -296,7 +326,7 @@ if (!window.__uasCoreBound) {
         }
 
         const backdropId = e.target && e.target.getAttribute ? e.target.getAttribute('data-modal-backdrop') : null;
-        if (backdropId) {
+        if (backdropId && e.target.getAttribute('data-static-backdrop') !== '1') {
             window.closeModal(backdropId, e.target);
         }
 
@@ -317,6 +347,90 @@ if (!window.__uasCoreBound) {
         }
     }
 
+    const LIVE_SEARCH_DEBOUNCE_MS = 350;
+    const liveSearchTimers = new WeakMap();
+    const liveSearchLastQuery = new WeakMap();
+
+    function buildLiveSearchUrl(input) {
+        if (!input || !input.form) return null;
+        const form = input.form;
+        const rawAction = form.getAttribute('action') || window.location.pathname;
+        const url = new URL(rawAction, window.location.origin);
+        const params = new URLSearchParams();
+        const formData = new FormData(form);
+        for (const [k, v] of formData.entries()) {
+            if (k === 'page') continue;
+            if (typeof v === 'string' && v !== '') {
+                params.append(k, v);
+            }
+        }
+        url.search = params.toString();
+        return url.toString();
+    }
+
+    function executeLiveSearch(input, force = false) {
+        if (!input || !input.form) return;
+        const trimmed = (input.value || '').trim();
+        const last = liveSearchLastQuery.has(input) ? liveSearchLastQuery.get(input) : null;
+        if (!force && last === trimmed) return;
+
+        // Standard UX rule: search immediately when cleared, on 1+ digit (IDs/codes), or 2+ characters.
+        const meetsMinLength = trimmed.length === 0 || trimmed.length >= 2 || /\d/.test(trimmed);
+        if (!force && !meetsMinLength) return;
+
+        liveSearchLastQuery.set(input, trimmed);
+        const targetUrl = buildLiveSearchUrl(input);
+        if (targetUrl && typeof window.pjaxSearchRefresh === 'function') {
+            window.pjaxSearchRefresh(targetUrl);
+        } else {
+            submitAutoFilterForm(input);
+        }
+    }
+
+    function scheduleLiveSearch(input, delay = LIVE_SEARCH_DEBOUNCE_MS) {
+        if (!input || !input.form) return;
+        const prevTimer = liveSearchTimers.get(input);
+        if (prevTimer) clearTimeout(prevTimer);
+        const timer = setTimeout(() => {
+            liveSearchTimers.delete(input);
+            executeLiveSearch(input, false);
+        }, delay);
+        liveSearchTimers.set(input, timer);
+    }
+
+    document.addEventListener('focusin', function (e) {
+        const input = e.target instanceof Element ? e.target.closest('input[data-search-on-enter]') : null;
+        if (!input) return;
+        if (!liveSearchLastQuery.has(input)) {
+            liveSearchLastQuery.set(input, (input.value || '').trim());
+        }
+    });
+
+    document.addEventListener('input', function (e) {
+        if (e.isComposing) return;
+        const input = e.target instanceof Element ? e.target.closest('input[data-search-on-enter]') : null;
+        if (!input || !input.form) return;
+        if (!liveSearchLastQuery.has(input)) {
+            liveSearchLastQuery.set(input, '');
+        }
+        const trimmed = (input.value || '').trim();
+        scheduleLiveSearch(input, trimmed === '' ? 180 : LIVE_SEARCH_DEBOUNCE_MS);
+    });
+
+    document.addEventListener('compositionend', function (e) {
+        const input = e.target instanceof Element ? e.target.closest('input[data-search-on-enter]') : null;
+        if (!input || !input.form) return;
+        scheduleLiveSearch(input, LIVE_SEARCH_DEBOUNCE_MS);
+    });
+
+    document.addEventListener('search', function (e) {
+        const input = e.target instanceof Element ? e.target.closest('input[data-search-on-enter]') : null;
+        if (!input || !input.form) return;
+        const prevTimer = liveSearchTimers.get(input);
+        if (prevTimer) clearTimeout(prevTimer);
+        executeLiveSearch(input, true);
+    });
+
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Enter') return;
         const input = e.target instanceof Element ? e.target.closest('input[data-search-on-enter]') : null;
@@ -324,7 +438,9 @@ if (!window.__uasCoreBound) {
 
         if (input.form) {
             e.preventDefault();
-            submitAutoFilterForm(input);
+            const prevTimer = liveSearchTimers.get(input);
+            if (prevTimer) clearTimeout(prevTimer);
+            executeLiveSearch(input, true);
         }
     });
 

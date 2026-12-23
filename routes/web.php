@@ -231,7 +231,6 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::get('/change-requests/{id}/details', [ChangeRequestController::class, 'details'])->whereUuid('id')->name('change_requests.details');
     Route::get('/change-requests/{id}/attachment', [ChangeRequestController::class, 'previewAttachment'])->whereUuid('id')->name('change_requests.attachment');
     Route::post('/change-requests', [ChangeRequestController::class, 'store'])->name('change_requests.store');
-    Route::put('/change-requests/{id}', [ChangeRequestController::class, 'resubmit'])->whereUuid('id')->name('change_requests.resubmit');
     Route::post('/change-requests/bulk-process', [ChangeRequestController::class, 'bulkProcess'])->middleware(EnsureHasPermission::class.':change_requests.approve')->name('change_requests.bulk_process');
     Route::post('/change-requests/{id}/process', [ChangeRequestController::class, 'process'])->whereUuid('id')->middleware(EnsureHasPermission::class.':change_requests.approve')->name('change_requests.process');
     Route::get('/change-requests/{id}/print', [ChangeRequestController::class, 'print'])->whereUuid('id')->name('change_requests.print');
@@ -363,6 +362,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/maintenance/backups/{filename}/verify', [BackupMaintenanceController::class, 'verify'])->name('maintenance.backups.verify');
         Route::post('/maintenance/archive-integrity', [BackupMaintenanceController::class, 'verifyArchive'])->name('maintenance.archive.verify');
         Route::post('/maintenance/system/run', [SystemHealthController::class, 'runTask'])->name('maintenance.system.run');
+        Route::put('/maintenance/system/policies', [SystemHealthController::class, 'updatePolicies'])->name('maintenance.system.policies.update');
         Route::post('/maintenance/system/failed-jobs/{id}/retry', [SystemHealthController::class, 'retryFailed'])->name('maintenance.system.retry_failed');
     });
     Route::get('/maintenance/backups/{filename}/download', [BackupMaintenanceController::class, 'download'])->middleware(EnsureHasPermission::class.':audit_logs.export')->name('maintenance.backups.download');

@@ -558,7 +558,7 @@ function bindGlobals() {
     window.addEventListener('resize', onViewportChange, { passive: true });
     window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
 
-    // Auto-enhance selects inserted dynamically (repeaters, modals, PJAX, resubmit modal)
+    // Auto-enhance selects inserted dynamically (repeaters, modals, PJAX)
     const bodyObserver = new MutationObserver((mutations) => {
         for (const m of mutations) {
             m.addedNodes.forEach((node) => {
