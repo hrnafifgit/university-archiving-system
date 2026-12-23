@@ -858,7 +858,10 @@ class UserController extends Controller
             'deny_permissions.*' => 'exists:app_permissions,permission_id',
             'permission_expires' => 'nullable|array',
             'permission_expires.*' => 'nullable|date',
+            'permission_expires_hours' => 'nullable|array',
+            'permission_expires_hours.*' => 'nullable|integer|min:0|max:8760',
             'default_expires_at' => 'nullable|date',
+            'default_expires_hours' => 'nullable|integer|min:1|max:8760',
             'scope_mode_ui' => 'nullable|in:self,unit',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
@@ -912,14 +915,14 @@ class UserController extends Controller
             ]);
         }
 
-        $permissionIds = $this->policy->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], null, $user, false);
+        $denyPermissionIds = array_values(array_unique(array_filter((array) ($validated['deny_permissions'] ?? []))));
+        $permissionIds = $this->policy->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], null, $user, false, $denyPermissionIds);
         $effectiveScope = $user->resolveAnchoredScopeLevel();
         $permissionIds = $this->policy->filterMasterDataPermissionsForScope($permissionIds, $effectiveScope, $user->isSuperAdmin());
         if (! $actingUser->isSuperAdmin()) {
             $this->policy->assertActorCanGrantPermissions($actingUser, $permissionIds);
         }
 
-        $denyPermissionIds = array_values(array_unique(array_filter((array) ($validated['deny_permissions'] ?? []))));
         if ($user->isSuperAdmin()) {
             if (! $actingUser->isPrimarySystemOwner()) {
                 abort(403, 'تعديل استثناءات صلاحيات مدير النظام (SUPER_ADMIN) محصور بحساب مالك النظام الرئيسي (admin) فقط.');
@@ -952,15 +955,44 @@ class UserController extends Controller
             }
         }
 
+        $now = now();
         $expiresMap = (array) ($validated['permission_expires'] ?? []);
-        $defaultExpires = ! empty($validated['default_expires_at'])
-            ? Carbon::parse((string) $validated['default_expires_at'])->endOfDay()
-            : null;
+        $expiresHoursMap = (array) ($validated['permission_expires_hours'] ?? []);
+        $defaultExpiresHours = $validated['default_expires_hours'] ?? null;
+        $defaultExpires = null;
+        if ($defaultExpiresHours !== null && $defaultExpiresHours !== '') {
+            $defaultExpires = $now->copy()->addHours((int) $defaultExpiresHours);
+        } elseif (! empty($validated['default_expires_at'])) {
+            $rawDefault = trim((string) $validated['default_expires_at']);
+            $defaultExpires = (str_contains($rawDefault, ':') || str_contains($rawDefault, 'T'))
+                ? Carbon::parse($rawDefault)
+                : Carbon::parse($rawDefault)->endOfDay();
+        }
 
-        $resolveExpiry = static function ($permId) use ($expiresMap, $defaultExpires): ?Carbon {
-            $raw = $expiresMap[$permId] ?? null;
+        $existingDirectByPerm = $user->directPermissions()->get()->keyBy(fn ($ov) => (string) $ov->permission_id);
+
+        $resolveExpiry = static function ($permId) use ($expiresMap, $expiresHoursMap, $defaultExpires, $existingDirectByPerm, $now): ?Carbon {
+            $pidStr = (string) $permId;
+
+            if (array_key_exists($pidStr, $expiresHoursMap) && $expiresHoursMap[$pidStr] !== null && $expiresHoursMap[$pidStr] !== '') {
+                $hours = (int) $expiresHoursMap[$pidStr];
+
+                return $hours <= 0 ? null : $now->copy()->addHours($hours);
+            }
+
+            $raw = $expiresMap[$pidStr] ?? null;
             if (is_string($raw) && trim($raw) !== '') {
-                return Carbon::parse(trim($raw))->endOfDay();
+                $trimmed = trim($raw);
+
+                return (str_contains($trimmed, ':') || str_contains($trimmed, 'T'))
+                    ? Carbon::parse($trimmed)
+                    : Carbon::parse($trimmed)->endOfDay();
+            }
+
+            if ($existingDirectByPerm->has($pidStr)) {
+                $existingExp = $existingDirectByPerm->get($pidStr)?->pivot?->expires_at;
+
+                return $existingExp ? Carbon::parse((string) $existingExp) : null;
             }
 
             return $defaultExpires;
@@ -980,7 +1012,7 @@ class UserController extends Controller
             return $map;
         };
         $oldDirectMap = $normalizeDirectMap(
-            $user->directPermissions()->get()->mapWithKeys(fn ($ov) => [
+            $existingDirectByPerm->mapWithKeys(fn ($ov) => [
                 (string) $ov->permission_id => [
                     'effect' => $ov->pivot?->effect ?? 'allow',
                     'expires_at' => $ov->pivot?->expires_at,

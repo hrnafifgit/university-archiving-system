@@ -10,6 +10,9 @@ import './modules/quick-add';
 import './modules/infinite-scroll';
 import './modules/doc-viewer';
 import './modules/global-search';
+import './modules/excel-filter';
+import './modules/unit-tree-dropdown';
+import { bootstrapSearchableSelects } from './modules/searchable-select';
 import { initPjaxShell } from './modules/pjax';
 
 window.openModal = function (id, trigger = null) {
@@ -26,10 +29,20 @@ window.openModal = function (id, trigger = null) {
 };
 
 window.closeModal = function (id, trigger = null) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.add('hidden');
-    el.dispatchEvent(new CustomEvent('uas:modal-close', {
+    const escapedId = id ? (window.CSS?.escape ? CSS.escape(id) : id) : '';
+    const matches = escapedId ? Array.from(document.querySelectorAll(`[id="${escapedId}"]`)) : [];
+    const triggerModal = trigger instanceof Element ? trigger.closest('[data-modal-backdrop]') : null;
+    if (triggerModal && !matches.includes(triggerModal)) {
+        matches.push(triggerModal);
+    }
+    if (matches.length === 0) return;
+    matches.forEach((el) => {
+        el.classList.add('hidden');
+        if (el.classList.contains('flex') && el.id === 'matrix_unit_wrapper') {
+            el.classList.remove('flex');
+        }
+    });
+    matches[0].dispatchEvent(new CustomEvent('uas:modal-close', {
         bubbles: true,
         detail: { id, trigger: trigger ?? null },
     }));
@@ -126,6 +139,20 @@ window.openEmployeeAlertsModal = window.openEmployeeAlertsModal || lazyEmployeeS
 window.filterEmployeeAlertsTab = window.filterEmployeeAlertsTab || lazyEmployeeShowAction('filterEmployeeAlertsTab');
 window.refreshEmployeeAlerts = window.refreshEmployeeAlerts || lazyEmployeeShowAction('refreshEmployeeAlerts');
 window.updateEmployeeAlertStatus = window.updateEmployeeAlertStatus || lazyEmployeeShowAction('updateEmployeeAlertStatus');
+
+function lazyChangeRequestsAction(actionName) {
+    const fallback = (...args) => import('./pages/change-requests')
+        .then(() => {
+            const handler = window[actionName];
+            if (typeof handler === 'function' && handler !== fallback) return handler(...args);
+        })
+        .catch((error) => console.error(`Could not load change request action: ${actionName}`, error));
+    return fallback;
+}
+
+window.openResubmitModal = window.openResubmitModal || lazyChangeRequestsAction('openResubmitModal');
+window.closeResubmitModal = window.closeResubmitModal || lazyChangeRequestsAction('closeResubmitModal');
+window.prepareResubmitForm = window.prepareResubmitForm || lazyChangeRequestsAction('prepareResubmitForm');
 
 window.switchCreateTab = window.switchCreateTab || lazyEmployeeCreateAction('switchCreateTab');
 window.nextCreateTab = window.nextCreateTab || lazyEmployeeCreateAction('nextCreateTab');
@@ -684,4 +711,62 @@ if (!window.__uasZoomGuardBound) {
     }, { passive: false });
 }
 
+function initFooterClock() {
+    const hijriEl = document.getElementById('uas-footer-hijri');
+    const gregorianEl = document.getElementById('uas-footer-gregorian');
+    const timeEl = document.getElementById('uas-footer-time');
+    if (!hijriEl && !gregorianEl && !timeEl) return;
+
+    let hijriFmt = null;
+    try {
+        hijriFmt = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+        });
+    } catch {
+        try {
+            hijriFmt = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-nu-latn', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+            });
+        } catch {
+            hijriFmt = null;
+        }
+    }
+
+    const gregorianFmt = new Intl.DateTimeFormat('ar-YE-u-ca-gregory-nu-latn', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+    });
+
+    const render = () => {
+        const now = new Date();
+        if (hijriEl && hijriFmt) {
+            hijriEl.textContent = hijriFmt.format(now);
+        }
+        if (gregorianEl) {
+            gregorianEl.textContent = gregorianFmt.format(now);
+        }
+        if (timeEl) {
+            let hours = now.getHours();
+            const period = hours >= 12 ? 'م' : 'ص';
+            hours = hours % 12 || 12;
+            const hh = String(hours).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+            timeEl.textContent = `${hh}:${mm}:${ss} ${period}`;
+        }
+    };
+
+    render();
+    if (!window.__uasFooterClockTimer) {
+        window.__uasFooterClockTimer = window.setInterval(render, 1000);
+    }
+}
+
+initFooterClock();
 initPjaxShell();
+bootstrapSearchableSelects();

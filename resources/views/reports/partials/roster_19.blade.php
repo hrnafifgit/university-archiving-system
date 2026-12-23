@@ -43,9 +43,11 @@
                         <div class="flex items-center gap-1.5 w-full sm:w-auto justify-between sm:justify-start">
                             <div class="flex items-center gap-1.5">
                                 <x-button type="button"
+                                        data-excel-filter-toggle
                                         :variant="$activeSecondaryRosterCount > 0 ? 'primary-soft' : 'secondary'"
                                         size="xs"
-                                        onclick="document.getElementById('roster-adv-filters').classList.toggle('hidden')"
+                                        onclick="toggleExcelFilters(this)"
+                                        aria-pressed="{{ $activeSecondaryRosterCount > 0 ? 'true' : 'false' }}"
                                         class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeSecondaryRosterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
                                     <i class="fa-solid fa-filter text-compact"></i>
                                     <span>تصفية</span>
@@ -70,68 +72,6 @@
                     </span>
                 </div>
 
-                <!-- لوحة التصفية المتقدمة القابلة للطي -->
-                <div id="roster-adv-filters" class="{{ $activeSecondaryRosterCount > 0 ? '' : 'hidden ' }}pt-2 mt-1.5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 max-h-[50dvh] overflow-y-auto md:max-h-none md:overflow-visible overscroll-contain">
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الكلية / المركز</label>
-                        <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- كافة الكليات --</option>
-                            @foreach($faculties as $f)
-                                <option value="{{ $f->organizational_unit_id }}" {{ request('faculty_id') == $f->organizational_unit_id ? 'selected' : '' }}>{{ $f->unit_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">القسم العلمي</label>
-                        <select name="department_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- كافة الأقسام --</option>
-                            @foreach($departments as $d)
-                                <option value="{{ $d->organizational_unit_id }}" {{ request('department_id') == $d->organizational_unit_id ? 'selected' : '' }}>{{ $d->unit_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الدرجة الحالية (الرتبة)</label>
-                        <select name="rank_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- كافة الرتب --</option>
-                            @foreach($ranks as $r)
-                                <option value="{{ $r->academic_rank_id }}" {{ request('rank_id') == $r->academic_rank_id ? 'selected' : '' }}>{{ $r->rank_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الموقف الوظيفي</label>
-                        <select name="appointment_basis" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- كافة المواقف --</option>
-                            @foreach($distinctAppointmentBases as $b)
-                                <option value="{{ $b }}" {{ request('appointment_basis') == $b ? 'selected' : '' }}>{{ $b }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الوضع الحالي</label>
-                        <select name="status_id" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- كافة الحالات --</option>
-                            @foreach($statuses as $st)
-                                <option value="{{ $st->employment_status_id }}" {{ request('status_id') == $st->employment_status_id ? 'selected' : '' }}>{{ $st->status_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1 truncate">الجنس</label>
-                        <select name="gender" onchange="this.form.requestSubmit()" class="w-full max-w-full border border-slate-300 px-2 py-1 bg-slate-50 focus:bg-white focus:outline-none focus:border-primary text-xs truncate rounded-md">
-                            <option value="">-- الكل --</option>
-                            <option value="male" {{ in_array(request('gender'), ['M', 'male'], true) ? 'selected' : '' }}>ذكور</option>
-                            <option value="female" {{ in_array(request('gender'), ['F', 'female'], true) ? 'selected' : '' }}>إناث</option>
-                        </select>
-                    </div>
-                </div>
             </form>
 
             <!-- محتوى الكشف المطبوع بـ 19 عموداً (Landscape A4) -->
@@ -190,9 +130,26 @@
                                 <tr>
                                     <th class="p-1 border border-primary-dark text-center w-6">م</th>
                                     <th class="p-1 border border-primary-dark">الاسم الرباعي</th>
-                                    <th class="p-1 border border-primary-dark text-center">الجنس</th>
+                                    <th class="p-1 border border-primary-dark text-center">
+                                        <x-excel-col-filter
+                                            label="الجنس"
+                                            name="gender"
+                                            form="roster-filter-form"
+                                            :selected="request('gender')"
+                                            :options="['male' => 'ذكور', 'female' => 'إناث']"
+                                            align="center" />
+                                    </th>
                                     <th class="p-1 border border-primary-dark text-center">تاريخ الميلاد</th>
-                                    <th class="p-1 border border-primary-dark text-center">الموقف الوظيفي</th>
+                                    <th class="p-1 border border-primary-dark text-center">
+                                        <x-excel-col-filter
+                                            label="الموقف الوظيفي"
+                                            name="appointment_basis"
+                                            form="roster-filter-form"
+                                            :selected="request('appointment_basis')"
+                                            :options="collect($distinctAppointmentBases)->mapWithKeys(fn ($b) => [$b => $b])->all()"
+                                            allLabel="كافة المواقف"
+                                            align="center" />
+                                    </th>
                                     <th class="p-1 border border-primary-dark text-center">الرقم الوطني</th>
                                     <th class="p-1 border border-primary-dark text-center">الرقم الوظيفي</th>
                                     <th class="p-1 border border-primary-dark">المسمى الوظيفي</th>
@@ -202,10 +159,44 @@
                                     <th class="p-1 border border-primary-dark text-center">تعيين أكاديمي</th>
                                     <th class="p-1 border border-primary-dark">المؤهل عند التعيين</th>
                                     <th class="p-1 border border-primary-dark text-center">الدرجة المعين فيها</th>
-                                    <th class="p-1 border border-primary-dark">الجهة (الكلية)</th>
-                                    <th class="p-1 border border-primary-dark">الإدارة / القسم</th>
-                                    <th class="p-1 border border-primary-dark text-center">الدرجة الحالية</th>
-                                    <th class="p-1 border border-primary-dark text-center">الوضع الحالي</th>
+                                    <th class="p-1 border border-primary-dark">
+                                        <x-excel-col-filter
+                                            label="الجهة (الكلية)"
+                                            name="faculty_id"
+                                            form="roster-filter-form"
+                                            :selected="request('faculty_id')"
+                                            :options="$faculties->pluck('unit_name_ar', 'organizational_unit_id')->all()"
+                                            allLabel="كافة الكليات" />
+                                    </th>
+                                    <th class="p-1 border border-primary-dark">
+                                        <x-excel-col-filter
+                                            label="الإدارة / القسم"
+                                            name="department_id"
+                                            form="roster-filter-form"
+                                            :selected="request('department_id')"
+                                            :options="$departments->pluck('unit_name_ar', 'organizational_unit_id')->all()"
+                                            allLabel="كافة الأقسام" />
+                                    </th>
+                                    <th class="p-1 border border-primary-dark text-center">
+                                        <x-excel-col-filter
+                                            label="الدرجة الحالية"
+                                            name="rank_id"
+                                            form="roster-filter-form"
+                                            :selected="request('rank_id')"
+                                            :options="$ranks->pluck('rank_name_ar', 'academic_rank_id')->all()"
+                                            allLabel="كافة الرتب"
+                                            align="center" />
+                                    </th>
+                                    <th class="p-1 border border-primary-dark text-center">
+                                        <x-excel-col-filter
+                                            label="الوضع الحالي"
+                                            name="status_id"
+                                            form="roster-filter-form"
+                                            :selected="request('status_id')"
+                                            :options="$statuses->pluck('status_name_ar', 'employment_status_id')->all()"
+                                            allLabel="كافة الحالات"
+                                            align="center" />
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody id="roster-19-tbody" class="divide-y divide-slate-200">

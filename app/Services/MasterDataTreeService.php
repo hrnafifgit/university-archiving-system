@@ -11,6 +11,7 @@ use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Employee;
 use App\Models\EmploymentStatus;
+use App\Models\Governorate;
 use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
@@ -294,6 +295,7 @@ class MasterDataTreeService
             'qualification_levels' => [QualificationLevel::class, 'qualification_level_id', 'level_name_ar', null, 'fa-graduation-cap'],
             'qualification_grades' => [QualificationGrade::class, 'qualification_grade_id', 'grade_name_ar', null, 'fa-star-half-stroke'],
             'appointing_authorities' => [AppointingAuthority::class, 'appointing_authority_id', 'name_ar', null, 'fa-building-user'],
+            'governorates' => [Governorate::class, 'governorate_id', 'name_ar', null, 'fa-location-dot'],
         ];
         [$modelClass, $idColumn, $nameColumn, $codeColumn, $icon] = $genericConfigs[$tab];
         $query = $modelClass::query();
@@ -1121,6 +1123,10 @@ class MasterDataTreeService
                 ->whereNotNull('source.appointing_authority_id')
                 ->select('source.appointing_authority_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employee_id as usage_id'),
+            'governorates' => DB::table('employees as source')
+                ->whereNotNull('source.birth_governorate_id')
+                ->select('source.birth_governorate_id as reference_id', 'source.employee_id')
+                ->selectRaw('source.employee_id as usage_id'),
             default => throw new \LogicException("No organizational tree usage source configured for [{$tab}]."),
         };
     }
@@ -1138,6 +1144,8 @@ class MasterDataTreeService
             'specializations' => 'موظف مرتبط بالتخصص',
             'qualification_levels' => 'مؤهل أو تعيين مرتبط بالمستوى',
             'qualification_grades' => 'مؤهل مرتبط بالتقدير',
+            'appointing_authorities' => 'موظف معين بالجهة',
+            'governorates' => 'موظف مولود بالمحافظة',
             'appointing_authorities' => 'موظف معين بالجهة',
             default => 'سجل مرتبط',
         };
@@ -1355,6 +1363,12 @@ class MasterDataTreeService
                 ->select('appointing_authority_id as reference_id')
                 ->selectRaw('COUNT(DISTINCT employee_id) AS employees')
                 ->groupBy('appointing_authority_id'),
+            'governorates' => DB::table('employees')
+                ->whereIn('employee_id', $visibleEmployeeIds())
+                ->whereIn('birth_governorate_id', $ids)
+                ->select('birth_governorate_id as reference_id')
+                ->selectRaw('COUNT(DISTINCT employee_id) AS employees')
+                ->groupBy('birth_governorate_id'),
             default => null,
         };
 

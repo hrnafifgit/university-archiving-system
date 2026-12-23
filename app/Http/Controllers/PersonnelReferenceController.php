@@ -9,6 +9,7 @@ use App\Models\AppointingAuthority;
 use App\Models\Employee;
 use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
+use App\Models\Governorate;
 use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
@@ -346,6 +347,70 @@ class PersonnelReferenceController extends MasterDataMutationController
             logUuidColumn: false,
             clearRefCache: true,
             successMessage: 'تم حذف جهة التعيين بنجاح.'
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // 11. المحافظات (Governorates)
+    // ------------------------------------------------------------------
+
+    public function storeGovernorate(Request $request)
+    {
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:120|unique:governorates,name_ar',
+            'country_id' => 'nullable|integer|exists:countries,country_id',
+        ]);
+
+        $this->lookups->createGovernorate($validated, isQuickAdd: false);
+
+        return $this->masterLiveSuccess('governorates', 'تم إضافة المحافظة بنجاح.');
+    }
+
+    public function updateGovernorate(Request $request, $id)
+    {
+        $gov = Governorate::findOrFail($id);
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:120|unique:governorates,name_ar,'.$gov->governorate_id.',governorate_id',
+            'country_id' => 'nullable|integer|exists:countries,country_id',
+        ]);
+
+        $old = [
+            'name_ar' => $gov->name_ar,
+            'country_id' => $gov->country_id,
+        ];
+        $gov->update([
+            'name_ar' => trim($validated['name_ar']),
+            'country_id' => array_key_exists('country_id', $validated) && $validated['country_id'] !== '' && $validated['country_id'] !== null
+                ? (int) $validated['country_id']
+                : $gov->country_id,
+        ]);
+
+        return $this->finishLookupMutation(
+            'governorates',
+            'GOVERNORATE_UPDATE',
+            'governorates',
+            null,
+            $old,
+            $gov->toArray(),
+            'تم تحديث المحافظة بنجاح.',
+            clearRefCache: true
+        );
+    }
+
+    public function destroyGovernorate($id)
+    {
+        return $this->destroyLookupRecord(
+            Governorate::class,
+            $id,
+            fn ($rec, $id) => Employee::where('birth_governorate_id', $id)->exists(),
+            'لا يمكن حذف المحافظة لارتباطها بسجلات كوادر قائمة.',
+            'name_ar',
+            'governorates',
+            'GOVERNORATE_DELETE',
+            'governorates',
+            logUuidColumn: false,
+            clearRefCache: true,
+            successMessage: 'تم حذف المحافظة بنجاح.'
         );
     }
 }

@@ -7,7 +7,6 @@ use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
-use App\Models\Scopes\ActiveOnlyScope;
 use App\Models\ChangeRequest;
 use App\Models\ChangeRequestApproval;
 use App\Models\ContractorContract;
@@ -19,6 +18,7 @@ use App\Models\EmployeeQualification;
 use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
 use App\Models\HourlyContractor;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Services\Concerns\ManagesApprovalChain;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
@@ -238,6 +238,14 @@ class WorkflowService
                     ->exists(),
             'employment_records' => EmploymentRecord::where('employee_id', $employeeId)->where('employment_record_id', $recordId)->exists(),
             'employee_qualifications' => EmployeeQualification::where('employee_id', $employeeId)->where('qualification_id', $recordId)->exists(),
+            'employee_decisions' => EmployeeDecision::where('decision_id', $recordId)
+                ->whereHas('employees', fn ($q) => $q->where('employees.employee_id', $employeeId))
+                ->exists(),
+            'documents' => Document::where('employee_id', $employeeId)->where('document_id', $recordId)->exists(),
+            'document_versions' => DocumentVersion::where('document_version_id', $recordId)
+                ->whereHas('document', fn ($q) => $q->where('employee_id', $employeeId))
+                ->exists()
+                || Document::where('employee_id', $employeeId)->where('document_id', $recordId)->exists(),
             default => false,
         };
     }
@@ -254,6 +262,7 @@ class WorkflowService
                 'full_name_ar' => 'sometimes|required|string|max:250',
                 'gender' => 'sometimes|required|in:male,female,M,F,ذكر,أنثى',
                 'date_of_birth' => 'nullable|date',
+                'birth_governorate_id' => 'nullable|integer|exists:governorates,governorate_id',
                 'place_of_birth' => 'nullable|string|max:180',
                 'national_id' => [
                     'nullable',
@@ -741,7 +750,10 @@ class WorkflowService
         $approverCandidates = self::activeApproverCandidates();
         $count = 0;
         foreach ($openItems as $cr) {
-            if ($cr->requested_by_user_id === $user->user_id && ! $user->isSuperAdmin()) {
+            if ($cr->isReturnedForRevision()) {
+                continue;
+            }
+            if ((string) $cr->requested_by_user_id === (string) $user->user_id && ! $user->isSuperAdmin()) {
                 continue;
             }
             if (! self::userCanAccessChangeRequestTarget($user, $cr)) {

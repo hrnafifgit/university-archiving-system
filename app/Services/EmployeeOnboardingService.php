@@ -9,7 +9,6 @@ use App\Models\AcademicStaff;
 use App\Models\AdministrativeGradeHistory;
 use App\Models\AdministrativeStaff;
 use App\Models\AppUser;
-use App\Models\Scopes\ActiveOnlyScope;
 use App\Models\ChangeRequest;
 use App\Models\ContractorContract;
 use App\Models\Employee;
@@ -19,6 +18,7 @@ use App\Models\EmployeeUnitAssignment;
 use App\Models\EmploymentRecord;
 use App\Models\HourlyContractor;
 use App\Models\QualificationLevel;
+use App\Models\Scopes\ActiveOnlyScope;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
@@ -264,6 +264,7 @@ class EmployeeOnboardingService
             'full_name_ar' => $validated['full_name_ar'],
             'gender' => StaffConstants::normalizeGender($validated['gender']) ?? StaffConstants::GENDER_MALE,
             'date_of_birth' => $validated['date_of_birth'] ?? null,
+            'birth_governorate_id' => $validated['birth_governorate_id'] ?? null,
             'place_of_birth' => $validated['place_of_birth'] ?? null,
             'phone_number' => $validated['phone_number'] ?? null,
             'address' => $validated['address'] ?? null,
@@ -538,6 +539,7 @@ class EmployeeOnboardingService
                 'full_name_ar' => $validated['full_name_ar'],
                 'gender' => StaffConstants::normalizeGender($validated['gender']) ?? $employee->gender,
                 'date_of_birth' => $validated['date_of_birth'] ?? null,
+                'birth_governorate_id' => $validated['birth_governorate_id'] ?? null,
                 'place_of_birth' => $validated['place_of_birth'] ?? null,
                 'phone_number' => $validated['phone_number'] ?? null,
                 'address' => $validated['address'] ?? null,
@@ -616,6 +618,7 @@ class EmployeeOnboardingService
             'address' => $validated['address'] ?? null,
             'email' => $validated['email'] ?? null,
             'date_of_birth' => $validated['date_of_birth'] ?? null,
+            'birth_governorate_id' => $validated['birth_governorate_id'] ?? null,
             'place_of_birth' => $validated['place_of_birth'] ?? null,
             'first_appointment_date' => $validated['first_appointment_date'] ?? null,
             'appointing_authority_id' => $validated['appointing_authority_id'] ?? null,

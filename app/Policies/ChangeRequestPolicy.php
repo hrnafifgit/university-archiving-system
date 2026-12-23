@@ -34,12 +34,12 @@ class ChangeRequestPolicy
 
     public function update(AppUser $user, ChangeRequest $changeRequest): bool
     {
-        if ($user->isSuperAdmin()) {
-            return true;
-        }
-
         if ((string) $changeRequest->requested_by_user_id !== (string) $user->user_id) {
             return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
         }
 
         if ($changeRequest->employee) {

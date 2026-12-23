@@ -76,6 +76,48 @@ class ChangeRequest extends Model
         return $this->status === 'rejected';
     }
 
+    /**
+     * أحدث سجل إعادة للمراجعة والتعديل إن كان الطلب ما زال مفتوحاً ولم يُعَد إرساله بعده.
+     */
+    public function latestRevisionApproval(): ?ChangeRequestApproval
+    {
+        if (! in_array($this->status, ['pending', 'in_review'], true)) {
+            return null;
+        }
+
+        $approvals = $this->relationLoaded('approvals') ? $this->approvals : $this->approvals()->get();
+        $latest = $approvals
+            ->sortByDesc(fn (ChangeRequestApproval $a): string => sprintf(
+                '%010d_%s',
+                $a->acted_at?->getTimestamp() ?? 0,
+                (string) $a->approval_id
+            ))
+            ->first();
+
+        if (! $latest || $latest->action !== 'revision_requested') {
+            return null;
+        }
+
+        if ($this->submitted_at && $latest->acted_at && $this->submitted_at->gt($latest->acted_at)) {
+            return null;
+        }
+
+        return $latest;
+    }
+
+    /**
+     * هل الطلب مُعاد حالياً لمقدم الطلب للمراجعة والتعديل وإعادة الإرسال؟
+     */
+    public function isReturnedForRevision(): bool
+    {
+        return $this->latestRevisionApproval() !== null;
+    }
+
+    public function getRevisionReasonAttribute(): ?string
+    {
+        return $this->latestRevisionApproval()?->notes;
+    }
+
     public function getReferenceCodeAttribute(): string
     {
         return strtoupper(substr((string) $this->request_id, -8));

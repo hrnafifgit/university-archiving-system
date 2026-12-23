@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Symfony\Component\HttpFoundation\Cookie;
 
 class AuthController extends Controller
 {
@@ -351,8 +352,18 @@ class AuthController extends Controller
             $quickLoginOptions = $this->buildQuickLoginOptions();
         }
 
+        $clientIp = (string) ($request->ip() ?? '0.0.0.0');
         $browser = $this->resolveLoginBrowserClient($request);
-        $response = response()->view('auth.login', compact('quickLoginOptions'));
+        $ipSprayState = $this->getBrowserLockState($this->ipSprayLockCacheKey($clientIp));
+        $ipActiveLockUntil = (int) Cache::get($this->ipActiveLockoutCacheKey($clientIp), 0);
+        $activeLockoutUntil = max(
+            $ipSprayState['is_locked'] ? $ipSprayState['locked_until'] : 0,
+            $ipActiveLockUntil > now()->timestamp ? $ipActiveLockUntil : 0
+        );
+        $response = response()->view('auth.login', [
+            'quickLoginOptions' => $quickLoginOptions,
+            'activeLockoutUntil' => $activeLockoutUntil,
+        ]);
         if ($browser['cookie']) {
             $response->withCookie($browser['cookie']);
         }
@@ -572,6 +583,8 @@ class AuthController extends Controller
                 null
             );
 
+            $this->rememberIpActiveLockout($clientIp, $ipSprayState['locked_until']);
+
             return back()
                 ->withInput($request->only('username'))
                 ->with('login_lockout_until', $ipSprayState['locked_until'])
@@ -597,6 +610,8 @@ class AuthController extends Controller
                 'failure',
                 null
             );
+
+            $this->rememberIpActiveLockout($clientIp, $browserLockState['locked_until']);
 
             return back()
                 ->withInput($request->only('username'))
@@ -657,6 +672,7 @@ class AuthController extends Controller
 
             if (AppUser::verifyPasswordHash($request->password, $user->password_hash)) {
                 $this->clearBrowserLockState($browserLockKey);
+                $this->clearIpActiveLockout($clientIp);
 
                 return $this->withBrowserCookie($this->completePasswordVerification($request, $user), $browser['cookie']);
             }
@@ -679,6 +695,7 @@ class AuthController extends Controller
             }
             if (AppUser::verifyPasswordHash($request->password, $candidate->password_hash)) {
                 $this->clearBrowserLockState($browserLockKey);
+                $this->clearIpActiveLockout($clientIp);
 
                 return $this->withBrowserCookie($this->completePasswordVerification($request, $candidate), $browser['cookie']);
             }
@@ -761,7 +778,7 @@ class AuthController extends Controller
     }
 
     /**
-     * @return array{id: string, fingerprint: string, cookie: ?\Symfony\Component\HttpFoundation\Cookie}
+     * @return array{id: string, fingerprint: string, cookie: ?Cookie}
      */
     private function resolveLoginBrowserClient(Request $request): array
     {
@@ -805,6 +822,29 @@ class AuthController extends Controller
     private function ipSprayLockCacheKey(string $ip): string
     {
         return 'uas_login_ip_spray_lock:'.hash('sha256', trim($ip));
+    }
+
+    private function ipActiveLockoutCacheKey(string $ip): string
+    {
+        return 'uas_login_ip_active_lockout:'.hash('sha256', trim($ip));
+    }
+
+    private function rememberIpActiveLockout(string $ip, int $lockedUntil): void
+    {
+        $ttl = $lockedUntil - now()->timestamp;
+        if ($ttl <= 0) {
+            return;
+        }
+        $key = $this->ipActiveLockoutCacheKey($ip);
+        $current = (int) Cache::get($key, 0);
+        if ($lockedUntil > $current) {
+            Cache::put($key, $lockedUntil, now()->addSeconds($ttl + 5));
+        }
+    }
+
+    private function clearIpActiveLockout(string $ip): void
+    {
+        Cache::forget($this->ipActiveLockoutCacheKey($ip));
     }
 
     /**
@@ -906,6 +946,7 @@ class AuthController extends Controller
         );
 
         if ($effectiveLockedUntil > 0) {
+            $this->rememberIpActiveLockout($clientIp, $effectiveLockedUntil);
             $lockMinutes = (int) max(1, ceil(($effectiveLockedUntil - now()->timestamp) / 60));
 
             return back()

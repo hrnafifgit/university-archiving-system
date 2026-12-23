@@ -124,6 +124,7 @@ class EmployeeImportService
         'full_name_ar' => ['الاسم الكامل', 'الاسم الرباعي', 'الاسم', 'full_name_ar'],
         'gender' => ['الجنس', 'النوع الاجتماعي', 'gender'],
         'date_of_birth' => ['تاريخ الميلاد', 'الميلاد', 'date_of_birth'],
+        'birth_governorate' => ['محافظة الميلاد', 'المحافظة', 'birth_governorate'],
         'place_of_birth' => ['محل الميلاد', 'مكان الميلاد', 'place_of_birth'],
         'job_position' => ['الموقف الوظيفي', 'job_position'],
         'national_id' => ['الرقم الوطني', 'رقم الهوية', 'national_id'],
@@ -323,6 +324,7 @@ class EmployeeImportService
             $genderRaw = $this->cleanPlaceholder($extract('gender'));
             $birthDateRaw = $this->normalizeDigits($this->cleanPlaceholder($extract('date_of_birth')));
             $placeOfBirth = $extractFirstNonEmpty('place_of_birth');
+            $birthGovernorateName = $extractFirstNonEmpty('birth_governorate');
             $staffTypeRaw = $this->cleanPlaceholder($extract('staff_type'));
             $facultyName = $this->cleanPlaceholder($extract('faculty'));
             $deptName = $this->cleanPlaceholder($extract('department'));
@@ -588,6 +590,7 @@ class EmployeeImportService
                     'national_id' => $nationalId !== '' ? $nationalId : null,
                     'gender' => $gender,
                     'date_of_birth' => $birthDate,
+                    'birth_governorate' => $birthGovernorateName !== '' ? $birthGovernorateName : null,
                     'place_of_birth' => $placeOfBirth !== '' ? $placeOfBirth : null,
                     'subtypes' => $subtypes,
                     'is_dual_role' => $isDualRole,
@@ -1024,11 +1027,14 @@ class EmployeeImportService
                                 }
                             }
 
+                            $birthGovernorateId = $this->resolveBirthGovernorateId($p['birth_governorate'] ?? null, $p['place_of_birth'] ?? null);
+
                             $candidateValues = [
                                 'full_name_ar' => $p['full_name_ar'],
                                 'national_id' => $p['national_id'] ?? $employee->national_id,
                                 'gender' => $p['gender'],
                                 'date_of_birth' => $dobToSave,
+                                'birth_governorate_id' => $birthGovernorateId ?? $employee->birth_governorate_id,
                                 'place_of_birth' => $p['place_of_birth'] ?? $employee->place_of_birth,
                                 'phone_number' => $p['phone_number'] ?? $employee->phone_number,
                                 'first_appointment_date' => $faToSave,
@@ -1245,12 +1251,15 @@ class EmployeeImportService
                                 }
                             }
 
+                            $birthGovernorateId = $this->resolveBirthGovernorateId($p['birth_governorate'] ?? null, $p['place_of_birth'] ?? null);
+
                             $employee = Employee::create([
                                 'employee_number' => $empNumber,
                                 'national_id' => $p['national_id'],
                                 'full_name_ar' => $p['full_name_ar'],
                                 'gender' => $p['gender'],
                                 'date_of_birth' => $dobForCreate,
+                                'birth_governorate_id' => $birthGovernorateId,
                                 'place_of_birth' => $p['place_of_birth'] ?? null,
                                 'phone_number' => $p['phone_number'],
                                 'first_appointment_date' => $startDate,
@@ -2237,5 +2246,60 @@ class EmployeeImportService
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    private function resolveBirthGovernorateId(?string $governorateName, ?string $placeOfBirth): ?int
+    {
+        $candidates = array_filter([
+            trim((string) $governorateName),
+            trim((string) $placeOfBirth),
+        ]);
+        if (empty($candidates)) {
+            return null;
+        }
+
+        $normalize = static function (string $value): string {
+            $s = trim($value);
+            $s = str_replace(['ـ', "\u{200F}", "\u{200E}"], '', $s);
+            $s = str_replace(['أ', 'إ', 'آ'], 'ا', $s);
+            $s = str_replace('ة', 'ه', $s);
+            $s = str_replace('ى', 'ي', $s);
+
+            return preg_replace('/\s+/u', ' ', $s) ?? $s;
+        };
+
+        $aliases = [
+            'الامانه' => 'امانه العاصمه',
+            'امانه' => 'امانه العاصمه',
+            'سقطري' => 'ارخبيل سقطري',
+            'سقطرة' => 'ارخبيل سقطري',
+        ];
+
+        $govs = ReferenceCacheService::governorates();
+        $map = [];
+        foreach ($govs as $gov) {
+            $map[$normalize((string) $gov->name_ar)] = (int) $gov->governorate_id;
+        }
+
+        foreach ($candidates as $raw) {
+            $norm = $normalize($raw);
+            if (isset($map[$norm])) {
+                return $map[$norm];
+            }
+            if (isset($aliases[$norm]) && isset($map[$aliases[$norm]])) {
+                return $map[$aliases[$norm]];
+            }
+            if (preg_match('/^([^-–—\/]+?)\s*[-–—\/]\s*.+$/u', $raw, $m)) {
+                $prefix = $normalize($m[1]);
+                if (isset($map[$prefix])) {
+                    return $map[$prefix];
+                }
+                if (isset($aliases[$prefix]) && isset($map[$aliases[$prefix]])) {
+                    return $map[$aliases[$prefix]];
+                }
+            }
+        }
+
+        return null;
     }
 }

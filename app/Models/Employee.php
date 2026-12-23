@@ -37,6 +37,7 @@ class Employee extends Model
         'full_name_ar',
         'gender',
         'date_of_birth',
+        'birth_governorate_id',
         'place_of_birth',
         'phone_number',
         'address',
@@ -196,6 +197,11 @@ class Employee extends Model
     public function appointingAuthority(): BelongsTo
     {
         return $this->belongsTo(AppointingAuthority::class, 'appointing_authority_id', 'appointing_authority_id');
+    }
+
+    public function birthGovernorate(): BelongsTo
+    {
+        return $this->belongsTo(Governorate::class, 'birth_governorate_id', 'governorate_id');
     }
 
     /**

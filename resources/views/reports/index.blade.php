@@ -84,6 +84,18 @@
             print-color-adjust: exact !important;
             color-adjust: exact !important;
         }
+        #reports-workspace .print-chart-img {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: contain !important;
+        }
+        #reports-workspace canvas.print-chart-replaced,
+        #reports-workspace canvas:has(+ .print-chart-img) {
+            display: none !important;
+        }
         @if($reportType === 'matrices')
             @if($matrixCode === 'star1')
                 @page {
@@ -583,16 +595,20 @@
             }
             #custom-builder-wrapper th,
             #custom-builder-wrapper td {
-                padding: 2.5px 4px !important;
+                padding: 3px 5px !important;
                 font-size: 8.5px !important;
                 line-height: 1.3 !important;
-                border: 1px solid #64748b !important;
+                border: 1px solid #94a3b8 !important;
+                color: #0f172a !important;
             }
             #custom-builder-wrapper thead th {
-                background-color: #e2e8f0 !important;
+                background-color: #f1f5f9 !important;
                 color: #0f172a !important;
                 font-weight: 800 !important;
-                border-color: #334155 !important;
+                border-color: #475569 !important;
+            }
+            #custom-builder-wrapper .print\:grid {
+                display: grid !important;
             }
         @else
             @page {

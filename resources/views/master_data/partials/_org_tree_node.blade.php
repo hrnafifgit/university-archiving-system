@@ -104,26 +104,6 @@
                     aria-label="إحصائيات وتفاصيل الوحدة">
                 <i class="fa-solid fa-chart-pie text-xs"></i>
             </button>
-            @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
-                <x-button type="button"
-                        variant="bordered-icon"
-                        size="icon-xs"
-                        onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
-                        class="hidden lg:inline-flex text-compact"
-                        title="تعديل">
-                    <i class="fa-solid fa-pen-to-square"></i>
-                </x-button>
-            @endif
-            @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
-                <x-button type="button"
-                        variant="secondary"
-                        size="icon-xs"
-                        onclick="deleteOrgUnitRow(this.closest('.org-row'))"
-                        class="hidden lg:inline-flex hover:bg-rose-50 text-slate-500 hover:text-rose-600 border-slate-200 hover:border-rose-300 text-compact"
-                        title="حذف">
-                    <i class="fa-solid fa-trash-can"></i>
-                </x-button>
-            @endif
         </div>
     </div>
 

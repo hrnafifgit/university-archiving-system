@@ -702,6 +702,25 @@ class AppUser extends Model
     }
 
     /**
+     * التحقق من امتلاك المستخدم جلسة نشطة حالياً في النظام.
+     */
+    public function hasActiveSessionNow(int $idleSeconds = 300): bool
+    {
+        if (! $this->is_active || $this->isLocked()) {
+            return false;
+        }
+
+        $activeHash = Cache::get("user_active_session:{$this->user_id}");
+        if (! is_string($activeHash) || $activeHash === '') {
+            return false;
+        }
+
+        $lastSeenAt = (int) Cache::get("user_active_session_seen_at:{$this->user_id}", 0);
+
+        return $lastSeenAt > 0 && (now()->timestamp - $lastSeenAt) <= $idleSeconds;
+    }
+
+    /**
      * التحقق من ملكية المستخدم الحالي لسجل الكادر المطلوب.
      */
     public function ownsEmployeeRecord(?string $employeeId): bool

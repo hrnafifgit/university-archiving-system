@@ -281,8 +281,15 @@ if (!window.__uasPjaxInitialized) {
         const portal = document.getElementById('system-modals-portal');
         if (!portal || !modalEl || modalEl.parentElement === portal) return;
         if (!modalEl.classList.contains('fixed') || !modalEl.classList.contains('inset-0')) return;
-        if (modalEl.id && !modalEl.hasAttribute('data-modal-backdrop')) {
-            modalEl.setAttribute('data-modal-backdrop', modalEl.id);
+        if (modalEl.id) {
+            if (!modalEl.hasAttribute('data-modal-backdrop')) {
+                modalEl.setAttribute('data-modal-backdrop', modalEl.id);
+            }
+            portal.querySelectorAll(`[id="${CSS.escape(modalEl.id)}"]`).forEach((existing) => {
+                if (existing !== modalEl) {
+                    existing.remove();
+                }
+            });
         }
         portal.appendChild(modalEl);
     };

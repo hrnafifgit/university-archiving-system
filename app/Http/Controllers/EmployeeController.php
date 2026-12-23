@@ -114,6 +114,7 @@ class EmployeeController extends Controller
 
         $ranks = ReferenceCacheService::academicRanks();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($unitIds, onlyActive: true);
 
         return view('employees.index', compact(
@@ -122,6 +123,7 @@ class EmployeeController extends Controller
             'unitHierarchyOptions',
             'ranks',
             'appointingAuthorities',
+            'governorates',
             'isArchivedView',
             'totalMatched',
             'employeesHasMore',
@@ -218,6 +220,7 @@ class EmployeeController extends Controller
         $countries = ReferenceCacheService::countries();
         $documentTypes = ReferenceCacheService::documentTypes();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
 
@@ -235,7 +238,8 @@ class EmployeeController extends Controller
             'universities',
             'countries',
             'documentTypes',
-            'appointingAuthorities'
+            'appointingAuthorities',
+            'governorates'
         ));
     }
 
@@ -514,6 +518,7 @@ class EmployeeController extends Controller
         $countries = ReferenceCacheService::countries();
         $documentTypes = ReferenceCacheService::documentTypes();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
 
         $latestDecisionNumber = $employee->decisions->sortByDesc('issue_date')->first()?->decision_number;
@@ -524,6 +529,7 @@ class EmployeeController extends Controller
             'employee_number' => $employee->employee_number,
             'national_id' => $employee->national_id,
             'date_of_birth' => $employee->date_of_birth?->format('Y-m-d'),
+            'birth_governorate_id' => $employee->birth_governorate_id,
             'place_of_birth' => $employee->place_of_birth,
             'phone_number' => $employee->phone_number,
             'email' => $employee->email,
@@ -582,6 +588,7 @@ class EmployeeController extends Controller
             'countries' => $countries,
             'documentTypes' => $documentTypes,
             'appointingAuthorities' => $appointingAuthorities,
+            'governorates' => $governorates,
             'isEdit' => true,
             'editEmployee' => $employee,
             'editDefaults' => $editDefaults,
@@ -721,7 +728,22 @@ class EmployeeController extends Controller
         }
 
         if (! $user->canViewOwnProfile()) {
-            abort(403, 'ليس لديك صلاحية لعرض الملف الشخصي.');
+            $message = 'عذراً، ليس لديك صلاحية لعرض الملف الشخصي.';
+            if (request()->expectsJson()) {
+                return response()->json(['message' => $message], 403);
+            }
+
+            $referer = (string) request()->headers->get('referer', '');
+            $currentUrl = request()->fullUrl();
+            $hasValidReferer = $referer !== ''
+                && str_starts_with($referer, request()->getSchemeAndHttpHost())
+                && $referer !== $currentUrl
+                && ! str_contains($referer, '/my-profile');
+            $targetUrl = $hasValidReferer
+                ? $referer
+                : ($user->defaultLandingRoute() ?: route('account.show'));
+
+            return redirect()->to($targetUrl)->with('error', $message);
         }
 
         return view('employees.show', $this->buildEmployeeShowViewData((string) $user->employee_id, true));
@@ -889,6 +911,7 @@ class EmployeeController extends Controller
         $universities = ReferenceCacheService::universities();
         $countries = ReferenceCacheService::countries();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
         $empAlertsSummary = app(OperationalAlertService::class)->alertsForEmployee($user, $employee);
@@ -910,6 +933,7 @@ class EmployeeController extends Controller
             'universities',
             'countries',
             'appointingAuthorities',
+            'governorates',
             'empAlertsSummary',
             'isOwnProfile'
         );
@@ -1179,6 +1203,10 @@ class EmployeeController extends Controller
 
         if ($request->filled('appointing_authority_id')) {
             $query->where('appointing_authority_id', (int) $request->input('appointing_authority_id'));
+        }
+
+        if ($request->filled('birth_governorate_id')) {
+            $query->where('birth_governorate_id', (int) $request->input('birth_governorate_id'));
         }
 
         if ($request->boolean('conflict')) {

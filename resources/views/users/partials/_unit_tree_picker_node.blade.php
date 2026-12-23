@@ -9,7 +9,7 @@
     $unitIcon = match (true) {
         $isRoot => 'fa-building-columns text-primary',
         in_array($unitTypeKey, ['faculty', 'college', 'center', 'institute', 'administration'], true) => 'fa-building-columns text-primary',
-        $unitTypeKey === 'department' => 'fa-sitemap text-amber-500',
+        $unitTypeKey === 'department' => 'fa-sitemap text-amber-600',
         default => 'fa-building text-slate-500',
     };
     $isSelected = ! empty($selectedUnitId) && (string) $selectedUnitId === $uId;
@@ -22,7 +22,7 @@
     data-parent-id="{{ (string) ($node->parent_unit_id ?? '') }}"
     data-search-text="{{ $searchText }}"
     data-tree-depth="{{ $nodeDepth }}">
-    <div class="users-tree-row flex items-center gap-2 px-2 py-1.5 rounded-md border transition cursor-pointer select-none text-xs {{ $isSelected ? 'bg-primary/10 border-primary/35 text-primary' : 'border-transparent hover:bg-slate-50 text-slate-700' }}"
+    <div class="users-tree-row flex items-center gap-2 px-2.5 py-2 rounded-md border transition cursor-pointer select-none text-xs {{ $isSelected ? 'bg-primary/10 border-primary/35 text-primary' : 'border-transparent hover:bg-slate-50 text-slate-800' }}"
          data-users-unit-row="{{ $uId }}"
          data-prefix="{{ $prefix }}"
          data-unit-id="{{ $uId }}"
@@ -36,30 +36,26 @@
             <button type="button"
                     aria-label="طي أو توسيع الفروع"
                     onclick="event.stopPropagation(); toggleUsersUnitBranch(this)"
-                    class="users-tree-toggle w-4 h-4 border border-slate-300 bg-white text-slate-500 hover:border-primary hover:text-primary text-2xs font-mono leading-none shrink-0 rounded-sm flex items-center justify-center cursor-pointer">{{ $isRoot ? '−' : '+' }}</button>
+                    class="users-tree-toggle w-5 h-5 border border-slate-300 bg-white text-slate-600 hover:border-primary hover:text-primary text-xs font-mono leading-none shrink-0 rounded flex items-center justify-center cursor-pointer">{{ $isRoot ? '−' : '+' }}</button>
         @else
-            <span class="w-4 h-4 shrink-0 inline-flex items-center justify-center text-slate-300 text-2xs">•</span>
+            <span class="w-5 h-5 shrink-0 inline-flex items-center justify-center text-slate-300 text-xs">•</span>
         @endif
 
-        <i class="fa-solid {{ $unitIcon }} text-xs shrink-0 opacity-85" aria-hidden="true"></i>
+        <i class="fa-solid {{ $unitIcon }} text-xs shrink-0" aria-hidden="true"></i>
 
-        <span class="min-w-0 flex-1 truncate {{ $isRoot ? 'font-bold' : 'font-semibold' }}" title="{{ $node->unit_name_ar }}">
+        <span class="min-w-0 flex-1 truncate {{ $isRoot ? 'font-bold' : 'font-semibold' }}" title="{{ $pathLabel }}">
             {{ $node->unit_name_ar }}
         </span>
 
-        <span class="text-2xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0 whitespace-nowrap">{{ $node->unit_type_name }}</span>
-
-        @if($hasChildren)
-            <span class="text-2xs text-slate-400 font-normal shrink-0 whitespace-nowrap tabular-nums">({{ $children->count() }})</span>
-        @endif
+        <span class="hidden sm:inline-flex text-2xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0 whitespace-nowrap">{{ $node->unit_type_name }}</span>
 
         <span class="users-tree-check shrink-0 leading-none {{ $isSelected ? '' : 'hidden' }}" aria-hidden="true">
-            <i class="fa-solid fa-circle-check text-primary text-xs"></i>
+            <i class="fa-solid fa-circle-check text-primary text-sm"></i>
         </span>
     </div>
 
     @if($hasChildren)
-        <ul class="users-tree-children {{ $isRoot ? '' : 'hidden' }} border-r border-slate-200 mr-3.5 pr-2 py-0.5 space-y-0.5">
+        <ul class="users-tree-children {{ $isRoot ? '' : 'hidden' }} border-r border-slate-200 mr-2.5 sm:mr-4 pr-1.5 sm:pr-2.5 py-0.5 space-y-0.5">
             @foreach($children as $child)
                 @include('users.partials._unit_tree_picker_node', [
                     'node' => $child,

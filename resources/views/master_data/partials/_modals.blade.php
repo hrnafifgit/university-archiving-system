@@ -247,6 +247,19 @@
             ],
         ],
         [
+            'key' => 'governorate',
+            'icon' => 'fa-solid fa-location-dot',
+            'addTitle' => 'إضافة محافظة جديدة',
+            'editTitle' => 'تعديل بيانات المحافظة',
+            'storeRoute' => 'master_data.governorates.store',
+            'rows' => [
+                ['fields' => [
+                    ['name' => 'name_ar', 'editId' => 'edit_gov_name_ar', 'label' => 'اسم المحافظة بالعربية', 'required' => true],
+                    ['name' => 'country_id', 'editId' => 'edit_gov_country_id', 'label' => 'الدولة', 'type' => 'select', 'editEmptyLabel' => '-- غير محدد --', 'options' => ['' => '-- غير محدد --'] + collect($countries ?? [])->pluck('country_name_ar', 'country_id')->all()],
+                ]],
+            ],
+        ],
+        [
             'key' => 'appointingauthority',
             'icon' => 'fa-solid fa-building-user',
             'addTitle' => 'إضافة جهة تعيين جديدة',
@@ -274,6 +287,7 @@
         'qualification_levels' => 'quallevel',
         'qualification_grades' => 'qualgrade',
         'countries' => 'country',
+        'governorates' => 'governorate',
         'appointing_authorities' => 'appointingauthority',
     ][$tab] ?? null;
     $activeModalKeys = match ($tab) {

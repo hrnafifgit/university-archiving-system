@@ -105,17 +105,19 @@ class CareerProgressionService
             }
         }
 
-        // التحقق من توافق الرتبة مع أعلى مؤهل علمي للموظف (مقروء من academic_ranks.min_qualification_level_id)
-        $highestQual = EmployeeQualification::with('level')
-            ->where('employee_id', $employee->employee_id)
-            ->get()
-            ->sortByDesc(fn ($q) => (int) ($q->level?->level_order ?? 0))
-            ->first();
-        $effectiveLevel = $highestQual?->level ?? $employee->appointmentQualLevel;
-        if ($effectiveLevel) {
-            $compatError = $this->validateRankQualificationCompatibility($newRank, $effectiveLevel);
-            if ($compatError !== null) {
-                return $compatError;
+        // التحقق من توافق الرتبة مع أعلى مؤهل علمي للموظف عند الإضافة فقط (يُسمح بالتعديل الطبيعي للسجلات القائمة)
+        if ($ignoreHistoryId === null) {
+            $highestQual = EmployeeQualification::with('level')
+                ->where('employee_id', $employee->employee_id)
+                ->get()
+                ->sortByDesc(fn ($q) => (int) ($q->level?->level_order ?? 0))
+                ->first();
+            $effectiveLevel = $highestQual?->level ?? $employee->appointmentQualLevel;
+            if ($effectiveLevel) {
+                $compatError = $this->validateRankQualificationCompatibility($newRank, $effectiveLevel);
+                if ($compatError !== null) {
+                    return $compatError;
+                }
             }
         }
 
@@ -545,41 +547,33 @@ class CareerProgressionService
             }
         }
 
-        // التحقق من توافق مسار المستوى العلمي مع مسار الموظف (منع إسناد مستوى إداري صرف لكادر أكاديمي)
-        $empStaffType = $employee->isAcademic() && ! $employee->isAdministrative()
-            ? 'academic'
-            : ($employee->isHourly() ? 'hourly' : ($employee->isAdministrative() ? 'administrative' : 'dual'));
-        $empJobClass = $employee->isHourly() ? $employee->hourlyContractor?->job_classification : null;
-        $trackError = $this->validateQualificationTrackForStaff($newLevel, $empStaffType, $empJobClass);
-        if ($trackError !== null) {
-            return $trackError;
-        }
-
-        // التحقق المرن (>=) من المؤهل المتطلب فقط للمستويات المرتبة (level_order IS NOT NULL)
-        if ($newLevel->level_order !== null && $newLevel->prerequisite_level_id !== null) {
-            $prereqLevel = QualificationLevel::find($newLevel->prerequisite_level_id);
-            if ($prereqLevel && $prereqLevel->level_order !== null) {
-                $hasPrereq = $existing->contains(function ($row) use ($prereqLevel, $newLevel) {
-                    $rowOrder = $row->level?->level_order;
-
-                    return $rowOrder !== null
-                        && (int) $rowOrder >= (int) $prereqLevel->level_order
-                        && (int) $rowOrder < (int) $newLevel->level_order;
-                });
-
-                if (! $hasPrereq) {
-                    return "لا يمكن منح مؤهل ({$newLevel->level_name_ar}) قبل تسجيل المؤهل المتطلب له ({$prereqLevel->level_name_ar} على الأقل).";
-                }
+        // عند تعديل مؤهل قائم: يُسمح بالتعديل الطبيعي دون منع بسبب تضارب قديم في المسار أو المتطلب السابق
+        if ($ignoreQualId === null) {
+            // التحقق من توافق مسار المستوى العلمي مع مسار الموظف (منع إسناد مستوى إداري صرف لكادر أكاديمي)
+            $empStaffType = $employee->isAcademic() && ! $employee->isAdministrative()
+                ? 'academic'
+                : ($employee->isHourly() ? 'hourly' : ($employee->isAdministrative() ? 'administrative' : 'dual'));
+            $empJobClass = $employee->isHourly() ? $employee->hourlyContractor?->job_classification : null;
+            $trackError = $this->validateQualificationTrackForStaff($newLevel, $empStaffType, $empJobClass);
+            if ($trackError !== null) {
+                return $trackError;
             }
-        }
 
-        // عند تعديل مؤهل قائم: التحقق من عدم كسر متطلب مؤهل أعلى لنفس الموظف
-        if ($ignoreQualId !== null) {
-            $oldQual = EmployeeQualification::with('level')->where('qualification_id', $ignoreQualId)->first();
-            if ($oldQual && $oldQual->level && (int) $oldQual->qualification_level_id !== $levelId) {
-                $dependentName = $this->findBrokenDependentQualification($existing, $oldQual->level, $newLevel);
-                if ($dependentName !== null) {
-                    return "لا يمكن تغيير مؤهل ({$oldQual->level->level_name_ar}) لأن مؤهل ({$dependentName}) للموظف يعتمد عليه كمتطلب سابق.";
+            // التحقق المرن (>=) من المؤهل المتطلب فقط للمستويات المرتبة (level_order IS NOT NULL)
+            if ($newLevel->level_order !== null && $newLevel->prerequisite_level_id !== null) {
+                $prereqLevel = QualificationLevel::find($newLevel->prerequisite_level_id);
+                if ($prereqLevel && $prereqLevel->level_order !== null) {
+                    $hasPrereq = $existing->contains(function ($row) use ($prereqLevel, $newLevel) {
+                        $rowOrder = $row->level?->level_order;
+
+                        return $rowOrder !== null
+                            && (int) $rowOrder >= (int) $prereqLevel->level_order
+                            && (int) $rowOrder < (int) $newLevel->level_order;
+                    });
+
+                    if (! $hasPrereq) {
+                        return "لا يمكن منح مؤهل ({$newLevel->level_name_ar}) قبل تسجيل المؤهل المتطلب له ({$prereqLevel->level_name_ar} على الأقل).";
+                    }
                 }
             }
         }

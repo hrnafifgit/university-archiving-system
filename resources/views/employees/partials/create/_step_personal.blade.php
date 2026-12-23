@@ -49,8 +49,25 @@
                     </div>
 
                     <div>
-                        <label class="{{ $labelCls }}">محل الميلاد</label>
-                        <input type="text" id="place_of_birth" name="place_of_birth" maxlength="180" value="{{ $val('place_of_birth') }}" placeholder="المحافظة / المدينة"
+                        <div class="flex items-center justify-between gap-1 mb-1">
+                            <label for="birth_governorate_id" class="{{ $labelCls }} mb-0">محافظة الميلاد</label>
+                            @if(\App\Models\AppUser::canCurrent('master_data.create'))
+                                <button type="button"
+                                        onclick="openQuickAdd('governorate', 'birth_governorate_id', 'اسم المحافظة الجديدة:', 'إضافة محافظة')"
+                                        class="text-2xs font-bold text-primary hover:underline cursor-pointer">+ إضافة</button>
+                            @endif
+                        </div>
+                        <select id="birth_governorate_id" name="birth_governorate_id" @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('birth_governorate_id')])>
+                            <option value="">-- اختر المحافظة --</option>
+                            @foreach($governorates ?? [] as $gov)
+                                <option value="{{ $gov->governorate_id }}" @selected((string) $val('birth_governorate_id') === (string) $gov->governorate_id)>{{ $gov->name_ar }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="{{ $labelCls }}">محل الميلاد <span class="text-2xs font-normal text-slate-400">(المديرية / المدينة / دولة أخرى)</span></label>
+                        <input type="text" id="place_of_birth" name="place_of_birth" maxlength="120" value="{{ $val('place_of_birth') }}" placeholder="تفصيل اختياري"
                                @class([$inputCls, 'border-rose-500 ring-1 ring-rose-500' => $errors->has('place_of_birth')])>
                     </div>
 

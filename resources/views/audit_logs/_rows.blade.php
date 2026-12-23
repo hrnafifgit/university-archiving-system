@@ -18,7 +18,7 @@
                     @if($log->user->employee)
                         <span class="text-2xs text-slate-500 block truncate">{{ $log->user->employee->full_name_ar }}</span>
                     @else
-                        <span class="text-2xs text-purple-700 font-bold block">حساب نظامي</span>
+                        <span class="text-2xs text-slate-500 font-medium block">حساب نظامي</span>
                     @endif
                 </div>
             </div>
@@ -29,7 +29,7 @@
         @endif
     </td>
     <td class="p-2.5">
-        <span class="text-xs font-bold {{ $log->actionBadgeClass() }}" title="{{ $log->action_code }}">
+        <span class="text-xs font-bold {{ $log->actionBadgeClass() }}">
             {{ $log->actionLabel() }}
         </span>
     </td>
@@ -39,7 +39,7 @@
         </span>
     </td>
     <td class="p-2.5">
-        <span class="font-medium text-slate-800 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-compact" title="{{ $log->entity_name }}">
+        <span class="font-medium text-slate-700 text-compact">
             {{ $log->entityLabel() }}
         </span>
     </td>

@@ -190,7 +190,9 @@ class PersonalProfileRbacDecouplingTest extends TestCase
         $selfUser->unsetRelation('directPermissions');
 
         $this->actingAsAppUser($selfUser);
-        $this->get(route('profile.self'))->assertForbidden();
+        $this->get(route('profile.self'))
+            ->assertRedirect(route('account.show'))
+            ->assertSessionHas('error');
         $this->get(route('account.show'))->assertOk();
         $this->get(route('dashboard'))->assertRedirect(route('account.show'));
     }

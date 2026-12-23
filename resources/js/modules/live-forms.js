@@ -69,6 +69,19 @@ if (!window.__uasLiveFormsBound) {
                 window.closeModal(modalId);
             }
 
+            const shouldReset = form.getAttribute('data-live-reset') === 'true' || domain === 'account';
+            if (shouldReset) {
+                form.reset();
+                form.querySelectorAll('input[name="current_password"], input[name="password"], input[name="password_confirmation"]').forEach((input) => {
+                    input.value = '';
+                    input.type = 'password';
+                });
+                form.querySelectorAll('[id^="acc_eye_"]').forEach((icon) => {
+                    icon.classList.remove('fa-eye-slash');
+                    icon.classList.add('fa-eye');
+                });
+            }
+
             if (data?.message) {
                 window.showUasToast?.(data.message, 'success', 3200);
             }

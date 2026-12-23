@@ -13,7 +13,7 @@
     $hasEdit = isset($edit) && trim((string) $edit) !== '';
     $hasAdd = isset($add) && trim((string) $add) !== '';
     $showSearchSlot = $hasSearch || $crud;
-    $showFilterSlot = $hasFilter || $crud;
+    $showFilterSlot = $hasFilter;
 @endphp
 <div {{ $attributes->merge(['class' => 'flex flex-wrap items-center justify-end gap-1.5 flex-auto min-w-0 max-w-full text-xs select-none']) }}>
     @if($hasExtra)
@@ -40,16 +40,12 @@
         @if($showSearchSlot || $hasExtra)
             <div class="h-5 w-px bg-slate-200 shrink-0 hidden md:block mx-0.5"></div>
         @endif
-        <div class="inline-flex flex-wrap items-center gap-1 shrink-0 order-2 md:order-none {{ $hasFilter ? '' : 'hidden md:inline-flex' }}">
-            @if($hasFilter)
-                {{ $filter }}
-            @else
-                <x-subnav-action icon="fa-solid fa-filter" label="تصفية" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
-            @endif
+        <div class="inline-flex flex-wrap items-center gap-1 shrink-0 order-2 md:order-none">
+            {{ $filter }}
         </div>
     @endif
 
-    @if($crud || $hasActions)
+    @if(($crud && ($hasPreview || $hasDelete || $hasEdit || $hasAdd)) || $hasActions)
         @if($showFilterSlot || $showSearchSlot || $hasExtra)
             <div class="h-5 w-px bg-slate-200 shrink-0 hidden md:block mx-0.5"></div>
         @endif
@@ -61,20 +57,14 @@
 
                 @if($hasDelete)
                     {{ $delete }}
-                @else
-                    <x-subnav-action variant="danger" icon="fa-solid fa-trash-can" label="حذف" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
 
                 @if($hasEdit)
                     {{ $edit }}
-                @else
-                    <x-subnav-action icon="fa-solid fa-pen-to-square" label="تعديل" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
 
                 @if($hasAdd)
                     {{ $add }}
-                @else
-                    <x-subnav-action variant="primary" icon="fa-solid fa-plus" label="إضافة" :disabled="true" :hide-on-mobile-when-disabled="true" title="غير متاح في هذه الواجهة" />
                 @endif
             @else
                 {{ $actions }}

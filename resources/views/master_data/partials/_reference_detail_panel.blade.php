@@ -70,23 +70,14 @@
     @endif
 
     @if($canUpdate || $canDelete)
-        <div class="mt-auto pt-2.5 border-t border-slate-100 flex items-center justify-end gap-1.5">
+        <div class="hidden" aria-hidden="true">
             @if($canUpdate)
-                <x-button id="rd-btn-edit" type="button" onclick="openEditReferenceDetail()"
-                          variant="secondary" size="icon-md"
-                          class="hidden rounded-md border-slate-200 hover:border-primary hover:text-primary text-slate-600"
-                          icon="fa-regular fa-pen-to-square text-sm"
-                          title="تعديل السجل" aria-label="تعديل السجل" />
+                <button id="rd-btn-edit" type="button" onclick="openEditReferenceDetail()" class="hidden"></button>
             @endif
             @if($canDelete)
                 <form id="rd-form-delete" method="POST" action="#" data-live-form="master-data" class="hidden">
                     @csrf
                     @method('DELETE')
-                    <x-button type="button" onclick="deleteReferenceSelection()"
-                              variant="danger-outline" size="icon-md"
-                              class="rounded-md border-slate-200 hover:border-rose-400 text-slate-500 hover:text-rose-600"
-                              icon="fa-solid fa-ban text-sm"
-                              title="تعطيل أو تفعيل السجل (نشط 0/1)" aria-label="تعطيل أو تفعيل السجل" />
                 </form>
             @endif
         </div>

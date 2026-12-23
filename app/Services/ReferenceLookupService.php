@@ -8,6 +8,7 @@ use App\Models\Country;
 use App\Models\DecisionType;
 use App\Models\DocumentType;
 use App\Models\EmploymentStatus;
+use App\Models\Governorate;
 use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
@@ -341,6 +342,23 @@ class ReferenceLookupService
         }
 
         return $authority;
+    }
+
+    public function createGovernorate(array $validated, bool $isQuickAdd = false): Governorate
+    {
+        $gov = Governorate::create([
+            'name_ar' => trim((string) $validated['name_ar']),
+            'country_id' => ! empty($validated['country_id']) ? (int) $validated['country_id'] : null,
+            'is_active' => true,
+        ]);
+
+        if ($isQuickAdd) {
+            AuditLogService::log('QUICK_ADD_GOVERNORATE', 'governorates', null, null, $gov->toArray());
+        } else {
+            AuditLogService::log('GOVERNORATE_CREATE', 'governorates', null, null, array_merge($validated, ['id' => $gov->governorate_id]));
+        }
+
+        return $gov;
     }
 
     /**

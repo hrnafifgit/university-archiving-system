@@ -418,16 +418,19 @@
     };
 
     window.closeMatrixUnitPickerPanel = function () {
-        const wrap = document.getElementById('matrix_unit_wrapper');
-        if (!wrap) return;
-        wrap.classList.add('hidden');
-        wrap.classList.remove('flex');
+        document.querySelectorAll('#matrix_unit_wrapper').forEach(wrap => {
+            wrap.classList.add('hidden');
+            wrap.classList.remove('flex');
+        });
     };
 
     window.toggleMatrixUnitPickerPanel = function () {
         const wrap = document.getElementById('matrix_unit_wrapper');
         if (!wrap) return;
         const willOpen = wrap.classList.contains('hidden');
+        if (willOpen && typeof window.teleportModalToPortal === 'function') {
+            window.teleportModalToPortal(wrap);
+        }
         wrap.classList.toggle('hidden', !willOpen);
         wrap.classList.toggle('flex', willOpen);
         if (willOpen) {
@@ -627,10 +630,31 @@
 
     function rowHasViewPermission(row) {
         const inheritedView = document.querySelector('#matrix-permissions-form [data-matrix-inherited="1"][data-row="' + row + '"][data-col="view"]');
-        if (inheritedView) return true;
+        if (inheritedView) {
+            const denyChk = document.querySelector('#matrix-permissions-form input[name="deny_permissions[]"][data-row="' + row + '"][data-col="view"]');
+            return !denyChk || !denyChk.checked;
+        }
         const viewChk = document.querySelector('#matrix-permissions-form .matrix-perm-chk[data-row="' + row + '"][data-col="view"]');
         if (!viewChk) return true;
         return viewChk.checked;
+    }
+
+    function hasAnyOtherViewPermission() {
+        const form = document.getElementById('matrix-permissions-form');
+        if (!form) return false;
+        const rows = Array.from(form.querySelectorAll('tr[data-matrix-row]'));
+        return rows.some(rowEl => {
+            if (rowEl.dataset.matrixScreen === 'dashboard') return false;
+            if (rowEl.dataset.masterDataDisabled === '1') return false;
+            const row = rowEl.getAttribute('data-matrix-row');
+            const inheritedView = rowEl.querySelector('[data-matrix-inherited="1"][data-col="view"]');
+            if (inheritedView) {
+                const denyChk = rowEl.querySelector('input[name="deny_permissions[]"][data-col="view"]');
+                return !denyChk || !denyChk.checked;
+            }
+            const viewChk = rowEl.querySelector('.matrix-perm-chk[data-col="view"]');
+            return !!(viewChk && viewChk.checked);
+        });
     }
 
     function isMatrixRowLocked(rowEl) {
@@ -672,8 +696,11 @@
             }
         });
 
+        const hasOtherView = hasAnyOtherViewPermission();
+
         rowMap.forEach((rowChks, row) => {
             const rowEl = form.querySelector('tr[data-matrix-row="' + row + '"]');
+            const isDashboardRow = rowEl?.dataset.matrixScreen === 'dashboard';
             const rowLocked = isMatrixRowLocked(rowEl);
             const hasView = rowHasViewPermission(row);
 
@@ -685,9 +712,15 @@
                 }
 
                 if (chk.getAttribute('data-col') === 'view') {
-                    setCheckboxDisabledVisual(chk, false);
-                    if (chk.dataset.defaultTitle) {
-                        chk.title = chk.dataset.defaultTitle;
+                    if (isDashboardRow && !hasOtherView) {
+                        chk.checked = false;
+                        setCheckboxDisabledVisual(chk, true);
+                        chk.title = 'يتطلب تفعيل عرض واجهة أخرى على الأقل';
+                    } else {
+                        setCheckboxDisabledVisual(chk, false);
+                        if (chk.dataset.defaultTitle) {
+                            chk.title = chk.dataset.defaultTitle;
+                        }
                     }
                     return;
                 }
@@ -767,6 +800,10 @@
             syncMatrixToggles();
             return;
         }
+        if (checked && rowEl.dataset.matrixScreen === 'dashboard' && !hasAnyOtherViewPermission()) {
+            syncMatrixToggles();
+            return;
+        }
         const rowChks = Array.from(rowEl.querySelectorAll('.matrix-perm-chk'))
             .filter(c => !isMatrixChkLocked(c));
         rowChks.forEach(c => {
@@ -783,8 +820,17 @@
     window.toggleMatrixCol = function (colKey, checked) {
         const colChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-col="' + colKey + '"]'))
             .filter(c => !isMatrixChkLocked(c));
-        colChks.forEach(c => {
-            if (colKey === 'view' || rowHasViewPermission(c.getAttribute('data-row'))) {
+        // Apply non-dashboard views first so dashboard.view dependency evaluates accurately
+        const ordered = colChks.sort((a, b) => {
+            const aDash = a.closest('tr')?.dataset.matrixScreen === 'dashboard' ? 1 : 0;
+            const bDash = b.closest('tr')?.dataset.matrixScreen === 'dashboard' ? 1 : 0;
+            return aDash - bDash;
+        });
+        ordered.forEach(c => {
+            const isDashView = colKey === 'view' && c.closest('tr')?.dataset.matrixScreen === 'dashboard';
+            if (isDashView) {
+                c.checked = !!checked && hasAnyOtherViewPermission();
+            } else if (colKey === 'view' || rowHasViewPermission(c.getAttribute('data-row'))) {
                 c.checked = !!checked;
             }
         });
@@ -795,9 +841,18 @@
         const allChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk'))
             .filter(chk => !isMatrixChkLocked(chk) && !chk.closest('tr')?.hidden);
         if (allChks.length === 0) return;
+        const nonDashChks = allChks.filter(c => c.closest('tr')?.dataset.matrixScreen !== 'dashboard');
         const shouldCheck = !allChks.every(c => c.checked);
-        allChks.forEach(c => {
+        nonDashChks.forEach(c => {
             if (shouldCheck) {
+                setCheckboxDisabledVisual(c, false);
+                c.checked = true;
+            } else {
+                c.checked = false;
+            }
+        });
+        allChks.filter(c => c.closest('tr')?.dataset.matrixScreen === 'dashboard').forEach(c => {
+            if (shouldCheck && hasAnyOtherViewPermission()) {
                 setCheckboxDisabledVisual(c, false);
                 c.checked = true;
             } else {
@@ -850,7 +905,7 @@
             // before inserting and teleporting the fresh copies, otherwise duplicate IDs
             // make open/close actions target stale dialogs after the first PJAX update.
             const modalPortal = document.getElementById('system-modals-portal');
-            modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role').forEach(modal => modal.remove());
+            modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role, #matrix_unit_wrapper').forEach(modal => modal.remove());
 
             ['users-subnav-toolbar', 'panel-matrix'].forEach(id => {
                 const nextEl = doc.getElementById(id);
@@ -1093,6 +1148,7 @@
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 document.querySelectorAll('[id^="modal-"]').forEach(el => el.classList.add('hidden'));
+                window.closeMatrixUnitPickerPanel?.();
             }
         });
 
@@ -1171,6 +1227,8 @@
             if (!ws || !window.UasRealtime) return false;
             const prevUsername = selectedUserRow?.dataset?.username || null;
             const targetUrl = overrideUrl || window.location.href;
+            const modalPortal = document.getElementById('system-modals-portal');
+            modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role, #matrix_unit_wrapper').forEach(modal => modal.remove());
             const data = await window.UasRealtime.refreshContainer('#users-workspace', targetUrl);
             if (!data) return false;
 
@@ -1178,6 +1236,7 @@
                 window.history.replaceState({}, '', overrideUrl);
             }
             ws.setAttribute('data-live-url', window.location.href);
+            window.mountPageModalsToPortal?.();
 
             if (typeof data.total === 'number') {
                 document.querySelectorAll('[data-users-result-count]').forEach((badge) => {
@@ -1218,8 +1277,8 @@
 
         document.addEventListener('uas:live-form:users', (e) => {
             const redirectUrl = e?.detail?.redirect_url;
-            if (redirectUrl && window.UasPjax && typeof window.UasPjax.navigate === 'function') {
-                window.UasPjax.navigate(redirectUrl);
+            if (redirectUrl && typeof window.pjaxNavigate === 'function') {
+                window.pjaxNavigate(redirectUrl, false);
                 return;
             }
             refreshUsersWorkspace(redirectUrl || null);

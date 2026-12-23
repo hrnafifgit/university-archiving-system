@@ -33,6 +33,7 @@ class EnsureDesktopAuthenticated
 
         if (! $user || ! $user->canAuthenticate() || $user->isLocked()) {
             Cache::forget("user_active_session:{$userId}");
+            Cache::forget("user_active_session_seen_at:{$userId}");
             $this->setPostgresAuditUser(null);
             AppUser::clearSessionState();
             $request->session()->invalidate();

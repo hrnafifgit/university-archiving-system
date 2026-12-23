@@ -122,13 +122,14 @@
         @if($activeTab === 'users')
             <x-slot:filter>
                 <x-subnav-action id="users-filter-float"
-                                 onclick="toggleUsersFilters(this)"
-                                 aria-controls="users-adv-filters"
+                                 data-excel-filter-toggle
+                                 onclick="toggleExcelFilters(this)"
+                                 aria-pressed="{{ $activeUserFilterCount > 0 ? 'true' : 'false' }}"
                                  aria-expanded="{{ $activeUserFilterCount > 0 ? 'true' : 'false' }}"
                                  :variant="$activeUserFilterCount > 0 ? 'primary-soft' : 'secondary'"
                                  :badge="$activeUserFilterCount > 0 ? $activeUserFilterCount : null"
                                  icon="fa-solid fa-filter" label="تصفية"
-                                 title="تصفية المستخدمين حسب الدور والنطاق والحالة" />
+                                 title="إظهار أسهم التصفية في أعمدة الجدول" />
             </x-slot:filter>
         @endif
 

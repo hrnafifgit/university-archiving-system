@@ -54,6 +54,7 @@
         $userStatusCls = ($u->isLocked() || !$u->is_active)
             ? 'bg-rose-50 text-rose-700 border-rose-200'
             : 'bg-primary/5 text-primary border-primary/20';
+        $isSessionOnline = $u->hasActiveSessionNow();
         $isPrimaryOwner = $u->isPrimarySystemOwner();
         $isDelegatedSuper = $u->isSuperAdmin() && !$isPrimaryOwner;
         $isSelfRow = (string) $u->user_id === (string) session('logged_user_id');
@@ -80,7 +81,7 @@
                     @if($isPrimaryOwner)
                         <span class="text-2xs font-sans font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-300">مالك رئيسي</span>
                     @elseif($isDelegatedSuper)
-                        <span class="text-2xs font-sans font-semibold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200">مُفوَّض</span>
+                        <span class="text-2xs font-sans font-semibold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200">مدير إضافي</span>
                     @endif
                 </div>
                 <div class="text-compact text-slate-500 truncate mt-0.5">
@@ -91,9 +92,15 @@
                     @endif
                 </div>
             </div>
-            <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md border text-2xs font-bold {{ $userStatusCls }}">
-                {{ $userStatusLabel }}
-            </span>
+            <div class="shrink-0 flex items-center gap-2">
+                <span class="inline-block w-2.5 h-2.5 rounded-full {{ $isSessionOnline ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-rose-500 ring-2 ring-rose-500/20' }}"
+                      role="img"
+                      title="{{ $isSessionOnline ? 'جلسة نشطة' : 'غير نشط' }}"
+                      aria-label="{{ $isSessionOnline ? 'جلسة نشطة' : 'غير نشط' }}"></span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md border text-2xs font-bold {{ $userStatusCls }}">
+                    {{ $userStatusLabel }}
+                </span>
+            </div>
         </div>
 
         <div class="flex items-center justify-between gap-2 text-compact text-slate-500 pt-1">

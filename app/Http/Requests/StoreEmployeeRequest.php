@@ -22,6 +22,11 @@ class StoreEmployeeRequest extends FormRequest
         return $this->authorizeEmployeeRequest('employees.create', checkEmployeeScope: false);
     }
 
+    protected function isUpdateRequest(): bool
+    {
+        return false;
+    }
+
     protected function currentRouteEmployeeId(): ?string
     {
         return null;
@@ -117,6 +122,7 @@ class StoreEmployeeRequest extends FormRequest
             'address' => 'nullable|string|max:255',
             'email' => ['nullable', 'string', 'max:150', 'email:filter', 'regex:/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/'],
             'date_of_birth' => 'nullable|date_format:Y-m-d|after_or_equal:1925-01-01|before:today',
+            'birth_governorate_id' => 'nullable|integer|exists:governorates,governorate_id',
             'place_of_birth' => 'nullable|string|max:120',
             'first_appointment_date' => 'nullable|date_format:Y-m-d|after_or_equal:1950-01-01',
             'appointing_authority_id' => 'nullable|integer|exists:appointing_authorities,appointing_authority_id',
@@ -291,8 +297,8 @@ class StoreEmployeeRequest extends FormRequest
                 }
             }
 
-            // 2. التحقق من التوافق بين الرتبة العلمية والمؤهل العلمي (منع تعيين دكتور كمعيد أو العكس)
-            if (in_array($staffType, ['academic', 'dual'], true)) {
+            // 2. التحقق من التوافق بين الرتبة العلمية والمؤهل العلمي عند الإضافة فقط (يُسمح بالتعديل الطبيعي للسجلات القائمة)
+            if (! $this->isUpdateRequest() && in_array($staffType, ['academic', 'dual'], true)) {
                 // استخراج معرف المؤهل إما من المؤهل عند التعيين أو من قائمة المؤهلات
                 $qualLevelId = $data['appointment_qual_level_id'] ?? null;
                 $highestQualLevelId = null;
@@ -350,17 +356,18 @@ class StoreEmployeeRequest extends FormRequest
                 }
             }
 
-            // 4. قصر حقل التقدير على مستوى البكالوريوس فقط + التحقق من تسلسل المؤهلات وتوافق المسار
+            // 4. قصر حقل التقدير على مستوى البكالوريوس فقط + التحقق من تسلسل المؤهلات وتوافق المسار (عند الإضافة فقط)
             if (! empty($data['qualifications']) && is_array($data['qualifications'])) {
-                $routeEmployeeForQuals = $this->currentRouteEmployeeId() ? Employee::find($this->currentRouteEmployeeId()) : null;
-                $batchErrors = $careerService->validateQualificationBatch(
-                    $data['qualifications'],
-                    $staffType,
-                    $data['job_classification'] ?? null,
-                    $routeEmployeeForQuals
-                );
-                foreach ($batchErrors as $fieldKey => $msg) {
-                    $validator->errors()->add($fieldKey, $msg);
+                if (! $this->isUpdateRequest()) {
+                    $batchErrors = $careerService->validateQualificationBatch(
+                        $data['qualifications'],
+                        $staffType,
+                        $data['job_classification'] ?? null,
+                        null
+                    );
+                    foreach ($batchErrors as $fieldKey => $msg) {
+                        $validator->errors()->add($fieldKey, $msg);
+                    }
                 }
 
                 $bachelorIds = QualificationLevel::where('level_name_ar', 'like', '%بكالوريوس%')

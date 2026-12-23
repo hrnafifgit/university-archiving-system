@@ -10,31 +10,16 @@
                     </div>
                 </div>
                 <div class="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div>
-                        <label class="{{ $labelCls }}">الجهة</label>
-                        <select id="create_faculty_select" onchange="filterCreateDeptSelect();"
-                                class="{{ $inputCls }} font-bold">
-                            <option value="">-- جميع الجهات (الكلية / المركز) --</option>
-                            @foreach($colleges as $col)
-                                <option value="{{ $col->organizational_unit_id }}">{{ $col->unit_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="{{ $labelCls }}">الإدارة / القسم</label>
-                        <select id="create_dept_select" name="organizational_unit_id"
-                                @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('organizational_unit_id')])>
-                            <option value="">-- اختر الإدارة / القسم --</option>
-                            @foreach($unitHierarchyOptions ?? [] as $opt)
-                                <option value="{{ $opt['id'] }}"
-                                        data-parent="{{ $opt['root_branch_id'] }}"
-                                        title="{{ $opt['full_path'] }}"
-                                        @selected((string) $val('organizational_unit_id') === (string) $opt['id'])>
-                                    {{ $opt['depth'] <= 2 ? $opt['name'].' (عام)' : $opt['indented_label'] }}
-                                </option>
-                            @endforeach
-                        </select>
+                    <div class="sm:col-span-2">
+                        <label class="{{ $labelCls }}">الجهة / الوحدة التنظيمية <span class="text-2xs font-normal text-slate-400">(تسلسل شجري حتى أدنى وحدة)</span></label>
+                        <x-unit-tree-dropdown
+                            id="create_unit_tree"
+                            name="organizational_unit_id"
+                            :value="$val('organizational_unit_id')"
+                            :options="$unitHierarchyOptions ?? []"
+                            :hasError="$errors->has('organizational_unit_id')"
+                            :inputClass="$inputCls"
+                            placeholder="-- اختر الجهة / القسم / الوحدة من الشجرة --" />
                     </div>
 
                     <div>

@@ -146,14 +146,14 @@ window.openUnitModal = function (btn) {
         form.action = btn.getAttribute('data-update-url');
         methodInput.value = 'PUT';
         title.textContent = 'تعديل سجل الوحدة التنظيمية';
-        document.getElementById('unit_modal_org_id').value = ua.organizational_unit_id || '';
+        window.setUnitTreeDropdownValue?.('unit_modal_org_tree', ua.organizational_unit_id || '', false);
         document.getElementById('unit_modal_start_date').value = ua.start_date ? ua.start_date.substring(0, 10) : '';
         document.getElementById('unit_modal_is_primary').checked = !!ua.is_primary_unit;
     } else {
         form.action = cfg.unitsStoreUrl || '';
         methodInput.value = 'POST';
         title.textContent = 'تسجيل انتقال / وحدة تنظيمية';
-        document.getElementById('unit_modal_org_id').value = '';
+        window.setUnitTreeDropdownValue?.('unit_modal_org_tree', '', false);
         document.getElementById('unit_modal_start_date').value = cfg.today || '';
         document.getElementById('unit_modal_is_primary').checked = true;
     }

@@ -9,6 +9,7 @@ function setSelectIfValid(selectEl, value) {
     const opt = Array.from(selectEl.options).find((o) => o.value === target && !o.disabled);
     if (!opt) return false;
     selectEl.value = target;
+    window.refreshSearchableSelect?.(selectEl);
     return true;
 }
 
@@ -77,20 +78,10 @@ function applyEmploymentFields(mainForm, fields) {
         }
     }
 
-    const facultySel = document.getElementById('create_faculty_select');
-    const deptSel = document.getElementById('create_dept_select');
-    if (facultySel && fields.faculty_id && setSelectIfValid(facultySel, fields.faculty_id)) {
+    if (fields.organizational_unit_id && window.setUnitTreeDropdownValue?.('create_unit_tree', fields.organizational_unit_id)) {
         count += 1;
-        window.filterCreateDeptSelect?.();
-    }
-    if (deptSel && fields.organizational_unit_id) {
-        if (setSelectIfValid(deptSel, fields.organizational_unit_id)) {
-            count += 1;
-        } else if (facultySel) {
-            facultySel.value = '';
-            window.filterCreateDeptSelect?.();
-            if (setSelectIfValid(deptSel, fields.organizational_unit_id)) count += 1;
-        }
+    } else if (fields.faculty_id && window.setUnitTreeDropdownValue?.('create_unit_tree', fields.faculty_id)) {
+        count += 1;
     }
 
     ['first_appointment_date', 'unit_start_date', 'start_date', 'decision_number', 'academic_appointment_date', 'admin_appointment_date']

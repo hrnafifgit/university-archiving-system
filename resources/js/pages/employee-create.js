@@ -29,12 +29,10 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
             }
         });
 
-        const facultySel = document.getElementById('create_faculty_select');
         const draft = {
             path: window.location.pathname,
             activeTab: window.__activeCreateTabKey || 'personal',
             staffType: getCurrentStaffType(),
-            facultyId: facultySel ? facultySel.value : '',
             fields: fields,
         };
 
@@ -96,10 +94,8 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
 
             ensureRepeaterIndicesForDraft(draft.fields);
 
-            const facultySel = document.getElementById('create_faculty_select');
-            if (facultySel && draft.facultyId !== undefined) {
-                facultySel.value = draft.facultyId;
-                window.filterCreateDeptSelect();
+            if (draft.fields.organizational_unit_id) {
+                window.setUnitTreeDropdownValue?.('create_unit_tree', draft.fields.organizational_unit_id, false);
             }
 
             Array.from(mainForm.elements).forEach(function (el) {
@@ -115,6 +111,7 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
                 }
             });
 
+            window.refreshSearchableSelect?.(mainForm);
             if (draft.activeTab) {
                 window.switchCreateTab(draft.activeTab, { skipValidation: true });
             }
@@ -592,6 +589,8 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
         const fieldErrors = [];
         const staffType = getCurrentStaffType();
         const minLegalAge = getMinLegalAge();
+        const mainFormEl = document.getElementById('main-staff-form');
+        const isEditMode = mainFormEl?.dataset?.isEdit === '1';
 
         const now = new Date();
         const todayUtc = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
@@ -770,7 +769,7 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
             });
 
             orderedSelected.forEach(function (item) {
-                if (item.prereqId !== '' && item.prereqOrder !== '') {
+                if (!isEditMode && item.prereqId !== '' && item.prereqOrder !== '') {
                     const preOrd = parseInt(item.prereqOrder, 10);
                     const hasPrereq = orderedSelected.some(function (other) {
                         return other.order >= preOrd && other.order < item.order;
@@ -800,8 +799,8 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
             });
         }
 
-        // 4. فحص التوافق بين الرتبة العلمية والمؤهل العلمي للأكاديمي
-        if ((staffType === 'academic' || staffType === 'dual') && (includesTab('specialty') || includesTab('qualifications'))) {
+        // 4. فحص التوافق بين الرتبة العلمية والمؤهل العلمي للأكاديمي (عند الإضافة فقط؛ يُسمح بالتعديل الطبيعي)
+        if (!isEditMode && (staffType === 'academic' || staffType === 'dual') && (includesTab('specialty') || includesTab('qualifications'))) {
             let qualOrder = 0;
             let qualName = '';
             let qualSourceTab = 'personal';
@@ -1119,7 +1118,7 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
                 window.switchCreateTab(pane.getAttribute('data-step-pane'), { skipValidation: true });
             }
             firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            try { firstInvalid.focus(); } catch (_) {}
+            try { (firstInvalid._uasCombo?.input || firstInvalid).focus(); } catch (_) {}
             return true;
         }
         return false;
@@ -1325,15 +1324,9 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
 
         restoreCreateDraft();
 
-        const facultySel = document.getElementById('create_faculty_select');
-        const deptSel = document.getElementById('create_dept_select');
-        if (facultySel && deptSel && deptSel.value) {
-            const currentOpt = deptSel.options[deptSel.selectedIndex];
-            const parentId = currentOpt ? currentOpt.getAttribute('data-parent') : '';
-            if (parentId) {
-                facultySel.value = parentId;
-                window.filterCreateDeptSelect();
-            }
+        const unitTreeInput = document.getElementById('create_unit_tree_input');
+        if (unitTreeInput && unitTreeInput.value) {
+            window.setUnitTreeDropdownValue?.('create_unit_tree', unitTreeInput.value, false);
         }
 
         const liveValidate = function () {

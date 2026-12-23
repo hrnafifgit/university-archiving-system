@@ -33,19 +33,30 @@
                         @csrf
 
                         @php
-                            $lockoutUntilTs = (int) session('login_lockout_until', 0);
-                            $isLockoutActive = $lockoutUntilTs > now()->timestamp;
+                            $sessionLockoutUntil = (int) session('login_lockout_until', 0);
+                            $cacheLockoutUntil = (int) ($activeLockoutUntil ?? 0);
+                            $lockoutUntilTs = max($sessionLockoutUntil, $cacheLockoutUntil);
+                            $lockoutRemainingSeconds = max(0, $lockoutUntilTs - now()->timestamp);
+                            $isLockoutActive = $lockoutRemainingSeconds > 0;
                             $remainingAttempts = session('login_remaining_attempts');
+                            $lockoutInitMm = str_pad((string) floor($lockoutRemainingSeconds / 60), 2, '0', STR_PAD_LEFT);
+                            $lockoutInitSs = str_pad((string) ($lockoutRemainingSeconds % 60), 2, '0', STR_PAD_LEFT);
                         @endphp
 
                         @if($isLockoutActive)
                             <div id="login-lockout-box"
                                  data-lockout-until="{{ $lockoutUntilTs }}"
-                                 class="border border-black bg-white px-3.5 py-2.5 text-center space-y-1">
-                                <div class="text-xs font-black text-black">تم حظر هذا المتصفح مؤقتاً</div>
-                                <div class="text-[11px] font-bold text-slate-700">
-                                    الوقت المتبقي للمحاولة:
-                                    <span id="login-lockout-timer" class="font-mono font-black text-black text-xs" dir="ltr">--:--</span>
+                                 data-remaining-seconds="{{ $lockoutRemainingSeconds }}"
+                                 role="alert"
+                                 aria-live="polite"
+                                 class="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-3 text-center space-y-1 shadow-2xs">
+                                <div class="text-xs font-black text-rose-800 flex items-center justify-center gap-1.5">
+                                    <i class="fa-solid fa-ban text-xs"></i>
+                                    <span>تم حظر محاولات تسجيل الدخول مؤقتاً</span>
+                                </div>
+                                <div class="text-[11px] font-bold text-rose-700">
+                                    الوقت المتبقي لإعادة المحاولة:
+                                    <span id="login-lockout-timer" class="font-mono font-black text-rose-900 bg-white border border-rose-200 rounded px-1.5 py-0.5 text-xs tabular-nums inline-block min-w-[52px]" dir="ltr">{{ $lockoutInitMm }}:{{ $lockoutInitSs }}</span>
                                 </div>
                             </div>
                         @elseif($remainingAttempts !== null && (int) $remainingAttempts > 0)
@@ -57,7 +68,7 @@
                                     default => $remCount . ' محاولات',
                                 };
                             @endphp
-                            <div class="border border-black bg-white px-3 py-2 text-center text-[11px] font-bold text-black">
+                            <div class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-center text-[11px] font-bold text-amber-900">
                                 المحاولات المتبقية قبل الحظر المؤقت: <span class="font-black">{{ $remText }}</span>
                             </div>
                         @endif
@@ -70,7 +81,8 @@
                                        name="username"
                                        value="{{ old('username') }}"
                                        required
-                                       autofocus
+                                       @disabled($isLockoutActive)
+                                       @if(! $isLockoutActive) autofocus @endif
                                        maxlength="120"
                                        autocomplete="username"
                                        spellcheck="false"
@@ -88,6 +100,7 @@
                                        id="password"
                                        name="password"
                                        required
+                                       @disabled($isLockoutActive)
                                        maxlength="128"
                                        autocomplete="current-password"
                                        placeholder="أدخل كلمة المرور"
@@ -110,7 +123,8 @@
                                 id="login-submit-btn"
                                 variant="primary"
                                 size="md"
-                                class="w-full h-11 2xl:h-12 text-sm 2xl:text-base"
+                                :disabled="$isLockoutActive"
+                                @class(['w-full h-11 2xl:h-12 text-sm 2xl:text-base', 'opacity-50 pointer-events-none' => $isLockoutActive])
                                 icon="fa-solid fa-arrow-right-to-bracket text-white/90 text-xs">
                             تسجيل الدخول
                         </x-button>
@@ -131,14 +145,35 @@
             const lockoutBox = document.getElementById('login-lockout-box');
             const timerEl = document.getElementById('login-lockout-timer');
             const submitBtn = document.getElementById('login-submit-btn');
+            const usernameInput = document.getElementById('username');
+            const passwordInput = document.getElementById('password');
+            const loginForm = document.getElementById('login-form');
+
+            let isCurrentlyLocked = Boolean(lockoutBox && timerEl);
 
             if (lockoutBox && timerEl) {
-                const targetMs = Number(lockoutBox.dataset.lockoutUntil || 0) * 1000;
+                const remainingFromServer = Number(lockoutBox.dataset.remainingSeconds || 0);
+                const absoluteTargetMs = Number(lockoutBox.dataset.lockoutUntil || 0) * 1000;
+                // Prefer server-computed relative seconds so client clock drift never clears the countdown early.
+                const targetMs = remainingFromServer > 0
+                    ? Date.now() + (remainingFromServer * 1000)
+                    : absoluteTargetMs;
+
                 const setLocked = (locked) => {
-                    if (!submitBtn) return;
-                    submitBtn.disabled = locked;
-                    submitBtn.classList.toggle('opacity-50', locked);
-                    submitBtn.classList.toggle('pointer-events-none', locked);
+                    isCurrentlyLocked = locked;
+                    if (submitBtn) {
+                        submitBtn.disabled = locked;
+                        submitBtn.classList.toggle('opacity-50', locked);
+                        submitBtn.classList.toggle('pointer-events-none', locked);
+                    }
+                    if (usernameInput) {
+                        usernameInput.disabled = locked;
+                        usernameInput.classList.toggle('opacity-60', locked);
+                    }
+                    if (passwordInput) {
+                        passwordInput.disabled = locked;
+                        passwordInput.classList.toggle('opacity-60', locked);
+                    }
                 };
 
                 const fmt = (sec) => {
@@ -156,6 +191,7 @@
                         if (timerId) clearInterval(timerId);
                         lockoutBox.remove();
                         setLocked(false);
+                        usernameInput?.focus();
                         return;
                     }
                     setLocked(true);
@@ -164,19 +200,22 @@
                 tick();
                 timerId = setInterval(tick, 500);
             }
-        })();
 
-        document.getElementById('login-form')?.addEventListener('submit', function () {
-            const pwd = document.getElementById('password');
-            if (pwd && pwd.type === 'text') {
-                pwd.type = 'password';
-            }
-            const btn = document.getElementById('login-submit-btn');
-            if (btn) {
-                btn.disabled = true;
-                btn.classList.add('opacity-70', 'pointer-events-none');
-            }
-        });
+            loginForm?.addEventListener('submit', function (e) {
+                if (isCurrentlyLocked) {
+                    e.preventDefault();
+                    return;
+                }
+                const pwd = document.getElementById('password');
+                if (pwd && pwd.type === 'text') {
+                    pwd.type = 'password';
+                }
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.classList.add('opacity-70', 'pointer-events-none');
+                }
+            });
+        })();
     </script>
 </body>
 </html>

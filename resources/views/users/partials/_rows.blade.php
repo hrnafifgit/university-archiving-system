@@ -55,6 +55,7 @@
         $userStatusCls = ($u->isLocked() || !$u->is_active)
             ? 'bg-rose-50 text-rose-700 border-rose-200'
             : 'bg-primary/5 text-primary border-primary/20';
+        $isSessionOnline = $u->hasActiveSessionNow();
         $isPrimaryOwner = $u->isPrimarySystemOwner();
         $isDelegatedSuper = $u->isSuperAdmin() && !$isPrimaryOwner;
         $isSelfRow = (string) $u->user_id === (string) session('logged_user_id');
@@ -82,7 +83,7 @@
             @if($isPrimaryOwner)
                 <span class="text-2xs font-sans font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-300 mr-1" title="مالك النظام الرئيسي — محصّن ضد التخفيض والتعطيل والمنع">مالك رئيسي</span>
             @elseif($isDelegatedSuper)
-                <span class="text-2xs font-sans font-semibold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200 mr-1" title="مدير نظام مُفوَّض — يمكن تخفيضه أو تطبيق المنع عليه من قِبل المالك الرئيسي">مُفوَّض</span>
+                <span class="text-2xs font-sans font-semibold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200 mr-1" title="مدير نظام إضافي — ينوب عن المدير الرئيسي ويمكن تعديل دوره أو تقييد صلاحياته">مدير إضافي</span>
             @endif
         </td>
         <td class="py-2.5 px-3 max-w-0 truncate">
@@ -123,6 +124,12 @@
                 {{ $userStatusLabel }}
             </span>
         </td>
+        <td class="py-2.5 px-2 text-center whitespace-nowrap">
+            <span class="inline-block w-2.5 h-2.5 rounded-full {{ $isSessionOnline ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-rose-500 ring-2 ring-rose-500/20' }}"
+                  role="img"
+                  title="{{ $isSessionOnline ? 'جلسة نشطة' : 'غير نشط' }}"
+                  aria-label="{{ $isSessionOnline ? 'جلسة نشطة' : 'غير نشط' }}"></span>
+        </td>
         <td class="py-2.5 px-3 text-center font-mono text-compact text-slate-500 whitespace-nowrap">
             {{ $u->last_login_at ? $u->last_login_at->format('Y-m-d H:i') : '—' }}
         </td>
@@ -130,7 +137,7 @@
 @empty
     @if($users->currentPage() === 1)
         <tr>
-            <td colspan="8" class="py-12 text-center text-slate-400 font-medium">
+            <td colspan="9" class="py-12 text-center text-slate-400 font-medium">
                 <i class="fa-solid fa-users text-3xl text-slate-300 mb-2 block"></i>
                 لا توجد حسابات مطابقة لمعايير البحث.
             </td>

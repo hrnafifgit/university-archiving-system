@@ -209,30 +209,59 @@ window.toggleReportForm =
         document.getElementById('reportform-window')?.classList.toggle('hidden');
     };
 
+function snapshotCanvasForPrint(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return;
+    try {
+        const dataUrl = canvas.toDataURL('image/png', 1.0);
+        if (!dataUrl || dataUrl === 'data:,') return;
+        let img = canvas.nextElementSibling;
+        if (!img || !img.classList || !img.classList.contains('print-chart-img')) {
+            img = document.createElement('img');
+            img.alt = '';
+            img.className = 'print-chart-img';
+            img.decoding = 'sync';
+            canvas.parentNode?.insertBefore(img, canvas.nextSibling);
+        }
+        img.src = dataUrl;
+        img.style.display = 'none';
+        if (typeof img.decode === 'function') {
+            img.decode().catch(() => {});
+        }
+    } catch (_) {}
+}
+
 function prepareChartsForPrint() {
     const root = document.getElementById('reports-workspace') || document.getElementById('star1-container');
     if (!root) return;
-    cleanupPrintCharts();
 
     root.querySelectorAll('canvas').forEach((canvas) => {
         if (!canvas.width || !canvas.height) return;
         try {
-            const dataUrl = canvas.toDataURL('image/png', 1.0);
-            if (!dataUrl || dataUrl === 'data:,') return;
-            const img = document.createElement('img');
-            img.src = dataUrl;
-            img.alt = '';
-            img.className = 'print-chart-img hidden print:block w-full h-full object-contain';
-            canvas.classList.add('print:hidden');
-            canvas.parentNode?.insertBefore(img, canvas.nextSibling);
+            snapshotCanvasForPrint(canvas);
+            const img = canvas.nextElementSibling;
+            if (img && img.classList?.contains('print-chart-img')) {
+                canvas.dataset.prevDisplay = canvas.style.display || '';
+                canvas.classList.add('print-chart-replaced');
+                canvas.style.display = 'none';
+                img.classList.add('print-chart-visible');
+                img.style.display = 'block';
+                img.style.width = '100%';
+                img.style.height = '100%';
+                img.style.objectFit = 'contain';
+            }
         } catch (_) {}
     });
 }
 
 function cleanupPrintCharts() {
-    document.querySelectorAll('.print-chart-img').forEach((img) => img.remove());
-    document.querySelectorAll('canvas.print\\:hidden').forEach((canvas) => {
-        canvas.classList.remove('print:hidden');
+    document.querySelectorAll('.print-chart-img').forEach((img) => {
+        img.classList.remove('print-chart-visible');
+        img.style.display = 'none';
+    });
+    document.querySelectorAll('canvas.print-chart-replaced').forEach((canvas) => {
+        canvas.classList.remove('print-chart-replaced');
+        canvas.style.display = canvas.dataset.prevDisplay || '';
+        delete canvas.dataset.prevDisplay;
     });
 }
 
@@ -303,8 +332,6 @@ function highlightSidebarEmployee(empId) {
         link.classList.toggle('border-r-3', isSelected);
         link.classList.toggle('border-primary', isSelected);
         link.classList.toggle('font-bold', isSelected);
-        const badge = link.querySelector('[data-emp-active-badge]');
-        if (badge) badge.classList.toggle('hidden', !isSelected);
     });
 }
 
@@ -503,6 +530,34 @@ window.updateColumnsCount = function () {
     if (badge) badge.textContent = checked;
 };
 
+window.toggleCustomColGroup = function (btn) {
+    const group = btn?.closest('[data-col-group]');
+    if (!group) return;
+    const checks = Array.from(group.querySelectorAll('.cb-col-check'));
+    if (checks.length === 0) return;
+    const shouldCheck = !checks.every(c => c.checked);
+    checks.forEach(c => { c.checked = shouldCheck; });
+    window.updateColumnsCount();
+};
+
+window.selectDefaultCustomColumns = function () {
+    const defaults = new Set([
+        'serial',
+        'employee_number',
+        'full_name_ar',
+        'gender',
+        'appointment_basis',
+        'faculty',
+        'dept',
+        'academic_rank',
+        'academic_status',
+    ]);
+    document.querySelectorAll('.cb-col-check').forEach(c => {
+        c.checked = defaults.has(c.value);
+    });
+    window.updateColumnsCount();
+};
+
 window.toggleColumnsPanel = function () {
     const panel = document.getElementById('columns-selection-panel');
     const btn = document.getElementById('btn-toggle-columns');
@@ -519,10 +574,11 @@ window.toggleColumnsPanel = function () {
 };
 
 window.restoreCustomColumnsState = function () {
-    if (localStorage.getItem('uas_custom_columns_collapsed') === 'false') {
-        const panel = document.getElementById('columns-selection-panel');
-        const btn = document.getElementById('btn-toggle-columns');
-        if (panel) panel.classList.remove('hidden');
+    const panel = document.getElementById('columns-selection-panel');
+    const btn = document.getElementById('btn-toggle-columns');
+    if (!panel) return;
+    if (panel.dataset.defaultOpen === '1') {
+        panel.classList.remove('hidden');
         if (btn) btn.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
     }
 };
@@ -539,7 +595,17 @@ function safeCreateChart(canvasId, config) {
         console.warn('Destroy error on ' + canvasId, e);
     }
     try {
-        return new window.Chart(canvas, config);
+        const mergedConfig = {
+            ...config,
+            options: {
+                ...(config.options || {}),
+                animation: false,
+            },
+        };
+        const chart = new window.Chart(canvas, mergedConfig);
+        // Pre-render & decode a static PNG snapshot so Edge/Chrome print preview always displays the chart on Ctrl+P.
+        requestAnimationFrame(() => snapshotCanvasForPrint(canvas));
+        return chart;
     } catch (e) {
         console.error('Create error on ' + canvasId, e);
         return null;
@@ -556,17 +622,20 @@ function makeBarOptions(xTicksOverrides = {}) {
             datalabels: {
                 anchor: 'end',
                 align: 'top',
-                offset: 1,
+                offset: 2,
+                clamp: true,
+                clip: false,
                 font: { weight: 'bold', size: 9 },
                 color: '#000000',
-                formatter: (val) => (val > 0 ? val : ''),
+                formatter: (val) => (Number(val) > 0 ? String(val) : ''),
             },
         },
-        layout: { padding: { top: 14 } },
+        layout: { padding: { top: 22 } },
         scales: {
             y: {
                 position: 'right',
                 beginAtZero: true,
+                grace: '18%',
                 ticks: { font: { size: 8, weight: '600' }, color: '#000000', precision: 0 },
                 grid: { color: '#9ca3af', lineWidth: 0.6 },
                 border: { color: '#7f7f7f' },
@@ -661,16 +730,18 @@ function renderStar2Charts(m) {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
-        layout: { padding: { top: 16, left: 4, right: 4 } },
+        layout: { padding: { top: 22, left: 4, right: 4 } },
         plugins: {
             legend: { display: false },
             datalabels: {
                 anchor: 'end',
                 align: 'top',
-                offset: 1,
+                offset: 2,
+                clamp: true,
+                clip: false,
                 font: { weight: 'bold', size: 8.5 },
                 color: '#000000',
-                formatter: (val) => (val > 0 ? val : ''),
+                formatter: (val) => (Number(val) > 0 ? String(val) : ''),
             },
         },
         scales: {
@@ -688,6 +759,7 @@ function renderStar2Charts(m) {
             y: {
                 position: 'right',
                 beginAtZero: true,
+                grace: '18%',
                 ticks: { font: { size: 8.5, weight: '600' }, color: '#000000', precision: 0 },
                 grid: { color: '#9ca3af', lineWidth: 0.6 },
                 border: { color: '#7f7f7f' },
@@ -840,6 +912,8 @@ function initMatricesCharts() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: false,
+                layout: { padding: { top: 22 } },
                 plugins: {
                     legend: {
                         position: 'left',
@@ -848,16 +922,19 @@ function initMatricesCharts() {
                     datalabels: {
                         anchor: 'end',
                         align: 'top',
-                        offset: 1,
+                        offset: 2,
+                        clamp: true,
+                        clip: false,
                         font: { weight: 'bold', size: 9 },
                         color: '#000000',
-                        formatter: (val) => (val > 0 ? val : ''),
+                        formatter: (val) => (Number(val) > 0 ? String(val) : ''),
                     },
                 },
                 scales: {
                     y: {
                         beginAtZero: true,
-                        ticks: { stepSize: 1, font: { size: 10, weight: 'bold' } },
+                        grace: '18%',
+                        ticks: { precision: 0, font: { size: 10, weight: 'bold' } },
                         grid: { color: '#e2e8f0' },
                     },
                     x: {

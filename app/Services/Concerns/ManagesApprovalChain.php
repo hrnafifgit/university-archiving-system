@@ -382,8 +382,19 @@ trait ManagesApprovalChain
         $completed = [];
 
         foreach ($cr->approvals->sortBy('acted_at') as $app) {
-            if (in_array($app->action, ['revision_requested', 'resubmitted'], true)) {
-                $completed = [];
+            if ($app->action === 'resubmitted') {
+                // عند إعادة الإرسال تبقى المراحل المعتمدة سابقاً مكتملة ليستأنف الطلب من حيث توقف
+                continue;
+            }
+            if ($app->action === 'revision_requested') {
+                // إزالة المرحلة التي طلبت المراجعة (وما بعدها) فقط حتى يعود الطلب إليها بعد التعديل
+                $revOrder = self::LEVEL_ORDER[$app->approval_level] ?? null;
+                if ($revOrder !== null) {
+                    $completed = array_values(array_filter(
+                        $completed,
+                        static fn (string $lvl): bool => (self::LEVEL_ORDER[$lvl] ?? 0) < $revOrder
+                    ));
+                }
 
                 continue;
             }
@@ -528,15 +539,18 @@ trait ManagesApprovalChain
         array $requestedValues,
         ?string $notes = null
     ): ChangeRequest {
-        if ($changeRequest->requested_by_user_id !== $user->user_id && ! $user->isSuperAdmin()) {
-            throw new \RuntimeException('لا يملك حق تعديل وإعادة إرسال الطلب إلا مقدم الطلب أو مدير النظام.');
+        if ((string) $changeRequest->requested_by_user_id !== (string) $user->user_id) {
+            throw new \RuntimeException('لا يملك حق تعديل وإعادة إرسال الطلب إلا مقدم الطلب نفسه.');
         }
 
         if (! in_array($changeRequest->status, ['pending', 'in_review'], true)) {
             throw new \RuntimeException('لا يمكن تعديل طلب مغلق أو معتمد.');
         }
 
-        $latestApproval = $changeRequest->approvals()->latest('acted_at')->first();
+        $latestApproval = $changeRequest->approvals()
+            ->orderByDesc('acted_at')
+            ->orderByDesc('approval_id')
+            ->first();
         $alreadyResubmitted = $latestApproval
             && $changeRequest->submitted_at
             && $latestApproval->acted_at
@@ -546,9 +560,9 @@ trait ManagesApprovalChain
         }
 
         $table = trim((string) ($changeRequest->target_table ?? ''));
+        $existingValues = is_array($changeRequest->requested_values) ? $changeRequest->requested_values : [];
         $stagedFile = null;
-        $candidateStaged = $requestedValues['_staged_file']
-            ?? (is_array($changeRequest->requested_values) ? ($changeRequest->requested_values['_staged_file'] ?? null) : null);
+        $candidateStaged = $requestedValues['_staged_file'] ?? ($existingValues['_staged_file'] ?? null);
         if (is_array($candidateStaged)) {
             $stagedKey = (string) ($candidateStaged['storage_key'] ?? '');
             if ($stagedKey !== '' && DocumentStorageService::isSafeRelativeStorageKey($stagedKey) && str_starts_with($stagedKey, 'pending_workflow_docs/')) {
@@ -569,7 +583,7 @@ trait ManagesApprovalChain
         }
 
         if ($table !== '') {
-            $employee = $changeRequest->employee ?? Employee::find($changeRequest->employee_id);
+            $employee = $changeRequest->employee ?? ($changeRequest->employee_id ? Employee::find($changeRequest->employee_id) : null);
             if ($employee) {
                 $payloadErrors = self::validateChangeRequestPayload(
                     $employee,
@@ -587,6 +601,12 @@ trait ManagesApprovalChain
         $encryptedValues = self::encryptPiiFields($filteredValues) ?? [];
         if ($stagedFile !== null) {
             $encryptedValues['_staged_file'] = $stagedFile;
+        }
+        // الحفاظ على المرفقات الداخلية المؤقتة لطلبات اعتماد الكوادر الجديدة عند إعادة الإرسال
+        foreach (['_staged_photo', '_staged_documents', '_activate_user_id'] as $internalKey) {
+            if (array_key_exists($internalKey, $existingValues) && ! array_key_exists($internalKey, $encryptedValues)) {
+                $encryptedValues[$internalKey] = $existingValues[$internalKey];
+            }
         }
 
         $now = now();

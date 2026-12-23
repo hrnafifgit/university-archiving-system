@@ -331,16 +331,25 @@
         </main>
 
         <footer id="system-role-footer"
-                class="shrink-0 bg-canvas border-t border-slate-200/80 px-3 sm:px-5 py-0.5 sm:py-1 flex items-center justify-between gap-2 text-compact leading-tight text-slate-600 print:hidden select-none">
-            <div class="flex items-center gap-2.5 min-w-0">
-                <div class="text-slate-400 text-2xs min-w-0 truncate"><span class="font-bold text-slate-500">جامعة إب</span> &copy; نظام إدارة وأرشفة الكادر</div>
-                <span id="uas-realtime-status"
-                      class="uas-status-pill hidden sm:inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-2xs font-semibold text-slate-500 shrink-0"
-                      title="حالة الاتصال اللحظي">
-                    <span data-rt-dot class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
-                    <span data-rt-label>مزامنة</span>
+                class="shrink-0 bg-canvas border-t border-slate-200/80 px-3 sm:px-5 py-1 flex items-center justify-between gap-2 text-compact leading-tight text-slate-600 print:hidden select-none">
+            <div id="uas-footer-clock"
+                 class="inline-flex items-center gap-2 text-2xs font-semibold text-slate-600 whitespace-nowrap min-w-0 truncate"
+                 aria-label="التاريخ والوقت الحالي">
+                <span class="inline-flex items-center gap-1 shrink-0">
+                    <i class="fa-regular fa-calendar text-primary/70 text-[10px]" aria-hidden="true"></i>
+                    <span id="uas-footer-hijri" class="text-slate-700">--</span>
+                </span>
+                <span class="hidden sm:inline text-slate-300" aria-hidden="true">|</span>
+                <span class="hidden sm:inline-flex items-center gap-1 shrink-0">
+                    <span id="uas-footer-gregorian" class="text-slate-600">{{ now()->format('Y/m/d') }}</span>
+                </span>
+                <span class="text-slate-300" aria-hidden="true">|</span>
+                <span class="inline-flex items-center gap-1 font-mono tabular-nums text-slate-700 shrink-0" dir="ltr">
+                    <i class="fa-regular fa-clock text-primary/70 text-[10px]" aria-hidden="true"></i>
+                    <span id="uas-footer-time">{{ now()->format('h:i:s A') }}</span>
                 </span>
             </div>
+
             <span class="uas-status-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-semibold text-slate-800 shrink min-w-0 truncate">
                 <i class="fa-solid fa-user-shield text-2xs text-gold shrink-0"></i>
                 <span class="truncate">{{ $footerRoleDisplay }}</span>
@@ -371,6 +380,7 @@
             'university' => route('quick.add.university'),
             'decisiontype' => route('quick.add.decisiontype'),
             'appointingauthority' => route('quick.add.appointing_authority'),
+            'governorate' => route('quick.add.governorate'),
         ];
     @endphp
     <div id="globalQuickAddModal" data-quick-add-routes='@json($quickAddRoutes)' onclick="if (event.target === this) closeQuickAdd()" class="hidden fixed inset-0 uas-modal-backdrop flex items-center justify-center p-2.5 sm:p-3 select-none" style="display: none; z-index: 99999;">

@@ -79,49 +79,6 @@
         tableClass="w-full table-fixed text-right text-xs border-collapse"
         theadClass="bg-white text-slate-800 font-bold sticky top-0 z-20 border-b border-slate-200 shadow-2xs select-none"
         tbodyClass="divide-y divide-slate-100 font-semibold text-slate-800">
-        <x-slot:filters>
-            <!-- لوحة التصفية المتقدمة القابلة للطي -->
-            <div id="users-adv-filters" class="{{ $activeUserFilterCount > 0 ? '' : 'hidden ' }}px-3 py-2 border-b border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs shrink-0">
-                <div class="min-w-0">
-                    <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الدور الوظيفي</label>
-                    <select name="role_code" form="users-filter-form" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                        <option value="">كافة الأدوار</option>
-                        @foreach($roles as $r)
-                            <option value="{{ $r->role_code }}" {{ request('role_code') == $r->role_code ? 'selected' : '' }}>{{ $r->role_name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="min-w-0">
-                    <label class="block text-2xs-plus font-bold text-slate-500 mb-1">النطاق الإداري</label>
-                    <select name="scope_level" form="users-filter-form" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                        <option value="">كافة النطاقات</option>
-                        @foreach(($allScopeLevels ?? \App\Support\StaffConstants::assignableScopeLevels(true)) as $sKey => $sLabel)
-                            <option value="{{ $sKey }}" {{ request('scope_level') == $sKey ? 'selected' : '' }}>{{ $sLabel }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="min-w-0">
-                    <label class="block text-2xs-plus font-bold text-slate-500 mb-1">حالة الحساب</label>
-                    <select name="status" form="users-filter-form" onchange="this.form.requestSubmit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                        <option value="">كل الحالات</option>
-                        <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>الحسابات النشطة</option>
-                        <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>الحسابات المعطلة</option>
-                    </select>
-                </div>
-                @if($hasAnyUserFilter)
-                    <div class="sm:col-span-3 flex justify-end">
-                        <x-button :href="route('users.index', ['tab' => 'users'])" variant="secondary" size="xs"
-                                  class="rounded-md text-slate-600 hover:bg-slate-100"
-                                  title="إلغاء التصفية" icon="fa-solid fa-rotate-left text-2xs-plus">
-                            إلغاء التصفية
-                        </x-button>
-                    </div>
-                @endif
-            </div>
-        </x-slot:filters>
-
         <x-slot:mobile>
             @include('users.partials._mobile_cards', ['users' => $users, 'roleBadgeMeta' => $roleBadgeMeta, 'projectUserPayload' => $projectUserPayload])
         </x-slot:mobile>
@@ -131,10 +88,36 @@
                 <th class="py-2.5 px-3 w-10 text-center text-slate-500">#</th>
                 <th class="py-2.5 px-3 w-36 text-slate-900">اسم المستخدم</th>
                 <th class="py-2.5 px-3 w-48 text-slate-700">الكادر المرتبط</th>
-                <th class="py-2.5 px-3 w-44 text-slate-700">الدور</th>
-                <th class="py-2.5 px-3 w-28 text-slate-700">نطاق الوصول</th>
+                <th class="py-2.5 px-3 w-44 text-slate-700">
+                    <x-excel-col-filter
+                        label="الدور"
+                        name="role_code"
+                        form="users-filter-form"
+                        :selected="request('role_code')"
+                        :options="$roles->pluck('role_name', 'role_code')->all()"
+                        allLabel="كافة الأدوار" />
+                </th>
+                <th class="py-2.5 px-3 w-28 text-slate-700">
+                    <x-excel-col-filter
+                        label="نطاق الوصول"
+                        name="scope_level"
+                        form="users-filter-form"
+                        :selected="request('scope_level')"
+                        :options="($allScopeLevels ?? \App\Support\StaffConstants::assignableScopeLevels(true))"
+                        allLabel="كافة النطاقات" />
+                </th>
                 <th class="py-2.5 px-3 text-slate-700">الوحدة التنظيمية</th>
-                <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
+                <th class="py-2.5 px-3 w-28 text-center text-slate-700">
+                    <x-excel-col-filter
+                        label="الحالة"
+                        name="status"
+                        form="users-filter-form"
+                        :selected="request('status')"
+                        :options="['active' => 'نشط', 'inactive' => 'معطل']"
+                        allLabel="كل الحالات"
+                        align="center" />
+                </th>
+                <th class="py-2.5 px-2 w-16 text-center text-slate-700" title="حالة الجلسة النشطة">الجلسة</th>
                 <th class="py-2.5 px-3 w-32 text-center text-slate-700">آخر دخول</th>
             </tr>
         </x-slot:head>

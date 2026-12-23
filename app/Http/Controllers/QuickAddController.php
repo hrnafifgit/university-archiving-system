@@ -241,4 +241,19 @@ class QuickAddController extends Controller
             clearRefCache: true
         );
     }
+
+    public function storeGovernorate(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:120|unique:governorates,name_ar',
+            'country_id' => 'nullable|integer|exists:countries,country_id',
+        ]);
+
+        return $this->jsonLookupCreated(
+            $this->lookups->createGovernorate($validated, isQuickAdd: true),
+            'governorate_id',
+            'name_ar',
+            clearRefCache: true
+        );
+    }
 }

@@ -2,7 +2,6 @@
     $anchoredScope = $user->resolveAnchoredScopeLevel();
     $scopeLabel = \App\Support\StaffConstants::SCOPE_LEVELS[$anchoredScope]
         ?? ($anchoredScope === 'system' ? 'نظام شامل' : $anchoredScope);
-    $permMeta = \App\Support\StaffConstants::PERMISSION_METADATA;
 @endphp
 
     {{-- 1. بطاقة بيانات الحساب الرئيسية --}}
@@ -31,34 +30,22 @@
                 </div>
             </div>
         </div>
-
-        @if($user->employee)
-            <div class="flex items-center gap-2 shrink-0 text-xs">
-                <a href="{{ route('employees.show', $user->employee->employee_id) }}"
-                   class="bg-primary hover:bg-primary-dark text-white font-bold px-3.5 py-2 rounded-lg inline-flex items-center gap-1.5 shadow-xs transition">
-                    <i class="fa-solid fa-id-card text-compact"></i>
-                    <span>ملفي الشخصي</span>
-                </a>
-            </div>
-        @endif
     </div>
 
-    {{-- 2. الشبكة الرئيسية: العمود الأيمن (كلمة المرور + الأدوار) والعمود الأيسر (آخر العمليات) --}}
+    {{-- 2. الشبكة الرئيسية: تحديث كلمة المرور + سجل آخر العمليات --}}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start pb-2">
 
-        {{-- العمود الأيمن: تحديث كلمة المرور + الأدوار والصلاحيات --}}
+        {{-- العمود الأيمن: تحديث كلمة المرور --}}
         <div class="lg:col-span-5 flex flex-col gap-3">
-
-            {{-- بطاقة تحديث كلمة المرور --}}
             <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
                 <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-lock text-primary"></i>
-                        <span>تحديث كلمة المرور</span>
+                        <span>تغيير كلمة المرور</span>
                     </span>
                     <span class="text-2xs text-slate-500 font-medium">حماية الحساب</span>
                 </div>
-                <form method="POST" action="{{ route('account.password.update') }}" data-live-form="account" class="p-4 space-y-2.5 text-xs">
+                <form method="POST" action="{{ route('account.password.update') }}" data-live-form="account" data-live-reset="true" data-live-refresh-target="#account-security-workspace" class="p-4 space-y-2.5 text-xs">
                     @csrf
                     <div>
                         <label for="acc_current_password" class="block font-bold text-slate-700 mb-1">كلمة المرور الحالية</label>
@@ -111,56 +98,10 @@
                     </div>
                 </form>
             </div>
-
-            {{-- بطاقة الأدوار والصلاحيات --}}
-            <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col">
-                <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
-                    <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">
-                        <i class="fa-solid fa-user-tag text-primary"></i>
-                        <span>الأدوار والصلاحيات</span>
-                    </span>
-                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-2xs font-bold text-slate-600">
-                        {{ count($effectivePermissions) }} صلاحية
-                    </span>
-                </div>
-                <div class="p-4 space-y-3 text-xs max-h-72 overflow-y-auto">
-                    <div>
-                        <div class="text-2xs font-bold text-slate-500 mb-1.5">الأدوار المسندة</div>
-                        <div class="flex flex-wrap gap-1.5">
-                            @forelse($user->roles as $role)
-                                <span class="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 font-bold text-compact">
-                                    {{ $role->role_name }}
-                                </span>
-                            @empty
-                                <span class="text-slate-400 text-compact">بدون دور محدد</span>
-                            @endforelse
-                        </div>
-                    </div>
-
-                    <div class="pt-2.5 border-t border-slate-100">
-                        <div class="text-2xs font-bold text-slate-500 mb-2">الصلاحيات المعتمدة</div>
-                        @if(count($effectivePermissions) > 0)
-                            <div class="flex flex-wrap gap-1.5">
-                                @foreach($effectivePermissions as $permCode)
-                                    @php $meta = $permMeta[$permCode] ?? null; @endphp
-                                    <span class="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-700 text-2xs font-medium" title="{{ $permCode }}">
-                                        {{ $meta['operation_name'] ?? $permCode }}
-                                    </span>
-                                @endforeach
-                            </div>
-                        @else
-                            <div class="text-slate-400 text-compact">عرض الملف الشخصي فقط</div>
-                        @endif
-                    </div>
-                </div>
-            </div>
-
         </div>
 
         {{-- العمود الأيسر: سجل آخر العمليات --}}
         <div class="lg:col-span-7 flex flex-col gap-3">
-
-            {{-- بطاقة سجل آخر العمليات --}}
             <div class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col">
                 <div class="border-b border-slate-100 bg-slate-50/60 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
                     <span class="text-xs font-extrabold text-slate-800 flex items-center gap-2">

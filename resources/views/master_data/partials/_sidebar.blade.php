@@ -13,6 +13,7 @@
         ['key' => 'qualification_levels', 'label' => 'المستويات العلمية', 'icon' => 'fa-graduation-cap',  'count' => $lookupCounts['qualification_levels'] ?? 0],
         ['key' => 'qualification_grades', 'label' => 'التقديرات العلمية', 'icon' => 'fa-star-half-stroke', 'count' => $lookupCounts['qualification_grades'] ?? 0],
         ['key' => 'countries',            'label' => 'الجامعات والدول', 'icon' => 'fa-earth-americas', 'count' => ($lookupCounts['universities'] ?? 0) + ($lookupCounts['countries'] ?? 0)],
+        ['key' => 'governorates',         'label' => 'المحافظات', 'icon' => 'fa-location-dot', 'count' => $lookupCounts['governorates'] ?? 0],
         ['key' => 'appointing_authorities', 'label' => 'الجهات المعين بها', 'icon' => 'fa-building-user', 'count' => $lookupCounts['appointing_authorities'] ?? 0],
     ];
 @endphp

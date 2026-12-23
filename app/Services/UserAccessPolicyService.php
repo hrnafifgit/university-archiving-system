@@ -50,7 +50,8 @@ class UserAccessPolicyService
         array $permissionIds,
         ?AppRole $role = null,
         ?AppUser $targetUser = null,
-        bool $stripSelfExcluded = false
+        bool $stripSelfExcluded = false,
+        array $denyPermissionIds = []
     ): array {
         $systemOnlyIds = AppPermission::where(function ($q) {
             foreach (StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS as $idx => $prefix) {
@@ -72,21 +73,29 @@ class UserAccessPolicyService
 
             return $this->enforceViewPrerequisite(
                 array_values(array_unique(array_merge($filtered, $existingSystemIds))),
-                $targetUser
+                $targetUser,
+                $denyPermissionIds
             );
         }
 
-        return $this->enforceViewPrerequisite($filtered, $targetUser);
+        return $this->enforceViewPrerequisite($filtered, $targetUser, $denyPermissionIds);
     }
 
     /**
-     * منع منح أي صلاحية تابعة لشاشة (إضافة/تعديل/حذف/تصدير/اعتماد) دون وجود صلاحية العرض لها.
+     * منع منح أي صلاحية تابعة لشاشة (إضافة/تعديل/حذف/تصدير/اعتماد) دون وجود صلاحية العرض لها،
+     * ومنع تفعيل صلاحية الرئيسية (dashboard.view) ما لم توجد صلاحية عرض نشطة لواجهة أخرى على الأقل.
+     *
+     * @param  array<int, string>  $permissionIds
+     * @param  array<int, string>  $denyPermissionIds
+     * @return list<string>
      */
-    public function enforceViewPrerequisite(array $permissionIds, ?AppUser $targetUser = null): array
+    public function enforceViewPrerequisite(array $permissionIds, ?AppUser $targetUser = null, array $denyPermissionIds = []): array
     {
         if (empty($permissionIds)) {
             return [];
         }
+
+        $deniedLookup = array_flip(array_map('strval', $denyPermissionIds));
 
         $perms = AppPermission::whereIn('permission_id', $permissionIds)
             ->get(['permission_id', 'permission_code'])
@@ -104,6 +113,9 @@ class UserAccessPolicyService
 
         $viewScreens = [];
         foreach ($permissionIds as $pid) {
+            if (isset($deniedLookup[(string) $pid])) {
+                continue;
+            }
             $perm = $perms->get($pid);
             if (! $perm) {
                 continue;
@@ -117,6 +129,9 @@ class UserAccessPolicyService
         if ($targetUser) {
             foreach ($targetUser->roles()->with('permissions')->get() as $role) {
                 foreach ($role->permissions as $rolePerm) {
+                    if (isset($deniedLookup[(string) $rolePerm->permission_id])) {
+                        continue;
+                    }
                     $m = $resolveMeta($rolePerm);
                     if ($m['screen'] && $m['action'] === 'view') {
                         $viewScreens[$m['screen']] = true;
@@ -125,12 +140,17 @@ class UserAccessPolicyService
             }
         }
 
-        return array_values(array_filter($permissionIds, function ($pid) use ($perms, $resolveMeta, $viewScreens) {
+        $hasOtherScreenView = count(array_diff(array_keys($viewScreens), ['dashboard'])) > 0;
+
+        return array_values(array_filter($permissionIds, function ($pid) use ($perms, $resolveMeta, $viewScreens, $hasOtherScreenView) {
             $perm = $perms->get($pid);
             if (! $perm) {
                 return false;
             }
             $m = $resolveMeta($perm);
+            if ($m['screen'] === 'dashboard' && $m['action'] === 'view') {
+                return $hasOtherScreenView;
+            }
             if (! $m['screen'] || $m['action'] === 'view') {
                 return true;
             }

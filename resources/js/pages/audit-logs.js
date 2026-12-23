@@ -16,9 +16,21 @@ if (!window.__uasAuditLogsPageBound) {
 
     function formatAuditVal(v) {
         if (v === null || v === undefined || v === '') return '—';
-        if (typeof v === 'boolean') return v ? 'نعم (1)' : 'لا (0)';
+        if (typeof v === 'boolean') return v ? 'نعم' : 'لا';
         if (typeof v === 'object') return JSON.stringify(v, null, 0);
-        return String(v);
+        const s = String(v);
+        if (s === 'true') return 'نعم';
+        if (s === 'false') return 'لا';
+        if (s === 'allow') return 'منح';
+        if (s === 'deny') return 'منع';
+        if (s === 'all') return 'الكل';
+        if (s === 'self') return 'الملف الشخصي';
+        if (s === 'university') return 'الجامعة';
+        if (s === 'faculty') return 'الكلية';
+        if (s === 'department') return 'القسم';
+        if (s === 'academic') return 'أكاديمي';
+        if (s === 'administrative') return 'إداري';
+        return s;
     }
 
     window.toggleAuditRawJson = function () {
@@ -31,7 +43,7 @@ if (!window.__uasAuditLogsPageBound) {
             rawWrap.classList.add('hidden');
             rawWrap.classList.remove('flex');
             diffWrap.classList.remove('hidden');
-            label.textContent = 'عرض JSON الخام';
+            label.textContent = 'عرض البيانات الخام';
         } else {
             rawWrap.classList.remove('hidden');
             rawWrap.classList.add('flex');
@@ -72,7 +84,7 @@ if (!window.__uasAuditLogsPageBound) {
         tbody.innerHTML = '';
 
         if (keys.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="3" class="p-4 text-center text-slate-400">لا توجد حقول مهيكلة للمقارنة — يمكنك عرض JSON الخام.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="3" class="p-4 text-center text-slate-400">لا توجد تفاصيل حقول للمقارنة — يمكنك عرض البيانات الخام.</td></tr>';
         } else {
             keys.forEach((k) => {
                 const oStr = formatAuditVal(oldObj[k]);
@@ -81,26 +93,18 @@ if (!window.__uasAuditLogsPageBound) {
                 const label = labels[k] || k;
 
                 const tr = document.createElement('tr');
-                tr.className = changed ? 'bg-amber-50/40' : 'hover:bg-slate-50';
+                tr.className = changed ? 'bg-slate-50/90' : 'hover:bg-slate-50/50';
 
                 const tdKey = document.createElement('td');
                 tdKey.className = 'p-2.5 font-bold text-slate-800 align-top';
-                const spanLbl = document.createElement('span');
-                spanLbl.textContent = label;
-                tdKey.appendChild(spanLbl);
-                if (label !== k) {
-                    const codeEl = document.createElement('span');
-                    codeEl.className = 'block text-2xs font-mono text-slate-400 font-normal';
-                    codeEl.textContent = k;
-                    tdKey.appendChild(codeEl);
-                }
+                tdKey.textContent = label;
 
                 const tdOld = document.createElement('td');
-                tdOld.className = 'p-2.5 font-mono text-compact break-all align-top ' + (changed ? 'bg-rose-50/60 text-rose-900 font-semibold' : 'text-slate-500');
+                tdOld.className = 'p-2.5 text-compact break-all align-top border-r border-slate-100 ' + (changed ? 'text-slate-600 line-through decoration-slate-300' : 'text-slate-500');
                 tdOld.textContent = oStr;
 
                 const tdNew = document.createElement('td');
-                tdNew.className = 'p-2.5 font-mono text-compact break-all align-top ' + (changed ? 'bg-emerald-50/60 text-emerald-900 font-bold' : 'text-slate-700');
+                tdNew.className = 'p-2.5 text-compact break-all align-top border-r border-slate-100 ' + (changed ? 'text-slate-900 font-bold' : 'text-slate-700');
                 tdNew.textContent = nStr;
 
                 tr.appendChild(tdKey);
@@ -113,7 +117,7 @@ if (!window.__uasAuditLogsPageBound) {
         document.getElementById('auditRawJsonWrap').classList.add('hidden');
         document.getElementById('auditRawJsonWrap').classList.remove('flex');
         document.getElementById('auditDiffTableWrap').classList.remove('hidden');
-        document.getElementById('toggleRawJsonLabel').textContent = 'عرض JSON الخام';
+        document.getElementById('toggleRawJsonLabel').textContent = 'عرض البيانات الخام';
         if (typeof window.openModal === 'function') {
             window.openModal('payloadModal');
         } else {

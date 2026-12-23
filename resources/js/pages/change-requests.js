@@ -216,6 +216,7 @@ window.openResubmitModal = async function (btn, empName) {
     let categoryLabel = '';
     let approvalsList = [];
     let rejectionReason = '';
+    let revisionReason = '';
     const detailsUrl = btn.getAttribute('data-details-url') || '';
 
     if (container) {
@@ -237,6 +238,7 @@ window.openResubmitModal = async function (btn, empName) {
                 categoryLabel = json.data.category || '';
                 approvalsList = Array.isArray(json.data.approvals) ? json.data.approvals : [];
                 rejectionReason = String(json.data.rejection_reason || '').trim();
+                revisionReason = String(json.data.revision_reason || '').trim();
             }
         } catch (_) {
             // fallback to attribute payload
@@ -247,7 +249,7 @@ window.openResubmitModal = async function (btn, empName) {
         const revEntry = [...approvalsList]
             .reverse()
             .find((a) => a.action_code === 'revision_requested' || a.action_code === 'rejected' || a.action === 'إعادة للتعديل' || a.action === 'رفض');
-        const noteStr = (revEntry?.notes || rejectionReason || '').trim();
+        const noteStr = (revEntry?.notes || revisionReason || rejectionReason || '').trim();
         if (revEntry || noteStr) {
             if (reasonTitle) {
                 reasonTitle.textContent = revEntry?.action_code === 'rejected' || revEntry?.action === 'رفض'

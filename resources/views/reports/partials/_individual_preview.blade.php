@@ -165,7 +165,7 @@
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 3px;">تاريخ الميلاد</td>
                     <td style="background-color: #ffffff; border: 1px solid black; padding: 3px; font-family: monospace;">{{ $employee->date_of_birth ? $employee->date_of_birth->format('Y') : '-' }}</td>
                     <td style="background-color: #eae5d9; border: 1px solid black; padding: 3px;">مكان الميلاد</td>
-                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ $employee->place_of_birth ?? '-' }}</td>
+                    <td style="background-color: #ffffff; border: 1px solid black; padding: 3px;">{{ collect([$employee->birthGovernorate?->name_ar, $employee->place_of_birth])->filter()->implode(' - ') ?: '-' }}</td>
                 </tr>
             </table>
 

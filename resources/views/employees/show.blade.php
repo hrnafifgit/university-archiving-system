@@ -28,6 +28,7 @@
     $canArchiveUpdate = $authUser?->hasPermission('archive.update') ?? false;
     $canDeleteDocs = ($authUser?->isSystemOwner() ?? false) && ($authUser?->hasPermission('archive.delete') ?? false);
     $canViewReports = $authUser?->hasPermission('reports.view') ?? false;
+    $canRequestOwnProfileEdit = $isOwnProfile && ($authUser?->canRequestOwnProfileUpdate() ?? false);
     $canManageChangeRequests = $authUser?->canSubmitChangeRequestFor($employee) ?? false;
     $hasConflict = $employee->hasDualRoleConflict();
     $empDecisions = $employee->decisions->sortByDesc('issue_date');
@@ -35,14 +36,22 @@
 
 @section('subnav_actions')
     <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-        @if($canManage)
+        @if($isOwnProfile)
+            @if($canRequestOwnProfileEdit)
+                <x-subnav-action onclick="openModal('modal-new-change-request')"
+                                 variant="primary"
+                                 icon="fa-solid fa-pen"
+                                 label="تعديل"
+                                 title="تقديم طلب تعديل البيانات الشخصية عبر مسار الاعتماد" />
+            @endif
+        @elseif($canManage)
             <x-subnav-action :href="route('employees.edit', $employee->employee_id)"
                              variant="secondary"
                              icon="fa-solid fa-pen"
                              label="تعديل"
                              title="تعديل بيانات الكادر" />
         @endif
-        @if($canManageChangeRequests)
+        @if(! $isOwnProfile && $canManageChangeRequests)
             <x-subnav-action onclick="openModal('modal-new-change-request')"
                              variant="secondary"
                              icon="fa-solid fa-code-pull-request"

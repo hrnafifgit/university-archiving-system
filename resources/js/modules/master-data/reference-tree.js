@@ -60,6 +60,7 @@ window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
         qualification_levels: 'مؤهل',
         qualification_grades: 'تقدير',
         appointing_authorities: 'جهة',
+        governorates: 'محافظة',
         specialization: 'تخصص',
         unit_types: 'وحدة',
         grades: 'درجة',
@@ -91,6 +92,7 @@ window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
         'مؤهل أو تعيين مرتبط بالمستوى': 'ارتباطات',
         'مؤهل مرتبط بالتقدير': 'مؤهلات',
         'موظف معين بالجهة': 'موظفون',
+        'موظف مولود بالمحافظة': 'موظفون',
         'ارتباط القرار بالوحدة': 'قرارات',
     };
     const entityIcons = {
@@ -103,6 +105,7 @@ window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
         qualification_levels: 'fa-graduation-cap',
         qualification_grades: 'fa-star-half-stroke',
         appointing_authorities: 'fa-building-user',
+        governorates: 'fa-location-dot',
         specialization: 'fa-flask',
         unit_types: 'fa-tags',
         grades: 'fa-briefcase',
@@ -172,35 +175,45 @@ window.selectReferenceTreeNode = function (row, openMobileSheet = false) {
         );
     }
 
+    const setHeaderBtnEnabled = (btn, enabled) => {
+        if (!btn) return;
+        btn.disabled = !enabled;
+        btn.classList.toggle('opacity-40', !enabled);
+        btn.classList.toggle('pointer-events-none', !enabled);
+        btn.classList.toggle('cursor-not-allowed', !enabled);
+        btn.classList.toggle('cursor-pointer', enabled);
+    };
+
     const editButton = document.getElementById('rd-btn-edit');
+    const hdrEditBtn = document.getElementById('md-hdr-edit');
     const editTrigger = document.getElementById(`rd-edit-trigger-${node.entity_type}`)
         || document.getElementById('rd-edit-trigger');
+    const canEditNode = lazyReferenceContainer()?.dataset.canUpdate === '1'
+        && Boolean(node.can_manage && node.update_url && editTrigger);
+    if (canEditNode && editTrigger) {
+        editTrigger.dataset.payload = JSON.stringify(node.payload || {});
+        editTrigger.dataset.updateUrl = node.update_url;
+    }
+    setHeaderBtnEnabled(hdrEditBtn, canEditNode);
     if (editButton) {
-        const allowed = lazyReferenceContainer()?.dataset.canUpdate === '1'
-            && node.can_manage && node.update_url && editTrigger;
-        editButton.classList.toggle('hidden', !allowed);
-        if (allowed && editTrigger) {
-            editTrigger.dataset.payload = JSON.stringify(node.payload || {});
-            editTrigger.dataset.updateUrl = node.update_url;
-        }
+        editButton.classList.toggle('hidden', !canEditNode);
     }
 
     const deleteForm = document.getElementById('rd-form-delete');
+    const hdrDeleteBtn = document.getElementById('md-hdr-delete');
+    const canDeleteNode = lazyReferenceContainer()?.dataset.canDelete === '1'
+        && Boolean(node.can_delete && node.destroy_url);
     if (deleteForm) {
-        const allowed = lazyReferenceContainer()?.dataset.canDelete === '1' && node.can_delete && node.destroy_url;
-        deleteForm.classList.toggle('hidden', !allowed);
-        if (allowed) {
+        deleteForm.classList.toggle('hidden', !canDeleteNode);
+        if (canDeleteNode) {
             deleteForm.action = node.destroy_url;
             deleteForm.dataset.recordName = node.name || '';
         }
     }
+    setHeaderBtnEnabled(hdrDeleteBtn, canDeleteNode);
 };
 
 function referenceActionButtons(row, item) {
-    const container = lazyReferenceContainer();
-    const canUpdate = container?.dataset.canUpdate === '1' && item.can_manage && item.update_url;
-    const canDelete = container?.dataset.canDelete === '1' && item.can_delete && item.destroy_url;
-
     const actions = document.createElement('span');
     actions.className = 'mr-auto inline-flex items-center gap-1 shrink-0';
 
@@ -217,34 +230,6 @@ function referenceActionButtons(row, item) {
     };
     actions.appendChild(statsBtn);
 
-    if (canUpdate) {
-        const edit = document.createElement('button');
-        edit.type = 'button';
-        edit.className = 'hidden lg:inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white text-slate-500 hover:text-primary hover:border-primary';
-        edit.title = 'تعديل';
-        edit.setAttribute('aria-label', 'تعديل ' + item.name);
-        edit.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
-        edit.onclick = (event) => {
-            event.stopPropagation();
-            window.selectReferenceTreeNode(row);
-            window.openEditReferenceDetail();
-        };
-        actions.appendChild(edit);
-    }
-    if (canDelete) {
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'hidden lg:inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-300';
-        remove.title = 'حذف';
-        remove.setAttribute('aria-label', 'حذف ' + item.name);
-        remove.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
-        remove.onclick = (event) => {
-            event.stopPropagation();
-            window.selectReferenceTreeNode(row);
-            window.deleteReferenceSelection();
-        };
-        actions.appendChild(remove);
-    }
     return actions;
 }
 
@@ -360,6 +345,7 @@ function lazyItemCountText(item, tab, level) {
         qualification_levels: 'مؤهل/تعيين',
         qualification_grades: 'مؤهل',
         appointing_authorities: 'موظف',
+        governorates: 'موظف',
     };
     const usageLabel = usageLabels[tab] || 'سجل';
     return `${children} وحدة فرعية · ${usage} ${usageLabel}`;

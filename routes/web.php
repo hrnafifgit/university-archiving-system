@@ -262,6 +262,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/master-data/qual-grades', [AcademicReferenceController::class, 'storeQualificationGrade'])->name('master_data.qualgrades.store');
         Route::post('/master-data/countries', [AcademicReferenceController::class, 'storeCountry'])->name('master_data.countries.store');
         Route::post('/master-data/appointing-authorities', [PersonnelReferenceController::class, 'storeAppointingAuthority'])->name('master_data.appointing_authorities.store');
+        Route::post('/master-data/governorates', [PersonnelReferenceController::class, 'storeGovernorate'])->name('master_data.governorates.store');
     });
 
     Route::middleware([EnsureHasPermission::class.':master_data.update'])->group(function () {
@@ -280,6 +281,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::put('/master-data/qual-grades/{id}', [AcademicReferenceController::class, 'updateQualificationGrade'])->whereNumber('id')->name('master_data.qualgrades.update');
         Route::put('/master-data/countries/{id}', [AcademicReferenceController::class, 'updateCountry'])->whereNumber('id')->name('master_data.countries.update');
         Route::put('/master-data/appointing-authorities/{id}', [PersonnelReferenceController::class, 'updateAppointingAuthority'])->whereNumber('id')->name('master_data.appointing_authorities.update');
+        Route::put('/master-data/governorates/{id}', [PersonnelReferenceController::class, 'updateGovernorate'])->whereNumber('id')->name('master_data.governorates.update');
     });
 
     Route::middleware([EnsureHasPermission::class.':master_data.delete'])->group(function () {
@@ -298,6 +300,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::delete('/master-data/qual-grades/{id}', [AcademicReferenceController::class, 'destroyQualificationGrade'])->whereNumber('id')->name('master_data.qualgrades.destroy');
         Route::delete('/master-data/countries/{id}', [AcademicReferenceController::class, 'destroyCountry'])->whereNumber('id')->name('master_data.countries.destroy');
         Route::delete('/master-data/appointing-authorities/{id}', [PersonnelReferenceController::class, 'destroyAppointingAuthority'])->whereNumber('id')->name('master_data.appointing_authorities.destroy');
+        Route::delete('/master-data/governorates/{id}', [PersonnelReferenceController::class, 'destroyGovernorate'])->whereNumber('id')->name('master_data.governorates.destroy');
     });
 
     // القرارات الإدارية
@@ -398,6 +401,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
         Route::post('/quick-add/unit-type', [QuickAddController::class, 'storeUnitType'])->name('quick-add.unit-type');
         Route::post('/quick-add/country', [QuickAddController::class, 'storeCountry'])->name('quick-add.country');
         Route::post('/quick-add/appointing-authority', [QuickAddController::class, 'storeAppointingAuthority'])->name('quick.add.appointing_authority');
+        Route::post('/quick-add/governorate', [QuickAddController::class, 'storeGovernorate'])->name('quick.add.governorate');
     });
 
 });

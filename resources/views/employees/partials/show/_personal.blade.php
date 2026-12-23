@@ -2,7 +2,7 @@
         <section class="p-5 space-y-3 text-xs">
             <div class="flex items-center justify-between">
                 <h2 class="text-xs font-extrabold text-primary border-r-2 border-gold pr-2">البيانات الشخصية والتعيين</h2>
-                @if($canManage)
+                @if(! $isOwnProfile && $canManage)
                     <div class="flex items-center gap-3 text-compact font-bold">
                         <a href="{{ route('employees.edit', $employee->employee_id) }}" class="text-primary hover:underline text-compact">تعديل البيانات</a>
                     </div>
@@ -23,7 +23,11 @@
                     <span class="font-bold text-slate-900">{{ $employee->date_of_birth ? $employee->date_of_birth->format('Y-m-d') : '—' }}</span>
                 </div>
                 <div class="border-b border-slate-200 pb-2">
-                    <span class="block text-compact text-slate-500">مكان الميلاد</span>
+                    <span class="block text-compact text-slate-500">محافظة الميلاد</span>
+                    <span class="font-bold text-slate-900">{{ $employee->birthGovernorate?->name_ar ?? '—' }}</span>
+                </div>
+                <div class="border-b border-slate-200 pb-2">
+                    <span class="block text-compact text-slate-500">مكان الميلاد (تفصيل)</span>
                     <span class="font-bold text-slate-900">{{ $employee->place_of_birth ?? '—' }}</span>
                 </div>
                 <div class="border-b border-slate-200 pb-2">

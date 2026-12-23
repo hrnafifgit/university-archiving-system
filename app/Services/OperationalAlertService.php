@@ -159,7 +159,7 @@ class OperationalAlertService
 
         foreach ($expiringPerms as $row) {
             $expDate = Carbon::parse($row->expires_at);
-            $isExpired = $expDate->lt($today);
+            $isExpired = $expDate->lte(now());
             $permLabel = trim(($row->screen_name ? $row->screen_name.' — ' : '').($row->operation_name ?: $row->permission_code));
             $ownerLabel = $row->full_name_ar ?: $row->username;
             $candidates[] = [
@@ -170,7 +170,7 @@ class OperationalAlertService
                 'title' => $isExpired
                     ? "صلاحية منتهية ({$permLabel}): {$ownerLabel}"
                     : "صلاحية تنتهي قريباً ({$permLabel}): {$ownerLabel}",
-                'summary' => "المستخدم: {$row->username} — تاريخ انتهاء الصلاحية: ".$expDate->format('Y-m-d'),
+                'summary' => "المستخدم: {$row->username} — ينتهي في: ".$expDate->format('Y-m-d H:i'),
             ];
             $byType[Alert::TYPE_PERMISSION_EXPIRING]++;
         }

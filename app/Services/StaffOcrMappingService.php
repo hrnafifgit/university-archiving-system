@@ -137,11 +137,20 @@ class StaffOcrMappingService
         $universities = ReferenceCacheService::universities();
         $docTypes = ReferenceCacheService::documentTypes();
         $authorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
         $qualGrades = class_exists(QualificationGrade::class)
             ? QualificationGrade::all()
             : collect();
 
         $refLookups = [
+            [
+                'raw' => $str('place_of_birth'),
+                'target' => 'birth_governorate_id',
+                'label' => 'محافظة الميلاد',
+                'items' => $governorates,
+                'nameFn' => static fn ($x) => (string) $x->name_ar,
+                'idFn' => static fn ($x) => (string) $x->governorate_id,
+            ],
             [
                 'raw' => $str('appointing_authority_name'),
                 'target' => 'appointing_authority_id',

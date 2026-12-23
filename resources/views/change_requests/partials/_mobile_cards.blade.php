@@ -4,23 +4,25 @@
         $slaHours = $req->submitted_at ? (int) \Carbon\Carbon::parse($req->submitted_at)->diffInHours(now()) : 0;
         $isSlaOverdue = $isOpenCr && $slaHours > 48;
         $currentStage = $stageByRequestId[$req->request_id] ?? null;
-        $latestRevMobile = $req->approvals->sortByDesc('acted_at')->first();
-        $alreadyResubmittedMobile = $latestRevMobile
-            && $req->submitted_at
-            && $latestRevMobile->acted_at
-            && $req->submitted_at->gt($latestRevMobile->acted_at);
-        $isReturnedForRevisionMobile = $isOpenCr && $latestRevMobile && $latestRevMobile->action === 'revision_requested' && ! $alreadyResubmittedMobile;
+        $latestRevMobile = $req->latestRevisionApproval();
+        $isReturnedForRevisionMobile = $latestRevMobile !== null;
         $stageLabel = $isReturnedForRevisionMobile
             ? 'مُعاد للتعديل'
             : ($currentStage === null ? $req->status_label : \App\Services\WorkflowService::levelLabel($currentStage, $req->competent_authority));
         $isMyTurn = in_array($req->request_id, $myTurnIds ?? [], true);
         $canProcessThisMobile = $isOpenCr && ! $isReturnedForRevisionMobile && $canApproveCr && ($isMyTurn || $user->isSuperAdmin());
         $canResubmitThisMobile = $isReturnedForRevisionMobile
+            && (string) $req->requested_by_user_id === (string) $user->user_id
             && ($user->isSuperAdmin()
-                || ((string) $req->requested_by_user_id === (string) $user->user_id
-                    && ($req->employee
-                        ? $user->canSubmitChangeRequestFor($req->employee, $req->target_table, $req->change_category)
-                        : $user->hasPermission('employees.create|employees.update'))));
+                || ($req->employee
+                    ? $user->canSubmitChangeRequestFor($req->employee, $req->target_table, $req->change_category)
+                    : $user->hasPermission('employees.create|employees.update')));
+        $mobileStatusClass = $isReturnedForRevisionMobile
+            ? 'bg-amber-50 text-amber-800 border-amber-300 font-bold'
+            : ($statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200');
+        $mobileStatusLabel = $isReturnedForRevisionMobile
+            ? 'مُعاد للتعديل'
+            : ($statusLabels[$req->status] ?? $req->status);
     @endphp
     <div class="px-3 py-2.5 space-y-1.5 text-xs">
         <div class="flex items-center justify-between gap-2">
@@ -35,8 +37,8 @@
                     </span>
                 @endif
             </div>
-            <span class="px-2 py-0.5 rounded text-2xs font-medium border shrink-0 {{ $statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200' }}">
-                {{ $statusLabels[$req->status] ?? $req->status }}
+            <span class="px-2 py-0.5 rounded text-2xs font-medium border shrink-0 {{ $mobileStatusClass }}">
+                {{ $mobileStatusLabel }}
             </span>
         </div>
 
@@ -44,6 +46,12 @@
             <span class="truncate">{{ $req->action_summary }}</span>
             <span class="font-mono text-slate-400 shrink-0">{{ $req->submitted_at ? \Carbon\Carbon::parse($req->submitted_at)->format('Y-m-d') : '—' }}</span>
         </div>
+
+        @if($isReturnedForRevisionMobile && $latestRevMobile?->notes)
+            <div class="rounded bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-2xs font-semibold text-amber-900">
+                <i class="fa-solid fa-circle-exclamation text-amber-600 ml-1"></i>ملاحظة المراجع: {{ $latestRevMobile->notes }}
+            </div>
+        @endif
 
         @php $formattedChanges = $req->formatted_changes; @endphp
         @if(count($formattedChanges) > 0 || $canResubmitThisMobile || $canProcessThisMobile)
@@ -72,7 +80,7 @@
                                 data-details-url="{{ route('change_requests.details', $req->request_id) }}"
                                 :data-proposed="json_encode($req->requested_values ?? [], JSON_UNESCAPED_UNICODE)"
                                 data-notes="{{ $req->notes ?? '' }}"
-                                data-emp-name="{{ $req->employee->full_name_ar ?? '' }}"
+                                data-emp-name="{{ $req->employee?->full_name_ar ?? ($req->requested_values['full_name_ar'] ?? '') }}"
                                 onclick="openResubmitModal(this)"
                                 class="px-2.5 rounded">
                             تعديل وإرسال
