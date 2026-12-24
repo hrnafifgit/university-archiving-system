@@ -7,6 +7,7 @@ use App\Models\AppointingAuthority;
 use App\Models\Country;
 use App\Models\DocumentType;
 use App\Models\EmploymentStatus;
+use App\Models\Governorate;
 use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
@@ -33,11 +34,11 @@ class MasterDataController extends Controller
         $allowedTabs = [
             'org_units', 'unit_types', 'ranks', 'grades', 'statuses', 'job_positions',
             'doc_types', 'job_titles', 'decision_types',
-            'specializations', 'qualification_levels', 'qualification_grades', 'countries', 'appointing_authorities',
+            'specializations', 'qualification_levels', 'qualification_grades', 'countries', 'governorates', 'appointing_authorities',
         ];
         $requestedTab = (string) $request->query('tab', 'org_units');
         $tab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'org_units';
-        if ($isInactiveView && ! in_array($tab, ['org_units', 'ranks', 'grades', 'statuses', 'qualification_levels', 'countries'], true)) {
+        if ($isInactiveView && ! in_array($tab, ['org_units', 'ranks', 'grades', 'statuses', 'qualification_levels', 'countries', 'governorates'], true)) {
             abort(404);
         }
 
@@ -56,6 +57,7 @@ class MasterDataController extends Controller
             "SELECT 'qualification_levels' AS lookup_key, COUNT(*) AS total FROM qualification_levels WHERE is_active = TRUE",
             "SELECT 'qualification_grades' AS lookup_key, COUNT(*) AS total FROM qualification_grades",
             "SELECT 'countries' AS lookup_key, COUNT(*) AS total FROM countries WHERE is_active = TRUE",
+            "SELECT 'governorates' AS lookup_key, COUNT(*) AS total FROM governorates WHERE is_active = TRUE",
             "SELECT 'appointing_authorities' AS lookup_key, COUNT(*) AS total FROM appointing_authorities",
         ];
         $lookupCounts = collect(DB::select(implode(' UNION ALL ', $countQueries)))
@@ -121,8 +123,13 @@ class MasterDataController extends Controller
         $documentTypes = $tab === 'doc_types' ? DocumentType::orderBy('type_name_ar')->get() : $emptyCollection;
         $jobTitles = $tab === 'job_titles' ? JobTitle::orderBy('title_name_ar')->get() : $emptyCollection;
         $decisionTypes = $tab === 'decision_types' ? ReferenceCacheService::decisionTypes() : $emptyCollection;
-        $countries = $tab === 'countries'
-            ? ($isInactiveView ? Country::withoutGlobalScope(ActiveOnlyScope::class)->where('is_active', false)->orderBy('country_name_ar')->get() : ReferenceCacheService::countries())
+        $countries = in_array($tab, ['countries', 'governorates'], true)
+            ? ($isInactiveView && $tab === 'countries' ? Country::withoutGlobalScope(ActiveOnlyScope::class)->where('is_active', false)->orderBy('country_name_ar')->get() : ReferenceCacheService::countries())
+            : $emptyCollection;
+        $governorates = $tab === 'governorates'
+            ? ($isInactiveView
+                ? Governorate::withoutGlobalScope(ActiveOnlyScope::class)->with('country')->withCount('employees')->where('is_active', false)->orderBy('name_ar')->get()
+                : Governorate::with('country')->withCount('employees')->orderBy('name_ar')->get())
             : $emptyCollection;
         $appointingAuthorities = $tab === 'appointing_authorities'
             ? AppointingAuthority::withCount('employees')->orderBy('name_ar')->get()
@@ -168,6 +175,7 @@ class MasterDataController extends Controller
             'jobTitles',
             'decisionTypes',
             'countries',
+            'governorates',
             'appointingAuthorities',
             'specializations',
             'generalSpecializations',

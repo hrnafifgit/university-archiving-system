@@ -52,11 +52,8 @@ class DashboardStatisticsService
 
         $topCards = $this->composeTopCards($modules);
         $moduleCount = count($modules);
-        $densityMode = match (true) {
-            $moduleCount >= 3 => 'executive',
-            $moduleCount === 2 => 'balanced',
-            default => 'detailed',
-        };
+        // توحيد هوية الرئيسية (executive) لجميع الأدوار وفصلها تماماً عن مصفوفة تقرير المؤشرات
+        $densityMode = 'executive';
 
         $primaryModule = $modules[0] ?? null;
         $employeesModule = collect($modules)->firstWhere('key', 'employees');
@@ -149,13 +146,16 @@ class DashboardStatisticsService
         $counts = $this->getDashboardStaffCounts(
             $context->effectiveUnitIds,
             $context->allowedStaffTypes,
-            $context->dataDomain
+            $context->dataDomain,
+            null,
+            $context->selfEmployeeId
         );
         $matrixData = $this->matrixService->getSummaryStar1(
             $context->collegeId,
             $context->scopeUnitIds,
             $context->allowedStaffTypes,
-            $context->dataDomain
+            $context->dataDomain,
+            $context->selfEmployeeId
         );
 
         $types = $context->normalizedStaffTypes;
@@ -264,7 +264,8 @@ class DashboardStatisticsService
             $context->collegeId,
             $context->scopeUnitIds,
             $context->allowedStaffTypes,
-            $context->dataDomain
+            $context->dataDomain,
+            $context->selfEmployeeId
         );
         $totalStaff = (int) ($matrixData['totalStaff'] ?? 0);
         $qualCount = (int) ($matrixData['matrices']['qualifications']['total'] ?? 0);
@@ -1488,8 +1489,13 @@ class DashboardStatisticsService
                 [
                     'key' => 'gender',
                     'canvas' => 'chart-gender',
-                    'chartType' => 'doughnut',
-                    'chartColor' => ['#15803d', '#0284c7', '#94a3b8'],
+                    'chartType' => 'pie',
+                    'chartColor' => ['#4f81bd', '#c0504d', '#94a3b8'],
+                    'chartOptions' => [
+                        'plugins' => [
+                            'legend' => ['display' => true, 'position' => 'right', 'labels' => ['boxWidth' => 10, 'padding' => 6, 'font' => ['size' => 10, 'weight' => 'bold']]],
+                        ],
+                    ],
                     'defaultLabel' => 'الجنس',
                     'defaultTitle' => 'احصائية عدد الذكور والاناث',
                     'headBg' => 'bg-[#244c6b]',
@@ -1498,9 +1504,9 @@ class DashboardStatisticsService
                     'colW' => 'w-12',
                     'textSize' => 'text-xs lg:text-xs print:text-[8pt]',
                     'align' => 'items-center',
-                    'chartBox' => 'w-36 h-36 sm:w-28 sm:h-28 lg:w-32 lg:h-32 print:w-20 print:h-20',
+                    'chartBox' => 'w-40 h-32 sm:w-36 sm:h-28 lg:w-44 lg:h-32 print:w-28 print:h-20',
                     'chartWrap' => 'justify-center',
-                    'chartCardCls' => '',
+                    'chartCardCls' => 'bg-white p-1.5 border border-[#7f7f7f]',
                     'titleCls' => 'text-slate-700 mb-1',
                     'cardCls' => 'justify-center',
                     'tableWrapCls' => '',
@@ -1510,9 +1516,9 @@ class DashboardStatisticsService
                     'key' => 'ranks',
                     'canvas' => 'chart-rank',
                     'chartType' => 'bar',
-                    'chartColor' => ['#14532d', '#15803d', '#0f766e', '#0284c7', '#4f46e5', '#d97706', '#64748b'],
-                    'defaultLabel' => 'الرتبة العلمية',
-                    'defaultTitle' => 'إحصائية بحسب الرتبة العلمية',
+                    'chartColor' => '#c0504d',
+                    'defaultLabel' => 'الدرجة الحالية',
+                    'defaultTitle' => 'احصائية بحسب الدرجة الحالية',
                     'headBg' => 'bg-[#1c6b82]',
                     'rowBg' => 'bg-[#d2ebf2]',
                     'cellPad' => 'py-0.5 px-1',
@@ -1521,7 +1527,7 @@ class DashboardStatisticsService
                     'align' => 'items-stretch',
                     'chartBox' => 'w-full h-40 lg:h-auto lg:flex-1 lg:min-h-0 print:h-24',
                     'chartWrap' => '',
-                    'chartCardCls' => '',
+                    'chartCardCls' => 'bg-[#dce6f1] p-1.5 border border-[#7f7f7f]',
                     'titleCls' => 'text-slate-700 mb-0.5',
                     'cardCls' => 'justify-center',
                     'tableWrapCls' => '',
@@ -1531,7 +1537,7 @@ class DashboardStatisticsService
                     'key' => 'position',
                     'canvas' => 'chart-appointment',
                     'chartType' => 'bar',
-                    'chartColor' => ['#0f766e', '#0284c7', '#15803d', '#4f46e5', '#d97706', '#64748b'],
+                    'chartColor' => '#c0504d',
                     'defaultLabel' => 'الموقف الوظيفي',
                     'defaultTitle' => 'احصائية بحسب الموقف الوظيفي',
                     'headBg' => 'bg-[#5c467d]',
@@ -1542,7 +1548,7 @@ class DashboardStatisticsService
                     'align' => 'items-stretch',
                     'chartBox' => 'w-full h-40 lg:h-auto lg:flex-1 lg:min-h-0 print:h-24',
                     'chartWrap' => '',
-                    'chartCardCls' => '',
+                    'chartCardCls' => 'bg-[#e7e6e6] p-1.5 border border-[#7f7f7f]',
                     'titleCls' => 'text-slate-700 mb-0.5',
                     'cardCls' => 'justify-center',
                     'tableWrapCls' => '',
@@ -1554,7 +1560,7 @@ class DashboardStatisticsService
                     'key' => 'payroll',
                     'canvas' => 'chart-payroll',
                     'chartType' => 'bar',
-                    'chartColor' => ['#15803d', '#0284c7', '#d97706', '#64748b'],
+                    'chartColor' => '#c0504d',
                     'defaultLabel' => 'الحالة بكشف الراتب',
                     'defaultTitle' => 'احصائية بحسب الحالة ك راتب',
                     'headBg' => 'bg-[#4d6637]',
@@ -1565,7 +1571,7 @@ class DashboardStatisticsService
                     'align' => 'items-stretch',
                     'chartBox' => 'w-full h-44 lg:h-auto lg:flex-1 lg:min-h-0 print:h-36',
                     'chartWrap' => '',
-                    'chartCardCls' => 'bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#c8deb3]/60 print:border-[#b2cf97]',
+                    'chartCardCls' => 'bg-[#c5e0b4] p-1.5 border border-[#7f7f7f]',
                     'titleCls' => 'text-slate-800 mb-0.5',
                     'cardCls' => 'justify-center',
                     'tableWrapCls' => '',
@@ -1575,7 +1581,7 @@ class DashboardStatisticsService
                     'key' => 'qualifications',
                     'canvas' => 'chart-qualification',
                     'chartType' => 'bar',
-                    'chartColor' => ['#4f46e5', '#0284c7', '#0f766e', '#15803d', '#d97706', '#64748b'],
+                    'chartColor' => '#c0504d',
                     'defaultLabel' => 'المؤهل العلمي',
                     'defaultTitle' => 'احصائية بحسب المؤهل العلمي',
                     'headBg' => 'bg-[#6b582b]',
@@ -1586,7 +1592,7 @@ class DashboardStatisticsService
                     'align' => 'items-stretch',
                     'chartBox' => 'w-full h-44 lg:h-auto lg:flex-1 lg:min-h-0 print:h-36',
                     'chartWrap' => '',
-                    'chartCardCls' => 'bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#ded0ae]/60 print:border-[#cfbe95]',
+                    'chartCardCls' => 'bg-[#ded0ae] p-1.5 border border-[#7f7f7f]',
                     'titleCls' => 'text-slate-800 mb-0.5',
                     'cardCls' => 'justify-center',
                     'tableWrapCls' => '',
@@ -1598,10 +1604,9 @@ class DashboardStatisticsService
                     'key' => 'academicStatus',
                     'canvas' => 'chart-academic',
                     'chartType' => 'bar',
-                    'chartColor' => ['#15803d', '#0284c7', '#d97706', '#7c3aed', '#e11d48', '#64748b'],
-                    'chartOptions' => ['indexAxis' => 'y'],
-                    'defaultLabel' => 'الحالة الوظيفية',
-                    'defaultTitle' => 'توزيع الكادر حسب الحالة الوظيفية',
+                    'chartColor' => '#c0504d',
+                    'defaultLabel' => 'الحالة شئون اكاديمية',
+                    'defaultTitle' => 'احصائية بحسب الحالة ش اكاديمية',
                     'headBg' => 'bg-[#783636]',
                     'rowBg' => 'bg-[#f0d8d8]',
                     'cellPad' => 'py-0.5 px-1',
@@ -1610,7 +1615,7 @@ class DashboardStatisticsService
                     'align' => 'items-stretch',
                     'chartBox' => 'w-full h-56 lg:h-auto lg:flex-1 lg:min-h-0 print:min-h-[260px]',
                     'chartWrap' => '',
-                    'chartCardCls' => 'bg-slate-50/70 p-2 sm:p-1.5 rounded-lg border border-slate-200 print:bg-[#f0d8d8]/50 print:border-[#dfc2c2] sm:justify-between',
+                    'chartCardCls' => 'bg-[#f2f2f2] p-1.5 border border-[#7f7f7f] sm:justify-between',
                     'titleCls' => 'text-slate-800 mb-0.5',
                     'cardCls' => 'lg:justify-between',
                     'tableWrapCls' => 'flex flex-col sm:justify-between sm:h-full print:h-full',

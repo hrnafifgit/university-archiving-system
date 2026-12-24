@@ -29,10 +29,12 @@
         </x-slot:search>
 
         <x-slot:filter>
-            <x-subnav-action onclick="document.getElementById('employees-adv-filters').classList.toggle('hidden')"
+            <x-subnav-action data-excel-filter-toggle
+                             onclick="toggleExcelFilters(this)"
+                             aria-pressed="{{ $activeEmpFilterCount > 0 ? 'true' : 'false' }}"
                              :variant="$activeEmpFilterCount > 0 ? 'primary-soft' : 'secondary'"
                              :badge="$activeEmpFilterCount > 0 ? $activeEmpFilterCount : null"
-                             icon="fa-solid fa-sliders" label="تصفية" title="خيارات التصفية" />
+                             icon="fa-solid fa-filter" label="تصفية" title="إظهار أسهم التصفية في أعمدة الجدول" />
         </x-slot:filter>
 
         @if($canDisableEmp)
@@ -79,90 +81,63 @@
         indicatorId="scroll-down-indicator"
         scrollClass="hidden md:block print:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative"
         tableClass="w-full min-w-[920px] text-right text-xs border-collapse">
-        <x-slot:filters>
-            <!-- لوحة التصفية المتقدمة القابلة للطي -->
-            <div id="employees-adv-filters" class="{{ $activeEmpFilterCount > 0 ? '' : 'hidden ' }}px-2.5 py-2 border-b border-slate-200 bg-slate-50/80 grid grid-cols-1 sm:grid-cols-3 gap-2 print:hidden">
-                    <div class="min-w-0">
-                        @php
-                            $empFilterUser = \App\Models\AppUser::current();
-                            $canFilterAcad = $empFilterUser?->canAccessStaffType('academic') ?? true;
-                            $canFilterAdmin = $empFilterUser?->canAccessStaffType('administrative') ?? true;
-                        @endphp
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">التصنيف الوظيفي</label>
-                        <select name="staff_type" id="filter_staff_type" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                            <option value="">كل الأصناف</option>
-                            @if($canFilterAcad)
-                                <option value="academic" {{ request('staff_type') == 'academic' ? 'selected' : '' }}>أكاديمي (شامل المتعاقدين)</option>
-                            @endif
-                            @if($canFilterAdmin)
-                                <option value="administrative" {{ request('staff_type') == 'administrative' ? 'selected' : '' }}>إداري (شامل المتعاقدين)</option>
-                            @endif
-                            @if($canFilterAcad || $canFilterAdmin)
-                                <option value="hourly" {{ request('staff_type') == 'hourly' ? 'selected' : '' }}>متعاقد (أكاديمي / إداري)</option>
-                            @endif
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الكلية / الجهة</label>
-                        <select name="college_id" id="filter_college" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md truncate">
-                            <option value="">كل الكليات والجهات</option>
-                            @foreach($colleges as $col)
-                                <option value="{{ $col->organizational_unit_id }}" {{ request('college_id') == $col->organizational_unit_id ? 'selected' : '' }}>
-                                    {{ $col->unit_name_ar }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الرتبة العلمية</label>
-                        <select name="rank_id" id="filter_rank" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                            <option value="">كل الرتب</option>
-                            @foreach($ranks as $rnk)
-                                <option value="{{ $rnk->academic_rank_id }}" {{ request('rank_id') == $rnk->academic_rank_id ? 'selected' : '' }}>
-                                    {{ $rnk->rank_name_ar }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">جهة التعيين</label>
-                        <select name="appointing_authority_id" id="filter_appointing_authority" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md truncate">
-                            <option value="">كل جهات التعيين</option>
-                            @foreach($appointingAuthorities ?? [] as $auth)
-                                <option value="{{ $auth->appointing_authority_id }}" {{ (string) request('appointing_authority_id') === (string) $auth->appointing_authority_id ? 'selected' : '' }}>
-                                    {{ $auth->name_ar }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="min-w-0">
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">حالة التفعيل (نشط)</label>
-                        <select name="is_active" id="filter_is_active" form="filter-form" onchange="document.getElementById('filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                            <option value="">الكل</option>
-                            <option value="1" {{ request('is_active') === '1' ? 'selected' : '' }}>نشط (1)</option>
-                            <option value="0" {{ request('is_active') === '0' ? 'selected' : '' }}>معطّل (0)</option>
-                        </select>
-                    </div>
-            </div>
-        </x-slot:filters>
-
         <x-slot:mobile>
             @include('employees._mobile_cards', ['employees' => $employees])
         </x-slot:mobile>
 
         <x-slot:head>
+            @php
+                $empFilterUser = \App\Models\AppUser::current();
+                $canFilterAcad = $empFilterUser?->canAccessStaffType('academic') ?? true;
+                $canFilterAdmin = $empFilterUser?->canAccessStaffType('administrative') ?? true;
+                $empStaffOpts = array_filter([
+                    'academic' => $canFilterAcad ? 'أكاديمي' : null,
+                    'administrative' => $canFilterAdmin ? 'إداري' : null,
+                    'hourly' => ($canFilterAcad || $canFilterAdmin) ? 'متعاقد' : null,
+                ], static fn ($v) => $v !== null);
+            @endphp
             <tr>
                 <th class="py-2.5 px-2.5 w-10 text-center text-slate-500 font-mono">#</th>
                 <th class="py-2.5 px-3 w-28 text-center font-mono text-slate-700 whitespace-nowrap">الرقم الوظيفي</th>
                 <th class="py-2.5 px-3 text-slate-900">الاسم الرباعي</th>
-                <th class="py-2.5 px-3 w-24 text-center text-slate-700">التصنيف</th>
-                <th class="py-2.5 px-3 w-48 text-slate-700">الجهة / القسم</th>
-                <th class="py-2.5 px-3 w-36 text-slate-700">الرتبة / المسمى</th>
-                <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
+                <th class="py-2.5 px-3 w-28 text-center text-slate-700">
+                    <x-excel-col-filter
+                        label="التصنيف"
+                        name="staff_type"
+                        form="filter-form"
+                        :selected="request('staff_type')"
+                        :options="$empStaffOpts"
+                        allLabel="كل الأصناف"
+                        align="center" />
+                </th>
+                <th class="py-2.5 px-3 w-48 text-slate-700">
+                    <x-excel-col-filter
+                        label="الجهة / القسم"
+                        name="college_id"
+                        form="filter-form"
+                        :selected="request('college_id')"
+                        :options="$colleges->pluck('unit_name_ar', 'organizational_unit_id')->all()"
+                        allLabel="كل الكليات والجهات" />
+                </th>
+                <th class="py-2.5 px-3 w-36 text-slate-700">
+                    <x-excel-col-filter
+                        label="الرتبة / المسمى"
+                        name="rank_id"
+                        form="filter-form"
+                        :selected="request('rank_id')"
+                        :options="$ranks->pluck('rank_name_ar', 'academic_rank_id')->all()"
+                        allLabel="كل الرتب" />
+                </th>
+                <th class="py-2.5 px-3 w-28 text-center text-slate-700">
+                    <x-excel-col-filter
+                        label="الحالة"
+                        name="is_active"
+                        form="filter-form"
+                        :selected="request('is_active')"
+                        :options="['1' => 'نشط', '0' => 'معطّل']"
+                        allLabel="الكل"
+                        align="center" />
+                </th>
             </tr>
         </x-slot:head>
 

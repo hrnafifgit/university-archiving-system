@@ -19,7 +19,7 @@
     @endif
 
     @if(session('error'))
-        <div data-toast
+        <div data-toast data-auto-dismiss="5000"
              class="pointer-events-auto bg-white border border-rose-200 border-r-4 border-r-rose-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs flex items-start justify-between gap-2.5 transition-[opacity,transform] duration-75">
             <div class="flex items-start gap-2 min-w-0">
                 <i class="fa-solid fa-triangle-exclamation text-rose-600 text-sm mt-0.5 shrink-0"></i>
@@ -30,7 +30,7 @@
     @endif
 
     @if(isset($errors) && $errors->any() && !old('_modal_validation_context'))
-        <div data-toast
+        <div data-toast data-auto-dismiss="6000"
              class="pointer-events-auto bg-white border border-rose-200 border-r-4 border-r-rose-600 text-slate-800 rounded-lg shadow-lg px-3 py-2.5 text-xs transition-[opacity,transform] duration-75">
             <div class="flex items-start justify-between gap-2 mb-1">
                 <div class="flex items-center gap-2 font-bold text-rose-800">

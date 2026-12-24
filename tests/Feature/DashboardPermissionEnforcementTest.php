@@ -94,18 +94,9 @@ class DashboardPermissionEnforcementTest extends TestCase
 
     public function test_self_employee_without_dashboard_view_still_sees_self_portal(): void
     {
-        $user = AppUser::whereNotNull('employee_id')
-            ->where('scope_level', 'self')
-            ->where('is_active', true)
-            ->whereHas('roles', fn ($q) => $q->where('role_code', 'EMPLOYEE_SELF'))
-            ->with(['roles', 'employee'])
-            ->first();
-
-        if (! $user) {
-            $emp = Employee::whereDoesntHave('userAccount')->first()
-                ?? $this->createEmployeeInUnit($this->createOrgHierarchy()['deptA1']->organizational_unit_id);
-            $user = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'self');
-        }
+        $emp = Employee::whereDoesntHave('userAccount')->first()
+            ?? $this->createEmployeeInUnit($this->createOrgHierarchy()['deptA1']->organizational_unit_id);
+        $user = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'self');
 
         $response = $this->withSession([
             'logged_user_id' => $user->user_id,
@@ -134,27 +125,38 @@ class DashboardPermissionEnforcementTest extends TestCase
         $profileResp->assertDontSee('لوحة التحكم والمؤشرات');
     }
 
-    public function test_self_only_user_with_dashboard_view_still_sees_only_self_portal(): void
+    public function test_self_only_user_with_dashboard_view_opens_dashboard_with_empty_state(): void
     {
         $org = $this->createOrgHierarchy();
         $employee = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
-        $user = $this->createScopedUser(
-            'self',
-            'EMPLOYEE_SELF',
-            $org['deptA1']->organizational_unit_id,
-            $employee,
-            'self',
-            ['dashboard.view']
+        $dashOnlyRole = AppRole::create([
+            'role_code' => 'DASH_EMPTY_'.Str::upper(Str::random(5)),
+            'role_name' => 'رئيسية فارغة '.Str::random(4),
+            'default_scope_level' => 'self',
+            'data_domain' => 'self',
+            'is_active' => true,
+        ]);
+        $dashOnlyRole->permissions()->sync(
+            AppPermission::whereIn('permission_code', ['dashboard.view', 'profile.view'])->pluck('permission_id')->all()
         );
+        $user = AppUser::create([
+            'username' => 'dash_empty_'.Str::lower(Str::random(6)),
+            'password_hash' => Hash::make('secret123'),
+            'scope_level' => 'self',
+            'data_domain' => 'self',
+            'employee_id' => $employee->employee_id,
+            'is_active' => true,
+        ]);
+        $user->roles()->sync([$dashOnlyRole->role_id]);
 
         $this->actingAsAppUser($user);
         $response = $this->get(route('dashboard'));
 
-        $response->assertRedirect(route('profile.self'));
-        $profileResp = $this->get(route('profile.self'));
-        $profileResp->assertOk();
-        $profileResp->assertDontSee('بوابة الكادر الذاتية');
-        $profileResp->assertDontSee('dashboard-summary-grid');
+        $response->assertOk();
+        $response->assertSee('data-nav-tab="dashboard"', false);
+        $response->assertSee('data-nav-tab="profile"', false);
+        $response->assertSee('لا توجد بيانات أو إحصائيات متاحة');
+        $response->assertDontSee('dashboard-summary-grid');
     }
 
     public function test_login_redirects_user_without_dashboard_view_directly_to_their_authorized_screen(): void

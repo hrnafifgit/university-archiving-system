@@ -294,7 +294,7 @@ class PersonnelRecordsMasterSeeder extends Seeder
                 'قسم الهندسة المعمارية',
                 'قسم الهندسة المدنية',
             ]],
-            ['code' => 'SCI', 'name' => 'كلية العلوم التطبيقية', 'type' => 'faculty', 'depts' => [
+            ['code' => 'SCI', 'name' => 'كلية الحاسبات والعلوم التطبيقية', 'type' => 'faculty', 'depts' => [
                 'قسم الكيمياء',
                 'قسم الميكروبيولوجي',
                 'قسم علوم الحياة',

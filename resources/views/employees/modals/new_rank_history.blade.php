@@ -1,4 +1,4 @@
-<x-modal id="modal-rank-history" title="إضافة رتبة علمية جديدة (يتدرج_برتبة)" titleId="rank_modal_title" icon="fa-solid fa-award" iconClass="text-gold" headerClass="bg-primary text-white border-b border-primary-dark" maxWidth="max-w-md">
+<x-modal id="modal-rank-history" title="إضافة رتبة علمية جديدة (يتدرج_برتبة)" titleId="rank_modal_title" icon="fa-solid fa-award" iconClass="text-gold" headerClass="bg-primary text-white border-b border-primary-dark" maxWidth="max-w-md" :staticBackdrop="true">
         <form id="form-rank-history" method="POST" action="{{ route('employees.ranks.store', $employee->employee_id) }}" data-live-form="employees" data-live-modal="modal-rank-history" class="p-3.5 sm:p-4 space-y-3 text-xs">
             @csrf
             <input type="hidden" name="_method" id="rank_form_method" value="POST">

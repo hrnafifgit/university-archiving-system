@@ -367,7 +367,7 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         }
 
         $user = $this->currentUser();
-        if (! $user || (! $user->isSuperAdmin() && ! $user->hasPermission('master_data.create'))) {
+        if (! $user || ! $user->hasPermission('master_data.create')) {
             return 'لا تملك صلاحية إضافة جامعة جديدة في البيانات المرجعية (يتطلب صلاحية: master_data.create)؛ يرجى اختيار جامعة مسجلة.';
         }
 

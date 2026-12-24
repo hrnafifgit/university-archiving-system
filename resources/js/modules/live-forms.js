@@ -15,9 +15,19 @@ if (!window.__uasLiveFormsBound) {
 
         const submitBtn = e.submitter instanceof HTMLElement
             ? e.submitter
-            : form.querySelector('button[type="submit"], input[type="submit"]');
+            : (form.id ? document.querySelector(`button[type="submit"][form="${CSS.escape(form.id)}"], input[type="submit"][form="${CSS.escape(form.id)}"]`) : null)
+                || form.querySelector('button[type="submit"], input[type="submit"]');
         const prevDisabled = submitBtn ? submitBtn.disabled : false;
-        if (submitBtn) submitBtn.disabled = true;
+        const prevAriaBusy = submitBtn ? submitBtn.getAttribute('aria-busy') : null;
+        const btnIcon = submitBtn ? submitBtn.querySelector('i') : null;
+        const prevIconClass = btnIcon ? btnIcon.className : '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.setAttribute('aria-busy', 'true');
+            if (btnIcon) {
+                btnIcon.className = 'fa-solid fa-spinner fa-spin';
+            }
+        }
 
         try {
             const actionUrl = form.getAttribute('action') || window.location.href;
@@ -59,6 +69,19 @@ if (!window.__uasLiveFormsBound) {
                 window.closeModal(modalId);
             }
 
+            const shouldReset = form.getAttribute('data-live-reset') === 'true' || domain === 'account';
+            if (shouldReset) {
+                form.reset();
+                form.querySelectorAll('input[name="current_password"], input[name="password"], input[name="password_confirmation"]').forEach((input) => {
+                    input.value = '';
+                    input.type = 'password';
+                });
+                form.querySelectorAll('[id^="acc_eye_"]').forEach((icon) => {
+                    icon.classList.remove('fa-eye-slash');
+                    icon.classList.add('fa-eye');
+                });
+            }
+
             if (data?.message) {
                 window.showUasToast?.(data.message, 'success', 3200);
             }
@@ -76,11 +99,29 @@ if (!window.__uasLiveFormsBound) {
             } else if (domain === 'change-requests') {
                 document.dispatchEvent(new CustomEvent('uas:rt:change-requests', { detail: { reason: 'local_action', local: true } }));
             }
+
+            // تحديث تلقائي شامل للواجهة والتبويبات الرئيسية بعد أي تعديل أو حذف أو حفظ
+            const skipAutoReload = form.hasAttribute('data-live-skip-reload') || domain === 'alerts';
+            if (!skipAutoReload && !refreshTarget) {
+                const targetUrl = data?.redirect_url || window.location.href;
+                if (typeof window.pjaxNavigate === 'function') {
+                    window.pjaxNavigate(targetUrl, false);
+                } else {
+                    window.location.href = targetUrl;
+                }
+            } else if (domain === 'account' && typeof window.pjaxNavigate === 'function') {
+                // إبقاء شارة التنبيهات والقائمة الجانبية محدثة بعد تغيير الحساب
+            }
         } catch (err) {
             console.error('Live form error:', err);
             window.showUasToast?.('حدث خطأ في الاتصال أثناء تنفيذ الإجراء.', 'error', 4000);
         } finally {
-            if (submitBtn) submitBtn.disabled = prevDisabled;
+            if (submitBtn) {
+                submitBtn.disabled = prevDisabled;
+                if (prevAriaBusy === null) submitBtn.removeAttribute('aria-busy');
+                else submitBtn.setAttribute('aria-busy', prevAriaBusy);
+                if (btnIcon) btnIcon.className = prevIconClass;
+            }
         }
     });
 }

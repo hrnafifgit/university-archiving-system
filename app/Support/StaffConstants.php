@@ -271,6 +271,8 @@ final class StaffConstants
         'rank_data' => 'الرتبة العلمية والتدرج',
         'employment_data' => 'التعيين والسجل الوظيفي',
         'qualification' => 'المؤهلات العلمية',
+        'decision' => 'القرارات الإدارية',
+        'employment' => 'التعيين والسجل الوظيفي',
         'document_upload' => 'الوثائق والأرشيف',
         'other' => 'تعديل بيانات عامة',
     ];
@@ -342,6 +344,11 @@ final class StaffConstants
             'icon' => 'fa-wand-magic-sparkles',
             'actions' => ['view'],
         ],
+        'profile' => [
+            'name' => 'الملف الشخصي',
+            'icon' => 'fa-id-badge',
+            'actions' => ['view', 'update'],
+        ],
         'employees' => [
             'name' => 'الكادر',
             'icon' => 'fa-users',
@@ -370,7 +377,7 @@ final class StaffConstants
         'change_requests' => [
             'name' => 'الاعتمادات',
             'icon' => 'fa-clipboard-check',
-            'actions' => ['view', 'create', 'approve'],
+            'actions' => ['view', 'approve'],
         ],
         'roles' => [
             'name' => 'الصلاحيات',
@@ -392,6 +399,8 @@ final class StaffConstants
     public const ALL_PERMISSIONS = [
         'dashboard.view',
         'ai_assistant.view',
+        'profile.view',
+        'profile.update',
         'employees.view',
         'employees.create',
         'employees.update',
@@ -413,7 +422,6 @@ final class StaffConstants
         'reports.view',
         'reports.export',
         'change_requests.view',
-        'change_requests.create',
         'change_requests.approve',
         'users.view',
         'users.create',
@@ -441,7 +449,6 @@ final class StaffConstants
         'delete_archive' => ['archive.delete'],
         'manage_master_data' => ['master_data.view', 'master_data.create', 'master_data.update', 'master_data.delete'],
         'view_reports' => ['reports.view'],
-        'manage_change_requests' => ['change_requests.create'],
         'approve_change_requests' => ['change_requests.approve'],
         'manage_users' => ['users.view', 'users.create', 'users.update', 'users.delete', 'roles.view', 'audit_logs.view'],
     ];
@@ -461,11 +468,22 @@ final class StaffConstants
             'screen_name' => 'المساعد الذكي', 'operation_name' => 'استخدام',
             'description' => 'فتح نظام الذكاء الاصطناعي الخارجي',
         ],
+        // 1b. الملف الشخصي (الخدمة الذاتية المستقلة عن دليل الكادر والأرشيف)
+        'profile.view' => [
+            'screen_key' => 'profile', 'action_key' => 'view', 'sort_order' => 18,
+            'screen_name' => 'الملف الشخصي', 'operation_name' => 'عرض',
+            'description' => 'استعراض الملف الشخصي والوثائق الذاتية وصورة المستخدم المرتبط بسجل كادر',
+        ],
+        'profile.update' => [
+            'screen_key' => 'profile', 'action_key' => 'update', 'sort_order' => 19,
+            'screen_name' => 'الملف الشخصي', 'operation_name' => 'تعديل',
+            'description' => 'رفع ومتابعة وإعادة إرسال طلبات تعديل بيانات الملف الشخصي (تُطبَّق بعد الاعتماد في شاشة الاعتمادات)',
+        ],
         // 2. شاشة الكادر
         'employees.view' => [
             'screen_key' => 'employees', 'action_key' => 'view', 'sort_order' => 20,
             'screen_name' => 'شاشة الكادر', 'operation_name' => 'عرض',
-            'description' => 'استعراض دليل الكادر والملف الوظيفي التفصيلي',
+            'description' => 'استعراض دليل الكادر وملفات الموظفين ضمن النطاق المصرح به',
         ],
         'employees.create' => [
             'screen_key' => 'employees', 'action_key' => 'create', 'sort_order' => 21,
@@ -570,17 +588,12 @@ final class StaffConstants
         'change_requests.view' => [
             'screen_key' => 'change_requests', 'action_key' => 'view', 'sort_order' => 70,
             'screen_name' => 'شاشة الاعتمادات', 'operation_name' => 'عرض',
-            'description' => 'استعراض طلبات التعديل وسير العمل',
-        ],
-        'change_requests.create' => [
-            'screen_key' => 'change_requests', 'action_key' => 'create', 'sort_order' => 71,
-            'screen_name' => 'شاشة الاعتمادات', 'operation_name' => 'إضافة',
-            'description' => 'تقديم ورفع طلبات تعديل جديدة',
+            'description' => 'استعراض طلبات التعديل الخاصة بالمستخدم أو ضمن نطاقه وتتبّع مراحلها',
         ],
         'change_requests.approve' => [
-            'screen_key' => 'change_requests', 'action_key' => 'approve', 'sort_order' => 72,
+            'screen_key' => 'change_requests', 'action_key' => 'approve', 'sort_order' => 71,
             'screen_name' => 'شاشة الاعتمادات', 'operation_name' => 'اعتماد',
-            'description' => 'اعتماد أو رفض طلبات التعديل وتطبيقها',
+            'description' => 'مراجعة واعتماد أو رفض طلبات التعديل (يتطلب نطاق قسم أو كلية أو جامعة)',
         ],
         // 8. شاشة المستخدمين
         'users.view' => [
@@ -649,6 +662,8 @@ final class StaffConstants
 
     private const MANAGER_BASE_PERMISSIONS = [
         'dashboard.view',
+        'profile.view',
+        'profile.update',
         'employees.view',
         'employees.create',
         'employees.update',
@@ -666,7 +681,6 @@ final class StaffConstants
         'reports.view',
         'reports.export',
         'change_requests.view',
-        'change_requests.create',
         'change_requests.approve',
     ];
 
@@ -674,6 +688,8 @@ final class StaffConstants
         'SUPER_ADMIN' => self::ALL_PERMISSIONS,
         'UNIVERSITY_LEADERSHIP' => [
             'dashboard.view',
+            'profile.view',
+            'profile.update',
             'employees.view',
             'employees.export',
             'decisions.view',
@@ -688,6 +704,8 @@ final class StaffConstants
         'ACADEMIC_AFFAIRS_MANAGER' => self::MANAGER_BASE_PERMISSIONS,
         'ARCHIVE_OFFICER' => [
             'dashboard.view',
+            'profile.view',
+            'profile.update',
             'employees.view',
             'archive.view',
             'archive.create',
@@ -700,6 +718,8 @@ final class StaffConstants
         ],
         'LEGAL_AFFAIRS' => [
             'dashboard.view',
+            'profile.view',
+            'profile.update',
             'employees.view',
             'decisions.view',
             'decisions.create',
@@ -710,10 +730,8 @@ final class StaffConstants
             'reports.export',
         ],
         'EMPLOYEE_SELF' => [
-            'employees.view',
-            'archive.view',
-            'change_requests.view',
-            'change_requests.create',
+            'profile.view',
+            'profile.update',
         ],
     ];
 
@@ -725,6 +743,7 @@ final class StaffConstants
             'full_name_ar',
             'gender',
             'date_of_birth',
+            'birth_governorate_id',
             'place_of_birth',
             'national_id',
             'phone_number',
@@ -877,6 +896,7 @@ final class StaffConstants
         'national_id' => 'الرقم الوطني / الهوية',
         'gender' => 'النوع الاجتماعي',
         'date_of_birth' => 'تاريخ الميلاد',
+        'birth_governorate_id' => 'محافظة الميلاد',
         'place_of_birth' => 'محل الميلاد',
         'address' => 'عنوان السكن',
         'email' => 'البريد الإلكتروني',
@@ -932,9 +952,27 @@ final class StaffConstants
         'effective_start_date' => 'تاريخ النفاذ',
         'effective_end_date' => 'تاريخ انتهاء السريان',
         'is_valid' => 'سريان القرار',
+        'statement' => 'منطوق القرار',
+        'contract_id' => 'العقد المرتبط',
+        'document_id' => 'الوثيقة المرتبطة',
+        'document_version_id' => 'معرف الإصدار',
+        'version_number' => 'رقم الإصدار',
+        '_employee_ids' => 'الكوادر المشمولة',
         'username' => 'اسم الدخول',
         'scope_level' => 'مستوى النطاق الهرمي',
         'scope_unit_id' => 'وحدة النطاق',
+        'data_domain' => 'نطاق البيانات',
+        'role_code' => 'رمز الدور',
+        'role_name' => 'اسم الدور',
+        'roles' => 'الأدوار المسندة',
+        'new_role_ids' => 'الأدوار الجديدة',
+        'permissions_count' => 'عدد الصلاحيات',
+        'default_scope_level' => 'مستوى النطاق الافتراضي',
+        'direct_allow_count' => 'عدد صلاحيات المنح الاستثنائية',
+        'direct_deny_count' => 'عدد صلاحيات المنع الاستثنائية',
+        'changed' => 'تم التغيير',
+        'source' => 'المصدر',
+        'status' => 'الحالة',
         'is_active' => 'الحالة (مفعل)',
     ];
 
@@ -972,7 +1010,7 @@ final class StaffConstants
     /**
      * مسح ذاكرة التخزين المؤقت للإحصائيات مع رفع إصدار المفاتيح المفلترة.
      */
-    public static function clearStatsCache(): void
+    public static function clearStatsCache(?string $unitId = null, ?string $staffType = null): void
     {
         Cache::forget('dashboard_core_metrics');
         $version = (int) Cache::get('uas_stats_version', 1);
@@ -982,12 +1020,15 @@ final class StaffConstants
         OperationalAlertService::clearSnapshotCache();
 
         $actorId = AppUser::current()?->user_id;
+        $throttleKey = 'dashboard_metrics'.($unitId ? ':'.$unitId : '');
         RealtimeDispatcher::dispatchThrottled(
-            'dashboard_metrics',
+            $throttleKey,
             1,
             static fn () => new SidebarTabUpdated(
                 tab: 'dashboard',
                 actorUserId: $actorId ? (string) $actorId : null,
+                unitId: $unitId,
+                staffType: $staffType,
                 title: 'تحديث إحصائيات الرئيسية',
                 summary: 'تم تحديث مؤشرات وإحصائيات لوحة التحكم الرئيسية.',
                 actionCode: 'DASHBOARD_REFRESH',

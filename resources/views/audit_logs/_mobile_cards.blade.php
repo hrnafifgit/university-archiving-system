@@ -2,11 +2,11 @@
     <div class="px-3 py-2.5 space-y-1 text-xs">
         <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                <span class="text-compact font-bold shrink-0 {{ $log->actionBadgeClass() }}" title="{{ $log->action_code }}">
+                <span class="text-compact font-bold shrink-0 {{ $log->actionBadgeClass() }}">
                     {{ $log->actionLabel() }}
                 </span>
                 <span class="text-slate-300">·</span>
-                <span class="font-medium text-slate-800 truncate" title="{{ $log->entity_name }}">
+                <span class="font-medium text-slate-700 truncate">
                     {{ $log->entityLabel() }}
                 </span>
             </div>

@@ -11,7 +11,54 @@ if (!window.__uasGlobalSearchBound) {
         { key: 'decisions', label: 'القرارات الإدارية', icon: 'fa-solid fa-file-signature text-amber-600' },
         { key: 'documents', label: 'الوثائق والأرشيف', icon: 'fa-solid fa-file-shield text-emerald-600' },
         { key: 'units', label: 'الوحدات التنظيمية', icon: 'fa-solid fa-sitemap text-indigo-600' },
+        { key: 'users', label: 'حسابات المستخدمين', icon: 'fa-solid fa-users-gear text-primary' },
+        { key: 'change_requests', label: 'طلبات الاعتماد', icon: 'fa-solid fa-code-pull-request text-amber-600' },
+        { key: 'audit_logs', label: 'سجل التدقيق', icon: 'fa-solid fa-clipboard-list text-slate-600' },
     ];
+
+    function detectMobileSearchContext() {
+        const path = window.location.pathname || '/';
+        const params = new URLSearchParams(window.location.search || '');
+        const tab = params.get('tab') || '';
+        const type = params.get('type') || '';
+
+        if (path.startsWith('/reports')) {
+            if (!type || type === 'individual') {
+                return { context: 'reports_individual', placeholder: 'ابحث عن كادر لعرض بيان حالته...' };
+            }
+            if (type === 'roster_19') {
+                return { context: 'employees', placeholder: 'ابحث في كشف الكادر...' };
+            }
+            return { context: 'all', placeholder: 'ابحث بالاسم، الرقم الوظيفي، القرار، أو الوثيقة...' };
+        }
+        if (path.startsWith('/employees')) {
+            return { context: 'employees', placeholder: 'ابحث عن كادر بالاسم أو الرقم الوظيفي...' };
+        }
+        if (path.startsWith('/decisions')) {
+            return { context: 'decisions', placeholder: 'ابحث برقم القرار أو اسم الكادر...' };
+        }
+        if (path.startsWith('/archive')) {
+            return { context: 'archive', placeholder: 'ابحث في الوثائق والأرشيف...' };
+        }
+        if (path.startsWith('/master-data')) {
+            return { context: 'master_data', placeholder: 'ابحث في الهيكل التنظيمي...' };
+        }
+        if (path.startsWith('/users')) {
+            if (tab === 'matrix') {
+                return { context: 'users_matrix', placeholder: 'ابحث عن حساب لإدارة صلاحياته...' };
+            }
+            return { context: 'users', placeholder: 'ابحث عن حساب بالاسم أو اسم الدخول...' };
+        }
+        if (path.startsWith('/change-requests')) {
+            return { context: 'change_requests', placeholder: 'ابحث في طلبات الاعتماد...' };
+        }
+        if (path.startsWith('/audit-logs')) {
+            return { context: 'audit_logs', placeholder: 'ابحث في سجل التدقيق...' };
+        }
+        return { context: 'all', placeholder: 'ابحث بالاسم، الرقم الوظيفي، القرار، أو الوثيقة...' };
+    }
+
+    window.getMobileSearchContext = detectMobileSearchContext;
 
     function renderEmptyPrompt(container, title, subtitle) {
         container.innerHTML = '';
@@ -62,6 +109,30 @@ if (!window.__uasGlobalSearchBound) {
                 const link = document.createElement('a');
                 link.href = item.url || '#';
                 link.className = 'global-search-item min-w-0 flex-1 block';
+                if (item.action === 'individual_preview') {
+                    link.setAttribute('data-no-pjax', '');
+                    link.addEventListener('click', function (ev) {
+                        if (typeof window.loadIndividualEmployee === 'function' && document.getElementById('individual-preview-pane')) {
+                            ev.preventDefault();
+                            window.closeMobileGlobalSearch?.();
+                            window.closeGlobalSearch?.();
+                            window.loadIndividualEmployee(item.id, item.url, true);
+                        }
+                    });
+                } else if (item.action === 'edit_user' && item.user) {
+                    link.setAttribute('data-no-pjax', '');
+                    link.addEventListener('click', function (ev) {
+                        if (typeof window.openEditUserModal === 'function' && document.getElementById('modal-edit-user')) {
+                            ev.preventDefault();
+                            window.closeMobileGlobalSearch?.();
+                            window.closeGlobalSearch?.();
+                            const tempBtn = document.createElement('button');
+                            tempBtn.setAttribute('data-user', JSON.stringify(item.user));
+                            tempBtn.setAttribute('data-update-url', item.update_url || '');
+                            window.openEditUserModal(tempBtn);
+                        }
+                    });
+                }
 
                 const t = document.createElement('div');
                 t.className = 'font-bold text-slate-900 truncate';
@@ -217,7 +288,11 @@ if (!window.__uasGlobalSearchBound) {
         resultsEl.innerHTML = '<div class="text-center py-6 text-slate-400 text-xs"><i class="fa-solid fa-spinner fa-spin text-primary text-base mb-1 block"></i><span>جاري البحث...</span></div>';
 
         try {
-            const url = (wrapper.dataset.searchUrl || '/search/global') + '?q=' + encodeURIComponent(clean);
+            const isMobileBar = wrapper.id === 'mobile-global-search-wrapper';
+            const ctxInfo = isMobileBar ? detectMobileSearchContext() : { context: 'all' };
+            const url = (wrapper.dataset.searchUrl || '/search/global')
+                + '?q=' + encodeURIComponent(clean)
+                + (ctxInfo.context !== 'all' ? '&context=' + encodeURIComponent(ctxInfo.context) : '');
             const res = await fetch(url, {
                 headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 signal: activeAbort.signal,

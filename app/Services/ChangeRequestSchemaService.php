@@ -43,6 +43,9 @@ class ChangeRequestSchemaService
             'employee_qualifications' => $targetRecordId
                 ? $employee->qualifications()->where('qualification_id', $targetRecordId)->first()
                 : null,
+            'employee_decisions' => $targetRecordId
+                ? $employee->decisions()->where('employee_decisions.decision_id', $targetRecordId)->first()
+                : null,
             'documents' => $targetRecordId
                 ? $employee->documents()->where('document_id', $targetRecordId)->first()
                 : null,
@@ -92,12 +95,62 @@ class ChangeRequestSchemaService
                 'options' => null,
             ];
 
-            if (in_array($key, ['date_of_birth', 'first_appointment_date', 'academic_appointment_date', 'admin_appointment_date', 'first_contract_date', 'contract_start_date', 'contract_end_date', 'start_date', 'end_date', 'graduation_date', 'document_date'], true)) {
+            if (in_array($key, ['date_of_birth', 'first_appointment_date', 'academic_appointment_date', 'admin_appointment_date', 'first_contract_date', 'contract_start_date', 'contract_end_date', 'start_date', 'end_date', 'graduation_date', 'document_date', 'issue_date', 'effective_start_date', 'effective_end_date'], true)) {
                 $fieldDef['type'] = 'date';
             } elseif (in_array($key, ['is_primary_unit', 'is_primary', 'is_confidential'], true)) {
                 $fieldDef['type'] = 'checkbox';
+            } elseif ($key === 'is_valid') {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = [
+                    ['value' => '1', 'label' => 'ساري'],
+                    ['value' => '0', 'label' => 'غير ساري'],
+                ];
+            } elseif ($key === 'statement') {
+                $fieldDef['type'] = 'textarea';
             } elseif ($key === 'weekly_hours') {
                 $fieldDef['type'] = 'number';
+            } elseif ($key === 'decision_type_id') {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = ReferenceCacheService::decisionTypes()
+                    ->map(fn ($dt) => ['value' => (string) $dt->decision_type_id, 'label' => $dt->type_name_ar])
+                    ->values()->all();
+            } elseif ($key === 'birth_governorate_id') {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = ReferenceCacheService::governorates()
+                    ->map(fn ($gov) => ['value' => (string) $gov->governorate_id, 'label' => $gov->name_ar])
+                    ->values()->all();
+            } elseif ($key === 'decision_id' && $cr->employee) {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = $cr->employee->decisions()
+                    ->with('type')
+                    ->orderByDesc('issue_date')
+                    ->get()
+                    ->map(fn ($d) => [
+                        'value' => (string) $d->decision_id,
+                        'label' => trim($d->decision_number.($d->type?->type_name_ar ? ' — '.$d->type->type_name_ar : '')),
+                    ])
+                    ->values()->all();
+            } elseif ($key === 'qualification_id' && $cr->employee) {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = $cr->employee->qualifications()
+                    ->with('level')
+                    ->orderByDesc('graduation_date')
+                    ->get()
+                    ->map(fn ($q) => [
+                        'value' => (string) $q->qualification_id,
+                        'label' => trim(($q->level?->level_name_ar ? $q->level->level_name_ar.' — ' : '').($q->degree_title ?? '')),
+                    ])
+                    ->values()->all();
+            } elseif ($key === 'contract_id' && $cr->employee_id) {
+                $fieldDef['type'] = 'select';
+                $fieldDef['options'] = ContractorContract::where('employee_id', $cr->employee_id)
+                    ->orderByDesc('contract_start_date')
+                    ->get()
+                    ->map(fn ($c) => [
+                        'value' => (string) $c->contract_id,
+                        'label' => trim(($c->contract_number ?: 'عقد').($c->contract_start_date ? ' — '.$c->contract_start_date->format('Y-m-d') : '')),
+                    ])
+                    ->values()->all();
             } elseif ($key === 'gender') {
                 $fieldDef['type'] = 'select';
                 $fieldDef['options'] = [['value' => 'male', 'label' => 'ذكر'], ['value' => 'female', 'label' => 'أنثى']];

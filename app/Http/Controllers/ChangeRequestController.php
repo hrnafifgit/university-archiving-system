@@ -9,7 +9,6 @@ use App\Models\AppUser;
 use App\Models\ChangeRequest;
 use App\Models\Document;
 use App\Models\Employee;
-use App\Rules\ValidFileSignature;
 use App\Services\BrowseLimitService;
 use App\Services\ChangeRequestSchemaService;
 use App\Services\DocumentStorageService;
@@ -51,9 +50,9 @@ class ChangeRequestController extends Controller
 
         $actingLevel = WorkflowService::actingApprovalLevel($user);
         $myTurnIds = [];
-        if ($actingLevel !== null) {
-            foreach ($openItems as $cr) {
-                if ($cr->requested_by_user_id === $user->user_id && ! $user->isSuperAdmin()) {
+        foreach ($openItems as $cr) {
+            if ($actingLevel !== null) {
+                if ((string) $cr->requested_by_user_id === (string) $user->user_id && ! $user->isSuperAdmin()) {
                     continue;
                 }
                 if (! WorkflowService::userCanAccessChangeRequestTarget($user, $cr)) {
@@ -69,11 +68,11 @@ class ChangeRequestController extends Controller
         }
         $myTurnSet = array_flip($myTurnIds);
 
-        // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المسؤول بعد (باستثناء الطلبات التي قدمها بنفسه)
-        if (! $user->isSelfOnly()) {
+        // إخفاء الطلبات المفتوحة التي لم تصل إلى مرحلة هذا المعتمد بعد (باستثناء الطلبات التي قدمها بنفسه)
+        if ($actingLevel !== null) {
             $hiddenPipelineIds = $openItems
                 ->filter(fn (ChangeRequest $cr): bool => ! isset($myTurnSet[$cr->request_id])
-                    && $cr->requested_by_user_id !== $user->user_id)
+                    && (string) $cr->requested_by_user_id !== (string) $user->user_id)
                 ->pluck('request_id')
                 ->all();
 
@@ -97,11 +96,14 @@ class ChangeRequestController extends Controller
                 && $cr->submitted_at->lt($overdueThreshold))
             ->count();
 
+        $mineCount = (clone $baseQuery)->where('requested_by_user_id', $user->user_id)->count();
+
         $stats = [
             'total' => (int) ($statsAgg->total ?? 0),
             'pending' => (int) ($statsAgg->pending ?? 0),
             'in_review' => (int) ($statsAgg->in_review ?? 0),
             'my_turn' => count($myTurnIds),
+            'mine' => $mineCount,
             'applied' => (int) ($statsAgg->applied ?? 0),
             'rejected' => (int) ($statsAgg->rejected ?? 0),
             'overdue' => $overdueCount,
@@ -122,8 +124,13 @@ class ChangeRequestController extends Controller
         $query = clone $baseQuery;
 
         $hasExplicitFilter = $request->filled('status') || $request->filled('request_type') || $request->filled('competent_authority') || $request->filled('search');
-        $defaultQueue = ($user->isSelfOnly() || $hasExplicitFilter) ? 'all' : 'my_turn';
+        $defaultQueue = $hasExplicitFilter
+            ? 'all'
+            : ($actingLevel === null ? 'all' : 'my_turn');
         $queueFilter = (string) $request->input('queue', $defaultQueue);
+        if ($queueFilter === 'returned') {
+            $queueFilter = $defaultQueue;
+        }
         if ($queueFilter === 'my_turn') {
             $query->whereIn('request_id', $myTurnIds ?: ['00000000-0000-0000-0000-000000000000']);
         } elseif ($queueFilter === 'mine') {
@@ -268,6 +275,7 @@ class ChangeRequestController extends Controller
             'approverCandidates',
             'senders',
             'myTurnIds',
+            'queueFilter',
             'stageByRequestId',
         ))->header('Server-Timing', 'change_requests;dur='.$durationMs);
     }
@@ -384,11 +392,21 @@ class ChangeRequestController extends Controller
             $editableValues[$k] = $v;
         }
 
+        $isAccountRegistration = $changeRequest->request_type === 'accreditation' && $changeRequest->target_table === 'app_users';
+        $requesterDisplayName = $isAccountRegistration
+            ? trim((string) ($reqValues['full_name_ar'] ?? $reqUser?->username ?? '—'))
+            : trim((string) ($reqUser?->display_name ?? ''));
+        if ($requesterDisplayName === '' || $requesterDisplayName === '—') {
+            $requesterDisplayName = (string) ($reqValues['full_name_ar'] ?? $reqUser?->username ?? '—');
+        }
+
         return response()->json([
             'ok' => true,
             'data' => [
                 'reference' => $changeRequest->reference_code,
-                'employee_name' => $employee?->full_name_ar ?? 'غير محدد',
+                'employee_name' => $isAccountRegistration
+                    ? ((string) ($reqValues['full_name_ar'] ?? $requesterDisplayName))
+                    : ($employee?->full_name_ar ?? 'غير محدد'),
                 'employee_number' => $employee?->employee_number ?? 'بدون رقم',
                 'staff_type' => $employee?->staff_type_label ?? '—',
                 'unit_name' => $targetUnitLabel,
@@ -397,32 +415,37 @@ class ChangeRequestController extends Controller
                 'target_table' => $changeRequest->target_table ?? '',
                 'target_record_id' => $changeRequest->target_record_id ?? '',
                 'change_category' => $changeRequest->change_category,
-                'category' => $changeRequest->category_label,
+                'category' => $isAccountRegistration ? 'حسابات المستخدمين' : $changeRequest->category_label,
                 'competent_authority' => $changeRequest->competent_authority_label,
-                'requester' => $reqUser?->display_name ?? $reqUser?->username ?? '—',
-                'is_on_behalf' => $isOnBehalf,
+                'requester' => $requesterDisplayName,
+                'is_on_behalf' => $isAccountRegistration ? false : $isOnBehalf,
+                'is_account_registration' => $isAccountRegistration,
                 'requester_info' => [
-                    'name' => $reqUser?->display_name ?? $reqUser?->username ?? '—',
-                    'role' => $reqRoleLabel,
-                    'unit' => $reqUnitLabel,
+                    'name' => $requesterDisplayName,
+                    'role' => $isAccountRegistration ? 'مسجل ذاتياً (طلب حساب جديد)' : $reqRoleLabel,
+                    'unit' => $isAccountRegistration ? 'بوابة إنشاء الحساب' : $reqUnitLabel,
                     'address' => trim((string) ($reqEmp?->address ?? '')),
                 ],
                 'target_info' => [
-                    'name' => $employee?->full_name_ar ?? 'غير محدد',
+                    'name' => $isAccountRegistration
+                        ? ((string) ($reqValues['full_name_ar'] ?? $requesterDisplayName))
+                        : ($employee?->full_name_ar ?? 'غير محدد'),
+                    'username' => (string) ($reqValues['username'] ?? $reqUser?->username ?? ''),
                     'employee_number' => $employee?->employee_number ?? 'بدون رقم',
-                    'staff_type' => $employee?->staff_type_label ?? '—',
-                    'unit' => $targetUnitLabel,
+                    'staff_type' => $isAccountRegistration ? 'حساب مستخدم' : ($employee?->staff_type_label ?? '—'),
+                    'unit' => $isAccountRegistration ? 'غير مربوط بسجل وظيفي بعد' : $targetUnitLabel,
                 ],
                 'submitted_at' => $changeRequest->submitted_at?->format('Y-m-d H:i') ?? '—',
                 'summary' => $changeRequest->action_summary,
                 'notes' => $changeRequest->notes ?? '',
                 'status' => $changeRequest->status,
+                'is_returned_for_revision' => false,
+                'revision_reason' => '',
                 'rejection_reason' => (string) ($changeRequest->rejection_reason ?? ''),
                 'changes' => $changes,
                 'approvals' => $approvals,
                 'attachment' => $attachment,
                 'editable_values' => $editableValues,
-                'fields_schema' => $this->schemaService->buildResubmitFieldSchema($changeRequest, $user),
             ],
         ]);
     }
@@ -462,9 +485,11 @@ class ChangeRequestController extends Controller
                 'Content-Type' => $mime,
                 'Content-Length' => (string) strlen($decoded['bytes']),
                 'Content-Disposition' => "{$disposition}; filename*=UTF-8''{$safeName}",
+                'Content-Security-Policy' => "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self'; frame-ancestors 'self'",
                 'X-Frame-Options' => 'SAMEORIGIN',
                 'X-Content-Type-Options' => 'nosniff',
                 'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                'Pragma' => 'no-cache',
             ]);
         }
 
@@ -501,10 +526,6 @@ class ChangeRequestController extends Controller
         ]);
 
         $employee = Employee::findOrFail($validated['employee_id']);
-        if (! $user->canAccessEmployee($employee)) {
-            return response()->json(['ok' => false, 'error' => 'خارج نطاق الصلاحية.'], 403);
-        }
-
         $targetTable = $validated['target_table'] ?? 'employees';
         $category = $validated['change_category'] ?? match ($targetTable) {
             'academic_staff' => 'academic_data',
@@ -517,6 +538,9 @@ class ChangeRequestController extends Controller
             'documents' => 'document_upload',
             default => 'personal_data',
         };
+        if (! $user->canSubmitChangeRequestFor($employee, $targetTable, $category)) {
+            return response()->json(['ok' => false, 'error' => 'خارج نطاق الصلاحية.'], 403);
+        }
         $requestType = $validated['request_type'] ?? ($targetTable === 'documents' ? 'document_attachment' : 'modification');
 
         $routeInfo = WorkflowService::previewApprovalRoute($user, $employee, $category, $targetTable, $requestType);
@@ -540,15 +564,15 @@ class ChangeRequestController extends Controller
         $validated = $request->validated();
         $employee = Employee::findOrFail($validated['employee_id']);
 
-        $this->authorizePolicy($user, 'createChangeRequest', $employee);
-        if (! $user->canAccessEmployee($employee)) {
-            return back()->with('error', 'غير مصرح لك بتقديم طلب تعديل على ملف خارج نطاق صلاحيتك الإدارية.');
-        }
-
         $targetTable = $validated['target_table'] ?? null;
         $targetRecordId = $validated['target_record_id'] ?? null;
+        $this->authorizePolicy($user, 'createChangeRequest', [$employee, $targetTable, $validated['change_category']]);
         $requestedValues = $validated['requested_values'];
-        unset($requestedValues['_staged_file']);
+        foreach (array_keys($requestedValues) as $reqKey) {
+            if (is_string($reqKey) && str_starts_with($reqKey, '_') && $reqKey !== '_employee_ids') {
+                unset($requestedValues[$reqKey]);
+            }
+        }
 
         if ($rejection = $this->authorizeChangeRequestMutation(
             $user,
@@ -606,7 +630,8 @@ class ChangeRequestController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'change_requests',
             (string) $user->user_id,
-            $employee?->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee?->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee?->primaryCategory()
         ));
 
         $successMsg = 'تم تقديم الطلب وتوجيهه تلقائياً حسب السلم الإداري والاختصاص بنجاح.';
@@ -631,7 +656,7 @@ class ChangeRequestController extends Controller
         $validated = $request->validated();
         $changeRequest = ChangeRequest::with(['employee.unitAssignments', 'requestedBy.roles.permissions', 'approvals'])->findOrFail($id);
 
-        if (! $changeRequest->employee && ! ($changeRequest->request_type === 'accreditation' && $changeRequest->target_table === 'employees')) {
+        if (! $changeRequest->employee && ! ($changeRequest->request_type === 'accreditation' && in_array($changeRequest->target_table, ['employees', 'app_users'], true))) {
             abort(404, 'ملف الكادر المرتبط بالطلب غير موجود.');
         }
         $this->authorizePolicy($user, 'approve', $changeRequest);
@@ -699,7 +724,6 @@ class ChangeRequestController extends Controller
         $actionMessages = [
             'approved' => $approvedMsg,
             'rejected' => 'تم رفض طلب التعديل وتوثيق السبب في السجل.',
-            'revision_requested' => 'تم إعادة الطلب للمراجعة وتعديل البيانات من مقدم الطلب.',
         ];
         $msg = $actionMessages[$action] ?? 'تمت معالجة الإجراء بنجاح.';
 
@@ -708,119 +732,6 @@ class ChangeRequestController extends Controller
         }
 
         return back()->with('success', $msg);
-    }
-
-    /**
-     * تعديل وإعادة تقديم طلب مُعاد للمراجعة (revision_requested).
-     */
-    public function resubmit(Request $request, string $id)
-    {
-        $user = AppUser::current($request);
-        if (! $user) {
-            return redirect()->route('login');
-        }
-
-        $changeRequest = ChangeRequest::with(['employee', 'approvals'])->findOrFail($id);
-        $this->authorizePolicy($user, 'update', $changeRequest);
-        if ($changeRequest->requested_by_user_id !== $user->user_id && ! $user->isSuperAdmin()) {
-            abort(403, 'غير مصرح لك بتعديل هذا الطلب.');
-        }
-
-        $validated = $request->validate([
-            'requested_values' => 'nullable|array|min:1',
-            'proposed_changes_raw' => 'nullable|string',
-            'notes' => 'nullable|string|max:1000',
-            'document_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:51200', new ValidFileSignature(['pdf', 'jpg', 'jpeg', 'png'])],
-        ]);
-
-        $requestedValues = $validated['requested_values'] ?? null;
-        if (empty($requestedValues) && ! empty($validated['proposed_changes_raw'])) {
-            $decoded = json_decode($validated['proposed_changes_raw'], true);
-            if (is_array($decoded)) {
-                $requestedValues = $decoded;
-            }
-        }
-
-        if (empty($requestedValues) || ! $changeRequest->employee) {
-            $msg = 'يجب إدخال القيم المعدلة بشكل صحيح قبل إعادة الإرسال.';
-            if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => $msg], 422);
-            }
-
-            return back()->with('error', $msg);
-        }
-
-        unset($requestedValues['_staged_file']);
-        if ($rejection = $this->authorizeChangeRequestMutation(
-            $user,
-            $changeRequest->target_table,
-            $requestedValues,
-            $changeRequest->change_category,
-            $changeRequest->employee
-        )) {
-            return $rejection;
-        }
-
-        $payloadErrors = WorkflowService::validateChangeRequestPayload(
-            $changeRequest->employee,
-            $changeRequest->target_table,
-            $changeRequest->target_record_id,
-            $requestedValues,
-            $changeRequest->change_category
-        );
-        if (! empty($payloadErrors)) {
-            $firstErr = collect($payloadErrors)->flatten()->first() ?: 'توجد قيم غير صالحة في الطلب.';
-            if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => $firstErr, 'errors' => $payloadErrors], 422);
-            }
-
-            return back()->withErrors($payloadErrors)->withInput();
-        }
-
-        $existingStaged = is_array($changeRequest->requested_values) ? ($changeRequest->requested_values['_staged_file'] ?? null) : null;
-        if ($request->hasFile('document_file')) {
-            $requestedValues['_staged_file'] = DocumentStorageService::stagePendingWorkflowDocument(
-                $changeRequest->employee,
-                $request->file('document_file')
-            );
-        } elseif ($existingStaged) {
-            $requestedValues['_staged_file'] = $existingStaged;
-        }
-
-        try {
-            WorkflowService::resubmitChangeRequest(
-                $changeRequest,
-                $user,
-                $requestedValues,
-                $validated['notes'] ?? null
-            );
-            if ($request->hasFile('document_file') && is_array($existingStaged)) {
-                DocumentStorageService::deleteStagedWorkflowDocument($existingStaged);
-            }
-        } catch (\RuntimeException $e) {
-            if ($request->hasFile('document_file') && ! empty($requestedValues['_staged_file'])) {
-                DocumentStorageService::deleteStagedWorkflowDocument($requestedValues['_staged_file']);
-            }
-
-            if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
-            }
-
-            return back()->with('error', $e->getMessage());
-        }
-
-        RealtimeDispatcher::dispatch(new SidebarTabUpdated(
-            'change_requests',
-            (string) $user->user_id,
-            $changeRequest->employee?->current_unit?->organizational_unit_id ? (string) $changeRequest->employee->current_unit->organizational_unit_id : null
-        ));
-
-        $resubmitMsg = 'تم تعديل الطلب وإعادة إرساله لدورة المراجعة والاعتماد.';
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $resubmitMsg]);
-        }
-
-        return back()->with('success', $resubmitMsg);
     }
 
     /**

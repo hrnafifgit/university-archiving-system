@@ -20,6 +20,7 @@ use App\Services\CareerProgressionService;
 use App\Services\DocumentOcrClient;
 use App\Services\EmployeeOnboardingService;
 use App\Services\EncryptionAtRestService;
+use App\Services\OperationalAlertService;
 use App\Services\ReferenceCacheService;
 use App\Services\StaffOcrMappingService;
 use App\Support\Realtime\RealtimeDispatcher;
@@ -45,10 +46,14 @@ class EmployeeController extends Controller
     {
         $user = $this->currentUser();
         $isPjaxPartial = $request->header('X-Pjax-Partial') === '1';
-        if ($user && ! $user->canAccessEmployeesDirectory() && ! $request->expectsJson() && (! $request->ajax() || $isPjaxPartial)) {
-            return $user->employee_id
-                ? redirect()->route('profile.self')
-                : redirect()->route('account.show');
+        if ($user && ! $user->canAccessEmployeesDirectory()) {
+            if (! $request->expectsJson() && (! $request->ajax() || $isPjaxPartial)) {
+                return $user->canViewOwnProfile()
+                    ? redirect()->route('profile.self')
+                    : redirect()->route('account.show');
+            }
+
+            abort(403, 'ليس لديك صلاحية للوصول إلى دليل الكادر.');
         }
 
         $isInactiveView = $request->input('is_active') === '0';
@@ -109,6 +114,7 @@ class EmployeeController extends Controller
 
         $ranks = ReferenceCacheService::academicRanks();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($unitIds, onlyActive: true);
 
         return view('employees.index', compact(
@@ -117,6 +123,7 @@ class EmployeeController extends Controller
             'unitHierarchyOptions',
             'ranks',
             'appointingAuthorities',
+            'governorates',
             'isArchivedView',
             'totalMatched',
             'employeesHasMore',
@@ -213,6 +220,7 @@ class EmployeeController extends Controller
         $countries = ReferenceCacheService::countries();
         $documentTypes = ReferenceCacheService::documentTypes();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
 
@@ -230,7 +238,8 @@ class EmployeeController extends Controller
             'universities',
             'countries',
             'documentTypes',
-            'appointingAuthorities'
+            'appointingAuthorities',
+            'governorates'
         ));
     }
 
@@ -452,6 +461,7 @@ class EmployeeController extends Controller
     {
         $user = $this->currentUser();
         $employee = $this->findVisibleEmployeeOrFail($id);
+        $this->authorizePolicy($user, 'update', $employee, 'لا تملك صلاحية تعديل بيانات هذا الكادر.');
         $employee->load([
             'academicStaff.rankHistories.academicRank',
             'administrativeStaff.gradeHistories.jobGrade',
@@ -476,7 +486,7 @@ class EmployeeController extends Controller
             $employee->isAdministrative() => 'administrative',
             default => 'academic',
         };
-        if ($user) {
+        if ($user && ! $user->isSelfOnly()) {
             $canAccessTargetType = $staffType === 'dual'
                 ? ($user->canAccessStaffType('academic') && $user->canAccessStaffType('administrative'))
                 : $user->canAccessStaffType($staffType, $employee->hourlyContractor?->job_classification);
@@ -508,6 +518,7 @@ class EmployeeController extends Controller
         $countries = ReferenceCacheService::countries();
         $documentTypes = ReferenceCacheService::documentTypes();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
 
         $latestDecisionNumber = $employee->decisions->sortByDesc('issue_date')->first()?->decision_number;
@@ -518,6 +529,7 @@ class EmployeeController extends Controller
             'employee_number' => $employee->employee_number,
             'national_id' => $employee->national_id,
             'date_of_birth' => $employee->date_of_birth?->format('Y-m-d'),
+            'birth_governorate_id' => $employee->birth_governorate_id,
             'place_of_birth' => $employee->place_of_birth,
             'phone_number' => $employee->phone_number,
             'email' => $employee->email,
@@ -576,6 +588,7 @@ class EmployeeController extends Controller
             'countries' => $countries,
             'documentTypes' => $documentTypes,
             'appointingAuthorities' => $appointingAuthorities,
+            'governorates' => $governorates,
             'isEdit' => true,
             'editEmployee' => $employee,
             'editDefaults' => $editDefaults,
@@ -589,13 +602,14 @@ class EmployeeController extends Controller
     {
         $user = $this->currentUser();
         $employee = $this->findVisibleEmployeeOrFail($id);
+        $this->authorizePolicy($user, 'update', $employee, 'لا تملك صلاحية تعديل بيانات هذا الكادر.');
         $validated = $request->validated();
 
-        if (! empty($validated['organizational_unit_id']) && $user && ! $user->canAccessUnit($validated['organizational_unit_id'])) {
+        if (! empty($validated['organizational_unit_id']) && $user && ! $user->isSelfOnly() && ! $user->canAccessUnit($validated['organizational_unit_id'])) {
             return back()->withInput()->withErrors(['organizational_unit_id' => 'لا تملك صلاحية نقل الكادر إلى وحدة خارج نطاق صلاحياتك.']);
         }
 
-        if ($user) {
+        if ($user && ! $user->isSelfOnly()) {
             $canUpdateTargetType = $validated['staff_type'] === 'dual'
                 ? ($user->canAccessStaffType('academic') && $user->canAccessStaffType('administrative'))
                 : $user->canAccessStaffType($validated['staff_type'], $validated['job_classification'] ?? null);
@@ -703,7 +717,7 @@ class EmployeeController extends Controller
     }
 
     /**
-     * عرض الملف الشخصي للمستخدم نفسه دون اشتراط صلاحية الاطلاع على دليل الكادر.
+     * عرض الملف الشخصي للمستخدم نفسه بالاعتماد على صلاحية profile.view المستقلة عن دليل الكادر.
      */
     public function myProfile()
     {
@@ -713,7 +727,26 @@ class EmployeeController extends Controller
                 ->with('error', 'حسابك غير مرتبط بسجل كادر لعرض الملف الشخصي.');
         }
 
-        return $this->show($user->employee_id);
+        if (! $user->canViewOwnProfile()) {
+            $message = 'عذراً، ليس لديك صلاحية لعرض الملف الشخصي.';
+            if (request()->expectsJson()) {
+                return response()->json(['message' => $message], 403);
+            }
+
+            $referer = (string) request()->headers->get('referer', '');
+            $currentUrl = request()->fullUrl();
+            $hasValidReferer = $referer !== ''
+                && str_starts_with($referer, request()->getSchemeAndHttpHost())
+                && $referer !== $currentUrl
+                && ! str_contains($referer, '/my-profile');
+            $targetUrl = $hasValidReferer
+                ? $referer
+                : ($user->defaultLandingRoute() ?: route('account.show'));
+
+            return redirect()->to($targetUrl)->with('error', $message);
+        }
+
+        return view('employees.show', $this->buildEmployeeShowViewData((string) $user->employee_id, true));
     }
 
     /**
@@ -721,7 +754,7 @@ class EmployeeController extends Controller
      */
     public function show($id)
     {
-        return view('employees.show', $this->buildEmployeeShowViewData((string) $id));
+        return view('employees.show', $this->buildEmployeeShowViewData((string) $id, false));
     }
 
     /**
@@ -729,9 +762,10 @@ class EmployeeController extends Controller
      */
     public function liveSections(Request $request, string $id): JsonResponse
     {
-        $viewData = $this->buildEmployeeShowViewData($id);
+        $viewData = $this->buildEmployeeShowViewData($id, false);
         $employee = $viewData['employee'];
         $user = $this->currentUser();
+        $isOwnProfile = (bool) ($viewData['isOwnProfile'] ?? false);
 
         $photoDocId = $employee->photoDocument?->document_id;
         $archivedDocs = $employee->documents
@@ -749,12 +783,13 @@ class EmployeeController extends Controller
         $canUpdateDecisions = $user?->hasPermission('decisions.update') ?? false;
         $canDeleteDecisions = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('decisions.delete') ?? false);
         $canManageDecisions = $canCreateDecisions || $canUpdateDecisions;
-        $canDownloadDocsZip = $user?->hasPermission('archive.view|employees.export|reports.view') ?? false;
+        $canDownloadDocsZip = ($isOwnProfile && ($user?->canViewOwnProfile() ?? false))
+            || ($user?->hasPermission('archive.view|employees.export|reports.view') ?? false);
         $canArchiveCreate = $user?->hasPermission('archive.create') ?? false;
         $canArchiveUpdate = $user?->hasPermission('archive.update') ?? false;
         $canDeleteDocs = ($user?->isSystemOwner() ?? false) && ($user?->hasPermission('archive.delete') ?? false);
         $canViewReports = $user?->hasPermission('reports.view') ?? false;
-        $canManageChangeRequests = $user?->hasPermission('change_requests.create') ?? false;
+        $canManageChangeRequests = $user?->canSubmitChangeRequestFor($employee) ?? false;
         $isSelf = $user?->isSelfOnly() ?? false;
         $hasConflict = $employee->hasDualRoleConflict();
         $empDecisions = $employee->decisions->sortByDesc('issue_date');
@@ -794,20 +829,25 @@ class EmployeeController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function buildEmployeeShowViewData(string $id): array
+    private function buildEmployeeShowViewData(string $id, bool $viaMyProfile = false): array
     {
         $user = $this->currentUser();
-        $sessionEmpId = session('logged_employee_id');
-        $isOwnProfile = ($user && $user->employee_id && (string) $user->employee_id === (string) $id)
-            || ($sessionEmpId && (string) $sessionEmpId === (string) $id);
-        if (! $isOwnProfile && (! $user || ! $user->hasPermission('employees.view'))) {
-            abort(403, 'ليس لديك صلاحية لعرض ملف هذا الموظف.');
-        }
+        $isOwnProfile = $user !== null && $user->ownsEmployeeRecord((string) $id);
 
-        $employee = $isOwnProfile
-            ? Employee::findOrFail($id)
-            : $this->findVisibleEmployeeOrFail($id);
-        $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية لعرض ملف هذا الموظف ضمن نطاقك.');
+        if ($viaMyProfile) {
+            abort_unless($user && $isOwnProfile && $user->canViewOwnProfile(), 403, 'ليس لديك صلاحية لعرض الملف الشخصي.');
+            $employee = Employee::findOrFail($id);
+            $this->authorizePolicy($user, 'viewOwnProfile', $employee, 'ليس لديك صلاحية لعرض الملف الشخصي.');
+        } elseif ($isOwnProfile) {
+            $employee = Employee::findOrFail($id);
+            $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية لعرض هذا الملف.');
+        } else {
+            if (! $user || ! $user->hasPermission('employees.view')) {
+                abort(403, 'ليس لديك صلاحية لعرض ملف هذا الموظف.');
+            }
+            $employee = $this->findVisibleEmployeeOrFail($id);
+            $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية لعرض ملف هذا الموظف ضمن نطاقك.');
+        }
 
         $visibleDocsScope = fn ($q) => $q->respectingConfidentiality($user);
 
@@ -871,8 +911,10 @@ class EmployeeController extends Controller
         $universities = ReferenceCacheService::universities();
         $countries = ReferenceCacheService::countries();
         $appointingAuthorities = ReferenceCacheService::appointingAuthorities();
+        $governorates = ReferenceCacheService::governorates();
 
         $unitHierarchyOptions = OrganizationalUnit::buildHierarchyOptions($allowedIds, onlyActive: true);
+        $empAlertsSummary = app(OperationalAlertService::class)->alertsForEmployee($user, $employee);
 
         return compact(
             'employee',
@@ -890,7 +932,10 @@ class EmployeeController extends Controller
             'docTypes',
             'universities',
             'countries',
-            'appointingAuthorities'
+            'appointingAuthorities',
+            'governorates',
+            'empAlertsSummary',
+            'isOwnProfile'
         );
     }
 
@@ -932,12 +977,16 @@ class EmployeeController extends Controller
             'is_active' => false,
             'is_active_record' => false,
         ]);
-        StaffConstants::clearStatsCache();
+        StaffConstants::clearStatsCache(
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
+        );
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         if (request()->expectsJson()) {
@@ -975,12 +1024,16 @@ class EmployeeController extends Controller
             'is_active' => true,
             'is_active_record' => true,
         ]);
-        StaffConstants::clearStatsCache();
+        StaffConstants::clearStatsCache(
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
+        );
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         if (request()->expectsJson()) {
@@ -1077,11 +1130,16 @@ class EmployeeController extends Controller
             'count' => $employees->count(),
             'employee_ids' => $employees->pluck('employee_id')->all(),
         ]);
-        StaffConstants::clearStatsCache();
+        StaffConstants::clearStatsCache(
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
+        );
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
-            $user?->user_id ? (string) $user->user_id : null
+            $user?->user_id ? (string) $user->user_id : null,
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         $label = $activeFlag ? 'إعادة تنشيط' : 'أرشفة وتعطيل';
@@ -1158,6 +1216,10 @@ class EmployeeController extends Controller
 
         if ($request->filled('appointing_authority_id')) {
             $query->where('appointing_authority_id', (int) $request->input('appointing_authority_id'));
+        }
+
+        if ($request->filled('birth_governorate_id')) {
+            $query->where('birth_governorate_id', (int) $request->input('birth_governorate_id'));
         }
 
         if ($request->boolean('conflict')) {

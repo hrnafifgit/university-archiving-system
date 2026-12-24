@@ -61,10 +61,10 @@ if (!window.__uasEmployeesBound) {
         if (!row || (event?.target && event.target.closest('a, button, input, select, form'))) return;
 
         document.querySelectorAll('.employee-row').forEach((item) => {
-            item.classList.remove('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
+            item.classList.remove('uas-row-selected');
         });
         window.__selectedEmployeeRow = row;
-        row.classList.add('bg-primary-surface', 'ring-1', 'ring-inset', 'ring-primary/40');
+        row.classList.add('uas-row-selected');
         updateEmployeesHeaderRowActions(row);
     };
 
@@ -97,6 +97,10 @@ if (!window.__uasEmployeesBound) {
         });
     }
 
+    document.addEventListener('uas:live-form:employees', () => {
+        if (!document.getElementById('employees-tbody')) return;
+        refreshEmployeesDirectoryLive();
+    });
     document.addEventListener('uas:page-load', resetEmployeesSelection);
     resetEmployeesSelection();
 }

@@ -91,28 +91,15 @@
             </div>
         </div>
 
-        {{-- أيقونات التعديل والحذف البسيطة أسفل اللوحة --}}
         @perm('master_data.update|master_data.delete')
-            <div class="mt-auto pt-2.5 border-t border-slate-100 flex items-center justify-end gap-1.5">
+            <div class="hidden" aria-hidden="true">
                 @perm('master_data.update')
-                    <x-button id="od-btn-edit"
-                              onclick="openEditUnitFromDetail()"
-                              variant="secondary" size="icon-md"
-                              class="rounded-md border-slate-200 hover:border-primary hover:text-primary text-slate-600"
-                              icon="fa-regular fa-pen-to-square text-sm"
-                              title="تعديل بيانات الوحدة"
-                              aria-label="تعديل بيانات الوحدة" />
+                    <button id="od-btn-edit" type="button" onclick="openEditUnitFromDetail()" class="hidden"></button>
                 @endperm
 
                 @perm('master_data.delete')
-                    <form id="od-form-delete" method="POST" action="#" data-live-form="master-data" class="inline" data-confirm="تأكيد حذف هذه الوحدة؟">
+                    <form id="od-form-delete" method="POST" action="#" data-live-form="master-data" class="hidden" data-confirm="تأكيد حذف هذه الوحدة؟">
                         @csrf @method('DELETE')
-                        <x-button type="submit"
-                                  variant="danger-outline" size="icon-md"
-                                  class="rounded-md border-slate-200 hover:border-rose-400 text-slate-500 hover:text-rose-600"
-                                  icon="fa-regular fa-trash-can text-sm"
-                                  title="حذف الوحدة"
-                                  aria-label="حذف الوحدة" />
                     </form>
                 @endperm
             </div>

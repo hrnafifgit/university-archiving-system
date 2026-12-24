@@ -32,7 +32,7 @@ class WorkflowAutoRoutingAndFormsTest extends TestCase
         $lookups = $this->ensureLookupFixtures();
 
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
-        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'all', ['change_requests.create', 'change_requests.view']);
+        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'all', ['profile.update', 'change_requests.view']);
 
         $archiveOfficer = $this->createScopedUser('university', 'ARCHIVE_OFFICER', $org['root']->organizational_unit_id);
         $hrManager = $this->createScopedUser('university', 'HR_MANAGER', $org['root']->organizational_unit_id, null, 'all');
@@ -157,7 +157,7 @@ class WorkflowAutoRoutingAndFormsTest extends TestCase
         $customUnivApprover->update(['allowed_staff_types' => ['academic']]);
 
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [], 'academic');
-        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'all', ['change_requests.create', 'change_requests.view', 'employees.view']);
+        $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $emp, 'all', ['profile.update', 'change_requests.view', 'employees.view']);
 
         Cache::forget('uas_active_approver_candidate_ids_v3');
         request()->attributes->remove('_uas_active_approvers');

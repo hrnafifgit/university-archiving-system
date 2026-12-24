@@ -20,6 +20,7 @@ class AuditLog extends Model
     protected $fillable = [
         'user_id',
         'action_code',
+        'action_result',
         'entity_name',
         'entity_id',
         'occurred_at',
@@ -36,12 +37,20 @@ class AuditLog extends Model
 
     public function actionResultLabel(): string
     {
-        return 'ناجحة';
+        return match (strtolower((string) ($this->action_result ?? 'success'))) {
+            'failure' => 'فاشلة',
+            'denied' => 'مرفوضة',
+            default => 'ناجحة',
+        };
     }
 
     public function actionResultBadgeClass(): string
     {
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return match (strtolower((string) ($this->action_result ?? 'success'))) {
+            'failure' => 'bg-rose-50/70 text-rose-700 border-rose-200',
+            'denied' => 'bg-slate-100 text-rose-700 border-slate-300',
+            default => 'bg-slate-50 text-slate-700 border-slate-200',
+        };
     }
 
     public const ACTION_LABELS = [
@@ -50,30 +59,47 @@ class AuditLog extends Model
         'LOGIN_SUCCESS' => 'تسجيل دخول ناجح',
         'QUICK_ROLE_LOGIN' => 'دخول سريع بالدور',
         'LOGIN_FAILED' => 'محاولة دخول فاشلة',
+        'LOGIN_APPROVAL_REQUESTED' => 'طلب موافقة دخول من جلسة نشطة',
+        'LOGIN_APPROVAL_TIMEOUT' => 'انتهاء مهلة موافقة الدخول',
+        'LOGIN_APPROVED_BY_ACTIVE_SESSION' => 'الموافقة على دخول من الجلسة النشطة',
+        'LOGIN_DENIED_BY_ACTIVE_SESSION' => 'رفض دخول من الجلسة النشطة',
+        'SESSION_REPLACED' => 'استبدال الجلسة النشطة',
         'LOGOUT' => 'تسجيل خروج',
         'USER_REGISTER' => 'تسجيل حساب جديد',
         'PASSWORD_CHANGED' => 'تغيير كلمة المرور',
+        'PASSWORD_CHANGE_FAILED' => 'فشل تغيير كلمة المرور',
+        'FORCE_PASSWORD_CHANGE' => 'إلزام بتغيير كلمة المرور',
         'CREATE_APP_USER' => 'إنشاء مستخدم جديد',
         'UPDATE_APP_USER' => 'تحديث بيانات مستخدم',
+        'DISABLE_APP_USER' => 'تعطيل حساب مستخدم',
+        'LOCK_APP_USER' => 'قفل حساب مستخدم',
+        'UNLOCK_APP_USER' => 'فك قفل حساب مستخدم',
         'TOGGLE_USER_STATUS' => 'تغيير حالة مستخدم',
         'CREATE_APP_ROLE' => 'إنشاء دور وظيفي',
         'UPDATE_APP_ROLE' => 'تعديل دور وظيفي',
+        'TOGGLE_APP_ROLE' => 'تغيير حالة دور وظيفي',
         'UPDATE_ROLE_PERMISSIONS' => 'تحديث صلاحيات الدور',
         'UPDATE_USER_DIRECT_PERMISSIONS' => 'تحديث الصلاحيات الاستثنائية',
-        'CRITICAL_OWNER_ASSIGNED' => 'تعيين مسؤول النظام الحساس',
-        'CRITICAL_OWNER_TRANSFERRED' => 'نقل امتياز مسؤول النظام الحساس',
-        'CRITICAL_OWNER_RECOVERED' => 'استعادة تعيين مسؤول النظام الحساس',
-        'API_TOKEN_CREATED' => 'إنشاء مفتاح API',
-        'API_TOKEN_REVOKED' => 'إلغاء مفتاح API',
+        'PROMOTE_SUPER_ADMIN' => 'ترقية إلى مدير نظام',
+        'DEMOTE_SUPER_ADMIN' => 'تخفيض صلاحية مدير نظام',
+        'CRITICAL_OWNER_ASSIGNED' => 'تعيين مسؤول النظام',
+        'CRITICAL_OWNER_TRANSFERRED' => 'نقل صلاحية مسؤول النظام',
+        'CRITICAL_OWNER_RECOVERED' => 'استعادة مسؤول النظام',
+        'API_TOKEN_CREATED' => 'إنشاء مفتاح ربط برمجي',
+        'API_TOKEN_REVOKED' => 'إلغاء مفتاح ربط برمجي',
+        'AI_BRIDGE_AUTH_FAILED' => 'فشل تحقق المساعد الذكي',
+        'AI_BRIDGE_IP_BLOCKED' => 'حظر اتصال غير مصرح للمساعد الذكي',
 
         // الأرشيف والوثائق
         'DOCUMENT_UPLOAD' => 'رفع وثيقة جديدة',
         'DOCUMENT_VERSION_UPLOAD' => 'رفع إصدار وثيقة',
+        'DOCUMENT_VERSION_UPGRADE' => 'ترقية إصدار وثيقة',
         'DOCUMENT_METADATA_UPDATE' => 'تحديث بيانات وثيقة',
+        'DOCUMENT_STATUS_TOGGLE' => 'تغيير حالة وثيقة',
         'DOCUMENT_DOWNLOAD' => 'تنزيل وثيقة',
         'DOCUMENT_VERSION_ACTIVATE' => 'اعتماد إصدار وثيقة',
         'DOCUMENT_VERSION_DELETE' => 'حذف إصدار وثيقة',
-        'DOCUMENT_DELETE' => 'حذف وثيقة',
+        'DOCUMENT_DELETE' => 'حذف وثيقة أرشيفية',
         'DOCTYPE_CREATE' => 'إضافة نوع وثيقة',
         'ARCHIVE_INTEGRITY_SCAN' => 'فحص سلامة الأرشيف',
 
@@ -82,9 +108,12 @@ class AuditLog extends Model
         'EMPLOYEE_UPDATE' => 'تحديث بيانات كادر',
         'EMPLOYEE_ARCHIVE' => 'أرشفة ملف كادر',
         'EMPLOYEE_RESTORE' => 'إعادة تنشيط كادر',
-        'EMPLOYEE_EXCEL_IMPORT' => 'استيراد كوادر (Excel)',
+        'EMPLOYEE_EXCEL_IMPORT' => 'استيراد بيانات كوادر',
+        'EMPLOYEE_ARCHIVE_ZIP_DOWNLOAD' => 'تنزيل أرشيف كادر مضغوط',
+        'EMPLOYEE_OCR_EXTRACT' => 'استخراج بيانات وثيقة كادر',
         'EMPLOYEE_BULK_TRANSFER' => 'نقل جماعي للكوادر',
         'EMPLOYEE_BULK_STATUS' => 'تحديث حالة جماعي',
+        'REGISTER_EXISTING_MATCH_BLOCKED' => 'منع تسجيل كادر مكرر',
         'ACADEMIC_UPDATE' => 'تحديث البيانات الأكاديمية',
         'ACADEMIC_REMOVE' => 'إزالة الصفة الأكاديمية',
         'ADMIN_UPDATE' => 'تحديث البيانات الإدارية',
@@ -103,32 +132,68 @@ class AuditLog extends Model
         'EMPLOYMENT_ASSIGNMENT_UPDATE' => 'تحديث تعيين وظيفي',
         'QUALIFICATION_CREATE' => 'إضافة مؤهل علمي',
         'QUALIFICATION_UPDATE' => 'تحديث مؤهل علمي',
+        'QUALIFICATION_DELETE' => 'حذف مؤهل علمي',
 
         // القرارات الإدارية
         'DECISION_CREATE' => 'إصدار قرار إداري',
         'DECISION_UPDATE' => 'تعديل قرار إداري',
         'DECISION_STATUS_TOGGLE' => 'تحديث سريان قرار إداري',
         'DECISION_DELETE' => 'حذف قرار إداري',
-        'DOCUMENT_DELETE' => 'حذف وثيقة أرشيفية',
+        'DECISION_OCR_EXTRACT' => 'استخراج بيانات قرار',
 
-        // طلبات التعديل والاعتماد
+        // طلبات التعديل والاعتماد والتقارير
         'SUBMIT_CHANGE_REQUEST' => 'تقديم طلب تعديل',
-        'CHANGE_REQUEST_APPROVAL' => 'مراجعة/اعتماد طلب تعديل',
+        'RESUBMIT_CHANGE_REQUEST' => 'إعادة تقديم طلب تعديل',
+        'CHANGE_REQUEST_APPROVAL' => 'مراجعة واعتماد طلب تعديل',
         'APPLY_CHANGE_REQUEST' => 'تطبيق طلب معتمد',
+        'REPORT_EXPORT' => 'تصدير تقرير',
 
         // الثوابت والبيانات المرجعية
         'COUNTRY_CREATE' => 'إضافة دولة جديدة',
+        'COUNTRY_UPDATE' => 'تحديث بيانات دولة',
         'UNIVERSITY_CREATE' => 'إضافة جامعة مانحة',
+        'UNIT_CREATE' => 'إضافة وحدة تنظيمية',
+        'UNIT_UPDATE' => 'تحديث وحدة تنظيمية',
+        'UNIT_TYPE_CREATE' => 'إضافة نوع وحدة تنظيمية',
+        'APPOINTING_AUTHORITY_CREATE' => 'إضافة جهة تعيين',
+        'GOVERNORATE_CREATE' => 'إضافة محافظة',
+        'GOVERNORATE_UPDATE' => 'تحديث محافظة',
+        'GOVERNORATE_DELETE' => 'حذف محافظة',
+        'DECISIONTYPE_CREATE' => 'إضافة نوع قرار',
+        'GRADE_CREATE' => 'إضافة درجة وظيفية',
+        'JOBTITLE_CREATE' => 'إضافة مسمى وظيفي',
+        'POSITION_CREATE' => 'إضافة موقف وظيفي',
+        'QUALLEVEL_CREATE' => 'إضافة مستوى علمي',
+        'SPEC_CREATE' => 'إضافة تخصص علمي',
+        'STATUS_CREATE' => 'إضافة حالة وظيفية',
+        'QUICK_ADD_APPOINTING_AUTHORITY' => 'إضافة سريعة لجهة تعيين',
+        'QUICK_ADD_GOVERNORATE' => 'إضافة سريعة لمحافظة',
+        'QUICK_ADD_DECISION_TYPE' => 'إضافة سريعة لنوع قرار',
+        'QUICK_ADD_GRADE' => 'إضافة سريعة لدرجة وظيفية',
+        'QUICK_ADD_JOBTITLE' => 'إضافة سريعة لمسمى وظيفي',
+        'QUICK_ADD_POSITION' => 'إضافة سريعة لموقف وظيفي',
+        'QUICK_ADD_QUALLEVEL' => 'إضافة سريعة لمستوى علمي',
+        'QUICK_ADD_RANK' => 'إضافة سريعة لرتبة علمية',
+        'QUICK_ADD_SPEC' => 'إضافة سريعة لتخصص علمي',
+        'QUICK_ADD_STATUS' => 'إضافة سريعة لحالة وظيفية',
+        'QUICK_ADD_UNIT' => 'إضافة سريعة لوحدة تنظيمية',
+        'QUICK_ADD_UNIV' => 'إضافة سريعة لجامعة مانحة',
 
         // النسخ الاحتياطي وصيانة النظام
         'SYSTEM_BACKUP_CREATE' => 'إنشاء نسخة احتياطية',
         'SYSTEM_BACKUP_VERIFY' => 'فحص نسخة احتياطية',
+        'SYSTEM_BACKUP_DOWNLOAD' => 'تنزيل نسخة احتياطية',
+        'SYSTEM_BACKUP_RESTORE' => 'استعادة نسخة احتياطية',
         'SYSTEM_BACKUP_DELETE' => 'حذف نسخة احتياطية',
+        'SYSTEM_RECOVERY_KEY_EXPORT' => 'تصدير مفتاح الاستعادة',
         'SYSTEM_MAINTENANCE_RUN' => 'تشغيل صيانة النظام',
+        'SYSTEM_POLICIES_UPDATE' => 'تحديث سياسات وضوابط الكادر',
+        'FAILED_JOB_RETRY' => 'إعادة محاولة مهمة متعثرة',
+        'FAILED_JOBS_FLUSH' => 'مسح المهام المتعثرة',
 
         // العمليات العامة في قاعدة البيانات
-        'DB_INSERT' => 'إضافة سجل جديد',
-        'DB_UPDATE' => 'تحديث بيانات',
+        'DB_INSERT' => 'إضافة سجل',
+        'DB_UPDATE' => 'تحديث سجل',
         'DB_DELETE' => 'حذف سجل',
     ];
 
@@ -139,11 +204,16 @@ class AuditLog extends Model
         'hourly_contractors' => 'المتعاقدون بالساعة',
         'contractor_contracts' => 'عقود المتعاقدين',
         'employment_records' => 'السجلات والتعيينات الوظيفية',
+        'employment_statuses' => 'الحالات الوظيفية',
         'employee_organizational_units' => 'تسكين الوحدات التنظيمية',
         'employee_unit_assignments' => 'تسكين الوحدات التنظيمية',
         'organizational_units' => 'الهيكل والوحدات التنظيمية',
+        'unit_types' => 'أنواع الوحدات التنظيمية',
+        'appointing_authorities' => 'جهات التعيين',
+        'governorates' => 'المحافظات',
         'qualifications' => 'المؤهلات العلمية',
         'employee_qualifications' => 'المؤهلات العلمية',
+        'qualification_levels' => 'المستويات العلمية',
         'academic_ranks' => 'الرتب العلمية',
         'academic_rank_histories' => 'سجلات التدرج الأكاديمي',
         'administrative_grade_histories' => 'سجلات التدرج الإداري',
@@ -165,7 +235,12 @@ class AuditLog extends Model
         'app_roles' => 'الأدوار الوظيفية',
         'role_permissions' => 'صلاحيات الأدوار',
         'user_permissions' => 'الصلاحيات الاستثنائية',
-        'api_tokens' => 'مفاتيح الربط والـ API',
+        'api_tokens' => 'مفاتيح الربط البرمجي',
+        'reports' => 'التقارير',
+        'system_backups' => 'النسخ الاحتياطية',
+        'system_policies' => 'سياسات وضوابط الكادر',
+        'failed_jobs' => 'المهام المتعثرة',
+        'ai_assistant' => 'المساعد الذكي',
         'system' => 'النظام العام',
     ];
 
@@ -193,22 +268,25 @@ class AuditLog extends Model
             str_contains($code, 'CREATE'),
             str_contains($code, 'INSERT'),
             str_contains($code, 'STORE'),
-            str_contains($code, 'UPLOAD') => 'إضافة سجل ('.$actionCode.')',
+            str_contains($code, 'UPLOAD') => 'إضافة سجل',
 
             str_contains($code, 'UPDATE'),
-            str_contains($code, 'EDIT') => 'تحديث بيانات ('.$actionCode.')',
+            str_contains($code, 'EDIT') => 'تحديث بيانات',
 
             str_contains($code, 'DELETE'),
             str_contains($code, 'DESTROY'),
             str_contains($code, 'REMOVE'),
-            str_contains($code, 'REVOKE') => 'حذف / إلغاء ('.$actionCode.')',
+            str_contains($code, 'REVOKE') => 'حذف أو إلغاء',
 
-            str_contains($code, 'APPROVE') => 'اعتماد ('.$actionCode.')',
-            str_contains($code, 'REJECT') => 'رفض ('.$actionCode.')',
-            str_contains($code, 'LOGIN') => 'تسجيل دخول ('.$actionCode.')',
-            str_contains($code, 'LOGOUT') => 'تسجيل خروج ('.$actionCode.')',
+            str_contains($code, 'APPROVE') => 'اعتماد',
+            str_contains($code, 'REJECT') => 'رفض',
+            str_contains($code, 'DENIED') => 'رفض صلاحية',
+            str_contains($code, 'LOGIN') => 'تسجيل دخول',
+            str_contains($code, 'LOGOUT') => 'تسجيل خروج',
+            str_contains($code, 'EXPORT'),
+            str_contains($code, 'DOWNLOAD') => 'تصدير أو تنزيل',
 
-            default => $actionCode,
+            default => 'عملية نظامية',
         };
     }
 
@@ -227,7 +305,7 @@ class AuditLog extends Model
             return self::ENTITY_LABELS[$entity];
         }
 
-        return ucwords(str_replace('_', ' ', $entity));
+        return 'سجل نظامي';
     }
 
     /**
@@ -270,19 +348,15 @@ class AuditLog extends Model
         $action = strtoupper((string) $this->action_code);
 
         return match (true) {
-            str_contains($action, 'CREATE'),
-            str_contains($action, 'INSERT'),
-            str_contains($action, 'STORE'),
-            str_contains($action, 'UPLOAD'),
-            str_contains($action, 'APPROVE') => 'text-primary',
-
             str_contains($action, 'DELETE'),
             str_contains($action, 'DESTROY'),
             str_contains($action, 'REVOKE'),
             str_contains($action, 'REJECT'),
+            str_contains($action, 'DENIED'),
+            str_contains($action, 'BLOCKED'),
             str_contains($action, 'FAILED') => 'text-rose-700',
 
-            default => 'text-slate-700',
+            default => 'text-slate-800',
         };
     }
 

@@ -65,12 +65,12 @@
 
                     <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                         <table class="w-full text-right text-xs border-collapse" id="table-all-documents">
-                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                        <thead class="bg-slate-200 text-slate-900 font-extrabold border-b-2 border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">الوثيقة</th>
-                                <th class="p-2.5 border-l border-slate-200">النوع</th>
-                                <th class="p-2.5 border-l border-slate-200">التاريخ</th>
-                                <th class="p-2.5 text-center w-28">إجراءات</th>
+                                <th class="p-2.5 border-l border-slate-300">الوثيقة</th>
+                                <th class="p-2.5 border-l border-slate-300">النوع</th>
+                                <th class="p-2.5 border-l border-slate-300">التاريخ</th>
+                                <th class="p-2.5 text-left w-32">إجراءات</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-200">
@@ -90,20 +90,22 @@
                                     </td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $doc->documentType?->type_name_ar ?? 'عام' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $doc->document_date ? $doc->document_date->format('Y-m-d') : '—' }}</td>
-                                    <td class="p-2.5 text-center whitespace-nowrap">
-                                        @if($hasFile)
-                                            <a href="{{ $previewUrl }}" target="_blank" class="font-bold text-primary hover:underline ml-1.5">معاينة</a>
-                                            <a href="{{ $downloadUrl }}" class="text-slate-500 hover:text-slate-900" title="تنزيل"><i class="fa-solid fa-download"></i></a>
-                                        @endif
-                                        @if($canArchiveUpdate)
-                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="openEditDocMetaModal(this)" class="mr-1"><i class="fa-solid fa-pen-to-square"></i></x-button>
-                                        @endif
-                                        @if($canDeleteDocs)
-                                            <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline" data-confirm="تأكيد الحذف؟" data-live-form="employees">
-                                                @csrf @method('DELETE')
-                                                <x-button type="submit" variant="icon-danger" size="inline" class="mr-1"><i class="fa-solid fa-trash-can"></i></x-button>
-                                            </form>
-                                        @endif
+                                    <td class="p-2.5 text-left whitespace-nowrap">
+                                        <div class="flex items-center justify-end gap-2">
+                                            @if($hasFile)
+                                                <a href="{{ $previewUrl }}" target="_blank" class="font-bold text-primary hover:underline">معاينة</a>
+                                                <a href="{{ $downloadUrl }}" class="text-slate-500 hover:text-slate-900 w-5 text-center" title="تنزيل"><i class="fa-solid fa-download"></i></a>
+                                            @endif
+                                            @if($canArchiveUpdate)
+                                                <x-button type="button" variant="icon-ghost" size="inline" class="w-5 text-center" data-update-url="{{ route('archive.update_metadata', $doc->document_id) }}" :data-doc="$doc->toJson()" onclick="openEditDocMetaModal(this)"><i class="fa-solid fa-pen-to-square"></i></x-button>
+                                            @endif
+                                            @if($canDeleteDocs)
+                                                <form method="POST" action="{{ route('employees.documents.destroy', [$employee->employee_id, $doc->document_id]) }}" class="inline-flex" data-confirm="تأكيد الحذف؟" data-live-form="employees">
+                                                    @csrf @method('DELETE')
+                                                    <x-button type="submit" variant="icon-danger" size="inline" class="w-5 text-center"><i class="fa-solid fa-trash-can"></i></x-button>
+                                                </form>
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach

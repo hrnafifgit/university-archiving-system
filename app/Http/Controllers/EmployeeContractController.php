@@ -203,7 +203,14 @@ class EmployeeContractController extends EmployeeOperationController
     public function printContract(string $id, string $contractId)
     {
         $user = $this->currentUser();
-        $employee = $this->findVisibleEmployeeOrFail($id);
+        $isOwnProfile = $user !== null && $user->ownsEmployeeRecord((string) $id);
+
+        if ($isOwnProfile) {
+            abort_unless($user->canViewOwnProfile(), 403, 'غير مصرح لك بعرض أو طباعة هذا العقد.');
+            $employee = Employee::findOrFail($id);
+        } else {
+            $employee = $this->findVisibleEmployeeOrFail($id);
+        }
         $this->authorizePolicy($user, 'printContract', $employee);
         $employee->load([
             'hourlyContractor',
@@ -212,7 +219,10 @@ class EmployeeContractController extends EmployeeOperationController
             'exactSpecialization',
         ]);
 
-        $contract = ContractorContract::visibleTo($user)
+        $contractQuery = $isOwnProfile
+            ? ContractorContract::query()
+            : ContractorContract::visibleTo($user);
+        $contract = $contractQuery
             ->with(['documents' => fn ($q) => $q->respectingConfidentiality($user)])
             ->where('employee_id', $employee->employee_id)
             ->where('contract_id', $contractId)

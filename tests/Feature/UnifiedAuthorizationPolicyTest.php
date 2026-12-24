@@ -91,10 +91,11 @@ class UnifiedAuthorizationPolicyTest extends TestCase
             $org['facultyA']->organizational_unit_id,
             null,
             'all',
-            ['change_requests.create']
+            ['employees.update']
         );
 
-        $this->assertTrue($user->hasPermission('change_requests.create'));
+        $this->assertFalse($user->hasPermission('change_requests.create'));
+        $this->assertTrue($user->hasPermission('employees.update'));
         $this->assertTrue(Gate::forUser($user)->allows('createChangeRequest', $employee));
     }
 
@@ -121,7 +122,7 @@ class UnifiedAuthorizationPolicyTest extends TestCase
             null,
             $employee,
             'all',
-            ['change_requests.create']
+            ['profile.update']
         );
 
         $this->assertTrue(Gate::forUser($user)->allows('createChangeRequest', $employee));

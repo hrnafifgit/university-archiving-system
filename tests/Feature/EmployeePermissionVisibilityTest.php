@@ -43,7 +43,6 @@ class EmployeePermissionVisibilityTest extends TestCase
         $empUser->refresh();
         $this->assertSame('university', $empUser->scope_level);
         $this->assertFalse($empUser->isSelfOnly());
-        $this->assertTrue($empUser->hasElevatedPermissions());
         $this->assertTrue($empUser->canAccessEmployeesDirectory());
         $this->assertContains('dashboard.view', $empUser->effectivePermissions());
         $this->assertContains('decisions.view', $empUser->effectivePermissions());
@@ -100,9 +99,8 @@ class EmployeePermissionVisibilityTest extends TestCase
         ])->assertRedirect();
 
         $empUser->refresh();
-        $this->assertTrue($empUser->hasElevatedPermissions());
-        $this->assertTrue($empUser->canAccessEmployeesDirectory());
-        $this->assertTrue($empUser->canAccessArchiveDirectory());
+        $this->assertFalse($empUser->canAccessEmployeesDirectory());
+        $this->assertFalse($empUser->canAccessArchiveDirectory());
         $this->assertContains('dashboard.view', $empUser->directPermissionCodes());
         $this->assertContains('decisions.view', $empUser->directPermissionCodes());
         $this->assertContains('reports.view', $empUser->directPermissionCodes());
@@ -114,17 +112,17 @@ class EmployeePermissionVisibilityTest extends TestCase
         $dashboard->assertStatus(200);
         $dashboard->assertDontSee('بوابة الكادر الذاتية');
         $dashboard->assertSee('href="'.route('dashboard').'"', false);
-        $dashboard->assertSee('href="'.route('employees.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('employees.index').'"', false);
         $dashboard->assertSee('href="'.route('decisions.index').'"', false);
         $dashboard->assertSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
-        $dashboard->assertSee('href="'.route('archive.index').'"', false);
-        $dashboard->assertSee('href="'.route('change_requests.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('archive.index').'"', false);
+        $dashboard->assertDontSee('href="'.route('change_requests.index').'"', false);
         $dashboard->assertDontSee('href="'.route('master_data.index').'"', false);
 
-        $this->get(route('employees.index'))->assertStatus(200);
+        $this->get(route('employees.index'))->assertRedirect(route('dashboard'));
         $this->get(route('decisions.index'))->assertStatus(200);
         $this->get(route('reports.index', ['type' => 'individual']))->assertStatus(200);
-        $this->get(route('archive.index'))->assertStatus(200);
+        $this->get(route('archive.index'))->assertRedirect(route('dashboard'));
         $this->get(route('master_data.index'))->assertRedirect(route('dashboard'));
     }
 
@@ -166,7 +164,7 @@ class EmployeePermissionVisibilityTest extends TestCase
         $empSelf = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);
         $selfUser = $this->createScopedUser('self', 'EMPLOYEE_SELF', null, $empSelf, 'self');
 
-        $this->assertFalse($selfUser->hasElevatedPermissions());
+        $this->assertTrue($selfUser->canViewOwnProfile());
         $this->assertFalse($selfUser->canAccessEmployeesDirectory());
         $this->assertFalse($selfUser->canAccessArchiveDirectory());
 
@@ -177,7 +175,7 @@ class EmployeePermissionVisibilityTest extends TestCase
         $profile->assertStatus(200);
         $profile->assertDontSee('بوابة الكادر الذاتية');
         $profile->assertSee('href="'.route('profile.self').'"', false);
-        $profile->assertSee('href="'.route('change_requests.index').'"', false);
+        $profile->assertDontSee('href="'.route('change_requests.index').'"', false);
         $profile->assertDontSee('href="'.route('employees.index').'"', false);
         $profile->assertDontSee('href="'.route('decisions.index').'"', false);
         $profile->assertDontSee('href="'.route('reports.index', ['type' => 'individual']).'"', false);
@@ -188,12 +186,12 @@ class EmployeePermissionVisibilityTest extends TestCase
         $profile->assertSee('data-nav-tab="account"', false);
         $profile->assertDontSee('id="header-alerts-popover"', false);
 
-        // عند التنقل عبر PJAX إلى الاعتمادات تبقى التبويبات الإضافية ظاهرة
-        $pjaxChanges = $this->withHeaders(['X-Pjax-Partial' => '1'])
-            ->get(route('change_requests.index'))
+        // عند التنقل عبر PJAX إلى ضبط الحساب تبقى التبويبات الإضافية ظاهرة
+        $pjaxAccount = $this->withHeaders(['X-Pjax-Partial' => '1'])
+            ->get(route('account.show'))
             ->assertOk();
-        $pjaxChanges->assertSee('data-nav-tab="profile"', false);
-        $pjaxChanges->assertSee('data-nav-tab="account"', false);
+        $pjaxAccount->assertSee('data-nav-tab="profile"', false);
+        $pjaxAccount->assertSee('data-nav-tab="account"', false);
 
         $this->get(route('employees.index'))->assertRedirect(route('profile.self'));
     }

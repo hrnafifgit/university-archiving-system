@@ -181,7 +181,7 @@ class RbacSecurityOverhaulTest extends TestCase
             $org['facultyA']->organizational_unit_id,
             null,
             'all',
-            ['change_requests.create']
+            ['employees.update']
         );
 
         // 1. مسؤول الكلية يرفع طلب تعديل على بيانات الموظف A

@@ -2,9 +2,10 @@
     $crUser = \App\Models\AppUser::current();
     $crIsSuperAdmin = $crUser?->isSuperAdmin() ?? false;
     $crCanConfidential = $crUser?->canViewConfidentialDocuments() ?? false;
-    $crCanAcad = $crUser?->canAccessStaffType('academic') ?? false;
-    $crCanAdmin = $crUser?->canAccessStaffType('administrative') ?? false;
-    $crCanHourly = $crUser?->canAccessStaffType('hourly', $employee->hourlyContractor?->job_classification) ?? false;
+    $crIsOwnEmp = $crUser?->ownsEmployeeRecord((string) $employee->employee_id) ?? false;
+    $crCanAcad = $crIsOwnEmp || ($crUser?->canAccessStaffType('academic') ?? false);
+    $crCanAdmin = $crIsOwnEmp || ($crUser?->canAccessStaffType('administrative') ?? false);
+    $crCanHourly = $crIsOwnEmp || ($crUser?->canAccessStaffType('hourly', $employee->hourlyContractor?->job_classification) ?? false);
     $crRankMeta = $employee->isAcademic()
         ? app(\App\Services\CareerProgressionService::class)->rankSelectionMetaFor($employee)
         : ['current_rank' => null, 'next_rank' => null, 'allowed_ids' => [], 'held_ids' => []];
@@ -15,7 +16,7 @@
     $activeGradeHist = $employee->administrativeStaff?->currentGradeAssignment;
 @endphp
 
-<x-modal id="modal-new-change-request" title="تقديم طلب اعتماد أو تعديل رسمي" icon="fa-solid fa-code-pull-request" iconClass="text-amber-400" headerClass="bg-indigo-900 text-white border-b border-indigo-800" maxWidth="max-w-2xl">
+<x-modal id="modal-new-change-request" title="تقديم طلب اعتماد أو تعديل رسمي" icon="fa-solid fa-code-pull-request" iconClass="text-amber-400" headerClass="bg-indigo-900 text-white border-b border-indigo-800" maxWidth="max-w-2xl" :staticBackdrop="true">
     <form id="cr-form" method="POST" action="{{ route('change_requests.store') }}" enctype="multipart/form-data"
           data-employee-id="{{ $employee->employee_id }}"
           data-preview-url="{{ route('change_requests.preview_route') }}"
@@ -112,8 +113,15 @@
                     <div data-cr-field-row="date_of_birth" data-cr-label="تاريخ الميلاد" class="hidden">
                         <x-form.input type="date" id="cr_emp_dob" label="تاريخ الميلاد" :value="$employee->date_of_birth?->format('Y-m-d') ?? ''" data-initial="{{ $employee->date_of_birth?->format('Y-m-d') ?? '' }}" data-field="date_of_birth" class="font-mono focus:border-indigo-600" />
                     </div>
+                    <div data-cr-field-row="birth_governorate_id" data-cr-label="محافظة الميلاد" class="hidden">
+                        <x-form.select id="cr_emp_birth_gov" label="محافظة الميلاد" placeholder="-- غير محدد --" data-initial="{{ $employee->birth_governorate_id ?? '' }}" data-field="birth_governorate_id" class="focus:border-indigo-600">
+                            @foreach($governorates ?? [] as $gov)
+                                <option value="{{ $gov->governorate_id }}" @selected((int) $employee->birth_governorate_id === (int) $gov->governorate_id)>{{ $gov->name_ar }}</option>
+                            @endforeach
+                        </x-form.select>
+                    </div>
                     <div data-cr-field-row="place_of_birth" data-cr-label="محل الميلاد" class="hidden">
-                        <x-form.input id="cr_emp_pob" label="محل الميلاد" :value="$employee->place_of_birth" data-initial="{{ $employee->place_of_birth ?? '' }}" data-field="place_of_birth" class="focus:border-indigo-600" />
+                        <x-form.input id="cr_emp_pob" label="محل الميلاد (تفصيل)" :value="$employee->place_of_birth" data-initial="{{ $employee->place_of_birth ?? '' }}" data-field="place_of_birth" class="focus:border-indigo-600" />
                     </div>
                     <div data-cr-field-row="first_appointment_date" data-cr-label="تاريخ التعيين أول مرة" class="hidden">
                         <x-form.input type="date" id="cr_emp_first_appt" label="تاريخ التعيين أول مرة" :value="$employee->first_appointment_date?->format('Y-m-d') ?? ''" data-initial="{{ $employee->first_appointment_date?->format('Y-m-d') ?? '' }}" data-field="first_appointment_date" class="font-mono focus:border-indigo-600" />

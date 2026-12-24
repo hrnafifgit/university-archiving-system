@@ -5,7 +5,7 @@
     $cardCount = count($cards);
     $gridColsCount = max(1, $cardCount);
     $isCompactTopRow = $cardCount >= 5;
-    $mode = $densityMode ?? ($panelCount >= 3 ? 'executive' : ($panelCount === 2 ? 'balanced' : 'detailed'));
+    $mode = 'executive';
 
     $chartModulesPayload = collect($panels)->map(function (array $mod) use ($panelCount, $mode): array {
         if ($mode === 'executive') {
@@ -150,25 +150,15 @@
 
     {{-- ملء الشاشة بدون سكرول على سطح المكتب لجميع الحالات، مع تمرير طبيعي على الهاتف --}}
     @if($panelCount === 0)
-        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-600 lg:flex-1 flex flex-col items-center justify-center">
-            <p class="font-bold text-slate-800">لا توجد إحصائيات متاحة</p>
+        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-600 lg:flex-1 flex flex-col items-center justify-center gap-2">
+            <span class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+                <i class="fa-solid fa-chart-pie text-lg"></i>
+            </span>
+            <p class="font-bold text-slate-800 text-sm">لا توجد بيانات أو إحصائيات متاحة</p>
+            <p class="text-xs text-slate-500 max-w-md">لا توجد مؤشرات أو بيانات لعرضها ضمن صلاحياتك ونطاقك الحالي. يمكنك استخدام القائمة الجانبية للوصول إلى الشاشات المصرح بها.</p>
         </div>
-    @elseif($mode === 'executive')
-        @include('dashboard._executive', ['modulePanels' => $panels, 'dashboardStaffTypes' => $dashboardStaffTypes ?? ['all']])
-    @elseif($mode === 'balanced')
-        @include('dashboard._balanced', ['modulePanels' => $panels])
     @else
-        @php $onlyPanel = $panels[0]; @endphp
-        <div class="bg-white lg:flex-1 lg:min-h-0 lg:h-full lg:overflow-hidden flex flex-col print:border-none print:shadow-none print:p-0" data-dashboard-density="detailed">
-            @include($onlyPanel['viewPartial'] ?? 'reports.partials._star1_content', [
-                'hideScreenHeader' => true,
-                'noCardBorders' => false,
-                'matrixData' => $onlyPanel['matrixData'] ?? [],
-                'customColumns' => $onlyPanel['blocks'] ?? null,
-                'canvasPrefix' => '',
-                'containerId' => 'star1-container',
-            ])
-        </div>
+        @include('dashboard._executive', ['modulePanels' => $panels, 'dashboardStaffTypes' => $dashboardStaffTypes ?? ['all']])
     @endif
 
     <script type="application/json" id="matrices-chart-config">@json(['matrixCode' => 'star1', 'matrices' => $matrixData['matrices'] ?? [], 'modules' => $chartModulesPayload])</script>

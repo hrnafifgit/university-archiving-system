@@ -86,43 +86,6 @@ window.openEditDocMetaModal = function (btn) {
     window.openModal('modal-edit-doc-meta');
 };
 
-window.openEmployeeDecisionModal = function (btn) {
-    const cfg = getEmployeeShowConfig();
-    const form = document.getElementById('form-employee-decision');
-    if (!form) return;
-    const methodEl = document.getElementById('emp_dec_method');
-    const titleEl = document.getElementById('emp_dec_modal_title');
-    const stmtEl = document.getElementById('emp_dec_statement');
-
-    if (btn) {
-        const dec = JSON.parse(btn.getAttribute('data-dec') || '{}');
-        form.action = btn.getAttribute('data-update-url') || '';
-        methodEl.value = 'PUT';
-        titleEl.textContent = 'تعديل بيانات القرار الإداري';
-        document.getElementById('emp_dec_type_id').value = dec.decision_type_id || '';
-        document.getElementById('emp_dec_number').value = dec.decision_number || '';
-        document.getElementById('emp_dec_issue_date').value = dec.issue_date ? String(dec.issue_date).substring(0, 10) : '';
-        document.getElementById('emp_dec_start_date').value = dec.effective_start_date ? String(dec.effective_start_date).substring(0, 10) : '';
-        document.getElementById('emp_dec_end_date').value = dec.effective_end_date ? String(dec.effective_end_date).substring(0, 10) : '';
-        document.getElementById('emp_dec_is_valid').value = dec.is_valid ? '1' : '0';
-        if (stmtEl) stmtEl.value = dec.statement || '';
-        document.getElementById('emp_dec_existing_doc_id').value = '';
-    } else {
-        form.action = cfg.decisionsStoreUrl || '';
-        methodEl.value = 'POST';
-        titleEl.textContent = 'إصدار قرار إداري للكادر';
-        document.getElementById('emp_dec_type_id').selectedIndex = 0;
-        document.getElementById('emp_dec_number').value = '';
-        document.getElementById('emp_dec_issue_date').value = cfg.today || '';
-        document.getElementById('emp_dec_start_date').value = cfg.today || '';
-        document.getElementById('emp_dec_end_date').value = '';
-        document.getElementById('emp_dec_is_valid').value = '1';
-        if (stmtEl) stmtEl.value = '';
-        document.getElementById('emp_dec_existing_doc_id').value = '';
-    }
-    window.openModal('modal-employee-decision');
-};
-
 window.editAssignment = function (btnOrHist) {
     const isEl = btnOrHist instanceof HTMLElement;
     const hist = isEl ? JSON.parse(btnOrHist.getAttribute('data-hist') || '{}') : btnOrHist;
@@ -146,14 +109,14 @@ window.openUnitModal = function (btn) {
         form.action = btn.getAttribute('data-update-url');
         methodInput.value = 'PUT';
         title.textContent = 'تعديل سجل الوحدة التنظيمية';
-        document.getElementById('unit_modal_org_id').value = ua.organizational_unit_id || '';
+        window.setUnitTreeDropdownValue?.('unit_modal_org_tree', ua.organizational_unit_id || '', false);
         document.getElementById('unit_modal_start_date').value = ua.start_date ? ua.start_date.substring(0, 10) : '';
         document.getElementById('unit_modal_is_primary').checked = !!ua.is_primary_unit;
     } else {
         form.action = cfg.unitsStoreUrl || '';
         methodInput.value = 'POST';
         title.textContent = 'تسجيل انتقال / وحدة تنظيمية';
-        document.getElementById('unit_modal_org_id').value = '';
+        window.setUnitTreeDropdownValue?.('unit_modal_org_tree', '', false);
         document.getElementById('unit_modal_start_date').value = cfg.today || '';
         document.getElementById('unit_modal_is_primary').checked = true;
     }
@@ -818,4 +781,130 @@ if (!window.__uasEmployeeModalHelpersBound) {
         syncCountryDisplay('new_qual_university_select', 'new_qual_country_display');
     });
     syncCountryDisplay('new_qual_university_select', 'new_qual_country_display');
+}
+
+/* ======================================================
+   Employee Alerts Bell Modal (Persisted + Live Merged)
+   ====================================================== */
+if (!window.__uasEmployeeAlertsBound) {
+    window.__uasEmployeeAlertsBound = true;
+    let activeEmpAlertsTab = 'open';
+    let cachedEmpAlertsData = null;
+
+    function getEmpShowCfg() {
+        const el = document.getElementById('employee-show-config');
+        if (!el) return {};
+        try {
+            return JSON.parse(el.textContent || '{}');
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function escapeAlertHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function syncEmpAlertsBellCount(openCount, resolvedCount) {
+        const badge = document.getElementById('emp-alerts-bell-badge');
+        const btn = document.getElementById('emp-alerts-bell-btn');
+        const openEl = document.getElementById('emp-alerts-tab-open-count');
+        const resEl = document.getElementById('emp-alerts-tab-resolved-count');
+        const count = Number(openCount) || 0;
+
+        if (badge) {
+            badge.textContent = count > 99 ? '99+' : String(count);
+            badge.classList.toggle('hidden', count <= 0);
+        }
+        if (btn) {
+            btn.classList.toggle('bg-amber-50', count > 0);
+            btn.classList.toggle('border-amber-300', count > 0);
+            btn.classList.toggle('text-amber-700', count > 0);
+            btn.classList.toggle('hover:bg-amber-100', count > 0);
+            btn.classList.toggle('bg-slate-50', count <= 0);
+            btn.classList.toggle('border-slate-200', count <= 0);
+            btn.classList.toggle('text-slate-500', count <= 0);
+        }
+        if (openEl) openEl.textContent = String(count);
+        if (resEl) resEl.textContent = String(Number(resolvedCount) || 0);
+    }
+
+    function renderEmployeeAlerts() {
+        const listEl = document.getElementById('emp-alerts-list');
+        if (!listEl) return;
+
+        const data = cachedEmpAlertsData || { items: [], open_count: 0, resolved_count: 0 };
+        const allItems = Array.isArray(data.items) ? data.items : [];
+        const activeItems = allItems.filter((item) => Boolean(item.is_open));
+        syncEmpAlertsBellCount(activeItems.length, 0);
+
+        if (activeItems.length === 0) {
+            listEl.innerHTML = '<div class="py-8 text-center text-slate-400 font-medium">لا توجد تنبيهات نشطة لهذا الكادر.</div>';
+            return;
+        }
+
+        listEl.innerHTML = activeItems.map((item) => {
+            const metaParts = [];
+            if (item.type_label) metaParts.push(escapeAlertHtml(item.type_label));
+            if (item.summary) metaParts.push(escapeAlertHtml(item.summary));
+            else if (item.due_date) metaParts.push(`تاريخ الرصد/الاستحقاق: ${escapeAlertHtml(item.due_date)}`);
+
+            const metaHtml = metaParts.length > 0
+                ? `<div class="text-compact text-slate-500 leading-relaxed">${metaParts.join(' · ')}</div>`
+                : '';
+
+            const dotClass = item.severity === 'danger' ? 'bg-rose-500' : (item.severity === 'warning' ? 'bg-amber-500' : 'bg-slate-400');
+
+            return `
+                <div class="py-2.5 flex items-start gap-2.5">
+                    <span class="mt-1.5 w-2 h-2 rounded-full ${dotClass} shrink-0" aria-hidden="true"></span>
+                    <div class="min-w-0 space-y-0.5 flex-1">
+                        <div class="font-bold text-slate-900 leading-snug">${escapeAlertHtml(item.title)}</div>
+                        ${metaHtml}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    window.refreshEmployeeAlerts = async function () {
+        const cfg = getEmpShowCfg();
+        if (!cfg.empAlertsUrl) return;
+        const listEl = document.getElementById('emp-alerts-list');
+        if (listEl) {
+            listEl.innerHTML = '<div class="py-6 text-center text-slate-400 font-semibold">جارٍ تحديث التنبيهات...</div>';
+        }
+        try {
+            const res = await fetch(cfg.empAlertsUrl, {
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            cachedEmpAlertsData = await res.json();
+            renderEmployeeAlerts();
+        } catch (err) {
+            if (listEl) {
+                listEl.innerHTML = '<div class="py-6 text-center text-rose-600 font-semibold">تعذر تحميل تنبيهات الكادر.</div>';
+            }
+        }
+    };
+
+    window.openEmployeeAlertsModal = function () {
+        const cfg = getEmpShowCfg();
+        if (!cachedEmpAlertsData && cfg.empAlertsSummary) {
+            cachedEmpAlertsData = cfg.empAlertsSummary;
+        }
+        window.openModal?.('modal-employee-alerts');
+        renderEmployeeAlerts();
+        window.refreshEmployeeAlerts();
+    };
+
+    document.addEventListener('uas:page-load', () => {
+        cachedEmpAlertsData = null;
+    });
 }

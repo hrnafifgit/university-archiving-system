@@ -296,10 +296,10 @@ window.selectArchiveEmployee = function (emp, rowEl) {
     };
 
     document.querySelectorAll('.archive-emp-row').forEach((el) => {
-        el.classList.remove('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+        el.classList.remove('uas-row-selected');
     });
     if (rowEl) {
-        rowEl.classList.add('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+        rowEl.classList.add('uas-row-selected');
     }
 
     const addBtn = document.getElementById('archive-hdr-add');
@@ -312,7 +312,7 @@ window.selectArchiveEmployee = function (emp, rowEl) {
 window.clearArchiveSelectedEmployee = function () {
     window.__selectedArchiveEmployee = null;
     document.querySelectorAll('.archive-emp-row').forEach((el) => {
-        el.classList.remove('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+        el.classList.remove('uas-row-selected');
     });
     const addBtn = document.getElementById('archive-hdr-add');
     if (addBtn) {
@@ -1100,7 +1100,9 @@ if (!window.__archiveEventsBound) {
             if (unitToggle) window.toggleArchiveUnitNode(unitToggle);
             else if (deptToggle) window.toggleArchiveDeptEmployees(deptToggle, unitId);
 
-            if (unitId) {
+            const explorer = document.getElementById('archive-folder-explorer');
+            const isAllUnitsView = !explorer?.dataset.activeRootId;
+            if (unitId && !isAllUnitsView) {
                 const nextUrl = new URL(window.location.href);
                 nextUrl.search = archiveQueryParams(unitId).toString();
                 if (nextUrl.href !== window.location.href) {

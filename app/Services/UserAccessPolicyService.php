@@ -12,6 +12,7 @@ use App\Models\UnitType;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 
 /**
@@ -49,7 +50,8 @@ class UserAccessPolicyService
         array $permissionIds,
         ?AppRole $role = null,
         ?AppUser $targetUser = null,
-        bool $stripSelfExcluded = false
+        bool $stripSelfExcluded = false,
+        array $denyPermissionIds = []
     ): array {
         $systemOnlyIds = AppPermission::where(function ($q) {
             foreach (StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS as $idx => $prefix) {
@@ -63,22 +65,6 @@ class UserAccessPolicyService
 
         $filtered = array_values(array_diff($permissionIds, $systemOnlyIds));
 
-        $isSelfTarget = ($role && $role->role_code === 'EMPLOYEE_SELF')
-            || ($targetUser && $targetUser->isSelfOnly());
-        if ($stripSelfExcluded && $isSelfTarget) {
-            $selfExcludedIds = AppPermission::where(function ($q) {
-                foreach (StaffConstants::EMPLOYEE_SELF_EXCLUDED_SCREENS as $idx => $prefix) {
-                    if ($idx === 0) {
-                        $q->where('permission_code', 'like', $prefix.'.%');
-                    } else {
-                        $q->orWhere('permission_code', 'like', $prefix.'.%');
-                    }
-                }
-            })->pluck('permission_id')->all();
-
-            $filtered = array_values(array_diff($filtered, $selfExcludedIds));
-        }
-
         if ($role && $role->role_code === 'SUPER_ADMIN') {
             $existingSystemIds = $role->permissions()
                 ->whereIn('app_permissions.permission_id', $systemOnlyIds)
@@ -87,21 +73,29 @@ class UserAccessPolicyService
 
             return $this->enforceViewPrerequisite(
                 array_values(array_unique(array_merge($filtered, $existingSystemIds))),
-                $targetUser
+                $targetUser,
+                $denyPermissionIds
             );
         }
 
-        return $this->enforceViewPrerequisite($filtered, $targetUser);
+        return $this->enforceViewPrerequisite($filtered, $targetUser, $denyPermissionIds);
     }
 
     /**
-     * منع منح أي صلاحية تابعة لشاشة (إضافة/تعديل/حذف/تصدير/اعتماد) دون وجود صلاحية العرض لها.
+     * منع منح أي صلاحية تابعة لشاشة (إضافة/تعديل/حذف/تصدير/اعتماد) دون وجود صلاحية العرض لها،
+     * ومنع تفعيل صلاحية الرئيسية (dashboard.view) ما لم توجد صلاحية عرض نشطة لواجهة أخرى على الأقل.
+     *
+     * @param  array<int, string>  $permissionIds
+     * @param  array<int, string>  $denyPermissionIds
+     * @return list<string>
      */
-    public function enforceViewPrerequisite(array $permissionIds, ?AppUser $targetUser = null): array
+    public function enforceViewPrerequisite(array $permissionIds, ?AppUser $targetUser = null, array $denyPermissionIds = []): array
     {
         if (empty($permissionIds)) {
             return [];
         }
+
+        $deniedLookup = array_flip(array_map('strval', $denyPermissionIds));
 
         $perms = AppPermission::whereIn('permission_id', $permissionIds)
             ->get(['permission_id', 'permission_code'])
@@ -119,6 +113,9 @@ class UserAccessPolicyService
 
         $viewScreens = [];
         foreach ($permissionIds as $pid) {
+            if (isset($deniedLookup[(string) $pid])) {
+                continue;
+            }
             $perm = $perms->get($pid);
             if (! $perm) {
                 continue;
@@ -132,6 +129,9 @@ class UserAccessPolicyService
         if ($targetUser) {
             foreach ($targetUser->roles()->with('permissions')->get() as $role) {
                 foreach ($role->permissions as $rolePerm) {
+                    if (isset($deniedLookup[(string) $rolePerm->permission_id])) {
+                        continue;
+                    }
                     $m = $resolveMeta($rolePerm);
                     if ($m['screen'] && $m['action'] === 'view') {
                         $viewScreens[$m['screen']] = true;
@@ -140,12 +140,17 @@ class UserAccessPolicyService
             }
         }
 
-        return array_values(array_filter($permissionIds, function ($pid) use ($perms, $resolveMeta, $viewScreens) {
+        $hasOtherScreenView = count(array_diff(array_keys($viewScreens), ['dashboard'])) > 0;
+
+        return array_values(array_filter($permissionIds, function ($pid) use ($perms, $resolveMeta, $viewScreens, $hasOtherScreenView) {
             $perm = $perms->get($pid);
             if (! $perm) {
                 return false;
             }
             $m = $resolveMeta($perm);
+            if ($m['screen'] === 'dashboard' && $m['action'] === 'view') {
+                return $hasOtherScreenView;
+            }
             if (! $m['screen'] || $m['action'] === 'view') {
                 return true;
             }
@@ -215,6 +220,80 @@ class UserAccessPolicyService
     public function hasSuperAdminRoleId(array $roleIds): bool
     {
         return $this->hasRoleCodeInIds($roleIds, 'SUPER_ADMIN');
+    }
+
+    /**
+     * قفل معاملة متزامن لحماية تغييرات عضوية وحالة مدراء النظام من التضارب (Race Condition).
+     */
+    public function lockSuperAdminMutations(): void
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['uas_super_admin_governance']);
+        }
+    }
+
+    /**
+     * عدد حسابات مدير النظام (SUPER_ADMIN) النشطة في النظام (مع إمكانية استثناء حساب محدد).
+     */
+    public function countActiveSuperAdmins(?string $excludeUserId = null): int
+    {
+        return AppUser::query()
+            ->where('app_users.is_active', true)
+            ->when($excludeUserId !== null && $excludeUserId !== '', fn ($q) => $q->where('app_users.user_id', '!=', $excludeUserId))
+            ->whereHas('roles', fn ($rq) => $rq->where('role_code', 'SUPER_ADMIN'))
+            ->count();
+    }
+
+    /**
+     * التحقق من صلاحية تنفيذ إجراء حساس على حساب مدير نظام (ترقية/تخفيض/تعطيل/حذف/قفل/منع).
+     * يعيد رسالة الخطأ العربية عند المنع، أو null عند السماح.
+     */
+    public function superAdminActionError(AppUser $actor, AppUser $target, string $action): ?string
+    {
+        $isPrimaryTarget = $target->isPrimarySystemOwner();
+        $isSelfTarget = (string) $actor->user_id === (string) $target->user_id;
+
+        if ($isPrimaryTarget) {
+            return match ($action) {
+                'demote', 'deactivate' => 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) أو تعطيل حساب مالك النظام الرئيسي (admin).',
+                'delete' => 'لا يمكن حذف أو تعطيل حساب مالك النظام الرئيسي (admin).',
+                'lock' => 'لا يمكن قفل حساب مالك النظام الرئيسي (admin).',
+                'unlock' => $isSelfTarget
+                    ? null
+                    : 'لا يمكن تنفيذ هذا الإجراء الأمني على حساب مالك النظام الرئيسي (admin) من حساب آخر.',
+                'deny' => 'لا يمكن تطبيق صلاحيات منع على حساب مالك النظام الرئيسي (admin) لضمان عدم إقفال النظام.',
+                'force_password_change' => $isSelfTarget
+                    ? null
+                    : 'لا يمكن تنفيذ هذا الإجراء الأمني على حساب مالك النظام الرئيسي (admin) من حساب آخر.',
+                default => null,
+            };
+        }
+
+        if (! $actor->isPrimarySystemOwner()) {
+            return match ($action) {
+                'promote' => 'ترقية الحسابات إلى دور مدير النظام (SUPER_ADMIN) محصورة بحساب مالك النظام الرئيسي (admin) فقط.',
+                default => 'إدارة حسابات مدير النظام (SUPER_ADMIN) الإضافية محصورة بحساب مالك النظام الرئيسي (admin) فقط.',
+            };
+        }
+
+        if ($isSelfTarget && in_array($action, ['demote', 'deactivate', 'delete', 'lock'], true)) {
+            return match ($action) {
+                'demote' => 'لا يمكنك إزالة دور مدير النظام من حسابك الحالي أثناء تسجيل الدخول به.',
+                'deactivate', 'delete' => 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.',
+                'lock' => 'لا يمكنك قفل حسابك الحالي أثناء تسجيل الدخول به.',
+            };
+        }
+
+        if (
+            in_array($action, ['demote', 'deactivate', 'delete', 'lock'], true)
+            && $target->is_active
+            && $target->isSuperAdmin()
+            && $this->countActiveSuperAdmins((string) $target->user_id) < 1
+        ) {
+            return 'لا يمكن تنفيذ هذا الإجراء لأنه سيُبقي النظام بدون أي حساب مدير نظام (SUPER_ADMIN) نشط.';
+        }
+
+        return null;
     }
 
     public function hasReservedAdminRoleId(array $roleIds): bool
@@ -502,25 +581,38 @@ class UserAccessPolicyService
         $isPermissions = $reason === 'permissions';
         $eventAction = $isPermissions ? 'permissions_updated' : 'security_updated';
         $eventMessage = $isPermissions
-            ? 'تم تحديث صلاحيات حسابك، يرجى إعادة تسجيل الدخول.'
+            ? 'تم تحديث صلاحيات حسابك، جارٍ تطبيق التغييرات تلقائياً دون الحاجة لتسجيل الخروج.'
             : 'تم تحديث بيانات الأمان أو كلمة المرور، يرجى إعادة تسجيل الدخول.';
 
+        $broadcastTargets = [];
         foreach ($uniqueIds as $uid) {
             $uidStr = (string) $uid;
             AppUser::forgetAuthCache($uidStr);
 
-            Cache::put("user_session_invalid_before:{$uidStr}", $nowMs + 1, now()->addDays(30));
-            Cache::put("user_session_invalid_reason:{$uidStr}", $reason, now()->addDays(30));
+            if ($isPermissions) {
+                Cache::put("user_permissions_updated_at:{$uidStr}", $nowMs, now()->addHours(2));
+            } else {
+                Cache::put("user_session_invalid_before:{$uidStr}", $nowMs + 1, now()->addDays(30));
+                Cache::put("user_session_invalid_reason:{$uidStr}", $reason, now()->addDays(30));
+            }
 
             if ($uidStr === $currentLoggedId) {
-                Session::put('logged_session_issued_at', $nowMs + 1);
+                if (! $isPermissions) {
+                    Session::put('logged_session_issued_at', $nowMs + 1);
+                }
 
                 continue;
             }
 
             if ($broadcast) {
+                $broadcastTargets[] = $uidStr;
+            }
+        }
+
+        if ($broadcast && ! empty($broadcastTargets)) {
+            foreach (array_chunk($broadcastTargets, 90) as $chunk) {
                 RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
-                    $uidStr,
+                    $chunk,
                     $eventAction,
                     $eventMessage
                 ));

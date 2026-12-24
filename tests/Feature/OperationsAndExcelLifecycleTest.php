@@ -328,31 +328,14 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action_code' => 'EMPLOYEE_EXCEL_IMPORT']);
         $this->assertDatabaseMissing('employees', ['employee_number' => 'BAD-'.$suffix]);
 
-        // 4. تحقق عزل النطاق: مدير كلية أ لا يستطيع استيراد موظف لكلية ب
+        // 4. تحقق الحصر الأمني: غير مدير النظام لا يستطيع الوصول لواجهة الاستيراد إطلاقاً
         $facultyAdmin = $this->createScopedUser('faculty', 'FACULTY_ADMIN', $org['facultyA']->organizational_unit_id);
         $this->actingAsAppUser($facultyAdmin);
 
-        $crossPath = $xlsxService->generateXlsx(
-            ['الاسم الكامل', 'تصنيف الكادر', 'الكلية / الجهة', 'القسم / الإدارة'],
-            [['د. محاولة خارج النطاق', 'أكاديمي', $org['facultyB']->unit_name_ar, $org['deptB1']->unit_name_ar]],
-            'CrossScope'
-        );
-        $crossUpload = new UploadedFile(
-            $crossPath,
-            'cross.xlsx',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            null,
-            true
-        );
-
-        $crossPreview = $this->post(route('employees.import.preview'), [
-            'excel_file' => $crossUpload,
-            'mode' => 'skip_existing',
-        ]);
-        @unlink($crossPath);
-
-        $crossData = $crossPreview->viewData('preview');
-        $this->assertEquals(0, $crossData['stats']['valid_create']);
+        $this->get(route('employees.import.index'))->assertRedirect(route('dashboard'));
+        $this->get(route('employees.import.template'))->assertRedirect(route('dashboard'));
+        $this->postJson(route('employees.import.preview'), [])->assertStatus(403);
+        $this->postJson(route('employees.import.commit'), [])->assertStatus(403);
         $this->assertEquals(1, $crossData['stats']['errors']);
     }
 }

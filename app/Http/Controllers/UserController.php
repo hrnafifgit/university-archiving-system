@@ -266,25 +266,24 @@ class UserController extends Controller
                 'currentUnitAssignment.organizationalUnit.unitType',
                 'latestUnitAssignment.organizationalUnit.parent.unitType',
                 'latestUnitAssignment.organizationalUnit.unitType',
+                'userAccount' => fn ($uq) => $uq->withoutGlobalScope(ActiveOnlyScope::class)
+                    ->select(['user_id', 'employee_id', 'username', 'is_active']),
             ])
-            ->active()
+            ->enabled()
             ->visibleTo($currentUser)
-            ->whereNotExists(function ($sub) use ($excludeUserId) {
-                $sub->selectRaw('1')
-                    ->from('app_users')
-                    ->whereColumn('app_users.employee_id', 'employees.employee_id');
-                if ($excludeUserId !== '' && Str::isUuid($excludeUserId)) {
-                    $sub->where('app_users.user_id', '!=', $excludeUserId);
-                }
-            })
             ->search($q, false)
             ->orderBy('full_name_ar')
             ->limit(20)
             ->get(['employee_id', 'full_name_ar', 'employee_number']);
 
-        return response()->json($employees->map(function (Employee $emp) {
+        $hasValidExcludeUserId = $excludeUserId !== '' && Str::isUuid($excludeUserId);
+
+        return response()->json($employees->map(function (Employee $emp) use ($excludeUserId, $hasValidExcludeUserId) {
             $unit = $emp->current_unit;
             $eligibleUnit = $this->policy->resolveNearestScopeEligibleUnit($unit);
+            $linkedUser = $emp->userAccount;
+            $isLinkedToOther = $linkedUser !== null
+                && ! ($hasValidExcludeUserId && (string) $linkedUser->user_id === $excludeUserId);
 
             return [
                 'employee_id' => $emp->employee_id,
@@ -294,6 +293,9 @@ class UserController extends Controller
                 'unit_name' => $unit?->unit_name_ar,
                 'scope_eligible_unit_id' => $eligibleUnit?->organizational_unit_id,
                 'scope_eligible_unit_name' => $eligibleUnit?->unit_name_ar,
+                'is_linked' => $isLinkedToOther,
+                'linked_username' => $isLinkedToOther ? $linkedUser->username : null,
+                'linked_user_is_active' => $isLinkedToOther ? (bool) $linkedUser->is_active : null,
             ];
         })->values());
     }
@@ -322,6 +324,7 @@ class UserController extends Controller
             'role_id' => 'nullable|exists:app_roles,role_id',
             'role_ids' => 'required_without:role_id|array|min:1',
             'role_ids.*' => 'exists:app_roles,role_id',
+            'scope_mode_ui' => 'nullable|in:self,unit',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,academic,administrative,self',
@@ -332,6 +335,7 @@ class UserController extends Controller
             'force_password_change' => 'nullable|boolean',
         ], [
             'username.regex' => 'يجب أن يحتوي اسم المستخدم على أحرف إنجليزية وأرقام ونقاط أو شرطات فقط بدون مسافات أو علامات خاصة.',
+            'employee_id.unique' => 'ملف الكادر المحدد مربوط بالفعل بحساب مستخدم آخر، ولا يمكن ربط الكادر بأكثر من حساب.',
         ]);
 
         $actingUser = AppUser::current();
@@ -347,8 +351,8 @@ class UserController extends Controller
         $hasReservedAdminRole = $this->policy->hasReservedAdminRoleId($roleIds);
         $hasSelfRole = $this->policy->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
 
-        if ($hasSuperRole && ! $actingUser->isSuperAdmin()) {
-            abort(403, 'تعيين دور مدير النظام (SUPER_ADMIN) محصور بمدير النظام فقط.');
+        if ($hasSuperRole && ! $actingUser->isPrimarySystemOwner()) {
+            abort(403, 'ترقية أو إنشاء حساب بدور مدير النظام (SUPER_ADMIN) محصورة بحساب مالك النظام الرئيسي (admin) فقط.');
         }
 
         if ($hasReservedAdminRole && ! $actingUser->isSuperAdmin()) {
@@ -362,7 +366,7 @@ class UserController extends Controller
         }
 
         $username = strtolower(trim($validated['username']));
-        if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+        if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->whereRaw('LOWER(username) = ?', [$username])->exists()) {
             return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً.', [
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً.',
             ]);
@@ -408,7 +412,7 @@ class UserController extends Controller
                 DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['app_users_username_'.$username]);
             }
 
-            if (AppUser::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+            if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->whereRaw('LOWER(username) = ?', [$username])->exists()) {
                 DB::rollBack();
 
                 return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً.', [
@@ -439,6 +443,13 @@ class UserController extends Controller
                 'direct_permissions' => $directPermissionIds,
             ]);
 
+            if ($hasSuperRole) {
+                AuditLogService::log('PROMOTE_SUPER_ADMIN', 'app_users', $user->user_id, null, [
+                    'username' => $user->username,
+                    'source' => 'create',
+                ]);
+            }
+
             DB::commit();
 
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
@@ -455,6 +466,11 @@ class UserController extends Controller
             if (str_contains($e->getMessage(), 'uq_active_unit_manager')) {
                 return $this->liveErrorResponse($request, 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.', [
                     'scope_unit_id' => 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.',
+                ]);
+            }
+            if (str_contains($e->getMessage(), 'app_users_employee_id') || str_contains($e->getMessage(), 'app_users.employee_id')) {
+                return $this->liveErrorResponse($request, 'ملف الكادر المحدد مربوط بالفعل بحساب مستخدم آخر، ولا يمكن ربط الكادر بأكثر من حساب.', [
+                    'employee_id' => 'ملف الكادر المحدد مربوط بالفعل بحساب مستخدم آخر، ولا يمكن ربط الكادر بأكثر من حساب.',
                 ]);
             }
 
@@ -494,6 +510,7 @@ class UserController extends Controller
             'role_id' => 'nullable|exists:app_roles,role_id',
             'role_ids' => 'required_without:role_id|array|min:1',
             'role_ids.*' => 'exists:app_roles,role_id',
+            'scope_mode_ui' => 'nullable|in:self,unit',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,academic,administrative,self',
@@ -504,6 +521,7 @@ class UserController extends Controller
             'force_password_change' => 'nullable|boolean',
         ], [
             'username.regex' => 'يجب أن يحتوي اسم المستخدم على أحرف إنجليزية وأرقام ونقاط أو شرطات فقط بدون مسافات أو علامات خاصة.',
+            'employee_id.unique' => 'ملف الكادر المحدد مربوط بالفعل بحساب مستخدم آخر، ولا يمكن ربط الكادر بأكثر من حساب.',
         ]);
 
         $roleIds = ! empty($validated['role_id'])
@@ -515,10 +533,41 @@ class UserController extends Controller
         $hasSelfRole = $this->policy->hasRoleCodeInIds($roleIds, 'EMPLOYEE_SELF');
         $isActive = $request->boolean('is_active', true);
 
-        if ($user->isSystemOwner() && (! $hasSuperRole || ! $isActive)) {
-            return $this->liveErrorResponse($request, 'لا يمكن إزالة دور SUPER_ADMIN أو تعطيل حساب مسؤول النظام الحساس قبل نقل الامتياز إلى حساب آخر.', [
-                'role_ids' => 'لا يمكن إزالة دور SUPER_ADMIN أو تعطيل حساب مسؤول النظام الحساس قبل نقل الامتياز إلى حساب آخر.',
+        $wasSuperAdmin = $user->isSuperAdmin();
+        $isPrimaryTarget = $user->isPrimarySystemOwner();
+
+        if ($hasSuperRole && ! $wasSuperAdmin && ! $actingUser->isPrimarySystemOwner()) {
+            abort(403, 'ترقية الحسابات إلى دور مدير النظام (SUPER_ADMIN) محصورة بحساب مالك النظام الرئيسي (admin) فقط.');
+        }
+
+        if ($wasSuperAdmin && ! $isPrimaryTarget && ! $actingUser->isPrimarySystemOwner()) {
+            abort(403, 'تعديل حسابات مدير النظام (SUPER_ADMIN) الإضافية محصور بحساب مالك النظام الرئيسي (admin) فقط.');
+        }
+
+        if ($isPrimaryTarget && ! $actingUser->isPrimarySystemOwner()) {
+            abort(403, 'تعديل بيانات أو كلمة مرور حساب مالك النظام الرئيسي (admin) محصور بصاحب الحساب نفسه فقط.');
+        }
+
+        if ($isPrimaryTarget && (! $hasSuperRole || ! $isActive)) {
+            return $this->liveErrorResponse($request, 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) أو تعطيل حساب مالك النظام الرئيسي (admin).', [
+                'role_ids' => 'لا يمكن إزالة دور مدير النظام (SUPER_ADMIN) أو تعطيل حساب مالك النظام الرئيسي (admin).',
             ]);
+        }
+
+        if ($wasSuperAdmin && ! $hasSuperRole) {
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'demote')) {
+                return $this->liveErrorResponse($request, $superErr, [
+                    'role_ids' => $superErr,
+                ]);
+            }
+        }
+
+        if ($wasSuperAdmin && ! $isActive) {
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'deactivate')) {
+                return $this->liveErrorResponse($request, $superErr, [
+                    'is_active' => $superErr,
+                ]);
+            }
         }
 
         if ($hasSuperRole && ! $actingUser->isSuperAdmin()) {
@@ -548,7 +597,7 @@ class UserController extends Controller
             }
         }
 
-        if (AppUser::where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = LOWER(?)', [$newUsername])->exists()) {
+        if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = LOWER(?)', [$newUsername])->exists()) {
             return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.', [
                 'username' => 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.',
             ]);
@@ -597,11 +646,23 @@ class UserController extends Controller
 
         DB::beginTransaction();
         try {
+            if ($wasSuperAdmin || $hasSuperRole) {
+                $this->policy->lockSuperAdminMutations();
+            }
             if (DB::getDriverName() === 'pgsql') {
                 DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['app_users_username_'.$newUsername]);
             }
 
-            if (AppUser::where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = ?', [$newUsername])->exists()) {
+            if ($wasSuperAdmin && (! $hasSuperRole || ! $isActive) && $this->policy->countActiveSuperAdmins((string) $user->user_id) < 1) {
+                DB::rollBack();
+                $lastAdminMsg = 'لا يمكن تنفيذ هذا الإجراء لأنه سيُبقي النظام بدون أي حساب مدير نظام (SUPER_ADMIN) نشط.';
+
+                return $this->liveErrorResponse($request, $lastAdminMsg, [
+                    'role_ids' => $lastAdminMsg,
+                ]);
+            }
+
+            if (AppUser::withoutGlobalScope(ActiveOnlyScope::class)->where('user_id', '!=', $user->user_id)->whereRaw('LOWER(username) = ?', [$newUsername])->exists()) {
                 DB::rollBack();
 
                 return $this->liveErrorResponse($request, 'اسم المستخدم هذا محجوز مسبقاً لحساب آخر.', [
@@ -651,7 +712,9 @@ class UserController extends Controller
                 'data_domain' => $dataDomain,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'is_active' => $isActive,
-                'force_password_change' => $request->boolean('force_password_change'),
+                'force_password_change' => $request->has('force_password_change')
+                    ? $request->boolean('force_password_change')
+                    : (bool) $user->force_password_change,
             ];
 
             if ($passwordChanged) {
@@ -710,6 +773,18 @@ class UserController extends Controller
                 'roles' => $roleIds,
             ]);
 
+            if (! $wasSuperAdmin && $hasSuperRole) {
+                AuditLogService::log('PROMOTE_SUPER_ADMIN', 'app_users', $user->user_id, null, [
+                    'username' => $user->username,
+                    'source' => 'update',
+                ]);
+            } elseif ($wasSuperAdmin && ! $hasSuperRole) {
+                AuditLogService::log('DEMOTE_SUPER_ADMIN', 'app_users', $user->user_id, ['role_code' => 'SUPER_ADMIN'], [
+                    'username' => $user->username,
+                    'new_role_ids' => $roleIds,
+                ]);
+            }
+
             DB::commit();
             AppUser::forgetAuthCache((string) $user->user_id);
 
@@ -745,6 +820,11 @@ class UserController extends Controller
                     'scope_unit_id' => 'لا يمكن تعيين أكثر من مدير وحدة نشط واحد لنفس الوحدة التنظيمية.',
                 ]);
             }
+            if (str_contains($e->getMessage(), 'app_users_employee_id') || str_contains($e->getMessage(), 'app_users.employee_id')) {
+                return $this->liveErrorResponse($request, 'ملف الكادر المحدد مربوط بالفعل بحساب مستخدم آخر، ولا يمكن ربط الكادر بأكثر من حساب.', [
+                    'employee_id' => 'ملف الكادر المحدد مربوط بالفعل بحساب مستخدم آخر، ولا يمكن ربط الكادر بأكثر من حساب.',
+                ]);
+            }
 
             return $this->liveErrorResponse($request, 'تعذر تعديل الحساب بسبب تعارض في البيانات أو خطأ غير متوقع.');
         }
@@ -778,7 +858,11 @@ class UserController extends Controller
             'deny_permissions.*' => 'exists:app_permissions,permission_id',
             'permission_expires' => 'nullable|array',
             'permission_expires.*' => 'nullable|date',
+            'permission_expires_hours' => 'nullable|array',
+            'permission_expires_hours.*' => 'nullable|integer|min:0|max:8760',
             'default_expires_at' => 'nullable|date',
+            'default_expires_hours' => 'nullable|integer|min:1|max:8760',
+            'scope_mode_ui' => 'nullable|in:self,unit',
             'scope_level' => ['nullable', Rule::in($allowedScopeKeys)],
             'scope_unit_id' => 'nullable|exists:organizational_units,organizational_unit_id',
             'data_domain' => 'nullable|in:all,academic,administrative,self',
@@ -831,27 +915,84 @@ class UserController extends Controller
             ]);
         }
 
-        $permissionIds = $this->policy->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], null, $user, false);
+        $denyPermissionIds = array_values(array_unique(array_filter((array) ($validated['deny_permissions'] ?? []))));
+        $permissionIds = $this->policy->filterOutSystemOnlyPermissions($validated['permissions'] ?? [], null, $user, false, $denyPermissionIds);
         $effectiveScope = $user->resolveAnchoredScopeLevel();
         $permissionIds = $this->policy->filterMasterDataPermissionsForScope($permissionIds, $effectiveScope, $user->isSuperAdmin());
         if (! $actingUser->isSuperAdmin()) {
             $this->policy->assertActorCanGrantPermissions($actingUser, $permissionIds);
         }
 
-        $denyPermissionIds = array_values(array_unique(array_filter((array) ($validated['deny_permissions'] ?? []))));
-        if ($user->isSystemOwner()) {
-            $denyPermissionIds = [];
+        if ($user->isSuperAdmin()) {
+            if (! $actingUser->isPrimarySystemOwner()) {
+                abort(403, 'تعديل استثناءات صلاحيات مدير النظام (SUPER_ADMIN) محصور بحساب مالك النظام الرئيسي (admin) فقط.');
+            }
+            if (! empty($denyPermissionIds)) {
+                if ($denyErr = $this->policy->superAdminActionError($actingUser, $user, 'deny')) {
+                    return $this->liveErrorResponse($request, $denyErr, [
+                        'deny_permissions' => $denyErr,
+                    ]);
+                }
+
+                $systemOnlyIds = AppPermission::where(function ($q) {
+                    foreach (StaffConstants::SYSTEM_ADMIN_ONLY_SCREENS as $idx => $prefix) {
+                        if ($idx === 0) {
+                            $q->where('permission_code', 'like', $prefix.'.%');
+                        } else {
+                            $q->orWhere('permission_code', 'like', $prefix.'.%');
+                        }
+                    }
+                })->pluck('permission_id')->all();
+
+                $blockedGovernanceDeny = array_values(array_intersect($denyPermissionIds, $systemOnlyIds));
+                if (! empty($blockedGovernanceDeny)) {
+                    $govMsg = 'لا يمكن تطبيق صلاحية منع على شاشات الحوكمة (المستخدمون، الأدوار، سجل التدقيق)؛ إذا أردت إزالة صلاحيات إدارة النظام يُرجى تخفيض الدور بدلاً من ذلك.';
+
+                    return $this->liveErrorResponse($request, $govMsg, [
+                        'deny_permissions' => $govMsg,
+                    ]);
+                }
+            }
         }
 
+        $now = now();
         $expiresMap = (array) ($validated['permission_expires'] ?? []);
-        $defaultExpires = ! empty($validated['default_expires_at'])
-            ? Carbon::parse((string) $validated['default_expires_at'])->endOfDay()
-            : null;
+        $expiresHoursMap = (array) ($validated['permission_expires_hours'] ?? []);
+        $defaultExpiresHours = $validated['default_expires_hours'] ?? null;
+        $defaultExpires = null;
+        if ($defaultExpiresHours !== null && $defaultExpiresHours !== '') {
+            $defaultExpires = $now->copy()->addHours((int) $defaultExpiresHours);
+        } elseif (! empty($validated['default_expires_at'])) {
+            $rawDefault = trim((string) $validated['default_expires_at']);
+            $defaultExpires = (str_contains($rawDefault, ':') || str_contains($rawDefault, 'T'))
+                ? Carbon::parse($rawDefault)
+                : Carbon::parse($rawDefault)->endOfDay();
+        }
 
-        $resolveExpiry = static function ($permId) use ($expiresMap, $defaultExpires): ?Carbon {
-            $raw = $expiresMap[$permId] ?? null;
+        $existingDirectByPerm = $user->directPermissions()->get()->keyBy(fn ($ov) => (string) $ov->permission_id);
+
+        $resolveExpiry = static function ($permId) use ($expiresMap, $expiresHoursMap, $defaultExpires, $existingDirectByPerm, $now): ?Carbon {
+            $pidStr = (string) $permId;
+
+            if (array_key_exists($pidStr, $expiresHoursMap) && $expiresHoursMap[$pidStr] !== null && $expiresHoursMap[$pidStr] !== '') {
+                $hours = (int) $expiresHoursMap[$pidStr];
+
+                return $hours <= 0 ? null : $now->copy()->addHours($hours);
+            }
+
+            $raw = $expiresMap[$pidStr] ?? null;
             if (is_string($raw) && trim($raw) !== '') {
-                return Carbon::parse(trim($raw))->endOfDay();
+                $trimmed = trim($raw);
+
+                return (str_contains($trimmed, ':') || str_contains($trimmed, 'T'))
+                    ? Carbon::parse($trimmed)
+                    : Carbon::parse($trimmed)->endOfDay();
+            }
+
+            if ($existingDirectByPerm->has($pidStr)) {
+                $existingExp = $existingDirectByPerm->get($pidStr)?->pivot?->expires_at;
+
+                return $existingExp ? Carbon::parse((string) $existingExp) : null;
             }
 
             return $defaultExpires;
@@ -871,7 +1012,7 @@ class UserController extends Controller
             return $map;
         };
         $oldDirectMap = $normalizeDirectMap(
-            $user->directPermissions()->get()->mapWithKeys(fn ($ov) => [
+            $existingDirectByPerm->mapWithKeys(fn ($ov) => [
                 (string) $ov->permission_id => [
                     'effect' => $ov->pivot?->effect ?? 'allow',
                     'expires_at' => $ov->pivot?->expires_at,
@@ -937,12 +1078,15 @@ class UserController extends Controller
         $user = AppUser::withoutGlobalScope(ActiveOnlyScope::class)->findOrFail($id);
         $actingUser = AppUser::current();
 
-        if ($user->isSystemOwner()) {
-            abort(403, 'انقل امتياز مسؤول النظام الحساس قبل تغيير حالة حسابه.');
-        }
-
         if (! $actingUser || ($user->isSuperAdmin() && ! $actingUser->isSuperAdmin())) {
             abort(403, 'تعديل حالة حساب مدير النظام محصور بمدير النظام فقط.');
+        }
+
+        if ($user->isSuperAdmin()) {
+            $action = $user->is_active ? 'deactivate' : 'activate';
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, $action)) {
+                abort(403, $superErr);
+            }
         }
 
         if (! $actingUser->isSuperAdmin()) {
@@ -957,20 +1101,39 @@ class UserController extends Controller
             return $this->liveErrorResponse(request(), 'لا يمكنك تعطيل حسابك الحالي أثناء تسجيل الدخول به.');
         }
 
-        $targetActive = ! $user->is_active;
+        $oldActive = (bool) $user->is_active;
+        $targetActive = ! $oldActive;
 
-        $user->is_active = $targetActive;
-        if (! $user->is_active) {
-            Cache::forget("user_active_session:{$user->user_id}");
-            Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000) + 1, now()->addDays(7));
-            Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(7));
+        DB::beginTransaction();
+        try {
+            if ($user->isSuperAdmin()) {
+                $this->policy->lockSuperAdminMutations();
+                if (! $targetActive && $this->policy->countActiveSuperAdmins((string) $user->user_id) < 1) {
+                    DB::rollBack();
+
+                    return $this->liveErrorResponse(request(), 'لا يمكن تعطيل هذا الحساب لأنه سيُبقي النظام بدون أي حساب مدير نظام (SUPER_ADMIN) نشط.');
+                }
+            }
+
+            $user->is_active = $targetActive;
+            if (! $user->is_active) {
+                Cache::forget("user_active_session:{$user->user_id}");
+                Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000) + 1, now()->addDays(7));
+                Cache::put("user_session_invalid_reason:{$user->user_id}", 'security', now()->addDays(7));
+            }
+            $user->save();
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error('Failed to toggle user status', ['user_id' => $user->user_id, 'exception' => $e->getMessage()]);
+
+            return $this->liveErrorResponse(request(), 'تعذر تحديث حالة الحساب.');
         }
-        $user->save();
         AppUser::forgetAuthCache((string) $user->user_id);
 
-        AuditLogService::log('TOGGLE_USER_STATUS', 'app_users', $user->user_id, null, ['is_active' => $user->is_active]);
+        AuditLogService::log('TOGGLE_USER_STATUS', 'app_users', $user->user_id, ['is_active' => $oldActive], ['is_active' => $user->is_active]);
 
-        if (! $user->is_active) {
+        if ($oldActive && ! $user->is_active) {
             RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
                 (string) $user->user_id,
                 'account_disabled',
@@ -994,6 +1157,12 @@ class UserController extends Controller
     public function unlockAccount(string $id)
     {
         $user = $this->resolveManageableTargetUser($id);
+        $actingUser = AppUser::current();
+        if ($actingUser && $user->isSuperAdmin()) {
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'unlock')) {
+                abort(403, $superErr);
+            }
+        }
         $user->forceFill([
             'failed_login_attempts' => 0,
             'locked_until' => null,
@@ -1014,16 +1183,37 @@ class UserController extends Controller
     public function lockAccount(Request $request, string $id)
     {
         $user = $this->resolveManageableTargetUser($id);
-        if ($user->isSystemOwner()) {
-            abort(403, 'لا يمكن قفل حساب مسؤول النظام الحساس.');
+        $actingUser = AppUser::current();
+        if ($actingUser && $user->isSuperAdmin()) {
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'lock')) {
+                abort(403, $superErr);
+            }
         }
 
         $minutes = max(5, min(1440, (int) $request->input('minutes', 30)));
         $lockedUntil = now()->addMinutes($minutes);
 
-        $user->forceFill([
-            'locked_until' => $lockedUntil,
-        ])->save();
+        DB::beginTransaction();
+        try {
+            if ($user->isSuperAdmin()) {
+                $this->policy->lockSuperAdminMutations();
+                if ($this->policy->countActiveSuperAdmins((string) $user->user_id) < 1) {
+                    DB::rollBack();
+
+                    return $this->liveErrorResponse($request, 'لا يمكن قفل هذا الحساب لأنه سيُبقي النظام بدون أي حساب مدير نظام (SUPER_ADMIN) نشط.');
+                }
+            }
+
+            $user->forceFill([
+                'locked_until' => $lockedUntil,
+            ])->save();
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error('Failed to lock app user', ['user_id' => $user->user_id, 'exception' => $e->getMessage()]);
+
+            return $this->liveErrorResponse($request, 'تعذر قفل الحساب.');
+        }
         Cache::forget("user_active_session:{$user->user_id}");
 
         Cache::put("user_session_invalid_before:{$user->user_id}", (int) round(microtime(true) * 1000), now()->addDays(30));
@@ -1051,8 +1241,11 @@ class UserController extends Controller
     public function forcePasswordReset(string $id)
     {
         $user = $this->resolveManageableTargetUser($id);
-        if ($user->isSystemOwner() && $user->user_id !== Session::get('logged_user_id')) {
-            return $this->liveErrorResponse(request(), 'لا يمكن فرض تغيير كلمة المرور لحساب مالك نظام آخر.');
+        $actingUser = AppUser::current();
+        if ($actingUser && $user->isSuperAdmin()) {
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'force_password_change')) {
+                return $this->liveErrorResponse(request(), $superErr);
+            }
         }
         $user->forceFill(['force_password_change' => true])->save();
 
@@ -1069,28 +1262,6 @@ class UserController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
 
         return $this->liveSuccessResponse(request(), "سيتم إلزام المستخدم [{$user->username}] بتغيير كلمة المرور عند الدخول التالي.", [
-            'user_id' => (string) $user->user_id,
-        ]);
-    }
-
-    public function resetTwoFactor(string $id)
-    {
-        $user = $this->resolveManageableTargetUser($id);
-        if ($user->isSystemOwner() && $user->user_id !== Session::get('logged_user_id')) {
-            return $this->liveErrorResponse(request(), 'لا يمكن إعادة تعيين المصادقة الثنائية لحساب مالك نظام آخر.');
-        }
-        $user->forceFill([
-            'two_factor_enabled' => false,
-            'two_factor_secret' => null,
-        ])->save();
-
-        AuditLogService::log('RESET_TWO_FACTOR', 'app_users', $user->user_id, null, [
-            'username' => $user->username,
-        ]);
-
-        RealtimeDispatcher::dispatch(new SidebarTabUpdated('users'));
-
-        return $this->liveSuccessResponse(request(), "تمت إعادة تعيين المصادقة الثنائية للمستخدم [{$user->username}].", [
             'user_id' => (string) $user->user_id,
         ]);
     }
@@ -1116,12 +1287,14 @@ class UserController extends Controller
         $user = AppUser::findOrFail($id);
         $actingUser = AppUser::current();
 
-        if ($user->isSystemOwner()) {
-            abort(403, 'انقل امتياز مسؤول النظام الحساس قبل حذف حسابه.');
-        }
-
         if (! $actingUser || ($user->isSuperAdmin() && ! $actingUser->isSuperAdmin())) {
             abort(403, 'حذف حساب مدير النظام محصور بمدير النظام فقط.');
+        }
+
+        if ($user->isSuperAdmin()) {
+            if ($superErr = $this->policy->superAdminActionError($actingUser, $user, 'delete')) {
+                abort(403, $superErr);
+            }
         }
 
         if (! $actingUser->isSuperAdmin()) {
@@ -1138,6 +1311,14 @@ class UserController extends Controller
 
         DB::beginTransaction();
         try {
+            if ($user->isSuperAdmin()) {
+                $this->policy->lockSuperAdminMutations();
+                if ($this->policy->countActiveSuperAdmins((string) $user->user_id) < 1) {
+                    DB::rollBack();
+
+                    return $this->liveErrorResponse(request(), 'لا يمكن تعطيل هذا الحساب لأنه سيُبقي النظام بدون أي حساب مدير نظام (SUPER_ADMIN) نشط.');
+                }
+            }
             $oldActive = (bool) $user->is_active;
             $user->forceFill([
                 'is_active' => false,
@@ -1151,11 +1332,13 @@ class UserController extends Controller
 
             DB::commit();
 
-            RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
-                (string) $user->user_id,
-                'account_disabled',
-                'تم تعطيل هذا الحساب من قبل مدير النظام.'
-            ));
+            if ($oldActive) {
+                RealtimeDispatcher::dispatch(new UserSecurityStateChanged(
+                    (string) $user->user_id,
+                    'account_disabled',
+                    'تم تعطيل هذا الحساب من قبل مدير النظام.'
+                ));
+            }
 
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'users',
@@ -1202,16 +1385,35 @@ class UserController extends Controller
         bool $hasSuperRole,
         ?AppUser $existingUser = null
     ): array {
+        $scopeModeUi = $validated['scope_mode_ui'] ?? null;
+        $requestedUnitId = ! empty($validated['scope_unit_id']) ? (string) $validated['scope_unit_id'] : null;
+        $requestedScope = $validated['scope_level'] ?? null;
+
+        if ($scopeModeUi === 'unit') {
+            if (! $requestedUnitId) {
+                return ['unit', 'all', null, [], false, [
+                    'scope_unit_id' => 'يجب تحديد الوحدة التنظيمية المرتبطة بهذا النطاق المكاني.',
+                ]];
+            }
+            $selectedUnitForMode = OrganizationalUnit::with('unitType')->find($requestedUnitId);
+            if ($selectedUnitForMode) {
+                $requestedScope = $selectedUnitForMode->effectiveScopeLevel();
+            }
+        } elseif ($scopeModeUi === 'self') {
+            $requestedScope = 'self';
+            $requestedUnitId = null;
+        }
+
         [$scopeLevel, $dataDomain, $scopeUnitId, $allowedStaffTypes] = $this->policy->resolveRoleScopeAndDomain(
             $roleIds,
-            $validated['scope_level'] ?? null,
+            $requestedScope,
             $validated['data_domain'] ?? null,
-            $validated['scope_unit_id'] ?? null,
+            $requestedUnitId,
             null,
             $request->boolean('role_driven')
         );
 
-        if ($scopeLevel === 'self' && ! empty($validated['scope_unit_id'])) {
+        if ($scopeLevel === 'self' && ! empty($requestedUnitId)) {
             return [$scopeLevel, 'self', null, [], false, [
                 'scope_unit_id' => 'لا يمكن إسناد وحدة تنظيمية أو نطاق لمستخدم على مستوى الملف الشخصي.',
             ]];

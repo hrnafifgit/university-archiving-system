@@ -41,38 +41,21 @@ class SidebarTabUpdated implements ShouldBroadcastNow
      */
     public function broadcastOn(): array
     {
-        // إذا حُددت قائمة المستخدمين المؤهلين (بعد فلترة الصلاحية والنطاق ونوع الكادر)
-        // نبث مباشرة إلى قنواتهم الخاصة فقط لمنع أي تسريب للإشعارات.
-        if (is_array($this->targetUserIds) && ! empty($this->targetUserIds)) {
+        // إذا حُددت قائمة المستخدمين المؤهلين (حتى لو كانت فارغة)، لا نبث أبداً إلى قنوات عامة منعاً لأي تسريب.
+        if (is_array($this->targetUserIds)) {
+            if (empty($this->targetUserIds)) {
+                return [];
+            }
+
             return array_values(array_map(
                 static fn (string $userId) => new PrivateChannel("user.{$userId}"),
                 array_unique($this->targetUserIds)
             ));
         }
 
-        $channels = [];
-        if ($this->unitId) {
-            $channels[] = "scope.unit.{$this->unitId}";
-        } else {
-            $channels = match ($this->tab) {
-                'dashboard' => ['domain.dashboard'],
-                'employees' => ['domain.employees'],
-                'decisions' => ['domain.decisions'],
-                'archive' => ['domain.archive'],
-                'master_data' => ['domain.master-data'],
-                'change_requests' => ['domain.change-requests'],
-                'reports' => ['domain.reports'],
-                'users' => ['domain.users'],
-                'audit_logs' => ['domain.audit-logs'],
-                'maintenance' => ['domain.maintenance'],
-                default => [],
-            };
-        }
-
-        return array_values(array_map(
-            static fn (string $name) => new PrivateChannel($name),
-            array_unique($channels)
-        ));
+        // احتياط أمني: لا تبث الأحداث غير المفلتَرة على القنوات العامة أبداً؛
+        // يتم دائماً تمريرها عبر ActivityNotificationService::enrichAndPersistEvent لفلترتها إلى user.{id}.
+        return [];
     }
 
     public function broadcastAs(): string

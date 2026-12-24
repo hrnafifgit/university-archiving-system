@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - تقرير عقود المتعاقدين والمستحقات')
 
 @section('content')
-<div id="reports-workspace" class="contractors-report-scrollbars-hidden flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-hidden transition-opacity duration-150">
+<div id="reports-workspace" class="contractors-report-scrollbars-hidden flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
 
     @include('reports.partials._tabs_bar', ['activeTab' => 'contractors'])
 
@@ -37,7 +37,7 @@
             $hasAnyFilter = $activeSecondaryCount > 0 || request()->filled('search') || $statusFilter !== 'all';
         @endphp
 
-        <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-xs shrink-0 print:hidden">
+        <div class="sticky top-0 z-20 md:static md:z-auto bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-xs shrink-0 print:hidden">
             <form id="contractors-filter-form" method="GET" action="{{ route('reports.contractors') }}" class="m-0 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 text-xs">
                 <input type="hidden" name="contract_status" value="{{ $statusFilter }}">
 
@@ -56,11 +56,13 @@
                 <div class="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
                     <div class="flex items-center gap-1.5">
                         <x-button type="button"
+                                data-excel-filter-toggle
                                 :variant="$activeSecondaryCount > 0 ? 'primary-soft' : 'secondary'"
                                 size="xs"
-                                onclick="document.getElementById('contractors-adv-filters').classList.toggle('hidden')"
+                                onclick="toggleExcelFilters(this)"
+                                aria-pressed="{{ $activeSecondaryCount > 0 ? 'true' : 'false' }}"
                                 class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeSecondaryCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                            <i class="fa-solid fa-sliders text-compact"></i>
+                            <i class="fa-solid fa-filter text-compact"></i>
                             <span>تصفية</span>
                             @if($activeSecondaryCount > 0)
                                 <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeSecondaryCount }}</span>
@@ -77,37 +79,6 @@
                     </span>
                 </div>
 
-                {{-- لوحة التصفية المتقدمة القابلة للطي --}}
-                <div id="contractors-adv-filters" class="{{ $activeSecondaryCount > 0 ? '' : 'hidden ' }}w-full pt-2 mt-1 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div>
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">الكلية / الجهة</label>
-                        <select name="faculty_id" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1 rounded-md text-slate-700 font-medium focus:outline-none focus:border-primary">
-                            <option value="all">كل الكليات</option>
-                            @foreach($faculties as $fac)
-                                <option value="{{ $fac->organizational_unit_id }}" {{ request('faculty_id') === $fac->organizational_unit_id ? 'selected' : '' }}>{{ $fac->unit_name_ar }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">التصنيف الوظيفي</label>
-                        <select name="job_classification" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1 rounded-md text-slate-700 font-medium focus:outline-none focus:border-primary">
-                            <option value="all">كل التصنيفات</option>
-                            <option value="academic" {{ in_array(request('job_classification'), ['academic', 'أكاديمي'], true) ? 'selected' : '' }}>متعاقد أكاديمي</option>
-                            <option value="administrative" {{ in_array(request('job_classification'), ['administrative', 'إداري'], true) ? 'selected' : '' }}>متعاقد إداري</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label class="block text-2xs-plus font-bold text-slate-500 mb-1">سنة العقد</label>
-                        <select name="contract_year" onchange="this.form.requestSubmit()" class="w-full bg-slate-50 border border-slate-300 px-2 py-1 rounded-md font-mono text-slate-700 font-medium focus:outline-none focus:border-primary">
-                            <option value="">كل السنوات</option>
-                            @foreach($availableYears as $yr)
-                                <option value="{{ $yr }}" {{ (string) request('contract_year') === (string) $yr ? 'selected' : '' }}>{{ $yr }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                </div>
             </form>
         </div>
 
@@ -136,10 +107,35 @@
                                 <th class="py-2.5 px-2.5 w-10 text-center text-slate-500">#</th>
                                 <th class="py-2.5 px-2.5">رقم العقد</th>
                                 <th class="py-2.5 px-2.5">اسم المتعاقد</th>
-                                <th class="py-2.5 px-2.5">التصنيف</th>
-                                <th class="py-2.5 px-2.5">الكلية / القسم</th>
+                                <th class="py-2.5 px-2.5">
+                                    <x-excel-col-filter
+                                        label="التصنيف"
+                                        name="job_classification"
+                                        form="contractors-filter-form"
+                                        :selected="request('job_classification')"
+                                        :options="['academic' => 'متعاقد أكاديمي', 'administrative' => 'متعاقد إداري']"
+                                        allLabel="كل التصنيفات" />
+                                </th>
+                                <th class="py-2.5 px-2.5">
+                                    <x-excel-col-filter
+                                        label="الكلية / القسم"
+                                        name="faculty_id"
+                                        form="contractors-filter-form"
+                                        :selected="request('faculty_id')"
+                                        :options="$faculties->pluck('unit_name_ar', 'organizational_unit_id')->all()"
+                                        allLabel="كل الكليات" />
+                                </th>
                                 <th class="py-2.5 px-2.5 text-center">ساعات</th>
-                                <th class="py-2.5 px-2.5 text-center">البداية</th>
+                                <th class="py-2.5 px-2.5 text-center">
+                                    <x-excel-col-filter
+                                        label="البداية"
+                                        name="contract_year"
+                                        form="contractors-filter-form"
+                                        :selected="request('contract_year')"
+                                        :options="collect($availableYears)->mapWithKeys(fn ($yr) => [$yr => $yr])->all()"
+                                        allLabel="كل السنوات"
+                                        align="center" />
+                                </th>
                                 <th class="py-2.5 px-2.5 text-center">الانتهاء</th>
                                 <th class="py-2.5 px-2.5 text-center">الحالة</th>
                                 <th class="py-2.5 px-2.5 text-center print:hidden">طباعة</th>

@@ -9,9 +9,13 @@ use App\Models\AppointingAuthority;
 use App\Models\Employee;
 use App\Models\EmploymentRecord;
 use App\Models\EmploymentStatus;
+use App\Models\Governorate;
 use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
+use App\Models\QualificationLevel;
+use App\Models\SystemPolicy;
+use App\Services\SystemPolicyService;
 use Illuminate\Http\Request;
 
 class PersonnelReferenceController extends MasterDataMutationController
@@ -22,15 +26,21 @@ class PersonnelReferenceController extends MasterDataMutationController
             'rank_name_ar' => 'required|string|max:120|unique:academic_ranks,rank_name_ar',
             'rank_order' => 'required|integer|min:1|max:50|unique:academic_ranks,rank_order',
             'min_qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
+            'max_qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
         ]);
 
         if ($error = $this->lookups->validateRankNameNotQualification($validated['rank_name_ar'])) {
             return $this->masterLiveError($error, ['rank_name_ar' => $error]);
         }
 
+        if ($rangeErr = $this->validateRankQualificationRange($validated)) {
+            return $this->masterLiveError($rangeErr, ['max_qualification_level_id' => $rangeErr]);
+        }
+
         $rank = $this->lookups->createRank($validated, isQuickAdd: false);
         $rank->update([
-            'min_qualification_level_id' => $validated['min_qualification_level_id'] ?? null,
+            'min_qualification_level_id' => ! empty($validated['min_qualification_level_id']) ? (int) $validated['min_qualification_level_id'] : null,
+            'max_qualification_level_id' => ! empty($validated['max_qualification_level_id']) ? (int) $validated['max_qualification_level_id'] : null,
         ]);
 
         return $this->masterLiveSuccess('ranks', 'تم إضافة الرتبة الأكاديمية بنجاح.');
@@ -43,20 +53,89 @@ class PersonnelReferenceController extends MasterDataMutationController
             'rank_name_ar' => 'required|string|max:120|unique:academic_ranks,rank_name_ar,'.$rank->academic_rank_id.',academic_rank_id',
             'rank_order' => 'required|integer|min:1|max:50|unique:academic_ranks,rank_order,'.$rank->academic_rank_id.',academic_rank_id',
             'min_qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
+            'max_qualification_level_id' => 'nullable|exists:qualification_levels,qualification_level_id',
         ]);
 
         if ($error = $this->lookups->validateRankNameNotQualification($validated['rank_name_ar'])) {
             return $this->masterLiveError($error, ['rank_name_ar' => $error]);
         }
 
-        $old = ['rank_name_ar' => $rank->rank_name_ar];
+        if ($rangeErr = $this->validateRankQualificationRange($validated)) {
+            return $this->masterLiveError($rangeErr, ['max_qualification_level_id' => $rangeErr]);
+        }
+
+        $old = [
+            'rank_name_ar' => $rank->rank_name_ar,
+            'min_qualification_level_id' => $rank->min_qualification_level_id,
+            'max_qualification_level_id' => $rank->max_qualification_level_id,
+        ];
         $rank->update([
             'rank_name_ar' => $validated['rank_name_ar'],
             'rank_order' => $validated['rank_order'],
-            'min_qualification_level_id' => $validated['min_qualification_level_id'] ?? $rank->min_qualification_level_id,
+            'min_qualification_level_id' => ! empty($validated['min_qualification_level_id']) ? (int) $validated['min_qualification_level_id'] : null,
+            'max_qualification_level_id' => ! empty($validated['max_qualification_level_id']) ? (int) $validated['max_qualification_level_id'] : null,
         ]);
 
         return $this->finishLookupMutation('ranks', 'RANK_UPDATE', 'academic_ranks', $rank->academic_rank_id, $old, $validated, 'تم تعديل الرتبة الأكاديمية بنجاح.');
+    }
+
+    /**
+     * تحديث سياسات وضوابط الكادر الديناميكية من شاشة الهيكل والبيانات المرجعية.
+     */
+    public function updatePolicies(Request $request)
+    {
+        $policies = SystemPolicy::all()->keyBy('policy_key');
+        $input = (array) $request->input('policies', []);
+        $rules = [];
+        foreach ($policies as $key => $policy) {
+            if ($policy->value_type === 'mode') {
+                $rules["policies.{$key}"] = 'required|in:block,warn,off';
+            } elseif ($policy->value_type === 'integer') {
+                $rules["policies.{$key}"] = 'required|integer|min:0|max:100';
+            } else {
+                $rules["policies.{$key}"] = 'nullable|in:0,1';
+            }
+        }
+
+        $validated = $request->validate($rules);
+        $now = now();
+        $updated = [];
+        foreach ($policies as $key => $policy) {
+            if (! array_key_exists($key, $validated['policies'] ?? [])) {
+                continue;
+            }
+            $newVal = (string) $validated['policies'][$key];
+            if ($policy->policy_value !== $newVal) {
+                $policy->update([
+                    'policy_value' => $newVal,
+                    'updated_at' => $now,
+                ]);
+                $updated[$key] = $newVal;
+            }
+        }
+
+        SystemPolicyService::clearCache();
+
+        return $this->finishLookupMutation('policies', 'SYSTEM_POLICIES_UPDATE', 'system_policies', null, [], $updated, 'تم حفظ سياسات وضوابط الكادر بنجاح.', clearRefCache: true);
+    }
+
+    private function validateRankQualificationRange(array $validated): ?string
+    {
+        $minId = ! empty($validated['min_qualification_level_id']) ? (int) $validated['min_qualification_level_id'] : null;
+        $maxId = ! empty($validated['max_qualification_level_id']) ? (int) $validated['max_qualification_level_id'] : null;
+        if (! $minId || ! $maxId) {
+            return null;
+        }
+
+        $minLevel = QualificationLevel::find($minId);
+        $maxLevel = QualificationLevel::find($maxId);
+        if ($minLevel && $maxLevel && $minLevel->level_order !== null && $maxLevel->level_order !== null) {
+            if ((int) $maxLevel->level_order < (int) $minLevel->level_order) {
+                return "أعلى مؤهل مسموح ({$maxLevel->level_name_ar}) لا يمكن أن يكون أدنى من أدنى مؤهل مطلوب ({$minLevel->level_name_ar}).";
+            }
+        }
+
+        return null;
     }
 
     public function destroyRank($id)
@@ -346,6 +425,70 @@ class PersonnelReferenceController extends MasterDataMutationController
             logUuidColumn: false,
             clearRefCache: true,
             successMessage: 'تم حذف جهة التعيين بنجاح.'
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // 11. المحافظات (Governorates)
+    // ------------------------------------------------------------------
+
+    public function storeGovernorate(Request $request)
+    {
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:120|unique:governorates,name_ar',
+            'country_id' => 'nullable|integer|exists:countries,country_id',
+        ]);
+
+        $this->lookups->createGovernorate($validated, isQuickAdd: false);
+
+        return $this->masterLiveSuccess('governorates', 'تم إضافة المحافظة بنجاح.');
+    }
+
+    public function updateGovernorate(Request $request, $id)
+    {
+        $gov = Governorate::findOrFail($id);
+        $validated = $request->validate([
+            'name_ar' => 'required|string|max:120|unique:governorates,name_ar,'.$gov->governorate_id.',governorate_id',
+            'country_id' => 'nullable|integer|exists:countries,country_id',
+        ]);
+
+        $old = [
+            'name_ar' => $gov->name_ar,
+            'country_id' => $gov->country_id,
+        ];
+        $gov->update([
+            'name_ar' => trim($validated['name_ar']),
+            'country_id' => array_key_exists('country_id', $validated) && $validated['country_id'] !== '' && $validated['country_id'] !== null
+                ? (int) $validated['country_id']
+                : $gov->country_id,
+        ]);
+
+        return $this->finishLookupMutation(
+            'governorates',
+            'GOVERNORATE_UPDATE',
+            'governorates',
+            null,
+            $old,
+            $gov->toArray(),
+            'تم تحديث المحافظة بنجاح.',
+            clearRefCache: true
+        );
+    }
+
+    public function destroyGovernorate($id)
+    {
+        return $this->destroyLookupRecord(
+            Governorate::class,
+            $id,
+            fn ($rec, $id) => Employee::where('birth_governorate_id', $id)->exists(),
+            'لا يمكن حذف المحافظة لارتباطها بسجلات كوادر قائمة.',
+            'name_ar',
+            'governorates',
+            'GOVERNORATE_DELETE',
+            'governorates',
+            logUuidColumn: false,
+            clearRefCache: true,
+            successMessage: 'تم حذف المحافظة بنجاح.'
         );
     }
 }

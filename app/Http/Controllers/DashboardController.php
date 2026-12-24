@@ -20,11 +20,7 @@ class DashboardController extends Controller
         $user = AppUser::current($request);
         $context = DashboardContext::fromUser($user, $request->get('college_id'));
 
-        // التحويل السلس إلى الملف الشخصي مباشرةً لحسابات الكادر الذاتية أو الشاشة المصرح بها لمن لا يملك لوحة المؤشرات
-        if ($context->showSelfPortal) {
-            return redirect($user?->employee_id ? route('profile.self') : route('account.show'));
-        }
-
+        // الدخول إلى الرئيسية محكوم بصلاحية dashboard.view فقط؛ وعند غيابها يُحوَّل المستخدم إلى أول شاشة مصرح بها
         if (! $context->canViewDashboard) {
             $landing = $user?->defaultLandingRoute();
             if ($landing && $landing !== route('dashboard')) {
@@ -55,7 +51,7 @@ class DashboardController extends Controller
         $user = AppUser::current($request);
         $context = DashboardContext::fromUser($user, $request->get('college_id'));
 
-        if ($context->showSelfPortal || ! $context->canViewDashboard) {
+        if (! $context->canViewDashboard) {
             return response()->json(['ok' => false, 'message' => 'غير مصرح.'], 403);
         }
 
@@ -78,7 +74,7 @@ class DashboardController extends Controller
         $user = AppUser::current($request);
         $context = DashboardContext::fromUser($user, $request->get('college_id'));
 
-        if ($context->showSelfPortal || ! $context->canViewDashboard || ! $context->hasModule('audit_logs')) {
+        if (! $context->canViewDashboard || ! $context->hasModule('audit_logs')) {
             return response()->json(['ok' => false, 'message' => 'غير مصرح.'], 403);
         }
 

@@ -5,7 +5,7 @@
 let activeIndividualEmpId = null;
 let activeIndividualFetchController = null;
 let activeSidebarSearchController = null;
-let individualMobileMode = window.__individualMobileMode || 'cards';
+let individualMobileMode = 'a4';
 let sidebarPage = 1;
 let sidebarHasMore = false;
 let sidebarLoadingMore = false;
@@ -27,26 +27,57 @@ function readJsonEl(id) {
 /* ======================================================
    A4 Zoom & Pinch Controls
 ====================================================== */
-window.applyZoom = function (zoom) {
+window.applyZoom = function (zoom, focalClient = null) {
     const paper = document.getElementById('a4-paper');
+    const previewContainer = document.getElementById('report-preview-container');
     const zoomBadge = document.getElementById('zoom-percentage-badge');
-    window.__reportCurrentZoom = Math.max(0.35, Math.min(zoom, 2.0));
+    const nextZoom = Math.max(0.35, Math.min(zoom, 2.0));
+
+    let anchor = null;
+    if (paper && previewContainer && focalClient) {
+        const paperRect = paper.getBoundingClientRect();
+        if (paperRect.width > 0 && paperRect.height > 0) {
+            anchor = {
+                ratioX: (focalClient.x - paperRect.left) / paperRect.width,
+                ratioY: (focalClient.y - paperRect.top) / paperRect.height,
+                clientX: focalClient.x,
+                clientY: focalClient.y,
+            };
+        }
+    }
+
+    window.__reportCurrentZoom = nextZoom;
     if (paper) {
         if ('zoom' in paper.style) {
-            paper.style.zoom = window.__reportCurrentZoom;
+            paper.style.zoom = nextZoom;
             paper.style.transform = '';
+            paper.style.transformOrigin = '';
         } else {
-            paper.style.transform = `scale(${window.__reportCurrentZoom})`;
-            paper.style.transformOrigin = 'top center';
+            paper.style.transform = `scale(${nextZoom})`;
+            paper.style.transformOrigin = 'top right';
         }
     }
     if (zoomBadge) {
-        zoomBadge.textContent = `${Math.round(window.__reportCurrentZoom * 100)}%`;
+        zoomBadge.textContent = `${Math.round(nextZoom * 100)}%`;
+    }
+
+    if (anchor && paper && previewContainer) {
+        const newPaperRect = paper.getBoundingClientRect();
+        const targetClientX = newPaperRect.left + anchor.ratioX * newPaperRect.width;
+        const targetClientY = newPaperRect.top + anchor.ratioY * newPaperRect.height;
+        previewContainer.scrollLeft += targetClientX - anchor.clientX;
+        previewContainer.scrollTop += targetClientY - anchor.clientY;
     }
 };
 
 window.zoomStep = function (delta) {
-    window.applyZoom(window.__reportCurrentZoom + delta);
+    const previewContainer = document.getElementById('report-preview-container');
+    let focal = null;
+    if (previewContainer) {
+        const rect = previewContainer.getBoundingClientRect();
+        focal = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    window.applyZoom(window.__reportCurrentZoom + delta, focal);
 };
 
 window.setZoom = function (val) {
@@ -65,7 +96,7 @@ window.fitToPage = function () {
     if (previewContainer) {
         previewContainer.scrollTo({
             top: 0,
-            left: Math.max(0, (previewContainer.scrollWidth - previewContainer.clientWidth) / 2),
+            left: 0,
             behavior: 'smooth',
         });
     }
@@ -94,10 +125,17 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
     let initialTouchDist = null;
     let pinchStartZoom = window.__reportCurrentZoom;
 
+    const getTouchMidpoint = (t1, t2) => ({
+        x: (t1.clientX + t2.clientX) / 2,
+        y: (t1.clientY + t2.clientY) / 2,
+    });
+
     previewContainer.addEventListener(
         'touchstart',
         (e) => {
-            if (e.touches.length === 2) {
+            if (e.touches.length >= 2) {
+                e.preventDefault();
+                e.stopPropagation();
                 initialTouchDist = Math.hypot(
                     e.touches[0].clientX - e.touches[1].clientX,
                     e.touches[0].clientY - e.touches[1].clientY,
@@ -105,32 +143,51 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
                 pinchStartZoom = window.__reportCurrentZoom;
             }
         },
-        { passive: true },
+        { passive: false },
     );
 
     previewContainer.addEventListener(
         'touchmove',
         (e) => {
-            if (e.touches.length === 2 && initialTouchDist) {
+            if (e.touches.length >= 2) {
                 e.preventDefault();
                 e.stopPropagation();
                 const currentDist = Math.hypot(
                     e.touches[0].clientX - e.touches[1].clientX,
                     e.touches[0].clientY - e.touches[1].clientY,
                 );
-                window.applyZoom(pinchStartZoom * (currentDist / initialTouchDist));
+                if (!initialTouchDist) {
+                    initialTouchDist = currentDist;
+                    pinchStartZoom = window.__reportCurrentZoom;
+                    return;
+                }
+                const midpoint = getTouchMidpoint(e.touches[0], e.touches[1]);
+                window.applyZoom(pinchStartZoom * (currentDist / initialTouchDist), midpoint);
             }
         },
         { passive: false },
     );
 
-    previewContainer.addEventListener(
-        'touchend',
-        (e) => {
-            if (e.touches.length < 2) initialTouchDist = null;
-        },
-        { passive: true },
-    );
+    ['touchend', 'touchcancel'].forEach((evtName) => {
+        previewContainer.addEventListener(
+            evtName,
+            (e) => {
+                if (e.touches.length < 2) initialTouchDist = null;
+            },
+            { passive: true },
+        );
+    });
+
+    ['gesturestart', 'gesturechange'].forEach((evtName) => {
+        previewContainer.addEventListener(
+            evtName,
+            (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            },
+            { passive: false },
+        );
+    });
 
     previewContainer.addEventListener(
         'wheel',
@@ -139,7 +196,7 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
                 e.preventDefault();
                 e.stopPropagation();
                 const delta = e.deltaY < 0 ? 0.05 : -0.05;
-                window.applyZoom(window.__reportCurrentZoom + delta);
+                window.applyZoom(window.__reportCurrentZoom + delta, { x: e.clientX, y: e.clientY });
             }
         },
         { passive: false },
@@ -152,30 +209,59 @@ window.toggleReportForm =
         document.getElementById('reportform-window')?.classList.toggle('hidden');
     };
 
+function snapshotCanvasForPrint(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return;
+    try {
+        const dataUrl = canvas.toDataURL('image/png', 1.0);
+        if (!dataUrl || dataUrl === 'data:,') return;
+        let img = canvas.nextElementSibling;
+        if (!img || !img.classList || !img.classList.contains('print-chart-img')) {
+            img = document.createElement('img');
+            img.alt = '';
+            img.className = 'print-chart-img';
+            img.decoding = 'sync';
+            canvas.parentNode?.insertBefore(img, canvas.nextSibling);
+        }
+        img.src = dataUrl;
+        img.style.display = 'none';
+        if (typeof img.decode === 'function') {
+            img.decode().catch(() => {});
+        }
+    } catch (_) {}
+}
+
 function prepareChartsForPrint() {
     const root = document.getElementById('reports-workspace') || document.getElementById('star1-container');
     if (!root) return;
-    cleanupPrintCharts();
 
     root.querySelectorAll('canvas').forEach((canvas) => {
         if (!canvas.width || !canvas.height) return;
         try {
-            const dataUrl = canvas.toDataURL('image/png', 1.0);
-            if (!dataUrl || dataUrl === 'data:,') return;
-            const img = document.createElement('img');
-            img.src = dataUrl;
-            img.alt = '';
-            img.className = 'print-chart-img hidden print:block w-full h-full object-contain';
-            canvas.classList.add('print:hidden');
-            canvas.parentNode?.insertBefore(img, canvas.nextSibling);
+            snapshotCanvasForPrint(canvas);
+            const img = canvas.nextElementSibling;
+            if (img && img.classList?.contains('print-chart-img')) {
+                canvas.dataset.prevDisplay = canvas.style.display || '';
+                canvas.classList.add('print-chart-replaced');
+                canvas.style.display = 'none';
+                img.classList.add('print-chart-visible');
+                img.style.display = 'block';
+                img.style.width = '100%';
+                img.style.height = '100%';
+                img.style.objectFit = 'contain';
+            }
         } catch (_) {}
     });
 }
 
 function cleanupPrintCharts() {
-    document.querySelectorAll('.print-chart-img').forEach((img) => img.remove());
-    document.querySelectorAll('canvas.print\\:hidden').forEach((canvas) => {
-        canvas.classList.remove('print:hidden');
+    document.querySelectorAll('.print-chart-img').forEach((img) => {
+        img.classList.remove('print-chart-visible');
+        img.style.display = 'none';
+    });
+    document.querySelectorAll('canvas.print-chart-replaced').forEach((canvas) => {
+        canvas.classList.remove('print-chart-replaced');
+        canvas.style.display = canvas.dataset.prevDisplay || '';
+        delete canvas.dataset.prevDisplay;
     });
 }
 
@@ -246,8 +332,6 @@ function highlightSidebarEmployee(empId) {
         link.classList.toggle('border-r-3', isSelected);
         link.classList.toggle('border-primary', isSelected);
         link.classList.toggle('font-bold', isSelected);
-        const badge = link.querySelector('[data-emp-active-badge]');
-        if (badge) badge.classList.toggle('hidden', !isSelected);
     });
 }
 
@@ -286,10 +370,9 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
         pane.innerHTML = await response.text();
         pane.classList.remove('opacity-60');
 
-        if (typeof window.switchIndividualMode === 'function' && individualMobileMode === 'a4') {
-            window.switchIndividualMode('a4');
-        }
-        window.initReportPreviewZoom(true);
+        const nextPreviewEl = document.getElementById('report-preview-container');
+        const shouldPreserveZoom = Boolean(window.__reportZoomBoundEl && window.__reportZoomBoundEl === nextPreviewEl);
+        window.initReportPreviewZoom(shouldPreserveZoom);
 
         if (pushHistory && window.history && typeof window.history.pushState === 'function') {
             window.history.pushState({ employeeId: empId }, '', targetUrl);
@@ -350,36 +433,21 @@ async function refreshSidebarList(searchTerm, append = false) {
     }
 }
 
-window.switchIndividualMode = function (mode) {
-    individualMobileMode = mode === 'a4' ? 'a4' : 'cards';
-    window.__individualMobileMode = individualMobileMode;
-    const cards = document.getElementById('individual-mobile-summary');
+window.switchIndividualMode = function () {
+    individualMobileMode = 'a4';
+    window.__individualMobileMode = 'a4';
     const a4Wrap = document.getElementById('report-preview-container');
     const zoomBar = document.getElementById('ind-zoom-controls');
-    const btnCards = document.getElementById('ind-mode-cards-btn');
-    const btnA4 = document.getElementById('ind-mode-a4-btn');
-    const isA4 = mode === 'a4';
 
-    if (cards) cards.classList.toggle('hidden', isA4);
     if (a4Wrap) {
-        a4Wrap.classList.toggle('hidden', !isA4);
-        a4Wrap.classList.toggle('flex', isA4);
+        a4Wrap.classList.remove('hidden');
+        a4Wrap.classList.add('flex');
     }
     if (zoomBar) {
-        zoomBar.classList.toggle('hidden', !isA4);
-        zoomBar.classList.toggle('flex', isA4);
+        zoomBar.classList.remove('hidden');
+        zoomBar.classList.add('flex');
     }
-    if (btnCards) {
-        btnCards.className = !isA4
-            ? 'px-2 py-0.5 rounded font-bold bg-primary text-white cursor-pointer transition'
-            : 'px-2 py-0.5 rounded font-bold text-slate-600 cursor-pointer transition';
-    }
-    if (btnA4) {
-        btnA4.className = isA4
-            ? 'px-2 py-0.5 rounded font-bold bg-primary text-white cursor-pointer transition'
-            : 'px-2 py-0.5 rounded font-bold text-slate-600 cursor-pointer transition';
-    }
-    if (isA4 && typeof window.fitToPage === 'function') {
+    if (typeof window.fitToPage === 'function') {
         setTimeout(() => window.fitToPage(), 40);
     }
 };
@@ -462,6 +530,34 @@ window.updateColumnsCount = function () {
     if (badge) badge.textContent = checked;
 };
 
+window.toggleCustomColGroup = function (btn) {
+    const group = btn?.closest('[data-col-group]');
+    if (!group) return;
+    const checks = Array.from(group.querySelectorAll('.cb-col-check'));
+    if (checks.length === 0) return;
+    const shouldCheck = !checks.every(c => c.checked);
+    checks.forEach(c => { c.checked = shouldCheck; });
+    window.updateColumnsCount();
+};
+
+window.selectDefaultCustomColumns = function () {
+    const defaults = new Set([
+        'serial',
+        'employee_number',
+        'full_name_ar',
+        'gender',
+        'appointment_basis',
+        'faculty',
+        'dept',
+        'academic_rank',
+        'academic_status',
+    ]);
+    document.querySelectorAll('.cb-col-check').forEach(c => {
+        c.checked = defaults.has(c.value);
+    });
+    window.updateColumnsCount();
+};
+
 window.toggleColumnsPanel = function () {
     const panel = document.getElementById('columns-selection-panel');
     const btn = document.getElementById('btn-toggle-columns');
@@ -478,10 +574,11 @@ window.toggleColumnsPanel = function () {
 };
 
 window.restoreCustomColumnsState = function () {
-    if (localStorage.getItem('uas_custom_columns_collapsed') === 'false') {
-        const panel = document.getElementById('columns-selection-panel');
-        const btn = document.getElementById('btn-toggle-columns');
-        if (panel) panel.classList.remove('hidden');
+    const panel = document.getElementById('columns-selection-panel');
+    const btn = document.getElementById('btn-toggle-columns');
+    if (!panel) return;
+    if (panel.dataset.defaultOpen === '1') {
+        panel.classList.remove('hidden');
         if (btn) btn.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
     }
 };
@@ -498,7 +595,17 @@ function safeCreateChart(canvasId, config) {
         console.warn('Destroy error on ' + canvasId, e);
     }
     try {
-        return new window.Chart(canvas, config);
+        const mergedConfig = {
+            ...config,
+            options: {
+                ...(config.options || {}),
+                animation: false,
+            },
+        };
+        const chart = new window.Chart(canvas, mergedConfig);
+        // Pre-render & decode a static PNG snapshot so Edge/Chrome print preview always displays the chart on Ctrl+P.
+        requestAnimationFrame(() => snapshotCanvasForPrint(canvas));
+        return chart;
     } catch (e) {
         console.error('Create error on ' + canvasId, e);
         return null;
@@ -515,23 +622,28 @@ function makeBarOptions(xTicksOverrides = {}) {
             datalabels: {
                 anchor: 'end',
                 align: 'top',
-                offset: 1,
+                offset: 2,
+                clamp: true,
+                clip: false,
                 font: { weight: 'bold', size: 9 },
                 color: '#000000',
-                formatter: (val) => (val > 0 ? val : ''),
+                formatter: (val) => (Number(val) > 0 ? String(val) : ''),
             },
         },
-        layout: { padding: { top: 14 } },
+        layout: { padding: { top: 22 } },
         scales: {
             y: {
+                position: 'right',
                 beginAtZero: true,
-                ticks: { font: { size: 8 }, precision: 0 },
-                grid: { color: '#e2e8f0', borderDash: [3, 3] },
-                border: { display: false },
+                grace: '18%',
+                ticks: { font: { size: 8, weight: '600' }, color: '#000000', precision: 0 },
+                grid: { color: '#9ca3af', lineWidth: 0.6 },
+                border: { color: '#7f7f7f' },
             },
             x: {
-                ticks: Object.assign({ font: { size: 8, weight: '600' }, maxRotation: 35, minRotation: 0 }, xTicksOverrides),
+                ticks: Object.assign({ font: { size: 8, weight: '700' }, color: '#000000', maxRotation: 35, minRotation: 0 }, xTicksOverrides),
                 grid: { display: false },
+                border: { color: '#7f7f7f' },
             },
         },
     };
@@ -542,16 +654,15 @@ function renderStar1Charts(m) {
     window.Chart.defaults.font.size = 9;
 
     safeCreateChart('chart-gender', {
-        type: 'doughnut',
+        type: 'pie',
         data: {
             labels: m.gender?.labels || [],
             datasets: [
                 {
                     data: m.gender?.data || [],
-                    backgroundColor: ['#14532d', '#16a34a', '#94a3b8'],
-                    borderWidth: 2,
+                    backgroundColor: ['#4f81bd', '#c0504d', '#94a3b8'],
+                    borderWidth: 1.5,
                     borderColor: '#ffffff',
-                    borderRadius: 4,
                 },
             ],
         },
@@ -559,15 +670,14 @@ function renderStar1Charts(m) {
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
-            cutout: '56%',
             plugins: {
                 legend: {
-                    position: 'bottom',
-                    labels: { boxWidth: 10, padding: 6, font: { size: 8.5, weight: 'bold' }, usePointStyle: true },
+                    position: 'right',
+                    labels: { boxWidth: 10, padding: 6, font: { size: 9, weight: 'bold' } },
                 },
                 datalabels: {
-                    color: '#000000',
-                    font: { weight: 'bold', size: 9.5 },
+                    color: '#ffffff',
+                    font: { weight: 'bold', size: 10 },
                     formatter: (val) => (val > 0 ? val : ''),
                 },
             },
@@ -575,21 +685,28 @@ function renderStar1Charts(m) {
     });
 
     const star1Bars = [
-        { id: 'chart-rank', key: 'ranks', color: '#15803d', maxBarThickness: 28, ticks: {} },
-        { id: 'chart-appointment', key: 'position', color: '#6366f1', maxBarThickness: 28, ticks: {} },
+        { id: 'chart-rank', key: 'ranks', color: '#c0504d', maxBarThickness: 26, ticks: {} },
+        { id: 'chart-appointment', key: 'position', color: '#c0504d', maxBarThickness: 26, ticks: {} },
         {
             id: 'chart-payroll',
             key: 'payroll',
-            color: '#10b981',
-            maxBarThickness: 28,
+            color: '#c0504d',
+            maxBarThickness: 24,
             ticks: { maxRotation: 35, font: { size: 8, weight: '600' } },
         },
         {
             id: 'chart-qualification',
             key: 'qualifications',
-            color: '#16a34a',
+            color: '#c0504d',
             maxBarThickness: 24,
             ticks: { maxRotation: 40, font: { size: 7.5, weight: '600' } },
+        },
+        {
+            id: 'chart-academic',
+            key: 'academicStatus',
+            color: '#c0504d',
+            maxBarThickness: 22,
+            ticks: { maxRotation: 50, font: { size: 7.5, weight: '600' }, autoSkip: false },
         },
     ];
 
@@ -598,45 +715,164 @@ function renderStar1Charts(m) {
             type: 'bar',
             data: {
                 labels: m[key]?.labels || [],
-                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 5, maxBarThickness }],
+                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 0, maxBarThickness }],
             },
             options: makeBarOptions(ticks),
         });
     });
+}
 
-    safeCreateChart('chart-academic', {
+function renderStar2Charts(m) {
+    window.Chart.defaults.font.family = 'Cairo, sans-serif';
+    window.Chart.defaults.font.size = 9;
+
+    const makeRightAxisBarOptions = (maxRotation) => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        layout: { padding: { top: 22, left: 4, right: 4 } },
+        plugins: {
+            legend: { display: false },
+            datalabels: {
+                anchor: 'end',
+                align: 'top',
+                offset: 2,
+                clamp: true,
+                clip: false,
+                font: { weight: 'bold', size: 8.5 },
+                color: '#000000',
+                formatter: (val) => (Number(val) > 0 ? String(val) : ''),
+            },
+        },
+        scales: {
+            x: {
+                ticks: {
+                    maxRotation,
+                    minRotation: maxRotation > 45 ? 70 : 0,
+                    font: { size: 7.5, weight: '700' },
+                    color: '#000000',
+                    autoSkip: false,
+                },
+                grid: { display: false },
+                border: { color: '#7f7f7f' },
+            },
+            y: {
+                position: 'right',
+                beginAtZero: true,
+                grace: '18%',
+                ticks: { font: { size: 8.5, weight: '600' }, color: '#000000', precision: 0 },
+                grid: { color: '#9ca3af', lineWidth: 0.6 },
+                border: { color: '#7f7f7f' },
+            },
+        },
+    });
+
+    const singleBars = [
+        { id: 'star2-chart-department', key: 'department', maxBarThickness: 14, maxRotation: 85 },
+        { id: 'star2-chart-job-title', key: 'jobTitle', maxBarThickness: 14, maxRotation: 85 },
+        { id: 'star2-chart-app-qual', key: 'appointmentQualification', maxBarThickness: 24, maxRotation: 25 },
+        { id: 'star2-chart-entity', key: 'entity', maxBarThickness: 18, maxRotation: 80 },
+    ];
+
+    singleBars.forEach(({ id, key, maxBarThickness, maxRotation }) => {
+        safeCreateChart(id, {
+            type: 'bar',
+            data: {
+                labels: m[key]?.labels || [],
+                datasets: [
+                    {
+                        data: m[key]?.data || [],
+                        backgroundColor: '#c0504d',
+                        borderRadius: 0,
+                        maxBarThickness,
+                    },
+                ],
+            },
+            options: makeRightAxisBarOptions(maxRotation),
+        });
+    });
+
+    const st = m.payrollAndCurrentStatus || {};
+    safeCreateChart('star2-chart-status', {
         type: 'bar',
         data: {
-            labels: m.academicStatus?.labels || [],
-            datasets: [{ data: m.academicStatus?.data || [], backgroundColor: '#b91c1c', borderRadius: 4, maxBarThickness: 16 }],
+            labels: st.labels || [],
+            datasets: [
+                {
+                    label: 'الحالة ك راتب',
+                    data: st.payroll_data || [],
+                    backgroundColor: '#c0504d',
+                    borderRadius: 0,
+                    maxBarThickness: 16,
+                },
+                {
+                    label: 'الوضع الحالي',
+                    data: st.current_data || [],
+                    backgroundColor: '#00b050',
+                    borderRadius: 0,
+                    maxBarThickness: 16,
+                },
+            ],
         },
         options: {
-            indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
-            layout: { padding: { left: 18, right: 4 } },
+            layout: { padding: { top: 16, left: 4, right: 4 } },
             plugins: {
                 legend: { display: false },
                 datalabels: {
                     anchor: 'end',
-                    align: 'end',
-                    offset: 2,
-                    font: { weight: 'bold', size: 8.5 },
+                    align: 'top',
+                    offset: 1,
+                    font: { weight: 'bold', size: 8 },
                     color: '#000000',
                     formatter: (val) => (val > 0 ? val : ''),
                 },
             },
             scales: {
                 x: {
-                    beginAtZero: true,
-                    ticks: { font: { size: 8 }, precision: 0 },
-                    grid: { color: '#e2e8f0', borderDash: [3, 3] },
-                    border: { display: false },
+                    ticks: { maxRotation: 30, font: { size: 7.5, weight: '700' }, color: '#000000', autoSkip: false },
+                    grid: { display: false },
+                    border: { color: '#7f7f7f' },
                 },
                 y: {
-                    ticks: { font: { size: 8.5, weight: '600' }, autoSkip: false },
-                    grid: { display: false },
+                    position: 'right',
+                    beginAtZero: true,
+                    ticks: { font: { size: 8.5, weight: '600' }, color: '#000000', precision: 0 },
+                    grid: { color: '#9ca3af', lineWidth: 0.6 },
+                    border: { color: '#7f7f7f' },
+                },
+            },
+        },
+    });
+
+    safeCreateChart('star2-chart-gender', {
+        type: 'pie',
+        data: {
+            labels: m.gender?.labels || [],
+            datasets: [
+                {
+                    data: m.gender?.data || [],
+                    backgroundColor: ['#4f81bd', '#c0504d', '#94a3b8'],
+                    borderWidth: 1,
+                    borderColor: '#ffffff',
+                },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: {
+                legend: {
+                    position: 'left',
+                    labels: { boxWidth: 8, padding: 6, font: { size: 9, weight: 'bold' }, color: '#000000' },
+                },
+                datalabels: {
+                    color: '#000000',
+                    font: { weight: 'bold', size: 10 },
+                    formatter: (val) => (val > 0 ? val : ''),
                 },
             },
         },
@@ -664,6 +900,8 @@ function initMatricesCharts() {
 
     if (cfg.matrixCode === 'star1') {
         renderStar1Charts(cfg.matrices || {});
+    } else if (cfg.matrixCode === 'star2') {
+        renderStar2Charts(cfg.matrices || {});
     } else {
         window.matrixChartInstance = safeCreateChart('chart-matrix-clustered', {
             type: 'bar',
@@ -674,6 +912,8 @@ function initMatricesCharts() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: false,
+                layout: { padding: { top: 22 } },
                 plugins: {
                     legend: {
                         position: 'left',
@@ -682,16 +922,19 @@ function initMatricesCharts() {
                     datalabels: {
                         anchor: 'end',
                         align: 'top',
-                        offset: 1,
+                        offset: 2,
+                        clamp: true,
+                        clip: false,
                         font: { weight: 'bold', size: 9 },
                         color: '#000000',
-                        formatter: (val) => (val > 0 ? val : ''),
+                        formatter: (val) => (Number(val) > 0 ? String(val) : ''),
                     },
                 },
                 scales: {
                     y: {
                         beginAtZero: true,
-                        ticks: { stepSize: 1, font: { size: 10, weight: 'bold' } },
+                        grace: '18%',
+                        ticks: { precision: 0, font: { size: 10, weight: 'bold' } },
                         grid: { color: '#e2e8f0' },
                     },
                     x: {

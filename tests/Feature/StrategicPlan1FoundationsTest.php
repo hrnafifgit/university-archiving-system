@@ -9,7 +9,6 @@ use App\Models\AppUser;
 use App\Models\AuditLog;
 use App\Services\AuditLogService;
 use App\Services\OperationalAlertService;
-use App\Support\TotpAuthenticator;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
@@ -77,7 +76,7 @@ class StrategicPlan1FoundationsTest extends TestCase
         $this->assertNotNull($permAlert);
 
         $this->actingAsAppUser($admin);
-        $this->get(route('alerts.index', ['alert_type' => Alert::TYPE_RETIREMENT_35Y, 'status' => 'open']))
+        $this->getJson(route('alerts.summary'))
             ->assertStatus(200);
 
         $this->post(route('alerts.status.update', $retirementAlert->alert_id), ['status' => 'in_progress'])
@@ -134,7 +133,7 @@ class StrategicPlan1FoundationsTest extends TestCase
             ->assertSee('فاشلة');
     }
 
-    public function test_app_users_lockout_timeout_force_password_change_and_two_factor(): void
+    public function test_app_users_lockout_timeout_and_force_password_change(): void
     {
         $this->withoutMiddleware(ThrottleRequests::class);
         $admin = $this->actingAsSystemOwner();
@@ -166,28 +165,7 @@ class StrategicPlan1FoundationsTest extends TestCase
         $this->get(route('dashboard'))
             ->assertRedirect(route('login'));
 
-        // 3. تفعيل 2FA والتحقق منه عند الدخول
-        $secret = TotpAuthenticator::generateSecret();
-        $code = TotpAuthenticator::codeAt($secret);
-        $this->actingAsAppUser($user);
-        $this->session(['pending_2fa_setup_secret' => $secret]);
-        $this->post(route('account.2fa.enable'), ['code' => $code])
-            ->assertRedirect(route('account.show'));
-
-        $this->assertTrue((bool) $user->fresh()->two_factor_enabled);
-
-        // تسجيل دخول بكلمة مرور صحيحة يحول إلى تحدي 2FA
-        $this->flushSession();
-        $this->post(route('login.post'), [
-            'username' => $user->username,
-            'password' => 'RotatedPass456',
-        ])->assertRedirect(route('auth.2fa.show'));
-
-        $this->post(route('auth.2fa.verify'), ['code' => TotpAuthenticator::codeAt($secret)])
-            ->assertRedirect();
-        $this->assertEquals($user->user_id, session('logged_user_id'));
-
-        // 4. قفل الحساب بعد 5 محاولات فاشلة ثم فك القفل من المدير
+        // 3. قفل الحساب بعد 5 محاولات فاشلة ثم فك القفل من المدير
         $this->flushSession();
         for ($i = 0; $i < 5; $i++) {
             $this->post(route('login.post'), [

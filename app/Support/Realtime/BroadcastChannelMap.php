@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\Route;
 
 /**
  * خريطة القنوات الخاصة وإعدادات الاتصال اللحظي الآمنة للواجهة الأمامية.
+ * يُقيَّد الاشتراك بالقنوات العامة (domain.*) بالمستخدمين ذوي النطاق الجامعي الكامل فقط،
+ * بينما يتلقى المستخدمون المقيّدون جغرافياً (كلية/قسم/وحدة) أو الذاتيون إشعاراتهم عبر
+ * قنواتهم الخاصة فقط (user.{id}) بعد فلترة الصلاحية والنطاق الجغرافي ونوع الكادر.
  */
 final class BroadcastChannelMap
 {
@@ -28,6 +31,17 @@ final class BroadcastChannelMap
 
         $isAdmin = $user->isSuperAdmin();
         $isSelf = $user->isSelfOnly();
+        $isGlobalScope = $isAdmin || (! $isSelf && $user->accessibleUnitIds() === null);
+
+        // المستخدم ذو النطاق الذاتي لا يشترك في أي قناة عامة على مستوى الجامعة
+        if ($isSelf) {
+            return $channels;
+        }
+
+        // المستخدم المقيد جغرافياً (كلية/قسم/وحدة) يستقبل تحديثاته المصرح بها فقط عبر user.{id}
+        if (! $isGlobalScope) {
+            return array_values(array_unique($channels));
+        }
 
         if ($isAdmin || $user->hasPermission('master_data.view')) {
             $channels[] = 'domain.master-data';
@@ -37,7 +51,7 @@ final class BroadcastChannelMap
             $channels[] = 'domain.reports';
         }
 
-        if ($isAdmin || (! $isSelf && $user->hasPermission('dashboard.view'))) {
+        if ($isAdmin || $user->hasPermission('dashboard.view')) {
             $channels[] = 'domain.dashboard';
         }
 
@@ -48,7 +62,6 @@ final class BroadcastChannelMap
         if (
             $isAdmin
             || $user->hasPermission('change_requests.view')
-            || $user->hasPermission('change_requests.create')
             || $user->hasPermission('change_requests.approve')
         ) {
             $channels[] = 'domain.change-requests';
@@ -71,10 +84,6 @@ final class BroadcastChannelMap
             $channels[] = 'domain.users';
         }
 
-        if (! $isSelf && ! $isAdmin && $user->scope_unit_id) {
-            $channels[] = "scope.unit.{$user->scope_unit_id}";
-        }
-
         return array_values(array_unique($channels));
     }
 
@@ -95,8 +104,6 @@ final class BroadcastChannelMap
         $requestPort = $request->getPort();
         $reverbServerPort = (int) config('reverb.servers.reverb.port', 8080);
 
-        // عند العمل عبر Nginx على المنفذ القياسي 80/443 أو أي منفذ proxy غير خادم التطوير 8000،
-        // يُوجَّه /app عبر نفس منفذ المضيف؛ وفي بيئة php artisan serve (:8000) يتصل مباشرة بمنفذ Reverb.
         $isDevPhpServer = ! $isSecure && $requestPort === 8000;
         $wsPort = $isDevPhpServer ? $reverbServerPort : ($requestPort ?: 80);
         $wssPort = $isSecure ? ($requestPort ?: 443) : $wsPort;
@@ -113,6 +120,8 @@ final class BroadcastChannelMap
                 ? route('broadcasting.auth', [], false)
                 : '/broadcasting/auth',
             'userId' => $user ? (string) $user->user_id : null,
+            'isSelfOnly' => $user ? $user->isSelfOnly() : false,
+            'scopeLevel' => $user ? $user->resolveAnchoredScopeLevel() : null,
             'channels' => self::channelsForUser($user),
             'activitySummaryUrl' => Route::has('activity_notifications.summary')
                 ? route('activity_notifications.summary', [], false)

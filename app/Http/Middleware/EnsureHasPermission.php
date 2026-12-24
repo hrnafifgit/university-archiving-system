@@ -24,7 +24,9 @@ class EnsureHasPermission
                     return response()->json(['message' => $message], 403);
                 }
 
-                return redirect()->route('dashboard')->with('error', $message);
+                $fallbackRoute = $user?->defaultLandingRoute() ?? route('dashboard');
+
+                return redirect()->to($fallbackRoute)->with('error', $message);
             }
 
             if (! $user->isUniversityScoped()) {
@@ -34,7 +36,9 @@ class EnsureHasPermission
                     return response()->json(['message' => $message], 403);
                 }
 
-                return redirect()->route('dashboard')->with('error', $message);
+                $fallbackRoute = $user?->defaultLandingRoute() ?? route('dashboard');
+
+                return redirect()->to($fallbackRoute)->with('error', $message);
             }
         }
 
@@ -42,7 +46,9 @@ class EnsureHasPermission
             return $next($request);
         }
 
-        $message = 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: '.$permission.').';
+        $message = app()->environment('production')
+            ? 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء.'
+            : 'عذراً! ليس لديك صلاحية كافية لتنفيذ هذا الإجراء (يتطلب صلاحية: '.$permission.').';
 
         if ($request->expectsJson()) {
             return response()->json(['message' => $message], 403);
@@ -52,6 +58,11 @@ class EnsureHasPermission
             abort(403, $message);
         }
 
-        return redirect()->route('dashboard')->with('error', $message);
+        $fallbackRoute = $user?->defaultLandingRoute() ?? route('dashboard');
+        if ($fallbackRoute === $request->fullUrl()) {
+            abort(403, $message);
+        }
+
+        return redirect()->to($fallbackRoute)->with('error', $message);
     }
 }

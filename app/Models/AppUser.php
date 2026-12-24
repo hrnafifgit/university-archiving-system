@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Models\Concerns\UsesActiveOnlyScope;
-use App\Services\EncryptionAtRestService;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -44,8 +43,6 @@ class AppUser extends Model
         'locked_until',
         'password_changed_at',
         'force_password_change',
-        'two_factor_enabled',
-        'two_factor_secret',
     ];
 
     public const UNIVERSITY_ADMIN_ROLES = [
@@ -87,7 +84,6 @@ class AppUser extends Model
 
     protected $hidden = [
         'password_hash',
-        'two_factor_secret',
     ];
 
     protected $casts = [
@@ -97,7 +93,6 @@ class AppUser extends Model
         'locked_until' => 'datetime',
         'password_changed_at' => 'datetime',
         'force_password_change' => 'boolean',
-        'two_factor_enabled' => 'boolean',
     ];
 
     public function isLocked(): bool
@@ -118,15 +113,6 @@ class AppUser extends Model
     public function getAuthIdentifierForBroadcasting(): string
     {
         return (string) $this->user_id;
-    }
-
-    public function decryptedTwoFactorSecret(): ?string
-    {
-        if (empty($this->two_factor_secret)) {
-            return null;
-        }
-
-        return EncryptionAtRestService::decryptString((string) $this->two_factor_secret, '2fa');
     }
 
     public function employee(): BelongsTo
@@ -469,6 +455,48 @@ class AppUser extends Model
         return array_values(array_unique(array_diff($base, $denied)));
     }
 
+    private function isExplicitlyDenied(string $permissionCode): bool
+    {
+        $denied = $this->directDenyPermissionCodes();
+        if ($denied === []) {
+            return false;
+        }
+
+        if (in_array($permissionCode, $denied, true)) {
+            return true;
+        }
+
+        foreach (StaffConstants::LEGACY_PERMISSION_ALIASES[$permissionCode] ?? [] as $mapped) {
+            if (in_array($mapped, $denied, true)) {
+                return true;
+            }
+        }
+
+        foreach (StaffConstants::LEGACY_PERMISSION_ALIASES as $legacyCode => $mappedCodes) {
+            if (in_array($permissionCode, $mappedCodes, true) && in_array($legacyCode, $denied, true)) {
+                return true;
+            }
+        }
+
+        if (str_ends_with($permissionCode, '.update') && in_array(substr($permissionCode, 0, -7).'.edit', $denied, true)) {
+            return true;
+        }
+
+        if (str_ends_with($permissionCode, '.edit') && in_array(substr($permissionCode, 0, -5).'.update', $denied, true)) {
+            return true;
+        }
+
+        // إذا مُنعت صلاحية العرض لشاشة معينة، تُمنع تلقائياً كافة العمليات التابعة لها
+        if (str_contains($permissionCode, '.') && ! str_ends_with($permissionCode, '.view')) {
+            [$screen] = explode('.', $permissionCode, 2);
+            if ($screen !== '' && in_array($screen.'.view', $denied, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function hasPermission(string $permissionCode): bool
     {
         if (! $this->is_active) {
@@ -486,7 +514,7 @@ class AppUser extends Model
             return false;
         }
 
-        if (in_array($permissionCode, $this->directDenyPermissionCodes(), true)) {
+        if ($this->isExplicitlyDenied($permissionCode)) {
             return false;
         }
 
@@ -550,6 +578,17 @@ class AppUser extends Model
     public function isSystemOwner(): bool
     {
         return (bool) $this->is_active && $this->isSuperAdmin();
+    }
+
+    /**
+     * مالك النظام الرئيسي (Break-Glass): حساب admin النشط بدور مدير النظام،
+     * وهو الوحيد المحصّن ضد التخفيض والتعطيل والحذف والقفل ومنع الصلاحيات.
+     */
+    public function isPrimarySystemOwner(): bool
+    {
+        return (bool) $this->is_active
+            && strtolower((string) $this->getOriginal('username', $this->username)) === 'admin'
+            && $this->isSuperAdmin();
     }
 
     public function hasAnyRole(array $roleCodes): bool
@@ -663,71 +702,119 @@ class AppUser extends Model
     }
 
     /**
-     * فرض سياسة الجلسة الواحدة النشطة على حسابات الإدارة والمسؤولين (خارج الخدمة الذاتية فقط).
+     * فرض سياسة الجلسة الواحدة النشطة على جميع حسابات النظام (الإدارة والموظفين).
      */
     public function enforcesSingleActiveSession(): bool
     {
-        return ! $this->isSelfOnly();
+        return true;
     }
 
     /**
-     * التحقق مما إذا كان المستخدم يملك صلاحيات إضافية تتجاوز نطاق بوابة الخدمة الذاتية الافتراضية.
+     * التحقق من امتلاك المستخدم جلسة نشطة حالياً في النظام.
      */
-    public function hasElevatedPermissions(): bool
+    public function hasActiveSessionNow(int $idleSeconds = 300): bool
     {
-        if (! $this->isSelfOnly()) {
+        if (! $this->is_active || $this->isLocked()) {
+            return false;
+        }
+
+        $activeHash = Cache::get("user_active_session:{$this->user_id}");
+        if (! is_string($activeHash) || $activeHash === '') {
+            return false;
+        }
+
+        $lastSeenAt = (int) Cache::get("user_active_session_seen_at:{$this->user_id}", 0);
+
+        return $lastSeenAt > 0 && (now()->timestamp - $lastSeenAt) <= $idleSeconds;
+    }
+
+    /**
+     * التحقق من ملكية المستخدم الحالي لسجل الكادر المطلوب.
+     */
+    public function ownsEmployeeRecord(?string $employeeId): bool
+    {
+        return ! empty($employeeId)
+            && ! empty($this->employee_id)
+            && (string) $this->employee_id === (string) $employeeId;
+    }
+
+    /**
+     * التحقق من صلاحية المستخدم لعرض ملفه الشخصي (الخدمة الذاتية المستقلة عن دليل الكادر والأرشيف).
+     */
+    public function canViewOwnProfile(): bool
+    {
+        return (bool) $this->is_active
+            && ! empty($this->employee_id)
+            && $this->hasPermission('profile.view');
+    }
+
+    /**
+     * التحقق من صلاحية رفع طلب تعديل على الملف الشخصي (تُطبَّق بعد الاعتماد في شاشة الاعتمادات).
+     */
+    public function canRequestOwnProfileUpdate(): bool
+    {
+        return $this->canViewOwnProfile() && $this->hasPermission('profile.update');
+    }
+
+    /**
+     * التحقق الموحّد من أهلية رفع أو إعادة إرسال طلب تعديل على سجل كادر
+     * وفق صلاحية الشاشة المصدرية بدلاً من صلاحية change_requests.create.
+     */
+    public function canSubmitChangeRequestFor(Employee $employee, ?string $targetTable = null, ?string $category = null): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+
+        if ($this->isSuperAdmin()) {
             return true;
         }
 
-        $selfDefaultCodes = StaffConstants::ROLE_DEFAULT_PERMISSIONS['EMPLOYEE_SELF'] ?? [];
-        foreach ($this->effectivePermissions() as $code) {
-            if (! in_array($code, $selfDefaultCodes, true)) {
-                return true;
-            }
+        if (
+            $this->ownsEmployeeRecord((string) $employee->employee_id)
+            && $this->canRequestOwnProfileUpdate()
+            && $employee->is_active
+        ) {
+            return true;
         }
 
-        $directCodes = $this->directPermissionCodes();
+        if (! $this->canAccessEmployee($employee)) {
+            return false;
+        }
 
-        return in_array('employees.view', $directCodes, true)
-            || in_array('archive.view', $directCodes, true);
+        if ($targetTable === 'documents' || $category === 'document_upload') {
+            return $this->hasPermission('archive.create|archive.update');
+        }
+
+        if ($targetTable === 'employee_decisions') {
+            return $this->hasPermission('decisions.create|decisions.update');
+        }
+
+        return $this->hasPermission('employees.create|employees.update');
     }
 
+    /**
+     * الوصول إلى شاشة دليل الكادر يخضع للصلاحية الصريحة فقط، بينما يحدّد النطاق البيانات الظاهرة داخلها.
+     */
     public function canAccessEmployeesDirectory(): bool
     {
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        if (! $this->hasPermission('employees.view')) {
-            return false;
-        }
-
-        return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
-    }
-
-    public function canAccessArchiveDirectory(): bool
-    {
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        if (! $this->hasPermission('archive.view')) {
-            return false;
-        }
-
-        return ! $this->isSelfOnly() || $this->hasElevatedPermissions();
+        return (bool) $this->is_active && $this->hasPermission('employees.view');
     }
 
     /**
-     * المسار الافتراضي لتوجيه المستخدم بناءً على صلاحياته ونمطه (الخدمة الذاتية أو لوحة المؤشرات أو الشاشات المتاحة).
+     * الوصول إلى شاشة الأرشيف يخضع للصلاحية الصريحة فقط، بينما يحدّد النطاق الوثائق الظاهرة داخلها.
+     */
+    public function canAccessArchiveDirectory(): bool
+    {
+        return (bool) $this->is_active && $this->hasPermission('archive.view');
+    }
+
+    /**
+     * المسار الافتراضي لتوجيه المستخدم بناءً على صلاحياته الفعلية فقط.
      */
     public function defaultLandingRoute(): string
     {
-        if ($this->isSelfOnly() && ! ($this->hasPermission('dashboard.view') && $this->hasElevatedPermissions())) {
-            return $this->employee_id ? route('profile.self') : route('account.show');
-        }
-
-        if ($this->isSuperAdmin() || $this->hasPermission('dashboard.view')) {
+        if ($this->hasPermission('dashboard.view')) {
             return route('dashboard');
         }
 
@@ -747,11 +834,15 @@ class AppUser extends Model
             return route('archive.index');
         }
 
-        if ($this->hasPermission('change_requests.view') || $this->hasPermission('change_requests.create') || $this->hasPermission('change_requests.approve')) {
+        if ($this->canViewOwnProfile()) {
+            return route('profile.self');
+        }
+
+        if ($this->hasPermission('change_requests.view') || $this->hasPermission('change_requests.approve')) {
             return route('change_requests.index');
         }
 
-        if ($this->hasPermission('master_data.view')) {
+        if ($this->hasPermission('master_data.view') && ($this->isSuperAdmin() || $this->isUniversityScoped())) {
             return route('master_data.index');
         }
 
@@ -763,7 +854,7 @@ class AppUser extends Model
             return route('audit_logs.index');
         }
 
-        return $this->employee_id ? route('profile.self') : route('account.show');
+        return $this->canViewOwnProfile() ? route('profile.self') : route('account.show');
     }
 
     /**
@@ -788,8 +879,11 @@ class AppUser extends Model
                 return null;
             }
 
-            if (! $unit && ($this->isSuperAdmin() || $this->scope_level === 'university' || $this->scope_level === 'system')) {
+            if (! $unit && $this->isSuperAdmin()) {
                 return null;
+            }
+            if (! $unit) {
+                return $this->cachedAccessibleUnitIds = [];
             }
 
             return $this->cachedAccessibleUnitIds = OrganizationalUnit::selfAndDescendantIds($this->scope_unit_id);
@@ -870,14 +964,13 @@ class AppUser extends Model
         $latestPrimaryUnitId = $employee->unitAssignments()
             ->where('is_primary_unit', true)
             ->orderByDesc('start_date')
+            ->orderByDesc('organizational_unit_id')
             ->value('organizational_unit_id');
         if ($latestPrimaryUnitId !== null) {
             return in_array($latestPrimaryUnitId, $allowedUnits, true);
         }
 
-        return $employee->unitAssignments()
-            ->whereIn('organizational_unit_id', $allowedUnits)
-            ->exists();
+        return false;
     }
 
     public function hasUnrestrictedDomain(): bool

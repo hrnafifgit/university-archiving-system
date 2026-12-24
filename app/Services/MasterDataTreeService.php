@@ -11,6 +11,7 @@ use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Employee;
 use App\Models\EmploymentStatus;
+use App\Models\Governorate;
 use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
@@ -46,6 +47,7 @@ class MasterDataTreeService
         'qualification_levels' => ['master_data.quallevels.update', 'master_data.quallevels.destroy'],
         'qualification_grades' => ['master_data.qualgrades.update', 'master_data.qualgrades.destroy'],
         'countries' => ['master_data.countries.update', 'master_data.countries.destroy'],
+        'governorates' => ['master_data.governorates.update', 'master_data.governorates.destroy'],
         'appointing_authorities' => ['master_data.appointing_authorities.update', 'master_data.appointing_authorities.destroy'],
     ];
 
@@ -245,7 +247,7 @@ class MasterDataTreeService
         $supportedTabs = [
             'unit_types', 'ranks', 'grades', 'statuses', 'job_positions',
             'doc_types', 'job_titles', 'decision_types',
-            'specializations', 'qualification_levels', 'qualification_grades', 'countries', 'appointing_authorities',
+            'specializations', 'qualification_levels', 'qualification_grades', 'countries', 'governorates', 'appointing_authorities',
         ];
         if (! in_array($tab, $supportedTabs, true)) {
             return response()->json(['ok' => false, 'message' => 'نوع تحميل الشجرة غير مدعوم.'], 404);
@@ -294,6 +296,7 @@ class MasterDataTreeService
             'qualification_levels' => [QualificationLevel::class, 'qualification_level_id', 'level_name_ar', null, 'fa-graduation-cap'],
             'qualification_grades' => [QualificationGrade::class, 'qualification_grade_id', 'grade_name_ar', null, 'fa-star-half-stroke'],
             'appointing_authorities' => [AppointingAuthority::class, 'appointing_authority_id', 'name_ar', null, 'fa-building-user'],
+            'governorates' => [Governorate::class, 'governorate_id', 'name_ar', null, 'fa-location-dot'],
         ];
         [$modelClass, $idColumn, $nameColumn, $codeColumn, $icon] = $genericConfigs[$tab];
         $query = $modelClass::query();
@@ -826,8 +829,9 @@ class MasterDataTreeService
             'qualification_levels' => QualificationLevel::class,
             'qualification_grades' => QualificationGrade::class,
             'appointing_authorities' => AppointingAuthority::class,
+            'governorates' => Governorate::class,
         ];
-        $numericReferenceTabs = ['unit_types', 'statuses', 'job_positions', 'decision_types', 'qualification_levels', 'qualification_grades', 'appointing_authorities'];
+        $numericReferenceTabs = ['unit_types', 'statuses', 'job_positions', 'decision_types', 'qualification_levels', 'qualification_grades', 'appointing_authorities', 'governorates'];
         $modelClass = $models[$tab] ?? null;
 
         if (
@@ -913,16 +917,13 @@ class MasterDataTreeService
     }
 
     /**
-     * بناء استجابة الشجرة مع فرض سقف 100 سجل للمتصفح لمنع الجلب المفتوح.
+     * بناء استجابة الشجرة مع التمرير التدريجي بدون سقف حصر.
      *
      * @param  Collection<int, array<string, mixed>>  $items
      */
     private function cappedTreeResponse(Collection $items, int $offset, int $limit, int $actualTotal): JsonResponse
     {
-        $cap = BrowseLimitService::MAX_BROWSE_RECORDS;
-        $effectiveTotal = min($actualTotal, $cap);
-        $hasMore = ($offset + $items->count()) < $effectiveTotal;
-        $capReached = $actualTotal > $cap && ! $hasMore;
+        $hasMore = ($offset + $items->count()) < $actualTotal;
 
         return response()->json([
             'ok' => true,
@@ -931,11 +932,9 @@ class MasterDataTreeService
             'limit' => $limit,
             'total' => $actualTotal,
             'has_more' => $hasMore,
-            'browse_cap' => $cap,
-            'browse_cap_reached' => $capReached,
-            'browse_cap_message' => $capReached
-                ? BrowseLimitService::capNoticeMessage($actualTotal, $cap)
-                : null,
+            'browse_cap' => null,
+            'browse_cap_reached' => false,
+            'browse_cap_message' => null,
         ]);
     }
 
@@ -1121,6 +1120,10 @@ class MasterDataTreeService
                 ->whereNotNull('source.appointing_authority_id')
                 ->select('source.appointing_authority_id as reference_id', 'source.employee_id')
                 ->selectRaw('source.employee_id as usage_id'),
+            'governorates' => DB::table('employees as source')
+                ->whereNotNull('source.birth_governorate_id')
+                ->select('source.birth_governorate_id as reference_id', 'source.employee_id')
+                ->selectRaw('source.employee_id as usage_id'),
             default => throw new \LogicException("No organizational tree usage source configured for [{$tab}]."),
         };
     }
@@ -1139,6 +1142,7 @@ class MasterDataTreeService
             'qualification_levels' => 'مؤهل أو تعيين مرتبط بالمستوى',
             'qualification_grades' => 'مؤهل مرتبط بالتقدير',
             'appointing_authorities' => 'موظف معين بالجهة',
+            'governorates' => 'موظف مولود بالمحافظة',
             default => 'سجل مرتبط',
         };
     }
@@ -1355,6 +1359,12 @@ class MasterDataTreeService
                 ->select('appointing_authority_id as reference_id')
                 ->selectRaw('COUNT(DISTINCT employee_id) AS employees')
                 ->groupBy('appointing_authority_id'),
+            'governorates' => DB::table('employees')
+                ->whereIn('employee_id', $visibleEmployeeIds())
+                ->whereIn('birth_governorate_id', $ids)
+                ->select('birth_governorate_id as reference_id')
+                ->selectRaw('COUNT(DISTINCT employee_id) AS employees')
+                ->groupBy('birth_governorate_id'),
             default => null,
         };
 
@@ -1422,6 +1432,9 @@ class MasterDataTreeService
                 ],
                 'appointing_authorities' => [
                     ['label' => 'الموظفون المعينون بالجهة', 'value' => (int) ($row->employees ?? 0)],
+                ],
+                'governorates' => [
+                    ['label' => 'الموظفون المولودون بالمحافظة', 'value' => (int) ($row->employees ?? 0)],
                 ],
                 default => [],
             };

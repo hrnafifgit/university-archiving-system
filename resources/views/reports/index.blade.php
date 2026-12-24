@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - مركز التقارير والإحصائيات الرسمي')
 
 @section('content')
-<div id="reports-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-hidden transition-opacity duration-150">
+<div id="reports-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
 
     <!-- شريط التبويبات والإجراءات الموحد -->
     @include('reports.partials._tabs_bar', ['activeTab' => $reportType, 'matrixCode' => $matrixCode])
@@ -60,9 +60,11 @@
         text-align: right;
     }
     .matrix-table-eh1 .eh1-total-th {
-        width: 48px;
-        vertical-align: middle;
-        padding: 4px 2px;
+        width: 40px;
+        height: 185px;
+        vertical-align: bottom;
+        text-align: center;
+        padding: 6px 1px;
         white-space: nowrap;
     }
     .matrix-table-eh1 tbody td:first-child {
@@ -81,6 +83,18 @@
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
             color-adjust: exact !important;
+        }
+        #reports-workspace .print-chart-img {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: contain !important;
+        }
+        #reports-workspace canvas.print-chart-replaced,
+        #reports-workspace canvas:has(+ .print-chart-img) {
+            display: none !important;
         }
         @if($reportType === 'matrices')
             @if($matrixCode === 'star1')
@@ -287,6 +301,31 @@
                     object-fit: contain !important;
                     display: block !important;
                 }
+            @elseif($matrixCode === 'star2')
+                @page {
+                    size: A4 portrait;
+                    margin: 0;
+                }
+                body.uas-app-shell {
+                    padding: 6mm 7mm !important;
+                    box-sizing: border-box !important;
+                }
+                #reports-workspace .star2-print-sheet {
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                }
+                #reports-workspace .star2-page {
+                    page-break-inside: avoid !important;
+                    break-inside: avoid !important;
+                }
+                #reports-workspace .star2-print-sheet canvas {
+                    width: 100% !important;
+                    height: 100% !important;
+                    max-width: 100% !important;
+                    max-height: 100% !important;
+                }
             @elseif($matrixCode === 'eh1')
                 @page {
                     size: A4 landscape;
@@ -368,11 +407,14 @@
                     color: #000000 !important;
                 }
                 .matrix-table-eh1 .eh1-total-th {
-                    width: 11.5mm !important;
-                    min-width: 11.5mm !important;
-                    padding: 1mm 0.5mm !important;
-                    font-size: 6.2pt !important;
-                    vertical-align: middle !important;
+                    width: 9.5mm !important;
+                    min-width: 9.5mm !important;
+                    height: 50mm !important;
+                    max-height: 52mm !important;
+                    padding: 1.8mm 0.4mm !important;
+                    vertical-align: bottom !important;
+                    text-align: center !important;
+                    overflow: hidden !important;
                     white-space: nowrap !important;
                 }
                 .matrix-table-eh1 tbody td {
@@ -553,16 +595,20 @@
             }
             #custom-builder-wrapper th,
             #custom-builder-wrapper td {
-                padding: 2.5px 4px !important;
+                padding: 3px 5px !important;
                 font-size: 8.5px !important;
                 line-height: 1.3 !important;
-                border: 1px solid #64748b !important;
+                border: 1px solid #94a3b8 !important;
+                color: #0f172a !important;
             }
             #custom-builder-wrapper thead th {
-                background-color: #e2e8f0 !important;
+                background-color: #f1f5f9 !important;
                 color: #0f172a !important;
                 font-weight: 800 !important;
-                border-color: #334155 !important;
+                border-color: #475569 !important;
+            }
+            #custom-builder-wrapper .print\:grid {
+                display: grid !important;
             }
         @else
             @page {

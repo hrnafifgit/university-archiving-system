@@ -35,6 +35,14 @@ class ArchiveController extends Controller
     public function index(Request $request)
     {
         $user = AppUser::current($request);
+        if ($user && ! $user->canAccessArchiveDirectory()) {
+            $isPjaxPartial = $request->header('X-Pjax-Partial') === '1';
+            if (! $request->expectsJson() && (! $request->ajax() || $isPjaxPartial)) {
+                return redirect($user->canViewOwnProfile() ? route('profile.self') : route('account.show'));
+            }
+
+            abort(403, 'ليس لديك صلاحية للوصول إلى دليل الأرشيف.');
+        }
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
         $isInactiveView = $request->input('is_active') === '0';
         if ($isInactiveView && ! $user?->isSuperAdmin()) {
@@ -92,6 +100,16 @@ class ArchiveController extends Controller
         $documentTypes = ReferenceCacheService::documentTypes();
 
         $accessibleUnitIds = $user?->accessibleUnitIds();
+        if ($user && $user->isSelfOnly() && ! empty($user->employee_id) && $accessibleUnitIds === []) {
+            $ownUnitId = EmployeeUnitAssignment::query()
+                ->where('employee_id', $user->employee_id)
+                ->orderByDesc('is_primary_unit')
+                ->orderByDesc('start_date')
+                ->value('organizational_unit_id');
+            if ($ownUnitId) {
+                $accessibleUnitIds = [(string) $ownUnitId];
+            }
+        }
         $allArchiveUnits = OrganizationalUnit::query()
             ->when($accessibleUnitIds !== null, function ($q) use ($accessibleUnitIds) {
                 if (empty($accessibleUnitIds)) {
@@ -220,6 +238,7 @@ class ArchiveController extends Controller
     public function summary(Request $request)
     {
         $user = AppUser::current($request);
+        abort_unless($user && $user->canAccessArchiveDirectory(), 403, 'ليس لديك صلاحية للوصول إلى ملخص الأرشيف.');
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
         $filteredQuery = $this->buildFilteredArchiveQuery($request, $user, $isGlobalPrivileged);
 
@@ -279,6 +298,7 @@ class ArchiveController extends Controller
     public function unitEmployees(Request $request, string $unitId)
     {
         $user = AppUser::current($request);
+        abort_unless($user && $user->canAccessArchiveDirectory(), 403, 'ليس لديك صلاحية للوصول إلى دليل الأرشيف.');
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
 
         $unitIds = OrganizationalUnit::selfAndDescendantIds($unitId);
@@ -323,6 +343,7 @@ class ArchiveController extends Controller
     public function employeeDocuments(Request $request, string $employeeId)
     {
         $user = AppUser::current($request);
+        abort_unless($user && $user->canAccessArchiveDirectory(), 403, 'ليس لديك صلاحية للوصول إلى دليل الأرشيف.');
         $isGlobalPrivileged = $user && $user->canViewConfidentialDocuments();
 
         $employee = Employee::visibleTo($user)->findOrFail($employeeId);
@@ -578,7 +599,8 @@ class ArchiveController extends Controller
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'change_requests',
                 (string) $user->user_id,
-                $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+                $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+                $employee->primaryCategory()
             ));
 
             $msg = 'تم إرسال طلب أرشفة الوثيقة إلى سلسلة الاعتمادات، ولن تُعتمد فعلياً إلا بعد موافقة مدير النظام.';
@@ -596,7 +618,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null
+            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
+            $employee->primaryCategory()
         ));
 
         $msg = 'تمت أرشفة الوثيقة في المستودع الرقمي المحمي بنجاح وحفظ الملف إلكترونياً.';
@@ -710,7 +733,8 @@ class ArchiveController extends Controller
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'change_requests',
                 (string) $user->user_id,
-                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+                $document->employee?->primaryCategory()
             ));
 
             $msg = 'تم إرسال طلب تعديل بيانات الوثيقة إلى سلسلة الاعتمادات، ولن يُطبّق إلا بعد موافقة مدير النظام.';
@@ -738,7 +762,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = 'تم تحديث البيانات الوصفية للوثيقة بنجاح.';
@@ -777,6 +802,44 @@ class ArchiveController extends Controller
             'document_file.max' => 'حجم الملف يتجاوز الحد الأقصى المسموح به (50 ميجابايت).',
         ]);
 
+        if ($user && ! $user->isSuperAdmin()) {
+            $stagedFile = DocumentStorageService::stagePendingWorkflowDocument(
+                $document->employee,
+                $request->file('document_file'),
+                ['pdf', 'jpg', 'jpeg', 'png'],
+                'document_file'
+            );
+
+            $createdRequest = WorkflowService::submitChangeRequest(
+                $user,
+                $document->employee,
+                'document_upload',
+                [
+                    'document_id' => (string) $document->document_id,
+                    '_staged_file' => $stagedFile,
+                ],
+                'document_versions',
+                (string) $document->document_id,
+                null,
+                "طلب رفع إصدار جديد للوثيقة: {$document->document_title}",
+                'document_attachment'
+            );
+
+            RealtimeDispatcher::dispatch(new SidebarTabUpdated(
+                'change_requests',
+                (string) $user->user_id,
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+                $document->employee?->primaryCategory()
+            ));
+
+            $msg = 'تم إرسال طلب رفع الإصدار الجديد للوثيقة إلى سلسلة الاعتمادات، ولن يُفعّل إلا بعد موافقة مدير النظام.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'pending_approval' => true, 'request_id' => $createdRequest->request_id, 'message' => $msg]);
+            }
+
+            return back()->with('success', $msg);
+        }
+
         $version = DocumentStorageService::storeNewVersion($document, $request->file('document_file'));
 
         StaffConstants::clearStatsCache();
@@ -784,7 +847,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = "تم رفع النسخة الجديدة (الإصدار v{$version->version_number}) للوثيقة بنجاح وتحديث البصمة الرقمية.";
@@ -918,7 +982,9 @@ class ArchiveController extends Controller
             }, $downloadName, $headers);
         }
 
-        return back()->with('error', "الملف الفيزيائي ({$version->original_file_name}) غير موجود على القرص، البصمة الرقمية المسجلة: ".substr((string) $version->checksum_sha256, 0, 16).'...');
+        $fileName = $version->original_file_name ?: ($version->document?->document_title ?? 'الوثيقة');
+
+        return back()->with('error', "عذراً، تعذر تنزيل الملف ({$fileName}) لأنه غير متوفر حالياً. قد يكون السجل مُضافاً بدون مرفق إلكتروني أو لم يُرفع بعد؛ يُرجى رفع نسخة من الملف أو التواصل مع مدير النظام.");
     }
 
     /**
@@ -955,7 +1021,8 @@ class ArchiveController extends Controller
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'change_requests',
                 (string) $user->user_id,
-                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+                $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+                $document->employee?->primaryCategory()
             ));
 
             $msg = "تم إرسال طلب اعتماد الإصدار (v{$version->version_number}) إلى سلسلة الاعتمادات، ولن يُفعّل إلا بعد موافقة مدير النظام.";
@@ -983,7 +1050,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = "تم اعتماد الإصدار (v{$version->version_number}) كنسخة حالية للوثيقة بنجاح.";
@@ -1048,7 +1116,8 @@ class ArchiveController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'archive',
             $user?->user_id ? (string) $user->user_id : null,
-            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null
+            $document->employee?->current_unit?->organizational_unit_id ? (string) $document->employee->current_unit->organizational_unit_id : null,
+            $document->employee?->primaryCategory()
         ));
 
         $msg = "تم حذف الإصدار (v{$old['version_number']}) بنجاح.";

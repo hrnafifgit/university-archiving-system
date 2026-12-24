@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - تقرير القرارات الإدارية حسب السنة والنوع')
 
 @section('content')
-<div id="reports-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-hidden transition-opacity duration-150">
+<div id="reports-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
 
     @include('reports.partials._tabs_bar', ['activeTab' => 'decisions'])
 
@@ -23,7 +23,7 @@
         </div>
 
         {{-- شريط التصفية المدمج --}}
-        <div class="bg-white border border-slate-200 rounded-lg p-2 px-3 shadow-xs flex flex-wrap items-center justify-between gap-2 shrink-0 print:hidden">
+        <div class="sticky top-0 z-20 md:static md:z-auto max-h-[45dvh] overflow-y-auto md:max-h-none md:overflow-visible overscroll-contain bg-white border border-slate-200 rounded-lg p-2 px-3 shadow-xs flex flex-wrap items-center justify-between gap-2 shrink-0 print:hidden">
             <form id="decisions-report-filter-form" method="GET" action="{{ route('reports.decisions') }}" class="flex flex-wrap items-center gap-2 text-xs">
                 <div class="relative w-44 sm:w-52 shrink-0">
                     <input type="text" name="search" value="{{ request('search') }}" data-search-on-enter

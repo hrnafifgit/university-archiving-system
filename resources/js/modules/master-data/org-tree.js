@@ -258,7 +258,7 @@ if (!window.__orgTreeMobileStatsBound) {
         event.stopPropagation();
         const row = statsBtn.closest('.org-row');
         if (row) window.selectOrgUnit(row, null, true);
-    });
+    }, true);
 }
 
 window.toggleOrgDetailPanel = function () {

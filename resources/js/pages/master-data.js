@@ -217,7 +217,14 @@ window.openEditSpecialization = function (btn) {
 };
 
 
+function cleanupOrphanedMobileDetailPanels() {
+    document.querySelectorAll('body > #org-detail-panel, body > #reference-detail-panel').forEach((panel) => {
+        panel.remove();
+    });
+}
+
 function initMasterDataPage() {
+    cleanupOrphanedMobileDetailPanels();
     if (lazyReferenceContainer()) {
         loadLazyReferenceRoot('');
     }

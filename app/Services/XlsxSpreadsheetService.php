@@ -184,11 +184,126 @@ class XlsxSpreadsheetService
     }
 
     /**
+     * توليد وتحميل مصنف Excel (.xlsx) حقيقي بتنسيق عربي RTL مع صفوف ترويسة مجمعة (Merged Group Headers).
+     *
+     * @param  list<array<int, array{label: string, start: int, end: int, style?: int}>>  $groupRows
+     * @param  array<int, string>  $headers
+     * @param  iterable<int, array<int, mixed>>  $rows
+     */
+    public function downloadGroupedXlsx(
+        string $filename,
+        array $groupRows,
+        array $headers,
+        iterable $rows,
+        string $sheetTitle = 'Report'
+    ): BinaryFileResponse {
+        EncryptionAtRestService::cleanupExpiredTempFiles();
+        $xlsxPath = $this->generateGroupedXlsx($groupRows, $headers, $rows, $sheetTitle);
+
+        return response()->download($xlsxPath, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * بناء ملف OOXML .xlsx فعلي بصفوف ترويسة مجمعة وإرجاع مساره المؤقت.
+     *
+     * @param  list<array<int, array{label: string, start: int, end: int, style?: int}>>  $groupRows
+     * @param  array<int, string>  $headers
+     * @param  iterable<int, array<int, mixed>>  $rows
+     */
+    public function generateGroupedXlsx(
+        array $groupRows,
+        array $headers,
+        iterable $rows,
+        string $sheetTitle = 'Report'
+    ): string {
+        $normalizedRows = [];
+        foreach ($rows as $row) {
+            $normalizedRows[] = array_values(array_map(fn ($v) => $v === null ? '' : $v, $row));
+        }
+
+        $safeSheetTitle = preg_replace('/[\\\\\/\?\*\[\]:]/u', ' ', trim($sheetTitle)) ?: 'Sheet1';
+        $safeSheetTitle = mb_substr($safeSheetTitle, 0, 31);
+
+        $colCount = max(1, count($headers));
+        $colWidths = array_fill(0, $colCount, 14);
+        foreach ($headers as $cIdx => $h) {
+            $colWidths[$cIdx] = max($colWidths[$cIdx], min(48, mb_strlen((string) $h) + 6));
+        }
+        foreach ($normalizedRows as $r) {
+            foreach ($r as $cIdx => $val) {
+                if ($cIdx < $colCount) {
+                    $colWidths[$cIdx] = max($colWidths[$cIdx], min(52, mb_strlen((string) $val) + 4));
+                }
+            }
+        }
+
+        $sharedStrings = [];
+        $sharedStringIndex = [];
+        $internString = function (string $text) use (&$sharedStrings, &$sharedStringIndex): int {
+            $clean = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', $text) ?? '';
+            if (array_key_exists($clean, $sharedStringIndex)) {
+                return $sharedStringIndex[$clean];
+            }
+            $idx = count($sharedStrings);
+            $sharedStrings[] = $clean;
+            $sharedStringIndex[$clean] = $idx;
+
+            return $idx;
+        };
+
+        $sheetXml = $this->buildWorksheetXml($headers, $normalizedRows, null, $colWidths, $internString, $groupRows);
+        $sharedStringsXml = $this->buildSharedStringsXml($sharedStrings);
+
+        $tmpDir = storage_path('app/private/tmp');
+        if (! is_dir($tmpDir)) {
+            mkdir($tmpDir, 0700, true);
+        }
+
+        $xlsxPath = $tmpDir.DIRECTORY_SEPARATOR.'export_'.Str::uuid().'.xlsx';
+        $zip = new ZipArchive;
+        if ($zip->open($xlsxPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new \RuntimeException('تعذر إنشاء ملف Excel (.xlsx).');
+        }
+
+        $zip->addFromString('[Content_Types].xml', $this->buildContentTypesXml());
+        $zip->addFromString('_rels/.rels', $this->buildRootRelsXml());
+        $zip->addFromString('xl/workbook.xml', $this->buildWorkbookXml($safeSheetTitle));
+        $zip->addFromString('xl/_rels/workbook.xml.rels', $this->buildWorkbookRelsXml());
+        $zip->addFromString('xl/styles.xml', $this->buildStylesXml());
+        $zip->addFromString('xl/sharedStrings.xml', $sharedStringsXml);
+        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
+        $zip->close();
+
+        return $xlsxPath;
+    }
+
+    /**
      * قراءة ملف جدول بيانات (.xlsx أو .csv) وإرجاع الترويسات والصفوف.
      *
      * @return array{headers: array<int, string>, rows: array<int, array<int, string>>}
      */
     public function parseSpreadsheet(string $filePath, string $extension): array
+    {
+        $rows = $this->parseSpreadsheetRows($filePath, $extension);
+        $headers = array_shift($rows) ?? [];
+
+        return [
+            'headers' => $headers,
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * قراءة كافة الصفوف غير الفارغة كما هي (مع الحفاظ على صفوف العناوين المدمجة المتعددة).
+     *
+     * @return array<int, array<int, string>>
+     */
+    public function parseSpreadsheetRows(string $filePath, string $extension): array
     {
         $ext = strtolower($extension);
         if ($ext === 'xlsm') {
@@ -196,13 +311,16 @@ class XlsxSpreadsheetService
         }
 
         if ($ext === 'csv' || $ext === 'txt') {
-            return $this->parseCsv($filePath);
+            return $this->parseCsvRows($filePath);
         }
 
-        return $this->parseOpenXmlWorkbook($filePath);
+        return $this->parseOpenXmlRows($filePath);
     }
 
-    private function parseCsv(string $filePath): array
+    /**
+     * @return array<int, array<int, string>>
+     */
+    private function parseCsvRows(string $filePath): array
     {
         $handle = @fopen($filePath, 'rb');
         if ($handle === false) {
@@ -220,10 +338,15 @@ class XlsxSpreadsheetService
             }
 
             if ($firstLine === '') {
-                return ['headers' => [], 'rows' => []];
+                return [];
             }
 
-            $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+            $tabCount = substr_count($firstLine, "\t");
+            $semiCount = substr_count($firstLine, ';');
+            $commaCount = substr_count($firstLine, ',');
+            $delimiter = ($tabCount > $semiCount && $tabCount > $commaCount)
+                ? "\t"
+                : ($semiCount > $commaCount ? ';' : ',');
             rewind($handle);
 
             $rows = [];
@@ -238,7 +361,7 @@ class XlsxSpreadsheetService
                     continue;
                 }
                 $rows[] = $cleaned;
-                if (count($rows) > (self::MAX_WORKBOOK_ROWS + 1)) {
+                if (count($rows) > (self::MAX_WORKBOOK_ROWS + 10)) {
                     throw new \RuntimeException('عدد صفوف ملف CSV يتجاوز الحد الأقصى المسموح به (50,000 صف).');
                 }
             }
@@ -246,12 +369,7 @@ class XlsxSpreadsheetService
             fclose($handle);
         }
 
-        $headers = array_shift($rows) ?? [];
-
-        return [
-            'headers' => $headers,
-            'rows' => $rows,
-        ];
+        return $rows;
     }
 
     private function readSafeZipXmlEntry(ZipArchive $zip, string $entryName, int &$runningTotalBytes): ?string
@@ -329,9 +447,9 @@ class XlsxSpreadsheetService
     }
 
     /**
-     * @return array{headers: array<int, string>, rows: array<int, array<int, string>>}
+     * @return array<int, array<int, string>>
      */
-    private function parseOpenXmlWorkbook(string $filePath): array
+    private function parseOpenXmlRows(string $filePath): array
     {
         $zip = new ZipArchive;
         if ($zip->open($filePath) !== true) {
@@ -443,12 +561,7 @@ class XlsxSpreadsheetService
             }
         }
 
-        $headers = array_shift($denseRows) ?? [];
-
-        return [
-            'headers' => $headers,
-            'rows' => $denseRows,
-        ];
+        return $denseRows;
     }
 
     private function resolveFirstWorksheetEntry(ZipArchive $zip, int &$runningTotalBytes): string
@@ -581,14 +694,17 @@ class XlsxSpreadsheetService
      * @param  array<int, string>  $headers
      * @param  array<int, array<int, mixed>>  $rows
      * @param  array<int, int>  $colWidths
+     * @param  list<array<int, array{label: string, start: int, end: int, style?: int}>>  $groupRows
      */
     private function buildWorksheetXml(
         array $headers,
         array $rows,
         ?array $footerRow,
         array $colWidths,
-        callable $internString
+        callable $internString,
+        array $groupRows = []
     ): string {
+        $headerRowNum = count($groupRows) + 1;
         $writer = new \XMLWriter;
         $writer->openMemory();
         $writer->startDocument('1.0', 'UTF-8');
@@ -600,8 +716,8 @@ class XlsxSpreadsheetService
         $writer->writeAttribute('workbookViewId', '0');
         $writer->writeAttribute('rightToLeft', '1');
         $writer->startElement('pane');
-        $writer->writeAttribute('ySplit', '1');
-        $writer->writeAttribute('topLeftCell', 'A2');
+        $writer->writeAttribute('ySplit', (string) $headerRowNum);
+        $writer->writeAttribute('topLeftCell', 'A'.($headerRowNum + 1));
         $writer->writeAttribute('activePane', 'bottomLeft');
         $writer->writeAttribute('state', 'frozen');
         $writer->endElement();
@@ -621,10 +737,34 @@ class XlsxSpreadsheetService
 
         $writer->startElement('sheetData');
 
-        // صف الترويسة (Style 1)
-        $this->writeXmlRow($writer, 1, $headers, 1, $internString);
+        $mergeRefs = [];
+        $colCount = count($headers);
+        $currentRowNum = 1;
+        foreach ($groupRows as $gRow) {
+            $rowVals = array_fill(0, $colCount, '');
+            $rowStyles = array_fill(0, $colCount, 4);
+            foreach ($gRow as $span) {
+                $start = max(0, (int) $span['start']);
+                $end = min($colCount - 1, (int) $span['end']);
+                $style = (int) ($span['style'] ?? 4);
+                if ($start <= $end) {
+                    $rowVals[$start] = (string) $span['label'];
+                    for ($c = $start; $c <= $end; $c++) {
+                        $rowStyles[$c] = $style;
+                    }
+                    if ($end > $start) {
+                        $mergeRefs[] = $this->indexToColumnLetters($start).$currentRowNum.':'.$this->indexToColumnLetters($end).$currentRowNum;
+                    }
+                }
+            }
+            $this->writeStyledXmlRow($writer, $currentRowNum, $rowVals, $rowStyles, $internString, 22);
+            $currentRowNum++;
+        }
 
-        $rowNum = 2;
+        // صف الترويسة (Style 1)
+        $this->writeXmlRow($writer, $headerRowNum, $headers, 1, $internString);
+
+        $rowNum = $headerRowNum + 1;
         foreach ($rows as $row) {
             $this->writeXmlRow($writer, $rowNum, $row, 2, $internString);
             $rowNum++;
@@ -635,10 +775,59 @@ class XlsxSpreadsheetService
         }
 
         $writer->endElement();
+
+        if (! empty($mergeRefs)) {
+            $writer->startElement('mergeCells');
+            $writer->writeAttribute('count', (string) count($mergeRefs));
+            foreach ($mergeRefs as $ref) {
+                $writer->startElement('mergeCell');
+                $writer->writeAttribute('ref', $ref);
+                $writer->endElement();
+            }
+            $writer->endElement();
+        }
+
         $writer->endElement();
         $writer->endDocument();
 
         return $writer->outputMemory();
+    }
+
+    /**
+     * @param  array<int, mixed>  $values
+     * @param  array<int, int>  $styles
+     */
+    private function writeStyledXmlRow(
+        \XMLWriter $writer,
+        int $rowNum,
+        array $values,
+        array $styles,
+        callable $internString,
+        int $height = 22
+    ): void {
+        $writer->startElement('row');
+        $writer->writeAttribute('r', (string) $rowNum);
+        $writer->writeAttribute('ht', (string) $height);
+        $writer->writeAttribute('customHeight', '1');
+
+        foreach (array_values($values) as $cIdx => $val) {
+            $ref = $this->indexToColumnLetters($cIdx).$rowNum;
+            $styleId = (int) ($styles[$cIdx] ?? 4);
+            $writer->startElement('c');
+            $writer->writeAttribute('r', $ref);
+            $writer->writeAttribute('s', (string) $styleId);
+
+            $strVal = (string) self::sanitizeSpreadsheetCell($val);
+            if ($strVal !== '') {
+                $ssIdx = $internString($strVal);
+                $writer->writeAttribute('t', 's');
+                $writer->writeElement('v', (string) $ssIdx);
+            }
+
+            $writer->endElement();
+        }
+
+        $writer->endElement();
     }
 
     /**
@@ -755,16 +944,19 @@ class XlsxSpreadsheetService
     {
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            .'<fonts count="3">'
+            .'<fonts count="4">'
             .'<font><sz val="11"/><name val="Cairo"/></font>'
             .'<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Cairo"/></font>'
             .'<font><b/><sz val="11"/><color rgb="FF064247"/><name val="Cairo"/></font>'
+            .'<font><b/><sz val="12"/><color rgb="FF0B281B"/><name val="Cairo"/></font>'
             .'</fonts>'
-            .'<fills count="4">'
+            .'<fills count="6">'
             .'<fill><patternFill patternType="none"/></fill>'
             .'<fill><patternFill patternType="gray125"/></fill>'
             .'<fill><patternFill patternType="solid"><fgColor rgb="FF0A6168"/></patternFill></fill>'
             .'<fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>'
+            .'<fill><patternFill patternType="solid"><fgColor rgb="FFD9EEE2"/></patternFill></fill>'
+            .'<fill><patternFill patternType="solid"><fgColor rgb="FFEFEFE9"/></patternFill></fill>'
             .'</fills>'
             .'<borders count="2">'
             .'<border><left/><right/><top/><bottom/><diagonal/></border>'
@@ -776,11 +968,13 @@ class XlsxSpreadsheetService
             .'</border>'
             .'</borders>'
             .'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            .'<cellXfs count="4">'
+            .'<cellXfs count="6">'
             .'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
             .'<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>'
             .'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>'
             .'<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>'
+            .'<xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>'
+            .'<xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>'
             .'</cellXfs>'
             .'</styleSheet>';
     }

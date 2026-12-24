@@ -24,17 +24,66 @@ class Alert extends Model
 
     public const TYPE_RETIREMENT_35Y = 'retirement_35y';
 
+    public const TYPE_RETIREMENT_COMPLETED = 'retirement_completed';
+
+    public const TYPE_PROMOTION_DUE = 'promotion_due';
+
+    public const TYPE_SCHOLARSHIP_ENDING = 'scholarship_ending';
+
+    public const TYPE_SABBATICAL_ENDING = 'sabbatical_ending';
+
     public const TYPE_CONTRACT_EXPIRING = 'contract_expiring';
 
     public const TYPE_MISSING_MANDATORY_DOC = 'missing_mandatory_doc';
+
+    public const TYPE_MISSING_NATIONAL_ID = 'missing_national_id';
+
+    public const TYPE_MISSING_PHOTO = 'missing_photo';
+
+    public const TYPE_QUALIFICATION_WITHOUT_DOC = 'qualification_without_doc';
 
     public const TYPE_PERMISSION_EXPIRING = 'permission_expiring';
 
     public const TYPE_LABELS = [
         self::TYPE_RETIREMENT_35Y => 'تقاعد (35 سنة خدمة)',
+        self::TYPE_RETIREMENT_COMPLETED => 'تقاعد مكتمل',
+        self::TYPE_PROMOTION_DUE => 'استحقاق ترقية',
+        self::TYPE_SCHOLARSHIP_ENDING => 'قرب انتهاء ابتعاث',
+        self::TYPE_SABBATICAL_ENDING => 'قرب انتهاء تفرغ علمي',
         self::TYPE_CONTRACT_EXPIRING => 'قرب انتهاء عقد',
         self::TYPE_MISSING_MANDATORY_DOC => 'نقص وثيقة إلزامية',
+        self::TYPE_MISSING_NATIONAL_ID => 'نقص البطاقة الشخصية / الهوية',
+        self::TYPE_MISSING_PHOTO => 'نقص الصورة الشخصية',
+        self::TYPE_QUALIFICATION_WITHOUT_DOC => 'مؤهل علمي بدون وثيقة مرفقة',
         self::TYPE_PERMISSION_EXPIRING => 'انتهاء صلاحية مباشرة',
+    ];
+
+    public const VIEW_PERMISSIONS_BY_TYPE = [
+        self::TYPE_RETIREMENT_35Y => ['employees.view', 'decisions.view'],
+        self::TYPE_RETIREMENT_COMPLETED => ['employees.view', 'decisions.view'],
+        self::TYPE_PROMOTION_DUE => ['employees.view', 'decisions.view'],
+        self::TYPE_SCHOLARSHIP_ENDING => ['employees.view', 'decisions.view'],
+        self::TYPE_SABBATICAL_ENDING => ['employees.view', 'decisions.view'],
+        self::TYPE_CONTRACT_EXPIRING => ['employees.view', 'decisions.view'],
+        self::TYPE_MISSING_MANDATORY_DOC => ['archive.view', 'employees.view'],
+        self::TYPE_MISSING_NATIONAL_ID => ['employees.view'],
+        self::TYPE_MISSING_PHOTO => ['archive.view', 'employees.view'],
+        self::TYPE_QUALIFICATION_WITHOUT_DOC => ['archive.view', 'employees.view'],
+        self::TYPE_PERMISSION_EXPIRING => ['users.view', 'employees.view'],
+    ];
+
+    public const MANAGE_PERMISSIONS_BY_TYPE = [
+        self::TYPE_RETIREMENT_35Y => ['employees.update', 'decisions.update'],
+        self::TYPE_RETIREMENT_COMPLETED => ['employees.update', 'decisions.update'],
+        self::TYPE_PROMOTION_DUE => ['employees.update', 'decisions.update'],
+        self::TYPE_SCHOLARSHIP_ENDING => ['employees.update', 'decisions.update'],
+        self::TYPE_SABBATICAL_ENDING => ['employees.update', 'decisions.update'],
+        self::TYPE_CONTRACT_EXPIRING => ['employees.update', 'decisions.update'],
+        self::TYPE_MISSING_MANDATORY_DOC => ['archive.update', 'employees.update'],
+        self::TYPE_MISSING_NATIONAL_ID => ['employees.update'],
+        self::TYPE_MISSING_PHOTO => ['archive.update', 'employees.update'],
+        self::TYPE_QUALIFICATION_WITHOUT_DOC => ['archive.update', 'employees.update'],
+        self::TYPE_PERMISSION_EXPIRING => ['users.update'],
     ];
 
     public const STATUS_LABELS = [
@@ -53,6 +102,7 @@ class Alert extends Model
         'status',
         'created_at',
         'handled_at',
+        'handled_by_user_id',
     ];
 
     protected $casts = [
@@ -64,6 +114,74 @@ class Alert extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'employee_id', 'employee_id');
+    }
+
+    public function handledBy(): BelongsTo
+    {
+        return $this->belongsTo(AppUser::class, 'handled_by_user_id', 'user_id');
+    }
+
+    public static function canUserViewType(?AppUser $user, string $alertType, bool $isOwnEmployee = false): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || $user->isUniversityAdmin()) {
+            return true;
+        }
+
+        if ($isOwnEmployee) {
+            return true;
+        }
+
+        if ($user->isSelfOnly()) {
+            return false;
+        }
+
+        $perms = self::VIEW_PERMISSIONS_BY_TYPE[$alertType] ?? ['employees.view'];
+        foreach ($perms as $perm) {
+            if ($user->hasPermission($perm)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static function canUserManageType(?AppUser $user, string $alertType): bool
+    {
+        if (! $user || $user->isSelfOnly()) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || $user->isUniversityAdmin()) {
+            return true;
+        }
+
+        $perms = self::MANAGE_PERMISSIONS_BY_TYPE[$alertType] ?? ['employees.update'];
+        foreach ($perms as $perm) {
+            if ($user->hasPermission($perm)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function viewableTypesFor(?AppUser $user): array
+    {
+        if (! $user) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            array_keys(self::TYPE_LABELS),
+            fn (string $type): bool => self::canUserViewType($user, $type, false)
+        ));
     }
 
     public function scopeOpen(Builder $query): Builder
@@ -87,7 +205,24 @@ class Alert extends Model
                 : $query->whereRaw('1 = 0');
         }
 
-        return $query->whereHas('employee', fn (Builder $eq) => $eq->visibleTo($user));
+        $viewableTypes = self::viewableTypesFor($user);
+        $query->where(function (Builder $q) use ($user, $viewableTypes): void {
+            if (! empty($viewableTypes)) {
+                $q->whereIn('alert_type', $viewableTypes);
+            } else {
+                $q->whereRaw('1 = 0');
+            }
+            if ($user->employee_id) {
+                $q->orWhere('employee_id', $user->employee_id);
+            }
+        });
+
+        return $query->where(function (Builder $q) use ($user): void {
+            $q->whereHas('employee', fn (Builder $eq) => $eq->visibleTo($user));
+            if ($user->hasPermission('users.view|users.update')) {
+                $q->orWhereNull('employee_id');
+            }
+        });
     }
 
     public function getTypeLabelAttribute(): string

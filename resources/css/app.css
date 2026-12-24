@@ -202,6 +202,10 @@
     display: none;
 }
 
+.users-tree-check.hidden {
+    display: none;
+}
+
 .uas-hint {
     display: inline-flex;
     align-items: center;

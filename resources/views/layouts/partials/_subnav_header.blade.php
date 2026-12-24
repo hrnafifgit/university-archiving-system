@@ -20,14 +20,6 @@
             'url' => route('employees.index'),
             'active' => request()->routeIs('employees.index'),
         ];
-        if ($isAdmin || in_array('employees.create', $perms)) {
-            $subnavItems[] = [
-                'label' => 'استيراد',
-                'icon' => 'fa-file-excel',
-                'url' => route('employees.import.index'),
-                'active' => request()->routeIs('employees.import.*'),
-            ];
-        }
     } elseif ($isDecisionsNavActive && $canDecisions) {
         $subnavTitle = 'الشؤون القانونية';
         $subnavIcon = 'fa-file-signature';
@@ -112,14 +104,23 @@
                 'active' => request()->routeIs('maintenance.system.*'),
             ];
         }
+        if ($isSystemOwner) {
+            $subnavItems[] = [
+                'label' => 'استيراد',
+                'icon' => 'fa-file-import',
+                'url' => route('employees.import.index'),
+                'active' => request()->routeIs('employees.import.*'),
+            ];
+        }
     } elseif ($isChangesNavActive) {
         $subnavTitle = 'الاعتمادات';
         $subnavIcon = 'fa-code-pull-request';
+        $isCrApprover = $authUser ? (\App\Services\WorkflowService::actingApprovalLevel($authUser) !== null) : false;
         $crHasFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('search') || request()->filled('sla');
-        $crQueue = request('queue', (($isSelf ?? false) || $crHasFilter) ? 'all' : 'my_turn');
+        $crQueue = request('queue', (! $isCrApprover || $crHasFilter) ? 'all' : 'my_turn');
         $crStatus = request('status');
 
-        if (! ($isSelf ?? false)) {
+        if ($isCrApprover) {
             $subnavItems[] = [
                 'label' => 'بانتظاري',
                 'icon' => 'fa-clock',
@@ -151,9 +152,6 @@
     } elseif ($isOwnProfileRoute) {
         $subnavTitle = 'الملف الشخصي';
         $subnavIcon = 'fa-user';
-    } elseif (request()->routeIs('alerts.*')) {
-        $subnavTitle = 'الإشعارات والتنبيهات';
-        $subnavIcon = 'fa-bell';
     } elseif (request()->routeIs('account.*')) {
         $subnavTitle = 'إعدادات الحساب والأمان';
         $subnavIcon = 'fa-shield-halved';
@@ -164,6 +162,7 @@
 
     $matrixHeaderItems = [
         'star1' => ['label' => 'لوحة المؤشرات', 'icon' => 'fa-gauge-high'],
+        'star2' => ['label' => 'رسوم بيانية إجمالية', 'icon' => 'fa-chart-bar'],
         'eh1'   => ['label' => 'حسب القسم', 'icon' => 'fa-sitemap'],
         'eh2'   => ['label' => 'حالة الراتب', 'icon' => 'fa-money-check-dollar'],
         'eh3'   => ['label' => 'الحالة الأكاديمية', 'icon' => 'fa-graduation-cap'],
@@ -176,7 +175,11 @@
     ];
 @endphp
 
-@if(!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || $isDecisionsNavActive || request()->routeIs('alerts.*'))
+@php
+    $isEmployeeProfileView = request()->routeIs('employees.show') || ($isOwnProfileRoute ?? false);
+@endphp
+
+@if(! $isEmployeeProfileView && (!empty($subnavItems) || $isMasterNavActive || $isChangesNavActive || $isArchiveNavActive || $isDecisionsNavActive))
 <div id="system-subnav-header" class="bg-white border-b border-slate-200 px-2.5 py-1.5 md:px-4 shrink-0 select-none print:hidden">
     <div id="system-subnav-content">
         <div class="flex flex-wrap {{ count($subnavItems) > 1 ? 'items-start' : 'items-center' }} justify-between gap-1.5 md:gap-2">

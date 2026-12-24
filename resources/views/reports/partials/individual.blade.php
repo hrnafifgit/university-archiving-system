@@ -16,7 +16,7 @@
                             icon="fa-solid fa-chevron-right text-primary text-xs">
                         طي
                     </x-button>
-                    <form id="emp-sidebar-search-form" method="GET" action="{{ route('reports.index') }}" class="flex-1 flex items-center">
+                    <form id="emp-sidebar-search-form" method="GET" action="{{ route('reports.index') }}" class="hidden md:flex flex-1 items-center">
                         <input type="hidden" name="type" value="individual">
                         <div class="relative w-full">
                             <input type="text" id="emp-sidebar-search-input" name="search_emp" value="{{ request('search_emp') }}" placeholder="بحث بالاسم أو الرقم..." autocomplete="off"

@@ -23,6 +23,7 @@
             'qualification_levels' => 'modal-add-quallevel',
             'qualification_grades' => 'modal-add-qualgrade',
             'countries' => 'modal-add-country',
+            'governorates' => 'modal-add-governorate',
             'appointing_authorities' => 'modal-add-appointingauthority',
         ];
     @endphp
@@ -37,7 +38,7 @@
         </x-slot:extra>
 
         <x-slot:search>
-            @if($tab === 'org_units' || in_array($tab, ['unit_types','ranks','grades','statuses','job_positions','doc_types','job_titles','decision_types','specializations','qualification_levels','qualification_grades','countries','appointing_authorities'], true))
+            @if($tab === 'org_units' || in_array($tab, ['unit_types','ranks','grades','statuses','job_positions','doc_types','job_titles','decision_types','specializations','qualification_levels','qualification_grades','countries','governorates','appointing_authorities'], true))
                 <label for="org-tree-search" class="sr-only">ابحث في البيانات المرجعية</label>
                 <div class="relative w-full md:w-52">
                     <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
@@ -48,17 +49,25 @@
             @endif
         </x-slot:search>
 
-        @if($tab === 'org_units' && $canDeleteMaster)
+        @if($canDeleteMaster)
             <x-slot:delete>
-                <x-subnav-action id="md-hdr-delete" onclick="deleteSelectedOrgUnit()" variant="danger" :disabled="true"
-                                 icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل الوحدة المحددة (نشط 0/1)" />
+                <x-subnav-action id="md-hdr-delete"
+                                 onclick="{{ $tab === 'org_units' ? 'deleteSelectedOrgUnit()' : 'deleteReferenceSelection()' }}"
+                                 variant="danger" :disabled="true"
+                                 icon="fa-solid fa-trash-can"
+                                 :label="$tab === 'org_units' ? 'تعطيل' : 'حذف'"
+                                 :title="$tab === 'org_units' ? 'تعطيل أو تفعيل الوحدة المحددة (نشط 0/1)' : 'حذف السجل المحدد'" />
             </x-slot:delete>
         @endif
 
-        @if($tab === 'org_units' && $canUpdateMaster)
+        @if($canUpdateMaster)
             <x-slot:edit>
-                <x-subnav-action id="md-hdr-edit" onclick="openEditUnitFromDetail()" :disabled="true"
-                                 icon="fa-solid fa-pen-to-square" label="تعديل" title="تعديل الوحدة المحددة" />
+                <x-subnav-action id="md-hdr-edit"
+                                 onclick="{{ $tab === 'org_units' ? 'openEditUnitFromDetail()' : 'openEditReferenceDetail()' }}"
+                                 :disabled="true"
+                                 icon="fa-solid fa-pen-to-square"
+                                 label="تعديل"
+                                 :title="$tab === 'org_units' ? 'تعديل الوحدة المحددة' : 'تعديل السجل المحدد'" />
             </x-slot:edit>
         @endif
 

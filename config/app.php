@@ -118,6 +118,8 @@ return [
         ),
     ],
 
+    'strict_at_rest_encryption' => filter_var(env('UAS_STRICT_AT_REST_ENCRYPTION', false), FILTER_VALIDATE_BOOLEAN),
+
     /*
     |--------------------------------------------------------------------------
     | Maintenance Mode Driver

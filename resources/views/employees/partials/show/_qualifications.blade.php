@@ -60,13 +60,13 @@
 
                 <div class="hidden md:block overflow-x-auto border border-slate-300 rounded">
                     <table class="w-full text-right text-xs border-collapse">
-                        <thead class="text-slate-700 font-bold border-b border-slate-300 text-compact">
+                        <thead class="bg-slate-200 text-slate-900 font-extrabold border-b-2 border-slate-300 text-compact">
                             <tr>
-                                <th class="p-2.5 border-l border-slate-200">المستوى والتخصص</th>
-                                <th class="p-2.5 border-l border-slate-200">الجامعة / الدولة</th>
-                                <th class="p-2.5 border-l border-slate-200">التقدير</th>
-                                <th class="p-2.5 border-l border-slate-200">تاريخ التخرج</th>
-                                <th class="p-2.5 text-center w-24">إجراءات</th>
+                                <th class="p-2.5 border-l border-slate-300">المستوى والتخصص</th>
+                                <th class="p-2.5 border-l border-slate-300">الجامعة / الدولة</th>
+                                <th class="p-2.5 border-l border-slate-300">التقدير</th>
+                                <th class="p-2.5 border-l border-slate-300">تاريخ التخرج</th>
+                                <th class="p-2.5 text-left w-28">إجراءات</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-200">
@@ -82,19 +82,21 @@
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ collect([$qual->university?->university_name_ar, $qual->country?->country_name_ar])->filter()->implode(' • ') ?: '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-700">{{ $qual->grade?->grade_name_ar ?? '—' }}</td>
                                     <td class="p-2.5 border-l border-slate-200 text-slate-600">{{ $qual->graduation_date ? \Carbon\Carbon::parse($qual->graduation_date)->format('Y-m-d') : '—' }}</td>
-                                    <td class="p-2.5 text-center whitespace-nowrap">
-                                        @if($qualDoc?->currentVersion)
-                                            <a href="{{ route('archive.preview', $qualDoc->currentVersion->document_version_id) }}" target="_blank" class="font-bold text-primary hover:underline ml-2">الوثيقة</a>
-                                        @endif
-                                        @if($canUpdateEmp ?? $canManage)
-                                            <x-button type="button" variant="icon-ghost" size="inline" data-update-url="{{ route('employees.qualifications.update', [$employee->employee_id, $qual->qualification_id]) }}" :data-qual="$qual->toJson()" onclick="editQual(this)" title="تعديل"><i class="fa-solid fa-pen"></i></x-button>
-                                        @endif
-                                        @if($canDeleteEmp ?? $canManage)
-                                            <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline">
-                                                @csrf @method('DELETE')
-                                                <x-button type="submit" variant="icon-danger" size="inline" class="mr-1" title="حذف"><i class="fa-solid fa-trash-can"></i></x-button>
-                                            </form>
-                                        @endif
+                                    <td class="p-2.5 text-left whitespace-nowrap">
+                                        <div class="flex items-center justify-end gap-2">
+                                            @if($qualDoc?->currentVersion)
+                                                <a href="{{ route('archive.preview', $qualDoc->currentVersion->document_version_id) }}" target="_blank" class="font-bold text-primary hover:underline">الوثيقة</a>
+                                            @endif
+                                            @if($canUpdateEmp ?? $canManage)
+                                                <x-button type="button" variant="icon-ghost" size="inline" class="w-5 text-center" data-update-url="{{ route('employees.qualifications.update', [$employee->employee_id, $qual->qualification_id]) }}" :data-qual="$qual->toJson()" onclick="editQual(this)" title="تعديل"><i class="fa-solid fa-pen"></i></x-button>
+                                            @endif
+                                            @if($canDeleteEmp ?? $canManage)
+                                                <form method="POST" action="{{ route('employees.qualifications.destroy', [$employee->employee_id, $qual->qualification_id]) }}" data-confirm="تأكيد الحذف؟" data-live-form="employees" class="inline-flex">
+                                                    @csrf @method('DELETE')
+                                                    <x-button type="submit" variant="icon-danger" size="inline" class="w-5 text-center" title="حذف"><i class="fa-solid fa-trash-can"></i></x-button>
+                                                </form>
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach

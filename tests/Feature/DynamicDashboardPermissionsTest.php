@@ -122,8 +122,9 @@ class DynamicDashboardPermissionsTest extends TestCase
         });
         $response->assertDontSee('data-dashboard-scroll-root', false);
         $response->assertDontSee('role="tablist"', false);
-        $response->assertSee('data-dashboard-density="detailed"', false);
-        $response->assertSee('تغطية المستودع الرقمي واكتمال المرفقات');
+        $response->assertSee('data-dashboard-density="executive"', false);
+        $response->assertSee('data-dashboard-panel="archive"', false);
+        $response->assertSee('exec-archive-chart', false);
         $response->assertSee('إجمالي الوثائق');
         $response->assertDontSee('الكادر فقط');
     }
@@ -251,15 +252,13 @@ class DynamicDashboardPermissionsTest extends TestCase
                 && in_array('إجمالي الوثائق', $labels, true)
                 && in_array('مرتبطة بقرار', $labels, true);
         });
-        $response->assertSee('data-dashboard-balanced-root', false);
-        $response->assertSee('data-dashboard-density="balanced"', false);
+        $response->assertSee('data-dashboard-executive-root', false);
+        $response->assertSee('data-dashboard-density="executive"', false);
         $response->assertDontSee('role="tablist"', false);
         $response->assertSee('data-dashboard-panel="employees"', false);
         $response->assertSee('data-dashboard-panel="archive"', false);
-        $response->assertSee('employees-chart-gender', false);
-        $response->assertSee('employees-chart-third', false);
-        $response->assertSee('archive-chart-gender', false);
-        $response->assertSee('archive-chart-third', false);
+        $response->assertSee('data-staff-distribution-bars', false);
+        $response->assertSee('exec-archive-chart', false);
         $response->assertDontSee('data-dashboard-panel="change_requests"', false);
         $response->assertDontSee('data-dashboard-panel="decisions"', false);
     }
@@ -451,9 +450,8 @@ class DynamicDashboardPermissionsTest extends TestCase
         $response = $this->get(route('dashboard'));
 
         $response->assertOk();
-        $response->assertSee('data-dashboard-density="detailed"', false);
-        $response->assertSee('توزيع المستخدمين حسب الأدوار');
-        $response->assertSee('عدد الصلاحيات الممنوحة لكل دور');
-        $response->assertSee('توزيع الأدوار حسب النطاق الافتراضي');
+        $response->assertSee('data-dashboard-density="executive"', false);
+        $response->assertSee('data-dashboard-panel="users_roles"', false);
+        $response->assertSee('data-user-role-mini-bars', false);
     }
 }

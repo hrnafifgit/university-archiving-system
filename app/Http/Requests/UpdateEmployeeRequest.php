@@ -9,6 +9,11 @@ class UpdateEmployeeRequest extends StoreEmployeeRequest
         return $this->authorizeEmployeeRequest('employees.update', checkEmployeeScope: true);
     }
 
+    protected function isUpdateRequest(): bool
+    {
+        return true;
+    }
+
     protected function currentRouteEmployeeId(): ?string
     {
         $id = $this->route('id');

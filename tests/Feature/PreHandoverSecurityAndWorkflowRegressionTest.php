@@ -170,7 +170,7 @@ class PreHandoverSecurityAndWorkflowRegressionTest extends TestCase
             $org['deptA1']->organizational_unit_id,
             null,
             'all',
-            ['change_requests.create']
+            ['employees.update']
         );
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
             'national_id' => 'OLD-NAT-'.$suffix,

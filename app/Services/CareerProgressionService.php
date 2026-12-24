@@ -95,7 +95,7 @@ class CareerProgressionService
                     ->orderByDesc('rank_order')
                     ->first();
 
-                if ($nextRank && $newOrder !== (int) $nextRank->rank_order) {
+                if ($nextRank && $newOrder !== (int) $nextRank->rank_order && SystemPolicyService::mode('rank_progression_strict_mode', 'block') === 'block') {
                     return "لا يمكن تخطي الرتب العلمية؛ الترقية التالية المتاحة بعد ({$currentRank->rank_name_ar}) هي ({$nextRank->rank_name_ar}).";
                 }
 
@@ -105,17 +105,19 @@ class CareerProgressionService
             }
         }
 
-        // التحقق من توافق الرتبة مع أعلى مؤهل علمي للموظف (مقروء من academic_ranks.min_qualification_level_id)
-        $highestQual = EmployeeQualification::with('level')
-            ->where('employee_id', $employee->employee_id)
-            ->get()
-            ->sortByDesc(fn ($q) => (int) ($q->level?->level_order ?? 0))
-            ->first();
-        $effectiveLevel = $highestQual?->level ?? $employee->appointmentQualLevel;
-        if ($effectiveLevel) {
-            $compatError = $this->validateRankQualificationCompatibility($newRank, $effectiveLevel);
-            if ($compatError !== null) {
-                return $compatError;
+        // التحقق من توافق الرتبة مع أعلى مؤهل علمي للموظف عند الإضافة فقط (يُسمح بالتعديل الطبيعي للسجلات القائمة)
+        if ($ignoreHistoryId === null) {
+            $highestQual = EmployeeQualification::with('level')
+                ->where('employee_id', $employee->employee_id)
+                ->get()
+                ->sortByDesc(fn ($q) => (int) ($q->level?->level_order ?? 0))
+                ->first();
+            $effectiveLevel = $highestQual?->level ?? $employee->appointmentQualLevel;
+            if ($effectiveLevel && SystemPolicyService::mode('rank_qual_compatibility_mode', 'block') === 'block') {
+                $compatError = $this->validateRankQualificationCompatibility($newRank, $effectiveLevel);
+                if ($compatError !== null) {
+                    return $compatError;
+                }
             }
         }
 
@@ -163,16 +165,20 @@ class CareerProgressionService
     }
 
     /**
-     * Validate compatibility between academic rank and qualification level.
-     * Prevents illogical combinations such as Doctorate holders appointed as Teaching Assistants (معيد)
-     * or Bachelor holders appointed as Assistant Professors/Professors.
+     * Validate compatibility between academic rank and qualification level purely from DB configuration
+     * (`academic_ranks.min_qualification_level_id` and `academic_ranks.max_qualification_level_id`),
+     * with no hardcoded Arabic titles or magic level numbers.
      *
-     * @return string|null Error message if incompatible, null if valid.
+     * @return string|null Error message if incompatible, null if valid or disabled by policy.
      */
     public function validateRankQualificationCompatibility(
         AcademicRank|string $rank,
         QualificationLevel|int|string|null $qualificationLevel
     ): ?string {
+        if (SystemPolicyService::mode('rank_qual_compatibility_mode', 'block') === 'off') {
+            return null;
+        }
+
         if (! $qualificationLevel) {
             return null;
         }
@@ -193,60 +199,29 @@ class CareerProgressionService
             return null;
         }
 
-        $rankOrder = (int) $academicRank->rank_order;
-        $levelOrder = (int) $qualLevel->level_order;
         $rankName = $academicRank->rank_name_ar;
         $qualName = $qualLevel->level_name_ar;
+        $levelOrder = $qualLevel->level_order !== null ? (int) $qualLevel->level_order : null;
 
         // القراءة الديناميكية من جدول academic_ranks.min_qualification_level_id
         if ($academicRank->min_qualification_level_id) {
             $minRequired = QualificationLevel::find($academicRank->min_qualification_level_id);
-            if ($minRequired && $levelOrder < (int) $minRequired->level_order) {
-                return "رتبة ({$rankName}) تشترط الحصول على مؤهل ({$minRequired->level_name_ar}) على الأقل، والمؤهل الحالي هو ({$qualName}).";
+            if ($minRequired && $minRequired->level_order !== null) {
+                if ($levelOrder === null || $levelOrder < (int) $minRequired->level_order) {
+                    return "رتبة ({$rankName}) تشترط الحصول على مؤهل ({$minRequired->level_name_ar}) على الأقل، والمؤهل الحالي هو ({$qualName}).";
+                }
             }
         }
 
-        $isDoctorate = $levelOrder >= 9;
-        $isMaster = $levelOrder === 8;
-        $isBachelor = $levelOrder === 6;
-
-        if ($this->isQualificationBelowBachelor($qualLevel)) {
-            return "لا يمكن تسجيل الكادر في المسار الأكاديمي بمؤهل أقل من البكالوريوس (المؤهل المحدد: {$qualName}).";
-        }
-
-        if ($isDoctorate) {
-            if ($rankOrder === 5 || str_contains($rankName, 'معيد')) {
-                return "تضارب غير منطقي في البيانات: لا يمكن تعيين حامل مؤهل ({$qualName}) برتبة (معيد)؛ رتبة معيد مخصصة لحملة البكالوريوس، والرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.";
-            }
-            if ($rankOrder === 4 || $rankName === 'مدرس') {
-                return "تضارب في البيانات: لا يمكن تعيين حامل مؤهل ({$qualName}) برتبة (مدرس)؛ الرتبة المستحقة لحملة الدكتوراه هي (أستاذ مساعد) فما فوق.";
-            }
-        }
-
-        if ($isBachelor) {
-            if ($rankOrder > 0 && $rankOrder <= 3) {
-                return "تضارب في المؤهل والرتبة: لا يمكن منح رتبة ({$rankName}) لحامل مؤهل البكالوريوس؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه والتدرج العلمي.";
-            }
-            if ($rankOrder === 4 || $rankName === 'مدرس') {
-                return "تضارب في المؤهل والرتبة: رتبة (مدرس) تشترط الحصول على درجة الماجستير على الأقل، والمؤهل الحالي هو ({$qualName}).";
-            }
-        }
-
-        if ($isMaster) {
-            if ($rankOrder > 0 && $rankOrder <= 3) {
-                return "تضارب في المؤهل والرتبة: لا يمكن منح رتبة ({$rankName}) لحامل مؤهل الماجستير؛ رتب أعضاء هيئة التدريس تشترط الحصول على درجة الدكتوراه.";
+        // القراءة الديناميكية من جدول academic_ranks.max_qualification_level_id
+        if ($academicRank->max_qualification_level_id) {
+            $maxAllowed = QualificationLevel::find($academicRank->max_qualification_level_id);
+            if ($maxAllowed && $maxAllowed->level_order !== null && $levelOrder !== null && $levelOrder > (int) $maxAllowed->level_order) {
+                return "رتبة ({$rankName}) لا تُمنح لحاملي مؤهل أعلى من ({$maxAllowed->level_name_ar})، والمؤهل الحالي هو ({$qualName}).";
             }
         }
 
         return null;
-    }
-
-    /**
-     * Check whether a qualification level represents a degree below Bachelor's.
-     */
-    public function isQualificationBelowBachelor(QualificationLevel $qualLevel): bool
-    {
-        return $qualLevel->level_order === null || (int) $qualLevel->level_order < 6;
     }
 
     /**
@@ -419,8 +394,8 @@ class CareerProgressionService
                 continue;
             }
 
-            // 2. المتطلب السابق المرن (>=) فقط للمستويات المرتبة (level_order IS NOT NULL)
-            if ($level->level_order !== null && $level->prerequisite_level_id !== null) {
+            // 2. المتطلب السابق المرن (>=) فقط للمستويات المرتبة وفق سياسة النظام
+            if (SystemPolicyService::mode('qual_prerequisite_mode', 'block') === 'block' && $level->level_order !== null && $level->prerequisite_level_id !== null) {
                 $preLevel = $levels->get($level->prerequisite_level_id);
                 if ($preLevel && $preLevel->level_order !== null) {
                     $satisfied = false;
@@ -539,47 +514,39 @@ class CareerProgressionService
 
         if ($employee->date_of_birth && $graduationDate) {
             $ageAtGrad = $employee->date_of_birth->diffInYears(Carbon::parse($graduationDate), false);
-            $minAge = 15;
-            if ($ageAtGrad < $minAge) {
+            $minAge = SystemPolicyService::int('min_graduation_age', 15);
+            if ($minAge > 0 && $ageAtGrad < $minAge) {
                 return "عمر الموظف عند التخرج ({$ageAtGrad} سنة) أقل من الحد الأدنى المسموح ({$minAge} سنة).";
             }
         }
 
-        // التحقق من توافق مسار المستوى العلمي مع مسار الموظف (منع إسناد مستوى إداري صرف لكادر أكاديمي)
-        $empStaffType = $employee->isAcademic() && ! $employee->isAdministrative()
-            ? 'academic'
-            : ($employee->isHourly() ? 'hourly' : ($employee->isAdministrative() ? 'administrative' : 'dual'));
-        $empJobClass = $employee->isHourly() ? $employee->hourlyContractor?->job_classification : null;
-        $trackError = $this->validateQualificationTrackForStaff($newLevel, $empStaffType, $empJobClass);
-        if ($trackError !== null) {
-            return $trackError;
-        }
-
-        // التحقق المرن (>=) من المؤهل المتطلب فقط للمستويات المرتبة (level_order IS NOT NULL)
-        if ($newLevel->level_order !== null && $newLevel->prerequisite_level_id !== null) {
-            $prereqLevel = QualificationLevel::find($newLevel->prerequisite_level_id);
-            if ($prereqLevel && $prereqLevel->level_order !== null) {
-                $hasPrereq = $existing->contains(function ($row) use ($prereqLevel, $newLevel) {
-                    $rowOrder = $row->level?->level_order;
-
-                    return $rowOrder !== null
-                        && (int) $rowOrder >= (int) $prereqLevel->level_order
-                        && (int) $rowOrder < (int) $newLevel->level_order;
-                });
-
-                if (! $hasPrereq) {
-                    return "لا يمكن منح مؤهل ({$newLevel->level_name_ar}) قبل تسجيل المؤهل المتطلب له ({$prereqLevel->level_name_ar} على الأقل).";
-                }
+        // عند تعديل مؤهل قائم: يُسمح بالتعديل الطبيعي دون منع بسبب تضارب قديم في المسار أو المتطلب السابق
+        if ($ignoreQualId === null) {
+            // التحقق من توافق مسار المستوى العلمي مع مسار الموظف (منع إسناد مستوى إداري صرف لكادر أكاديمي)
+            $empStaffType = $employee->isAcademic() && ! $employee->isAdministrative()
+                ? 'academic'
+                : ($employee->isHourly() ? 'hourly' : ($employee->isAdministrative() ? 'administrative' : 'dual'));
+            $empJobClass = $employee->isHourly() ? $employee->hourlyContractor?->job_classification : null;
+            $trackError = $this->validateQualificationTrackForStaff($newLevel, $empStaffType, $empJobClass);
+            if ($trackError !== null) {
+                return $trackError;
             }
-        }
 
-        // عند تعديل مؤهل قائم: التحقق من عدم كسر متطلب مؤهل أعلى لنفس الموظف
-        if ($ignoreQualId !== null) {
-            $oldQual = EmployeeQualification::with('level')->where('qualification_id', $ignoreQualId)->first();
-            if ($oldQual && $oldQual->level && (int) $oldQual->qualification_level_id !== $levelId) {
-                $dependentName = $this->findBrokenDependentQualification($existing, $oldQual->level, $newLevel);
-                if ($dependentName !== null) {
-                    return "لا يمكن تغيير مؤهل ({$oldQual->level->level_name_ar}) لأن مؤهل ({$dependentName}) للموظف يعتمد عليه كمتطلب سابق.";
+            // التحقق المرن (>=) من المؤهل المتطلب فقط للمستويات المرتبة وفق سياسة النظام
+            if (SystemPolicyService::mode('qual_prerequisite_mode', 'block') === 'block' && $newLevel->level_order !== null && $newLevel->prerequisite_level_id !== null) {
+                $prereqLevel = QualificationLevel::find($newLevel->prerequisite_level_id);
+                if ($prereqLevel && $prereqLevel->level_order !== null) {
+                    $hasPrereq = $existing->contains(function ($row) use ($prereqLevel, $newLevel) {
+                        $rowOrder = $row->level?->level_order;
+
+                        return $rowOrder !== null
+                            && (int) $rowOrder >= (int) $prereqLevel->level_order
+                            && (int) $rowOrder < (int) $newLevel->level_order;
+                    });
+
+                    if (! $hasPrereq) {
+                        return "لا يمكن منح مؤهل ({$newLevel->level_name_ar}) قبل تسجيل المؤهل المتطلب له ({$prereqLevel->level_name_ar} على الأقل).";
+                    }
                 }
             }
         }
@@ -670,19 +637,22 @@ class CareerProgressionService
     }
 
     /**
-     * الحد الأدنى للعمر القانوني بحسب التصنيف الوظيفي (20 سنة للأكاديمي، 18 للإداري).
+     * الحد الأدنى للعمر القانوني بحسب التصنيف الوظيفي من جدول سياسات النظام (system_policies).
      */
     public function minLegalAgeForStaff(?string $staffType, ?string $jobClassification = null): int
     {
+        $academicMin = SystemPolicyService::int('min_age_academic', 20);
+        $adminMin = SystemPolicyService::int('min_age_administrative', 18);
+
         if (in_array($staffType, ['academic', 'dual'], true)) {
-            return 20;
+            return $academicMin;
         }
 
         if ($staffType === 'hourly' && StaffConstants::normalizeHourlyClassification($jobClassification) === 'academic') {
-            return 20;
+            return $academicMin;
         }
 
-        return 18;
+        return $adminMin;
     }
 
     /**

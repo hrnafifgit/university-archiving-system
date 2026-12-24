@@ -4,11 +4,13 @@
     'footerRoleDisplay' => null,
     'showOperationalAlerts' => true,
     'showAccountButtons' => true,
+    'showProfileButton' => true,
 ])
 
 @php
     $showOps = $showOperationalAlerts ?? true;
     $showAccBtns = $showAccountButtons ?? true;
+    $showProfBtn = $showProfileButton ?? true;
     $uName = $userDisplayName ?? (session('logged_username') ?: 'المستخدم');
     $uRole = $footerRoleDisplay ?? (session('logged_role_name') ?: 'مستخدم');
     $uProfile = $profileLink ?? route('account.show');
@@ -17,7 +19,6 @@
 <div class="relative z-[9950] shrink-0" id="header-alerts-wrapper"
      data-csrf="{{ csrf_token() }}"
      data-summary-url="{{ route('alerts.summary') }}"
-     data-alerts-url="{{ route('alerts.index') }}"
      data-scan-url="{{ route('alerts.scan') }}"
      data-dismiss-url="{{ route('alerts.dismiss') }}"
      data-reset-url="{{ route('alerts.reset') }}">
@@ -27,10 +28,10 @@
             aria-haspopup="true"
             aria-expanded="false"
             aria-controls="header-alerts-popover"
-            class="relative w-9 h-9 rounded-full border border-slate-200 bg-white hover:border-primary hover:bg-primary-surface text-primary flex items-center justify-center transition cursor-pointer shadow-2xs"
+            class="relative w-10 h-10 rounded-full border border-slate-200 bg-white hover:border-primary hover:bg-primary-surface text-primary flex items-center justify-center transition cursor-pointer shadow-2xs"
             title="{{ $uName }} ({{ $uRole }})"
             aria-label="الحساب والتنبيهات">
-        <i class="fa-solid fa-user text-sm"></i>
+        <i class="fa-solid fa-user text-[18px]"></i>
         <span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
         <span id="header-alerts-badge"
               class="hidden absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs border border-white">
@@ -54,11 +55,13 @@
                 <button type="button" onclick="toggleHeaderAlerts()" class="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center font-bold text-base cursor-pointer shrink-0" aria-label="إغلاق">&times;</button>
             </div>
             @if($showAccBtns)
-            <div class="grid grid-cols-2 gap-1.5">
+            <div class="grid {{ $showProfBtn ? 'grid-cols-2' : 'grid-cols-1' }} gap-1.5">
+                @if($showProfBtn)
                 <a href="{{ $uProfile }}" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-compact transition">
                     <i class="fa-regular fa-id-badge text-primary"></i>
                     <span>الملف الشخصي</span>
                 </a>
+                @endif
                 <a href="{{ route('account.show') }}" class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-compact transition">
                     <i class="fa-solid fa-gear text-slate-600"></i>
                     <span>ضبط الحساب</span>
@@ -91,7 +94,6 @@
 
             <div class="bg-slate-50 border-t border-slate-200 px-3 py-2 flex items-center justify-between gap-2 text-compact text-slate-500 shrink-0">
                 <div id="header-alerts-footer-actions" class="flex items-center gap-2"></div>
-                <a href="{{ route('alerts.index') }}" class="text-primary hover:underline font-bold shrink-0">عرض الكل</a>
             </div>
         @endif
     </div>

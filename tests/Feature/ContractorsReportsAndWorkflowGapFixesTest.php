@@ -150,7 +150,7 @@ class ContractorsReportsAndWorkflowGapFixesTest extends TestCase
             $org['facultyA']->organizational_unit_id,
             null,
             'all',
-            ['employees.create', 'change_requests.create']
+            ['employees.create']
         );
 
         $targetName = 'م. متعاقد إداري نافذة '.$suffix;

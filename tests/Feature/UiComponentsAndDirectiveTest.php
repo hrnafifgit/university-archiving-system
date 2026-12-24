@@ -80,7 +80,6 @@ class UiComponentsAndDirectiveTest extends TestCase
             route('change_requests.index'),
             route('audit_logs.index'),
             route('users.index'),
-            route('alerts.index'),
             route('master_data.index'),
             route('maintenance.system.index'),
             route('maintenance.backups.index'),
@@ -124,7 +123,7 @@ class UiComponentsAndDirectiveTest extends TestCase
         $this->assertStringContainsString('aria-controls="header-alerts-popover"', $html);
         $this->assertStringContainsString('الملف الشخصي', $html);
         $this->assertStringContainsString('ضبط الحساب', $html);
-        $this->assertStringContainsString('عرض الكل', $html);
+        $this->assertStringNotContainsString('عرض الكل', $html);
         $this->assertStringContainsString('تسجيل الخروج', $html);
         $this->assertStringContainsString('يتم تحميل التنبيهات عند فتح القائمة', $html);
 

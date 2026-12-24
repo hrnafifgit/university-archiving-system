@@ -320,7 +320,7 @@ class DocumentStorageService
     {
         $documents = $employee->documents()
             ->with(['documentType', 'currentVersion', 'versions'])
-            ->orderBy('created_at')
+            ->orderBy('document_date')
             ->get()
             ->filter(function (Document $doc) use ($user) {
                 if (! $doc->is_confidential) {
@@ -552,6 +552,55 @@ class DocumentStorageService
         ]);
 
         return $document;
+    }
+
+    public static function promoteStagedVersion(Document $document, array $stagedMeta): DocumentVersion
+    {
+        $stagedKey = (string) ($stagedMeta['storage_key'] ?? '');
+        if (! self::isSafeRelativeStorageKey($stagedKey) || ! str_starts_with($stagedKey, 'pending_workflow_docs/') || ! Storage::disk('local')->exists($stagedKey)) {
+            throw new \RuntimeException('تعذر العثور على الملف المؤقت للإصدار الجديد المطلوب اعتماده.');
+        }
+
+        $ext = strtolower(pathinfo($stagedKey, PATHINFO_EXTENSION) ?: 'pdf');
+        $targetKey = null;
+        $moved = false;
+
+        try {
+            $version = DB::transaction(function () use ($document, $stagedMeta, $stagedKey, $ext, &$targetKey, &$moved) {
+                $lockedDocument = Document::query()
+                    ->whereKey($document->document_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $nextVersionNum = (DocumentVersion::where('document_id', $lockedDocument->document_id)->max('version_number') ?? 0) + 1;
+                $targetKey = 'archives/'.self::resolveEmployeeFolderSegment($lockedDocument->employee).'/'.Str::uuid().'_v'.$nextVersionNum.'.'.$ext;
+
+                Storage::disk('local')->move($stagedKey, $targetKey);
+                $moved = true;
+
+                return DocumentVersion::create([
+                    'document_id' => $lockedDocument->document_id,
+                    'version_number' => $nextVersionNum,
+                    'storage_key' => $targetKey,
+                    'original_file_name' => (string) ($stagedMeta['original_file_name'] ?? basename($targetKey)),
+                    'checksum_sha256' => (string) ($stagedMeta['checksum_sha256'] ?? ''),
+                    'uploaded_at' => now(),
+                ]);
+            });
+        } catch (\Throwable $e) {
+            if ($moved && $targetKey) {
+                Storage::disk('local')->move($targetKey, $stagedKey);
+            }
+            throw $e;
+        }
+
+        AuditLogService::log('DOCUMENT_VERSION_UPGRADE', 'documents', $document->document_id, null, [
+            'version_number' => $version->version_number,
+            'file_name' => $version->original_file_name,
+            'checksum' => $version->checksum_sha256,
+        ]);
+
+        return $version;
     }
 
     public static function promoteStagedPhoto(Employee $employee, array $stagedMeta): Document

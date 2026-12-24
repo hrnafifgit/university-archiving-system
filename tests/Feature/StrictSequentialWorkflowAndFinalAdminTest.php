@@ -41,7 +41,7 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
             $org['deptA1']->organizational_unit_id,
             null,
             'all',
-            ['change_requests.create']
+            ['employees.update']
         );
 
         $cr = WorkflowService::submitChangeRequest(
@@ -150,7 +150,7 @@ class StrictSequentialWorkflowAndFinalAdminTest extends TestCase
             null,
             null,
             'all',
-            ['change_requests.create']
+            ['employees.update']
         );
         $hrManager = $this->createScopedUser('university', 'HR_MANAGER');
         $acadManager = $this->createScopedUser('university', 'ACADEMIC_AFFAIRS_MANAGER');

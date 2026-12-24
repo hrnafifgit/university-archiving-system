@@ -44,6 +44,67 @@
         </div>
     </div>
 
+    {{-- سياسات وضوابط الكادر --}}
+    @if(!empty($policies) && $policies->isNotEmpty())
+        @php
+            $sysCanUpdatePolicies = \App\Models\AppUser::canCurrent('audit_logs.create');
+            $sysModeLabels = [
+                'block' => 'منع',
+                'warn' => 'تحذير',
+                'off' => 'معطّل',
+            ];
+        @endphp
+        <form method="POST"
+              action="{{ route('maintenance.system.policies.update') }}"
+              data-live-form="maintenance"
+              class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
+            @csrf
+            @method('PUT')
+
+            <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-slate-800 flex items-center gap-1.5">
+                    <i class="fa-solid fa-sliders text-slate-500"></i>
+                    <span>سياسات وضوابط الكادر</span>
+                </span>
+                @if($sysCanUpdatePolicies)
+                    <x-button type="submit" variant="primary" size="xs" class="px-3 rounded-md" icon="fa-solid fa-check text-2xs">
+                        حفظ
+                    </x-button>
+                @endif
+            </div>
+
+            <div class="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                @foreach($policies as $policy)
+                    <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-slate-200/80 bg-slate-50/40">
+                        <label for="sys_policy_{{ $policy->policy_key }}" class="font-semibold text-slate-800 leading-snug min-w-0">
+                            {{ $policy->label_ar }}
+                        </label>
+                        @if($policy->value_type === 'mode')
+                            <select id="sys_policy_{{ $policy->policy_key }}"
+                                    name="policies[{{ $policy->policy_key }}]"
+                                    @disabled(! $sysCanUpdatePolicies)
+                                    class="w-24 shrink-0 bg-white border border-slate-300 rounded px-2 py-1 text-compact font-bold text-slate-800 focus:border-primary focus:outline-none">
+                                @foreach($sysModeLabels as $modeVal => $modeText)
+                                    <option value="{{ $modeVal }}" @selected($policy->policy_value === $modeVal)>{{ $modeText }}</option>
+                                @endforeach
+                            </select>
+                        @elseif($policy->value_type === 'integer')
+                            <input type="number"
+                                   id="sys_policy_{{ $policy->policy_key }}"
+                                   name="policies[{{ $policy->policy_key }}]"
+                                   value="{{ $policy->policy_value }}"
+                                   min="0"
+                                   max="100"
+                                   dir="ltr"
+                                   @disabled(! $sysCanUpdatePolicies)
+                                   class="w-20 shrink-0 bg-white border border-slate-300 rounded px-2 py-1 text-compact font-mono font-bold text-center text-slate-800 focus:border-primary focus:outline-none">
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        </form>
+    @endif
+
     {{-- المهام المجدولة (تُعرض عند وجود مهام مسجلة) --}}
     @if(count($scheduledTasks) > 0)
     <div class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">

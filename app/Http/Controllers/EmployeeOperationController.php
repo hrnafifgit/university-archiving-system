@@ -103,7 +103,8 @@ abstract class EmployeeOperationController extends Controller
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
             $actorId ? (string) $actorId : null,
-            $resolvedUnitId ? (string) $resolvedUnitId : null
+            $resolvedUnitId ? (string) $resolvedUnitId : null,
+            $employee->primaryCategory()
         ));
     }
 

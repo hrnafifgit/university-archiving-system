@@ -56,18 +56,29 @@
                 const items = res.ok ? await res.json() : [];
                 results.innerHTML = '';
                 if (!Array.isArray(items) || items.length === 0) {
-                    results.innerHTML = '<div class="p-2.5 text-center text-slate-400">لا توجد نتائج مطابقة متاحة للربط</div>';
+                    results.innerHTML = '<div class="p-2.5 text-center text-slate-400">لا توجد نتائج مطابقة</div>';
                     return;
                 }
                 items.forEach((emp) => {
+                    const isLinked = !!emp.is_linked;
                     const btn = document.createElement('button');
                     btn.type = 'button';
-                    btn.className = 'w-full text-right px-3 py-2 hover:bg-primary/5 flex items-center justify-between gap-2 cursor-pointer transition';
+
+                    if (isLinked) {
+                        btn.disabled = true;
+                        btn.setAttribute('aria-disabled', 'true');
+                        btn.title = 'لا يمكن ربط هذا الكادر لأنه مربوط بحساب مستخدم آخر';
+                        btn.className = 'w-full text-right px-3 py-2 bg-slate-50/80 flex items-center justify-between gap-2 cursor-not-allowed opacity-75';
+                    } else {
+                        btn.className = 'w-full text-right px-3 py-2 hover:bg-primary/5 flex items-center justify-between gap-2 cursor-pointer transition';
+                    }
 
                     const info = document.createElement('div');
                     info.className = 'min-w-0';
                     const nameEl = document.createElement('div');
-                    nameEl.className = 'font-bold text-slate-800 truncate';
+                    nameEl.className = isLinked
+                        ? 'font-bold text-slate-500 truncate'
+                        : 'font-bold text-slate-800 truncate';
                     nameEl.textContent = emp.full_name_ar || '';
                     info.appendChild(nameEl);
 
@@ -78,19 +89,54 @@
                         info.appendChild(unitEl);
                     }
 
+                    if (isLinked) {
+                        const linkedEl = document.createElement('div');
+                        linkedEl.className = 'text-2xs-plus text-amber-700 font-semibold mt-0.5 flex items-center gap-1 truncate';
+                        const iconEl = document.createElement('i');
+                        iconEl.className = 'fa-solid fa-link text-2xs shrink-0';
+                        linkedEl.appendChild(iconEl);
+
+                        const statusText = emp.linked_username
+                            ? (emp.linked_user_is_active === false
+                                ? `مربوط بحساب معطّل: ${emp.linked_username}`
+                                : `مربوط بحساب: ${emp.linked_username}`)
+                            : 'مربوط بحساب آخر';
+                        const textSpan = document.createElement('span');
+                        textSpan.className = 'truncate';
+                        textSpan.textContent = statusText;
+                        linkedEl.appendChild(textSpan);
+                        info.appendChild(linkedEl);
+                    }
+
+                    const side = document.createElement('div');
+                    side.className = 'flex flex-col items-end gap-1 shrink-0';
+
                     const numEl = document.createElement('span');
-                    numEl.className = 'font-mono text-compact text-primary bg-primary/5 border border-primary/20 px-1.5 py-0.5 rounded shrink-0';
+                    numEl.className = isLinked
+                        ? 'font-mono text-compact text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded'
+                        : 'font-mono text-compact text-primary bg-primary/5 border border-primary/20 px-1.5 py-0.5 rounded';
                     numEl.textContent = emp.employee_number || '—';
+                    side.appendChild(numEl);
+
+                    if (isLinked) {
+                        const badgeEl = document.createElement('span');
+                        badgeEl.className = 'text-2xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded';
+                        badgeEl.textContent = 'غير متاح للربط';
+                        side.appendChild(badgeEl);
+                    }
 
                     btn.appendChild(info);
-                    btn.appendChild(numEl);
-                    btn.onclick = () => {
-                        window.setEmployeeSelection(prefix, emp.employee_id, `${emp.full_name_ar} (${emp.employee_number || '—'})`);
-                        const scopeModeEl = document.getElementById(prefix + '_scope_mode');
-                        if (emp.scope_eligible_unit_id && scopeModeEl && scopeModeEl.value === 'unit') {
-                            window.selectUsersUnitById(prefix, emp.scope_eligible_unit_id, true);
-                        }
-                    };
+                    btn.appendChild(side);
+
+                    if (!isLinked) {
+                        btn.onclick = () => {
+                            window.setEmployeeSelection(prefix, emp.employee_id, `${emp.full_name_ar} (${emp.employee_number || '—'})`);
+                            const scopeModeEl = document.getElementById(prefix + '_scope_mode');
+                            if (emp.scope_eligible_unit_id && scopeModeEl && scopeModeEl.value === 'unit') {
+                                window.selectUsersUnitById(prefix, emp.scope_eligible_unit_id, true);
+                            }
+                        };
+                    }
                     results.appendChild(btn);
                 });
             } catch (e) {
@@ -205,13 +251,13 @@
 
         // Clear previous highlight
         picker.querySelectorAll('.users-tree-row').forEach(r => {
-            r.classList.remove('bg-primary/10', 'border-primary/40', 'text-primary');
-            r.classList.add('border-transparent', 'hover:bg-slate-50', 'text-slate-800');
+            r.classList.remove('bg-primary/10', 'border-primary/35', 'text-primary');
+            r.classList.add('border-transparent', 'hover:bg-slate-50', 'text-slate-700');
             r.querySelector('.users-tree-check')?.classList.add('hidden');
         });
 
-        rowEl.classList.remove('border-transparent', 'hover:bg-slate-50', 'text-slate-800');
-        rowEl.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
+        rowEl.classList.remove('border-transparent', 'hover:bg-slate-50', 'text-slate-700');
+        rowEl.classList.add('bg-primary/10', 'border-primary/35', 'text-primary');
         rowEl.querySelector('.users-tree-check')?.classList.remove('hidden');
 
         // Expand ancestors and direct children underneath selected unit
@@ -261,8 +307,8 @@
         if (!picker) return false;
         if (!unitId) {
             picker.querySelectorAll('.users-tree-row').forEach(r => {
-                r.classList.remove('bg-primary/10', 'border-primary/40', 'text-primary');
-                r.classList.add('border-transparent', 'hover:bg-slate-50', 'text-slate-800');
+                r.classList.remove('bg-primary/10', 'border-primary/35', 'text-primary');
+                r.classList.add('border-transparent', 'hover:bg-slate-50', 'text-slate-700');
                 r.querySelector('.users-tree-check')?.classList.add('hidden');
             });
             const hiddenUnitInput = document.getElementById(prefix + '_scope_unit_id');
@@ -309,6 +355,20 @@
             domainSel.classList.toggle('opacity-50', !isUnitMode);
             domainSel.classList.toggle('cursor-not-allowed', !isUnitMode);
             domainSel.closest('div')?.classList.toggle('hidden', !isUnitMode);
+        }
+        const summaryEl = document.getElementById(prefix + '_role_summary');
+        const roleSelectEl = document.getElementById(prefix + '_role_id');
+        if (summaryEl && roleSelectEl) {
+            const opt = roleSelectEl.options[roleSelectEl.selectedIndex];
+            const defaultScope = opt ? (opt.getAttribute('data-scope-level') || '') : '';
+            const baseSummary = opt ? (opt.getAttribute('data-summary') || '') : '';
+            if (isUnitMode && defaultScope === 'self') {
+                summaryEl.textContent = 'تم تخصيص نطاق مكاني على مستوى الوحدة لهذا الحساب (يتجاوز النطاق الافتراضي الشخصي للدور).';
+                summaryEl.classList.remove('hidden');
+            } else {
+                summaryEl.textContent = baseSummary;
+                summaryEl.classList.toggle('hidden', baseSummary === '');
+            }
         }
         if (!isUnitMode) {
             if (scopeHidden) scopeHidden.value = 'self';
@@ -358,16 +418,19 @@
     };
 
     window.closeMatrixUnitPickerPanel = function () {
-        const wrap = document.getElementById('matrix_unit_wrapper');
-        if (!wrap) return;
-        wrap.classList.add('hidden');
-        wrap.classList.remove('flex');
+        document.querySelectorAll('#matrix_unit_wrapper').forEach(wrap => {
+            wrap.classList.add('hidden');
+            wrap.classList.remove('flex');
+        });
     };
 
     window.toggleMatrixUnitPickerPanel = function () {
         const wrap = document.getElementById('matrix_unit_wrapper');
         if (!wrap) return;
         const willOpen = wrap.classList.contains('hidden');
+        if (willOpen && typeof window.teleportModalToPortal === 'function') {
+            window.teleportModalToPortal(wrap);
+        }
         wrap.classList.toggle('hidden', !willOpen);
         wrap.classList.toggle('flex', willOpen);
         if (willOpen) {
@@ -549,7 +612,7 @@
             editRoleSel.value = primaryRoleId;
         }
 
-        const isCoreAdmin = user.username === 'admin';
+        const isCoreAdmin = String(user.username || '').toLowerCase() === 'admin';
         const activeChk = document.getElementById('edit_is_active');
         if (activeChk) {
             activeChk.disabled = isCoreAdmin;
@@ -567,10 +630,31 @@
 
     function rowHasViewPermission(row) {
         const inheritedView = document.querySelector('#matrix-permissions-form [data-matrix-inherited="1"][data-row="' + row + '"][data-col="view"]');
-        if (inheritedView) return true;
+        if (inheritedView) {
+            const denyChk = document.querySelector('#matrix-permissions-form input[name="deny_permissions[]"][data-row="' + row + '"][data-col="view"]');
+            return !denyChk || !denyChk.checked;
+        }
         const viewChk = document.querySelector('#matrix-permissions-form .matrix-perm-chk[data-row="' + row + '"][data-col="view"]');
         if (!viewChk) return true;
         return viewChk.checked;
+    }
+
+    function hasAnyOtherViewPermission() {
+        const form = document.getElementById('matrix-permissions-form');
+        if (!form) return false;
+        const rows = Array.from(form.querySelectorAll('tr[data-matrix-row]'));
+        return rows.some(rowEl => {
+            if (rowEl.dataset.matrixScreen === 'dashboard') return false;
+            if (rowEl.dataset.masterDataDisabled === '1') return false;
+            const row = rowEl.getAttribute('data-matrix-row');
+            const inheritedView = rowEl.querySelector('[data-matrix-inherited="1"][data-col="view"]');
+            if (inheritedView) {
+                const denyChk = rowEl.querySelector('input[name="deny_permissions[]"][data-col="view"]');
+                return !denyChk || !denyChk.checked;
+            }
+            const viewChk = rowEl.querySelector('.matrix-perm-chk[data-col="view"]');
+            return !!(viewChk && viewChk.checked);
+        });
     }
 
     function isMatrixRowLocked(rowEl) {
@@ -612,8 +696,11 @@
             }
         });
 
+        const hasOtherView = hasAnyOtherViewPermission();
+
         rowMap.forEach((rowChks, row) => {
             const rowEl = form.querySelector('tr[data-matrix-row="' + row + '"]');
+            const isDashboardRow = rowEl?.dataset.matrixScreen === 'dashboard';
             const rowLocked = isMatrixRowLocked(rowEl);
             const hasView = rowHasViewPermission(row);
 
@@ -625,9 +712,15 @@
                 }
 
                 if (chk.getAttribute('data-col') === 'view') {
-                    setCheckboxDisabledVisual(chk, false);
-                    if (chk.dataset.defaultTitle) {
-                        chk.title = chk.dataset.defaultTitle;
+                    if (isDashboardRow && !hasOtherView) {
+                        chk.checked = false;
+                        setCheckboxDisabledVisual(chk, true);
+                        chk.title = 'يتطلب تفعيل عرض واجهة أخرى على الأقل';
+                    } else {
+                        setCheckboxDisabledVisual(chk, false);
+                        if (chk.dataset.defaultTitle) {
+                            chk.title = chk.dataset.defaultTitle;
+                        }
                     }
                     return;
                 }
@@ -707,6 +800,10 @@
             syncMatrixToggles();
             return;
         }
+        if (checked && rowEl.dataset.matrixScreen === 'dashboard' && !hasAnyOtherViewPermission()) {
+            syncMatrixToggles();
+            return;
+        }
         const rowChks = Array.from(rowEl.querySelectorAll('.matrix-perm-chk'))
             .filter(c => !isMatrixChkLocked(c));
         rowChks.forEach(c => {
@@ -723,8 +820,17 @@
     window.toggleMatrixCol = function (colKey, checked) {
         const colChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk[data-col="' + colKey + '"]'))
             .filter(c => !isMatrixChkLocked(c));
-        colChks.forEach(c => {
-            if (colKey === 'view' || rowHasViewPermission(c.getAttribute('data-row'))) {
+        // Apply non-dashboard views first so dashboard.view dependency evaluates accurately
+        const ordered = colChks.sort((a, b) => {
+            const aDash = a.closest('tr')?.dataset.matrixScreen === 'dashboard' ? 1 : 0;
+            const bDash = b.closest('tr')?.dataset.matrixScreen === 'dashboard' ? 1 : 0;
+            return aDash - bDash;
+        });
+        ordered.forEach(c => {
+            const isDashView = colKey === 'view' && c.closest('tr')?.dataset.matrixScreen === 'dashboard';
+            if (isDashView) {
+                c.checked = !!checked && hasAnyOtherViewPermission();
+            } else if (colKey === 'view' || rowHasViewPermission(c.getAttribute('data-row'))) {
                 c.checked = !!checked;
             }
         });
@@ -735,9 +841,18 @@
         const allChks = Array.from(document.querySelectorAll('#matrix-permissions-form .matrix-perm-chk'))
             .filter(chk => !isMatrixChkLocked(chk) && !chk.closest('tr')?.hidden);
         if (allChks.length === 0) return;
+        const nonDashChks = allChks.filter(c => c.closest('tr')?.dataset.matrixScreen !== 'dashboard');
         const shouldCheck = !allChks.every(c => c.checked);
-        allChks.forEach(c => {
+        nonDashChks.forEach(c => {
             if (shouldCheck) {
+                setCheckboxDisabledVisual(c, false);
+                c.checked = true;
+            } else {
+                c.checked = false;
+            }
+        });
+        allChks.filter(c => c.closest('tr')?.dataset.matrixScreen === 'dashboard').forEach(c => {
+            if (shouldCheck && hasAnyOtherViewPermission()) {
                 setCheckboxDisabledVisual(c, false);
                 c.checked = true;
             } else {
@@ -790,7 +905,7 @@
             // before inserting and teleporting the fresh copies, otherwise duplicate IDs
             // make open/close actions target stale dialogs after the first PJAX update.
             const modalPortal = document.getElementById('system-modals-portal');
-            modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role').forEach(modal => modal.remove());
+            modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role, #matrix_unit_wrapper').forEach(modal => modal.remove());
 
             ['users-subnav-toolbar', 'panel-matrix'].forEach(id => {
                 const nextEl = doc.getElementById(id);
@@ -963,33 +1078,49 @@
     function syncUserHeaderActions(row) {
         selectedUserRow = row || null;
         const hasRow = !!row;
-        const isAdmin = row?.dataset.isAdmin === '1';
+        const isPrimaryOwner = row?.dataset.isPrimaryOwner === '1' || row?.dataset.isAdmin === '1';
+        const isSelf = row?.dataset.isSelf === '1';
+        const isProtectedDestructive = isPrimaryOwner || isSelf;
         const isActive = row?.dataset.isActive === '1';
         const isLocked = row?.dataset.isLocked === '1';
 
         const editBtn = document.getElementById('user-header-edit-btn');
         const permsBtn = document.getElementById('user-header-perms-btn');
-        const deleteBtn = document.getElementById('user-header-delete-btn');
         const toggleBtn = document.getElementById('user-header-toggle-btn');
         const lockBtn = document.getElementById('user-header-lock-btn');
 
         setHeaderBtnState(editBtn, hasRow);
         setHeaderBtnState(permsBtn, hasRow);
-        setHeaderBtnState(deleteBtn, hasRow && !isAdmin);
-        setHeaderBtnState(toggleBtn, hasRow && !isAdmin);
-        setHeaderBtnState(lockBtn, hasRow && !isAdmin);
+        setHeaderBtnState(toggleBtn, hasRow && !isProtectedDestructive);
+        setHeaderBtnState(lockBtn, hasRow && !isProtectedDestructive);
 
         if (toggleBtn) {
+            const shouldActivate = hasRow && !isActive;
+            const actionTitle = shouldActivate ? 'تفعيل الحساب المحدد' : 'تعطيل الحساب المحدد';
+            const actionLabel = shouldActivate ? 'تفعيل' : 'تعطيل';
             const lbl = toggleBtn.querySelector('span');
             const ico = toggleBtn.querySelector('i');
-            if (lbl) lbl.textContent = hasRow && !isActive ? 'تفعيل' : 'تعطيل';
-            if (ico) ico.className = `fa-solid ${hasRow && !isActive ? 'fa-check' : 'fa-ban'} text-xs md:text-sm`;
+            if (lbl) lbl.textContent = actionLabel;
+            if (ico) ico.className = `fa-solid ${shouldActivate ? 'fa-check' : 'fa-ban'} text-xs md:text-sm`;
+            toggleBtn.title = actionTitle;
+            toggleBtn.setAttribute('aria-label', actionTitle);
+            toggleBtn.classList.toggle('bg-rose-50', !shouldActivate);
+            toggleBtn.classList.toggle('hover:bg-rose-100', !shouldActivate);
+            toggleBtn.classList.toggle('text-rose-600', !shouldActivate);
+            toggleBtn.classList.toggle('border-rose-200', !shouldActivate);
+            toggleBtn.classList.toggle('bg-primary/10', shouldActivate);
+            toggleBtn.classList.toggle('hover:bg-primary/15', shouldActivate);
+            toggleBtn.classList.toggle('text-primary', shouldActivate);
+            toggleBtn.classList.toggle('border-primary/30', shouldActivate);
         }
         if (lockBtn) {
+            const actionTitle = hasRow && isLocked ? 'فك قفل الحساب المحدد' : 'قفل الحساب المحدد';
             const lbl = lockBtn.querySelector('span');
             const ico = lockBtn.querySelector('i');
             if (lbl) lbl.textContent = hasRow && isLocked ? 'فك القفل' : 'قفل';
             if (ico) ico.className = `fa-solid ${hasRow && isLocked ? 'fa-lock-open' : 'fa-lock'} text-xs md:text-sm`;
+            lockBtn.title = actionTitle;
+            lockBtn.setAttribute('aria-label', actionTitle);
         }
     }
 
@@ -1017,6 +1148,7 @@
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 document.querySelectorAll('[id^="modal-"]').forEach(el => el.classList.add('hidden'));
+                window.closeMatrixUnitPickerPanel?.();
             }
         });
 
@@ -1024,9 +1156,9 @@
             const row = e.target.closest?.('[data-user-row]');
             if (row && !e.target.closest('a, button, input, form')) {
                 document.querySelectorAll('[data-user-row]').forEach((el) => {
-                    el.classList.remove('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+                    el.classList.remove('uas-row-selected');
                 });
-                row.classList.add('bg-primary/5', 'ring-1', 'ring-inset', 'ring-primary/30');
+                row.classList.add('uas-row-selected');
                 syncUserHeaderActions(row);
                 return;
             }
@@ -1047,26 +1179,24 @@
                 return;
             }
 
-            if (e.target.closest?.('#user-header-delete-btn') && selectedUserRow && selectedUserRow.dataset.isAdmin !== '1') {
-                const form = document.getElementById('user-header-delete-form');
-                if (form) {
-                    form.action = selectedUserRow.dataset.deleteUrl || '';
-                    form.setAttribute('data-confirm', `تأكيد تعطيل حساب المستخدم [${selectedUserRow.dataset.username || ''}] (نشط = 0)؟`);
-                    form.requestSubmit();
-                }
-                return;
-            }
-
-            if (e.target.closest?.('#user-header-toggle-btn') && selectedUserRow && selectedUserRow.dataset.isAdmin !== '1') {
+            if (e.target.closest?.('#user-header-toggle-btn') && selectedUserRow && selectedUserRow.dataset.isPrimaryOwner !== '1' && selectedUserRow.dataset.isAdmin !== '1' && selectedUserRow.dataset.isSelf !== '1') {
                 const form = document.getElementById('user-header-toggle-form');
                 if (form) {
+                    const isActive = selectedUserRow.dataset.isActive === '1';
+                    const username = selectedUserRow.dataset.username || '';
                     form.action = selectedUserRow.dataset.toggleUrl || '';
+                    form.setAttribute(
+                        'data-confirm',
+                        isActive
+                            ? `تأكيد تعطيل حساب المستخدم [${username}]؟ سيتم إنهاء جلسته فوراً.`
+                            : `تأكيد إعادة تفعيل حساب المستخدم [${username}]؟`
+                    );
                     form.requestSubmit();
                 }
                 return;
             }
 
-            if (e.target.closest?.('#user-header-lock-btn') && selectedUserRow && selectedUserRow.dataset.isAdmin !== '1') {
+            if (e.target.closest?.('#user-header-lock-btn') && selectedUserRow && selectedUserRow.dataset.isPrimaryOwner !== '1' && selectedUserRow.dataset.isAdmin !== '1' && selectedUserRow.dataset.isSelf !== '1') {
                 const form = document.getElementById('user-header-lock-form');
                 if (form) {
                     const isLocked = selectedUserRow.dataset.isLocked === '1';
@@ -1097,6 +1227,8 @@
             if (!ws || !window.UasRealtime) return false;
             const prevUsername = selectedUserRow?.dataset?.username || null;
             const targetUrl = overrideUrl || window.location.href;
+            const modalPortal = document.getElementById('system-modals-portal');
+            modalPortal?.querySelectorAll('#modal-create-role, #modal-edit-role, #matrix_unit_wrapper').forEach(modal => modal.remove());
             const data = await window.UasRealtime.refreshContainer('#users-workspace', targetUrl);
             if (!data) return false;
 
@@ -1104,6 +1236,7 @@
                 window.history.replaceState({}, '', overrideUrl);
             }
             ws.setAttribute('data-live-url', window.location.href);
+            window.mountPageModalsToPortal?.();
 
             if (typeof data.total === 'number') {
                 document.querySelectorAll('[data-users-result-count]').forEach((badge) => {
@@ -1123,10 +1256,29 @@
             return true;
         }
 
+        document.addEventListener('submit', (e) => {
+            const form = e.target;
+            if (!(form instanceof HTMLFormElement)) return;
+            const prefix = form.id === 'form-edit-user'
+                ? 'edit'
+                : (form.id === 'form-create-user' ? 'create' : null);
+            if (!prefix) return;
+            const modeSel = document.getElementById(prefix + '_scope_mode');
+            const scopeHidden = document.getElementById(prefix + '_scope_level');
+            const unitInput = document.getElementById(prefix + '_scope_unit_id');
+            if (!modeSel || !scopeHidden) return;
+            if (modeSel.value === 'unit' && unitInput?.value) {
+                window.selectUsersUnitById(prefix, unitInput.value, false);
+            } else if (modeSel.value === 'self') {
+                scopeHidden.value = 'self';
+                if (unitInput) unitInput.value = '';
+            }
+        }, true);
+
         document.addEventListener('uas:live-form:users', (e) => {
             const redirectUrl = e?.detail?.redirect_url;
-            if (redirectUrl && window.UasPjax && typeof window.UasPjax.navigate === 'function') {
-                window.UasPjax.navigate(redirectUrl);
+            if (redirectUrl && typeof window.pjaxNavigate === 'function') {
+                window.pjaxNavigate(redirectUrl, false);
                 return;
             }
             refreshUsersWorkspace(redirectUrl || null);

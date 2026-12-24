@@ -4,6 +4,8 @@
 
 @php
     $canApproveCr = \App\Models\AppUser::canCurrent('change_requests.approve');
+    $canCreateOwnCr = $user->canRequestOwnProfileUpdate();
+    $isCrApprover = \App\Services\WorkflowService::actingApprovalLevel($user) !== null;
     $catLabels = \App\Support\StaffConstants::CHANGE_REQUEST_CATEGORIES;
     $statusClasses = [
         'pending'   => 'bg-white text-slate-700 border-slate-200',
@@ -27,8 +29,10 @@
         'rejected'  => 'مرفوض',
     ];
     $hasExplicitFilter = request()->filled('status') || request()->filled('request_type') || request()->filled('search') || request()->filled('sla');
-    $defaultQueue = ($user->isSelfOnly() || $hasExplicitFilter) ? 'all' : 'my_turn';
-    $activeQueue = request('queue', $defaultQueue);
+    $defaultQueue = (! $isCrApprover || $hasExplicitFilter) ? 'all' : 'my_turn';
+    $activeQueue = $queueFilter ?? request('queue', $defaultQueue);
+    $mineCountBadge = (int) ($stats['mine'] ?? 0);
+    $myTurnCountBadge = (int) ($stats['my_turn'] ?? count($myTurnIds ?? []));
     $activeCrFilterCount = collect(['request_type', 'sla'])
         ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
         ->count();
@@ -52,34 +56,80 @@
                 </div>
             </form>
         </x-slot:search>
+        <x-slot:filter>
+            <x-subnav-action data-excel-filter-toggle
+                             onclick="toggleExcelFilters(this)"
+                             aria-pressed="{{ $activeCrFilterCount > 0 ? 'true' : 'false' }}"
+                             :variant="$activeCrFilterCount > 0 ? 'primary-soft' : 'secondary'"
+                             :badge="$activeCrFilterCount > 0 ? $activeCrFilterCount : null"
+                             icon="fa-solid fa-filter" label="تصفية" title="إظهار أسهم التصفية في أعمدة الجدول" />
+        </x-slot:filter>
+        @if($canCreateOwnCr && ! $user->isSuperAdmin())
+            <x-slot:actions>
+                <x-subnav-action :href="route('profile.self', ['action' => 'request_change'])"
+                                 variant="primary"
+                                 icon="fa-solid fa-plus"
+                                 label="طلب تعديل لملفي"
+                                 title="رفع طلب تعديل على بيانات ملفك الشخصي" />
+            </x-slot:actions>
+        @endif
     </x-subnav-toolbar>
 @endsection
 
 @section('content')
 <div id="cr-live-workspace" data-live-url="{{ request()->fullUrl() }}" class="flex-1 flex flex-col gap-1.5 min-h-0 lg:overflow-hidden">
-    {{-- سجل الطلبات (بطاقات للهاتف + جدول مكتبي هادئ للديسكتوب) --}}
-    <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg overflow-hidden relative">
+    {{-- شريط التبديل الرسمي الموحّد بين قوائم الاعتمادات --}}
+    <div class="shrink-0 flex items-center overflow-x-auto no-scrollbar select-none">
+        <div class="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5 text-compact" role="tablist" aria-label="قوائم الاعتمادات">
+            @if($isCrApprover)
+                <a href="{{ route('change_requests.index', ['queue' => 'my_turn']) }}"
+                   role="tab"
+                   aria-selected="{{ $activeQueue === 'my_turn' ? 'true' : 'false' }}"
+                   @class([
+                       'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
+                       'bg-primary text-white shadow-2xs' => $activeQueue === 'my_turn',
+                       'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'my_turn',
+                   ])>
+                    <span>للمراجعة</span>
+                    <span @class([
+                        'min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-2xs font-mono leading-none',
+                        'bg-white/20 text-white' => $activeQueue === 'my_turn',
+                        'bg-slate-200/80 text-slate-700' => $activeQueue !== 'my_turn',
+                    ])>{{ $myTurnCountBadge }}</span>
+                </a>
+            @endif
 
-        {{-- لوحة التصفية المتقدمة القابلة للطي (مطابقة لتبويب الكادر) --}}
-        <div id="cr-adv-filters" class="{{ $activeCrFilterCount > 0 ? '' : 'hidden ' }}px-2.5 py-2 border-b border-slate-200 bg-slate-50/80 grid grid-cols-1 sm:grid-cols-2 gap-2 print:hidden">
-            <div class="min-w-0">
-                <label class="block text-2xs-plus font-bold text-slate-500 mb-1">نوع الطلب</label>
-                <select name="request_type" form="cr-filter-form" onchange="document.getElementById('cr-filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                    <option value="">كل الأنواع</option>
-                    @foreach(\App\Support\StaffConstants::CHANGE_REQUEST_TYPES as $rtKey => $rtLabel)
-                        <option value="{{ $rtKey }}" @selected(request('request_type') === $rtKey)>{{ $rtLabel }}</option>
-                    @endforeach
-                </select>
-            </div>
+            <a href="{{ route('change_requests.index', ['queue' => 'mine']) }}"
+               role="tab"
+               aria-selected="{{ $activeQueue === 'mine' ? 'true' : 'false' }}"
+               @class([
+                   'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
+                   'bg-primary text-white shadow-2xs' => $activeQueue === 'mine',
+                   'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'mine',
+               ])>
+                <span>طلباتي</span>
+                <span @class([
+                    'min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-2xs font-mono leading-none',
+                    'bg-white/20 text-white' => $activeQueue === 'mine',
+                    'bg-slate-200/80 text-slate-700' => $activeQueue !== 'mine',
+                ])>{{ $mineCountBadge }}</span>
+            </a>
 
-            <div class="min-w-0">
-                <label class="block text-2xs-plus font-bold text-slate-500 mb-1">مهلة الاعتماد (SLA)</label>
-                <select name="sla" form="cr-filter-form" onchange="document.getElementById('cr-filter-form').submit()" class="w-full bg-white border border-slate-300 px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md">
-                    <option value="">كل الطلبات</option>
-                    <option value="overdue" @selected(request('sla') === 'overdue')>المتأخرة (&gt; 48 ساعة)</option>
-                </select>
-            </div>
+            <a href="{{ route('change_requests.index', ['queue' => 'all']) }}"
+               role="tab"
+               aria-selected="{{ $activeQueue === 'all' ? 'true' : 'false' }}"
+               @class([
+                   'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
+                   'bg-primary text-white shadow-2xs' => $activeQueue === 'all',
+                   'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'all',
+               ])>
+                <span>الكل</span>
+            </a>
         </div>
+    </div>
+
+    {{-- سجل الطلبات (بطاقات للهاتف + جدول مكتبي هادئ للديسكتوب) --}}
+    <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg md:overflow-hidden relative">
 
         {{-- بطاقات الهاتف --}}
         <div id="cr-mobile-list" class="md:hidden divide-y divide-slate-100">
@@ -87,24 +137,33 @@
         </div>
 
         {{-- جدول الديسكتوب --}}
-        <div class="hidden md:block flex-1 overflow-x-hidden overflow-y-auto no-scrollbar min-h-0 relative">
+        <div class="hidden md:block flex-1 overflow-y-auto overflow-x-hidden no-scrollbar min-h-0 relative">
             <table class="w-full table-fixed text-right text-xs border-collapse">
-                <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 select-none text-xs border-b border-slate-200 shadow-2xs">
+                <thead class="bg-slate-50 text-slate-800 font-bold sticky top-0 z-20 select-none text-compact border-b border-slate-200">
                     <tr>
-                        @if($canApproveCr)
-                            <th class="py-2.5 px-2 w-8 text-center">
-                                <input type="checkbox" id="cr-select-all" class="rounded border-slate-300 text-primary cursor-pointer" title="تحديد الكل">
-                            </th>
-                        @endif
-                        <th class="py-2.5 px-2 w-10 text-center text-slate-500">#</th>
-                        <th class="py-2.5 px-2.5 w-36 text-slate-900">الكادر المعني</th>
-                        <th class="py-2.5 px-2 w-28 text-slate-700">نوع الطلب</th>
-                        <th class="py-2.5 px-2 w-24 text-slate-700">مقدم الطلب</th>
-                        <th class="py-2.5 px-2 w-22 text-center text-slate-700">التاريخ</th>
-                        <th class="py-2.5 px-2.5 text-slate-700">التعديل المطلوب</th>
-                        <th class="py-2.5 px-2 w-24 text-center text-slate-700">المرحلة</th>
-                        <th class="py-2.5 px-2 w-28 text-center text-slate-700">الحالة</th>
-                        <th class="py-2.5 px-2 w-28 text-center text-slate-700">إجراءات</th>
+                        <th class="py-2.5 px-3 w-[22%] text-slate-900">الكادر المعني</th>
+                        <th class="py-2.5 px-2.5 w-[15%] text-slate-700">
+                            <x-excel-col-filter
+                                label="نوع الطلب"
+                                name="request_type"
+                                form="cr-filter-form"
+                                :selected="request('request_type')"
+                                :options="\App\Support\StaffConstants::CHANGE_REQUEST_TYPES"
+                                allLabel="كل الأنواع" />
+                        </th>
+                        <th class="py-2.5 px-2.5 w-[16%] text-slate-700">مقدم الطلب</th>
+                        <th class="py-2.5 px-2 w-[11%] text-center text-slate-700">
+                            <x-excel-col-filter
+                                label="التاريخ"
+                                name="sla"
+                                form="cr-filter-form"
+                                :selected="request('sla')"
+                                :options="['overdue' => 'المتأخرة (> 48 ساعة)']"
+                                allLabel="كل الطلبات"
+                                align="center" />
+                        </th>
+                        <th class="py-2.5 px-2 w-[15%] text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-2.5 w-[21%] text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>
                 <tbody id="cr-tbody" class="divide-y divide-slate-100 font-semibold text-slate-800 text-xs">
@@ -124,49 +183,6 @@
             searchTarget="input[name='search']" />
     </div>
 </div>
-
-{{-- نافذة تعديل وإعادة إرسال الطلب المعاد للمراجعة --}}
-<x-modal id="resubmitModal" title="تعديل وإعادة إرسال الطلب" icon="fa-solid fa-rotate-right" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-2xl">
-        <form id="resubmitForm" method="POST" action="" enctype="multipart/form-data" onsubmit="return prepareResubmitForm(event)" data-live-form="change-requests" data-live-modal="resubmitModal" class="p-4 space-y-3 text-xs">
-            @csrf
-            @method('PUT')
-            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
-                <div><span class="text-slate-500">الكادر:</span> <strong id="resubmitEmpName" class="text-slate-900"></strong></div>
-                <span id="resubmitCategoryBadge" class="inline-flex items-center px-2 py-0.5 rounded bg-white border border-slate-200 text-2xs-plus font-bold text-primary"></span>
-            </div>
-
-            {{-- سبب الإعادة / ملاحظة المراجع ومرحلته --}}
-            <div id="resubmitReasonBox" class="hidden bg-amber-50 border border-amber-200 border-r-4 border-r-amber-500 rounded-md px-3 py-2.5 space-y-1">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="font-extrabold text-amber-900 flex items-center gap-1.5">
-                        <i class="fa-solid fa-circle-exclamation text-amber-600"></i>
-                        <span id="resubmitReasonTitle">سبب إعادة الطلب للتعديل</span>
-                    </span>
-                    <span id="resubmitReasonMeta" class="text-2xs-plus text-amber-800 font-medium"></span>
-                </div>
-                <p id="resubmitReasonText" class="text-xs font-bold text-slate-800 leading-relaxed whitespace-pre-line"></p>
-            </div>
-
-            <div>
-                <div class="font-bold text-slate-700 mb-1.5">البيانات المطلوب تعديلها:</div>
-                <div id="resubmitDynamicFields" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[45vh] overflow-y-auto pl-1"></div>
-            </div>
-
-            <div id="resubmitDocFileWrap" class="hidden">
-                <label class="block font-bold text-slate-700 mb-1">استبدال ملف الوثيقة (اختياري - PDF أو صورة):</label>
-                <input type="file" name="document_file" id="resubmitDocFile" accept="application/pdf,image/*" class="w-full text-2xs file:py-1 file:px-2.5 file:bg-primary file:text-white file:border-0 file:rounded">
-                <div id="resubmitExistingFileHint" class="text-2xs text-slate-500 mt-1"></div>
-            </div>
-
-            <input type="hidden" id="resubmitProposedRaw" name="proposed_changes_raw" value="">
-
-            <div>
-                <label class="block font-bold text-slate-700 mb-1">ملاحظتك عند إعادة الإرسال (اختياري):</label>
-                <textarea id="resubmitNotes" name="notes" rows="2" placeholder="وضّح ما تم تعديله استجابةً لملاحظة المراجع..." class="w-full bg-white border border-slate-300 rounded-md p-2 text-xs focus:outline-none focus:border-primary"></textarea>
-            </div>
-            <x-modal-footer cancelOnclick="closeResubmitModal()" submitLabel="إعادة إرسال للمراجعة" submitClass="bg-primary hover:bg-primary-dark text-white" submitIcon="fa-solid fa-paper-plane" />
-        </form>
-</x-modal>
 
 <x-modal id="approvalModal" title="مراجعة واعتماد الطلب" icon="fa-solid fa-stamp" iconClass="text-primary" headerClass="bg-slate-50 border-b border-slate-200 text-slate-800" closeBtnClass="text-slate-400 hover:text-slate-700" maxWidth="max-w-2xl">
         <x-slot:headerActions>
@@ -243,7 +259,6 @@
                     <label class="block font-bold text-slate-700 mb-1">القرار:</label>
                     <select name="action" id="modalActionSelect" required class="w-full bg-slate-50 border border-slate-300 rounded-md p-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-primary">
                         <option value="approved">موافقة</option>
-                        <option value="revision_requested">إعادة لمقدم الطلب للتعديل</option>
                         <option value="rejected">رفض</option>
                     </select>
                 </div>
@@ -257,16 +272,4 @@
             <x-modal-footer cancelOnclick="closeApprovalModal()" submitLabel="حفظ القرار" />
         </form>
 </x-modal>
-
-@if($canApproveCr)
-@php
-    $defaultLevel = \App\Services\Concerns\ManagesApprovalChain::actingApprovalLevel($user) ?? 'dept';
-@endphp
-<form id="cr-bulk-form" method="POST" action="{{ route('change_requests.bulk_process') }}" data-live-form="change-requests" class="hidden">
-    @csrf
-    <input type="hidden" name="action" id="cr-bulk-action" value="approved">
-    <input type="hidden" name="approval_level" value="{{ $defaultLevel }}">
-    <div id="cr-bulk-inputs"></div>
-</form>
-@endif
 @endsection

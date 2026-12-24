@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AppUser;
 use App\Models\Employee;
 use App\Models\OrganizationalUnit;
+use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
 use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
@@ -145,6 +146,7 @@ class ReportController extends Controller
         $appliedFilters = [];
         $availableColumns = $reportType === 'custom_builder' ? $this->availableCustomColumns() : [];
         $selectedColumns = $reportType === 'custom_builder' ? $this->resolveSelectedColumns($request, $availableColumns) : [];
+        $hasGeneratedCustom = $reportType === 'custom_builder';
         $customReportData = [];
         $customPaginator = null;
         $customHasMore = false;
@@ -249,47 +251,49 @@ class ReportController extends Controller
                 'الجنس' => $request->filled('gender') ? StaffConstants::genderLabel($request->input('gender')) : 'الكل',
             ];
         } elseif ($reportType === 'custom_builder') {
-            $customQuery = $this->buildFilteredRosterQuery($request, $user)
-                ->with($this->reportRelations($user))
-                ->orderBy('full_name_ar');
-            if ($request->boolean('print')) {
-                if (! $user->hasPermission('reports.export')) {
-                    abort(403, 'تصدير أو طباعة كامل السجلات يتطلب صلاحية تصدير التقارير (reports.export).');
-                }
-                $emps = $customQuery->get();
-                $pagedCustom = null;
-                $customPaginator = null;
-                $customTotalCount = $emps->count();
-                $customHasMore = false;
-                $customCapReached = false;
-                $startOffset = 0;
-            } else {
-                $pagedCustom = BrowseLimitService::paginate($customQuery, $request, 10);
-                $emps = $pagedCustom['paginator'];
-                $customPaginator = $emps;
-                $customTotalCount = $pagedCustom['actualTotal'];
-                $customHasMore = $pagedCustom['hasMore'];
-                $customCapReached = $pagedCustom['capReached'];
-                $startOffset = $pagedCustom['startIndex'];
-            }
-
             if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
                 $selectedFacultyName = $faculties->firstWhere('organizational_unit_id', $request->input('faculty_id'))?->unit_name_ar ?? 'كافة الكليات والمراكز';
             }
 
-            foreach ($emps as $idx => $emp) {
-                $customReportData[] = $this->formatCustomReportRow($startOffset + $idx, $emp, $user);
-            }
+            if ($hasGeneratedCustom) {
+                $customQuery = $this->buildFilteredRosterQuery($request, $user)
+                    ->with($this->reportRelations($user))
+                    ->orderBy('full_name_ar');
+                if ($request->boolean('print')) {
+                    if (! $user->hasPermission('reports.export')) {
+                        abort(403, 'تصدير أو طباعة كامل السجلات يتطلب صلاحية تصدير التقارير (reports.export).');
+                    }
+                    $emps = $customQuery->get();
+                    $pagedCustom = null;
+                    $customPaginator = null;
+                    $customTotalCount = $emps->count();
+                    $customHasMore = false;
+                    $customCapReached = false;
+                    $startOffset = 0;
+                } else {
+                    $pagedCustom = BrowseLimitService::paginate($customQuery, $request, 10);
+                    $emps = $pagedCustom['paginator'];
+                    $customPaginator = $emps;
+                    $customTotalCount = $pagedCustom['actualTotal'];
+                    $customHasMore = $pagedCustom['hasMore'];
+                    $customCapReached = $pagedCustom['capReached'];
+                    $startOffset = $pagedCustom['startIndex'];
+                }
 
-            $isInfiniteAjax = $request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax'));
-            if ($isInfiniteAjax && $pagedCustom !== null) {
-                $page = $customPaginator->currentPage();
-                $isEmptyAppendPage = empty($customReportData) && $page > 1;
+                foreach ($emps as $idx => $emp) {
+                    $customReportData[] = $this->formatCustomReportRow($startOffset + $idx, $emp, $user);
+                }
 
-                return response()->json(array_merge([
-                    'html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_rows', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'isAppend' => $page > 1])->render(),
-                    'mobile_html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_mobile_cards', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'availableColumns' => $availableColumns, 'isAppend' => $page > 1])->render(),
-                ], BrowseLimitService::jsonPaginationMeta($pagedCustom)));
+                $isInfiniteAjax = $request->header('X-Pjax-Partial') !== '1' && ($request->ajax() || $request->boolean('ajax'));
+                if ($isInfiniteAjax && $pagedCustom !== null) {
+                    $page = $customPaginator->currentPage();
+                    $isEmptyAppendPage = empty($customReportData) && $page > 1;
+
+                    return response()->json(array_merge([
+                        'html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_rows', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'isAppend' => $page > 1])->render(),
+                        'mobile_html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_mobile_cards', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'availableColumns' => $availableColumns, 'isAppend' => $page > 1])->render(),
+                    ], BrowseLimitService::jsonPaginationMeta($pagedCustom)));
+                }
             }
         } elseif ($reportType === 'matrices') {
             $collegeId = ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all')
@@ -308,10 +312,11 @@ class ReportController extends Controller
                 'eh7' => $this->matrixService->getMatrixEh7($scopeUnitIds, $allowedStaffTypes, $dataDomain),
                 'eh8' => $this->matrixService->getMatrixEh8($scopeUnitIds, $allowedStaffTypes, $dataDomain),
                 'eh9' => $this->matrixService->getMatrixEh9($scopeUnitIds, $allowedStaffTypes, $dataDomain),
+                'star2' => $this->matrixService->getSummaryStar2($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain),
                 default => $this->matrixService->getSummaryStar1($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain),
             };
 
-            if ($matrixCode !== 'star1' && ! empty($matrixData)) {
+            if (! in_array($matrixCode, ['star1', 'star2'], true) && ! empty($matrixData)) {
                 $matrixChartLabels = $matrixData['faculties'] ?? [];
                 $matrixChartDatasets = $matrixData['chartDatasets'] ?? [];
             }
@@ -340,6 +345,7 @@ class ReportController extends Controller
             'appliedFilters',
             'availableColumns',
             'selectedColumns',
+            'hasGeneratedCustom',
             'customReportData',
             'customPaginator',
             'customHasMore',
@@ -393,6 +399,20 @@ class ReportController extends Controller
             });
 
         $stamp = now()->format('Ymd_His');
+        AuditLogService::log('REPORT_EXPORT', 'reports', null, null, [
+            'report_type' => (string) $request->input('type'),
+            'format' => 'csv',
+            'columns' => $selectedColumns,
+            'includes_pii' => (bool) ($user && $user->hasPermission('employees.view') && (in_array('national_id', $selectedColumns, true) || in_array('phone_number', $selectedColumns, true))),
+            'filters' => array_filter([
+                'faculty_id' => $request->input('faculty_id'),
+                'department_id' => $request->input('department_id'),
+                'staff_type' => $request->input('staff_type'),
+                'rank_id' => $request->input('rank_id'),
+                'status_id' => $request->input('status_id'),
+                'position_id' => $request->input('position_id'),
+            ], static fn ($v) => $v !== null && $v !== '' && $v !== 'all'),
+        ]);
 
         return $this->spreadsheet->streamCsv("uas_report_{$stamp}.csv", $headerRow, $rows);
     }
@@ -520,6 +540,7 @@ class ReportController extends Controller
             'exactSpecialization',
             'appointmentQualLevel',
             'appointingAuthority',
+            'birthGovernorate',
             'qualifications.level',
             'qualifications.specialization',
             'qualifications.university.country',
@@ -563,7 +584,8 @@ class ReportController extends Controller
             'full_name_ar' => 'الاسم الرباعي',
             'gender' => 'الجنس',
             'date_of_birth' => 'تاريخ الميلاد',
-            'place_of_birth' => 'مكان الميلاد',
+            'birth_governorate' => 'محافظة الميلاد',
+            'place_of_birth' => 'مكان الميلاد (تفصيل)',
             'phone_number' => 'رقم الجوال',
             'appointment_basis' => 'الموقف الوظيفي',
             'first_appointment_date' => 'تاريخ التعيين أول مرة',
@@ -653,6 +675,7 @@ class ReportController extends Controller
             'full_name_ar' => $emp->full_name_ar,
             'gender' => $emp->gender_label,
             'date_of_birth' => $emp->date_of_birth ? $emp->date_of_birth->format('Y-m-d') : '—',
+            'birth_governorate' => $emp->birthGovernorate?->name_ar ?? '—',
             'place_of_birth' => $emp->place_of_birth ?? '—',
             'phone_number' => $canViewSensitivePii
                 ? ($emp->phone_number ?? '—')

@@ -29,41 +29,48 @@ class SecurityIntegrationCoverageTest extends TestCase
             'locked_until' => null,
         ]);
 
-        // 4 محاولات خاطئة لا تقفل الحساب بعد
+        // نفس المتصفح (نفس الكوكي): 4 محاولات خاطئة لا تحظر بعد، وتعرض المحاولات المتبقية
+        $browser1Cookie = ['uas_login_client_id' => (string) Str::uuid()];
         for ($i = 1; $i <= 4; $i++) {
-            $this->post(route('login.post'), [
-                'username' => $user->username,
-                'password' => 'WrongPassword!'.$i,
-            ])->assertRedirect();
+            $this->withCookies($browser1Cookie)
+                ->post(route('login.post'), [
+                    'username' => $user->username,
+                    'password' => 'WrongPassword!'.$i,
+                ])->assertRedirect()
+                ->assertSessionHas('login_remaining_attempts', 5 - $i);
 
             $user->refresh();
-            $this->assertSame($i, (int) $user->failed_login_attempts);
             $this->assertFalse($user->isLocked());
         }
 
-        // المحاولة الخامسة تقفل الحساب لمدة 15 دقيقة
-        $this->post(route('login.post'), [
-            'username' => $user->username,
-            'password' => 'WrongPassword!5',
-        ])->assertRedirect();
+        // المحاولة الخامسة تحظر هذا المتصفح لمدة 3 دقائق (وليس الحساب!)
+        $resp = $this->withCookies($browser1Cookie)
+            ->post(route('login.post'), [
+                'username' => $user->username,
+                'password' => 'WrongPassword!5',
+            ]);
+        $resp->assertRedirect()->assertSessionHas('login_lockout_until');
+        $firstLockTs = (int) session('login_lockout_until');
+        $this->assertGreaterThanOrEqual(now()->timestamp + 170, $firstLockTs);
+        $this->assertLessThanOrEqual(now()->timestamp + 190, $firstLockTs);
 
+        // الحساب نفسه ليس محظوراً
         $user->refresh();
-        $this->assertSame(5, (int) $user->failed_login_attempts);
-        $this->assertTrue($user->isLocked());
-        $this->assertNotNull($user->locked_until);
+        $this->assertFalse($user->isLocked());
+        $this->assertNull($user->locked_until);
 
-        // حتى مع كلمة المرور الصحيحة يُرفض الدخول أثناء القفل
-        $this->post(route('login.post'), [
-            'username' => $user->username,
-            'password' => $password,
-        ])->assertRedirect()
-            ->assertSessionHas('error');
+        // نفس المتصفح المحظور يُرفض حتى مع كلمة المرور الصحيحة
+        $this->withCookies($browser1Cookie)
+            ->post(route('login.post'), [
+                'username' => $user->username,
+                'password' => $password,
+            ])->assertRedirect()
+            ->assertSessionHas('login_lockout_until');
         $this->assertNull(session('logged_user_id'));
 
-        // بعد انتهاء مدة القفل ينجح الدخول وتُصفّر المحاولات (مع تغيير عنوان IP لتجاوز حد throttle:login في الاختبار)
-        $user->forceFill(['locked_until' => now()->subMinute()])->save();
-
-        $this->withServerVariables(['REMOTE_ADDR' => '10.10.10.2'])
+        // متصفح آخر (كوكي مختلف) يستطيع الدخول فوراً بكلمة المرور الصحيحة
+        $browser2Cookie = ['uas_login_client_id' => (string) Str::uuid()];
+        $this->withCookies($browser2Cookie)
             ->post(route('login.post'), [
                 'username' => $user->username,
                 'password' => $password,
@@ -71,8 +78,32 @@ class SecurityIntegrationCoverageTest extends TestCase
 
         $user->refresh();
         $this->assertSame(0, (int) $user->failed_login_attempts);
-        $this->assertNull($user->locked_until);
         $this->assertSame((string) $user->user_id, (string) session('logged_user_id'));
+
+        // التحقق من مضاعفة مدة الحظر (3 ثم 6 دقائق) على متصفح ثالث
+        session()->flush();
+        $browser3Cookie = ['uas_login_client_id' => (string) Str::uuid()];
+        for ($i = 1; $i <= 5; $i++) {
+            $this->withCookies($browser3Cookie)->post(route('login.post'), [
+                'username' => $user->username,
+                'password' => 'Bad1!'.$i,
+            ]);
+        }
+        $lockKey3 = 'uas_login_browser_lock:'.hash('sha256', strtolower($user->username).'|cid:'.$browser3Cookie['uas_login_client_id']);
+        $state3 = \Illuminate\Support\Facades\Cache::get($lockKey3);
+        $this->assertSame(1, $state3['lock_level']);
+        $state3['locked_until'] = now()->timestamp - 1;
+        \Illuminate\Support\Facades\Cache::put($lockKey3, $state3, now()->addHours(24));
+
+        for ($i = 1; $i <= 5; $i++) {
+            $this->withCookies($browser3Cookie)->post(route('login.post'), [
+                'username' => $user->username,
+                'password' => 'Bad2!'.$i,
+            ]);
+        }
+        $secondLockTs = (int) session('login_lockout_until');
+        $this->assertGreaterThanOrEqual(now()->timestamp + 350, $secondLockTs);
+        $this->assertLessThanOrEqual(now()->timestamp + 370, $secondLockTs);
     }
 
     public function test_direct_permission_deny_overrides_role_and_expired_allow_is_rejected(): void
@@ -191,7 +222,6 @@ class SecurityIntegrationCoverageTest extends TestCase
         $this->getJson(route('archive.viewer_meta', $documentId))->assertForbidden();
         $this->getJson(route('archive.preview', $versionId))->assertForbidden();
         $this->getJson(route('archive.download', $versionId))->assertForbidden();
-        $this->getJson(route('alerts.index'))->assertForbidden();
         $this->getJson(route('alerts.summary'))->assertForbidden();
         $this->postJson(route('alerts.dismiss'), ['alert_key' => 'test'])->assertForbidden();
         $this->postJson(route('alerts.reset'))->assertForbidden();

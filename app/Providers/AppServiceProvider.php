@@ -70,12 +70,12 @@ class AppServiceProvider extends ServiceProvider
             $identifier = strtolower(trim((string) (
                 $request->input('username')
                 ?: $request->input('target')
-                ?: $request->session()->get('pending_2fa_user_id', '')
+                ?: ''
             )));
 
             return [
-                Limit::perMinute(6)->by($identifier.'|'.$request->ip()),
-                Limit::perMinute(20)->by('ip:'.$request->ip()),
+                Limit::perMinute(20)->by($identifier.'|'.$request->ip()),
+                Limit::perMinute(60)->by('ip:'.$request->ip()),
             ];
         });
 
@@ -109,6 +109,12 @@ class AppServiceProvider extends ServiceProvider
             $key = $user ? 'user:'.$user->user_id.'|'.$request->ip() : 'ip:'.$request->ip();
 
             return Limit::perMinute(60)->by($key);
+        });
+
+        RateLimiter::for('ai-internal', function (Request $request): Limit {
+            $aiUserId = (string) $request->header('X-AI-User-Id', 'anon');
+
+            return Limit::perMinute(180)->by($aiUserId.'|'.$request->ip());
         });
     }
 }

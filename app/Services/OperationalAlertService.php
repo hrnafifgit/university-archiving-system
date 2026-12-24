@@ -23,16 +23,40 @@ class OperationalAlertService
 {
     public const CACHE_KEY = 'uas_operational_alerts_snapshot_v3';
 
+    private const AUTOMATED_SOURCE_PREFIXES = [
+        'retirement_35y:',
+        'contract_expiring:',
+        'missing_doc:',
+        'missing_national_id:',
+        'missing_photo:',
+        'qual_no_doc:',
+        'perm_expiring:',
+    ];
+
     /**
-     * الفحص الشهري التلقائي لتوليد وتحديث التنبيهات المحفوظة في جدول alerts:
+     * واجهة توافق مع الاسم القديم (تستدعي الفحص اليومي الكامل مع الحذف التلقائي).
+     *
+     * @return array{upserted: int, deleted: int, by_type: array<string, int>}
+     */
+    public function scanMonthlyPersistedAlerts(?Carbon $referenceDate = null): array
+    {
+        return $this->scanDailyPersistedAlerts($referenceDate);
+    }
+
+    /**
+     * الفحص اليومي التلقائي لتوليد وتحديث التنبيهات المحفوظة في جدول alerts
+     * وحذف أي تنبيه زال سببه تلقائياً (دون الحاجة لتغيير الحالة يدوياً):
      * 1. التقاعد بعد 35 سنة (اعتماداً على first_appointment_date فقط)
      * 2. قرب انتهاء عقد المتعاقد
      * 3. نقص وثيقة إلزامية
-     * 4. قرب أو انتهاء صلاحية مباشرة
+     * 4. نقص رقم البطاقة الشخصية / الهوية
+     * 5. نقص الصورة الشخصية الرسمية
+     * 6. مؤهل علمي مسجل بدون وثيقة مرفقة
+     * 7. قرب أو انتهاء صلاحية مباشرة
      *
-     * @return array{upserted: int, by_type: array<string, int>}
+     * @return array{upserted: int, deleted: int, by_type: array<string, int>}
      */
-    public function scanMonthlyPersistedAlerts(?Carbon $referenceDate = null): array
+    public function scanDailyPersistedAlerts(?Carbon $referenceDate = null): array
     {
         $today = ($referenceDate ? $referenceDate->copy() : now())->startOfDay();
         $retirementCutoff = $today->copy()->addDays(90)->subYears(35)->toDateString();
@@ -44,6 +68,9 @@ class OperationalAlertService
             Alert::TYPE_RETIREMENT_35Y => 0,
             Alert::TYPE_CONTRACT_EXPIRING => 0,
             Alert::TYPE_MISSING_MANDATORY_DOC => 0,
+            Alert::TYPE_MISSING_NATIONAL_ID => 0,
+            Alert::TYPE_MISSING_PHOTO => 0,
+            Alert::TYPE_QUALIFICATION_WITHOUT_DOC => 0,
             Alert::TYPE_PERMISSION_EXPIRING => 0,
         ];
 
@@ -120,8 +147,7 @@ class OperationalAlertService
                 ->where($activeFilter)
                 ->when($docType->applies_to === 'qualification', fn ($q) => $q->whereHas('qualifications'))
                 ->when($docType->applies_to === 'decision', fn ($q) => $q->whereHas('decisions'))
-                ->whereDoesntHave('documents', fn ($dq) => $dq->where('document_type_id', $docType->document_type_id))
-                ->limit(500)
+                ->whereDoesntHave('documents', fn ($dq) => $dq->where('document_type_id', $docType->document_type_id)->where('is_active', true))
                 ->get(['employee_id', 'full_name_ar', 'employee_number']);
 
             foreach ($missingEmployees as $emp) {
@@ -137,7 +163,85 @@ class OperationalAlertService
             }
         }
 
-        // 4. قرب أو انتهاء صلاحية مباشرة
+        // 4. نقص رقم البطاقة الشخصية / الهوية
+        $missingNationalIds = Employee::query()
+            ->where($activeFilter)
+            ->where(function ($q): void {
+                $q->whereNull('national_id')
+                    ->orWhereRaw("BTRIM(COALESCE(national_id, '')) = ''");
+            })
+            ->get(['employee_id', 'full_name_ar']);
+
+        foreach ($missingNationalIds as $emp) {
+            $candidates[] = [
+                'source_key' => 'missing_national_id:'.$emp->employee_id,
+                'employee_id' => $emp->employee_id,
+                'alert_type' => Alert::TYPE_MISSING_NATIONAL_ID,
+                'due_date' => $today->toDateString(),
+                'title' => "نقص رقم البطاقة الشخصية / الهوية: {$emp->full_name_ar}",
+                'summary' => 'يرجى استكمال رقم البطاقة الشخصية في بيانات الكادر.',
+            ];
+            $byType[Alert::TYPE_MISSING_NATIONAL_ID]++;
+        }
+
+        // 5. نقص الصورة الشخصية الرسمية
+        $missingPhotos = Employee::query()
+            ->where($activeFilter)
+            ->whereDoesntHave('photoDocument')
+            ->get(['employee_id', 'full_name_ar']);
+
+        foreach ($missingPhotos as $emp) {
+            $candidates[] = [
+                'source_key' => 'missing_photo:'.$emp->employee_id,
+                'employee_id' => $emp->employee_id,
+                'alert_type' => Alert::TYPE_MISSING_PHOTO,
+                'due_date' => $today->toDateString(),
+                'title' => "نقص الصورة الشخصية الرسمية: {$emp->full_name_ar}",
+                'summary' => 'لا توجد صورة شخصية رسمية مرفوعة في أرشيف هذا الكادر.',
+            ];
+            $byType[Alert::TYPE_MISSING_PHOTO]++;
+        }
+
+        // 6. مؤهل علمي مسجل بدون وثيقة مرفقة
+        $qualsWithoutDoc = DB::table('employee_qualifications as eq')
+            ->join('employees as e', 'e.employee_id', '=', 'eq.employee_id')
+            ->join('qualification_levels as ql', 'ql.qualification_level_id', '=', 'eq.qualification_level_id')
+            ->where('e.is_active', true)
+            ->whereExists(function ($sub): void {
+                $sub->selectRaw('1')
+                    ->from('employment_records as er')
+                    ->join('employment_statuses as es', 'es.employment_status_id', '=', 'er.employment_status_id')
+                    ->whereColumn('er.employee_id', 'e.employee_id')
+                    ->where('er.is_primary', true)
+                    ->whereNull('er.end_date')
+                    ->whereIn('es.status_name_ar', EmploymentStatus::ACTIVE_STATUS_NAMES);
+            })
+            ->whereNotExists(function ($sub): void {
+                $sub->selectRaw('1')
+                    ->from('documents as d')
+                    ->whereColumn('d.qualification_id', 'eq.qualification_id')
+                    ->where('d.is_active', true);
+            })
+            ->get([
+                'eq.qualification_id',
+                'e.employee_id',
+                'e.full_name_ar',
+                'ql.level_name_ar',
+            ]);
+
+        foreach ($qualsWithoutDoc as $qRow) {
+            $candidates[] = [
+                'source_key' => 'qual_no_doc:'.$qRow->qualification_id,
+                'employee_id' => $qRow->employee_id,
+                'alert_type' => Alert::TYPE_QUALIFICATION_WITHOUT_DOC,
+                'due_date' => $today->toDateString(),
+                'title' => "مؤهل بدون وثيقة مرفقة ({$qRow->level_name_ar}): {$qRow->full_name_ar}",
+                'summary' => "المؤهل ({$qRow->level_name_ar}) مسجل دون إرفاق وثيقة الشهادة في الأرشيف.",
+            ];
+            $byType[Alert::TYPE_QUALIFICATION_WITHOUT_DOC]++;
+        }
+
+        // 7. قرب أو انتهاء صلاحية مباشرة
         $expiringPerms = DB::table('user_permissions as up')
             ->join('app_users as u', 'u.user_id', '=', 'up.user_id')
             ->join('app_permissions as p', 'p.permission_id', '=', 'up.permission_id')
@@ -159,7 +263,7 @@ class OperationalAlertService
 
         foreach ($expiringPerms as $row) {
             $expDate = Carbon::parse($row->expires_at);
-            $isExpired = $expDate->lt($today);
+            $isExpired = $expDate->lte(now());
             $permLabel = trim(($row->screen_name ? $row->screen_name.' — ' : '').($row->operation_name ?: $row->permission_code));
             $ownerLabel = $row->full_name_ar ?: $row->username;
             $candidates[] = [
@@ -170,21 +274,28 @@ class OperationalAlertService
                 'title' => $isExpired
                     ? "صلاحية منتهية ({$permLabel}): {$ownerLabel}"
                     : "صلاحية تنتهي قريباً ({$permLabel}): {$ownerLabel}",
-                'summary' => "المستخدم: {$row->username} — تاريخ انتهاء الصلاحية: ".$expDate->format('Y-m-d'),
+                'summary' => "المستخدم: {$row->username} — ينتهي في: ".$expDate->format('Y-m-d H:i'),
             ];
             $byType[Alert::TYPE_PERMISSION_EXPIRING]++;
         }
 
         $upserted = 0;
-        if (! empty($candidates)) {
-            $keys = array_column($candidates, 'source_key');
-            $existing = Alert::whereIn('source_key', $keys)->get()->keyBy('source_key');
-            $now = now();
+        $activeKeys = array_column($candidates, 'source_key');
+        $activeKeyLookup = array_fill_keys($activeKeys, true);
+        $now = now();
 
+        if (! empty($activeKeys)) {
+            $existing = collect();
+            foreach (array_chunk($activeKeys, 500) as $chunk) {
+                $existing = $existing->merge(Alert::whereIn('source_key', $chunk)->get());
+            }
+            $existingByKey = $existing->keyBy('source_key');
+
+            $toInsert = [];
             foreach ($candidates as $item) {
-                $found = $existing->get($item['source_key']);
+                $found = $existingByKey->get($item['source_key']);
                 if (! $found) {
-                    Alert::create([
+                    $toInsert[] = [
                         'alert_id' => (string) Str::uuid(),
                         'employee_id' => $item['employee_id'],
                         'alert_type' => $item['alert_type'],
@@ -193,19 +304,47 @@ class OperationalAlertService
                         'due_date' => $item['due_date'],
                         'status' => 'open',
                         'created_at' => $now,
-                    ]);
+                    ];
                     $upserted++;
-                } elseif (in_array($found->status, ['open', 'in_progress'], true)) {
+                } elseif ($found->title !== $item['title'] || $found->due_date?->toDateString() !== $item['due_date'] || $found->status !== 'open') {
                     $found->update([
                         'title' => $item['title'],
                         'due_date' => $item['due_date'],
+                        'status' => 'open',
+                        'handled_at' => null,
+                        'handled_by_user_id' => null,
                     ]);
                     $upserted++;
                 }
             }
+
+            foreach (array_chunk($toInsert, 250) as $chunk) {
+                DB::table('alerts')->insert($chunk);
+            }
         }
 
-        return ['upserted' => $upserted, 'by_type' => $byType];
+        // حذف التنبيهات الآلية التي زال سببها بعد الفحص الدوري
+        $deleted = 0;
+        $staleAlertIds = Alert::query()
+            ->where(function ($q): void {
+                foreach (self::AUTOMATED_SOURCE_PREFIXES as $idx => $prefix) {
+                    if ($idx === 0) {
+                        $q->where('source_key', 'like', $prefix.'%');
+                    } else {
+                        $q->orWhere('source_key', 'like', $prefix.'%');
+                    }
+                }
+            })
+            ->get(['alert_id', 'source_key'])
+            ->filter(fn (Alert $a): bool => ! isset($activeKeyLookup[$a->source_key]))
+            ->pluck('alert_id')
+            ->all();
+
+        foreach (array_chunk($staleAlertIds, 500) as $chunk) {
+            $deleted += DB::table('alerts')->whereIn('alert_id', $chunk)->delete();
+        }
+
+        return ['upserted' => $upserted, 'deleted' => $deleted, 'by_type' => $byType];
     }
 
     /**
@@ -550,9 +689,12 @@ class OperationalAlertService
         string $alertType = 'all',
         string $status = 'open_all',
         string $search = '',
-        int $perPage = 20
+        int $perPage = 20,
+        ?string $employeeId = null
     ): array {
-        $baseQuery = Alert::query()->visibleTo($user);
+        $baseQuery = Alert::query()
+            ->visibleTo($user)
+            ->when($employeeId !== null && $employeeId !== '', fn ($q) => $q->where('employee_id', $employeeId));
 
         $typeCounts = (clone $baseQuery)
             ->selectRaw('alert_type, COUNT(*) as cnt')
@@ -611,16 +753,23 @@ class OperationalAlertService
             ->where('alert_id', $alertId)
             ->firstOrFail();
 
+        if (! Alert::canUserManageType($user, (string) $alert->alert_type)) {
+            abort(403, 'لا تملك صلاحية تعديل حالة هذا النوع من التنبيهات.');
+        }
+
         $oldValues = [
             'status' => $alert->status,
             'handled_at' => $alert->handled_at?->toIso8601String(),
+            'handled_by_user_id' => $alert->handled_by_user_id,
         ];
 
         $alert->status = $status;
         if ($status === 'open') {
             $alert->handled_at = null;
+            $alert->handled_by_user_id = null;
         } else {
             $alert->handled_at = now();
+            $alert->handled_by_user_id = $user->user_id;
         }
         $alert->save();
 
@@ -632,10 +781,180 @@ class OperationalAlertService
             [
                 'status' => $alert->status,
                 'handled_at' => $alert->handled_at?->toIso8601String(),
+                'handled_by_user_id' => $alert->handled_by_user_id,
             ]
         );
 
-        return $alert->fresh(['employee']);
+        return $alert->fresh(['employee', 'handledBy:user_id,username,employee_id', 'handledBy.employee:employee_id,full_name_ar']);
+    }
+
+    /**
+     * دمج التنبيهات المحفوظة (جدول alerts) مع التنبيهات الحية لكادر محدد وفق صلاحيات ودور المستخدم.
+     *
+     * @return array{
+     *     items: array<int, array<string, mixed>>,
+     *     open_count: int,
+     *     resolved_count: int,
+     *     total_count: int,
+     *     can_view: bool,
+     *     can_manage_any: bool
+     * }
+     */
+    public function alertsForEmployee(?AppUser $user, Employee $employee): array
+    {
+        if (! $user) {
+            return [
+                'items' => [],
+                'open_count' => 0,
+                'resolved_count' => 0,
+                'total_count' => 0,
+                'can_view' => false,
+                'can_manage_any' => false,
+            ];
+        }
+
+        $empId = (string) $employee->employee_id;
+        $isOwnProfile = $user->employee_id && (string) $user->employee_id === $empId;
+        $canViewAny = $isOwnProfile
+            || $user->isSuperAdmin()
+            || $user->isUniversityAdmin()
+            || ! empty(Alert::viewableTypesFor($user))
+            || $user->hasPermission('change_requests.approve');
+
+        if (! $canViewAny) {
+            return [
+                'items' => [],
+                'open_count' => 0,
+                'resolved_count' => 0,
+                'total_count' => 0,
+                'can_view' => false,
+                'can_manage_any' => false,
+            ];
+        }
+
+        $items = [];
+        $hasOpenContractAlert = false;
+        $canManageAny = false;
+
+        // 1. التنبيهات النشطة الناتجة عن الفحص اليومي من جدول alerts (للعرض والقراءة فقط دون تغيير حالة يدوي)
+        $persisted = Alert::query()
+            ->where('employee_id', $empId)
+            ->whereIn('status', ['open', 'in_progress'])
+            ->orderBy('due_date')
+            ->orderByDesc('created_at')
+            ->get();
+
+        foreach ($persisted as $row) {
+            if (! Alert::canUserViewType($user, (string) $row->alert_type, $isOwnProfile)) {
+                continue;
+            }
+
+            if ($row->alert_type === Alert::TYPE_CONTRACT_EXPIRING) {
+                $hasOpenContractAlert = true;
+            }
+
+            $isPastDue = $row->due_date && $row->due_date->lt(now()->startOfDay());
+            $severity = match (true) {
+                $isPastDue || $row->alert_type === Alert::TYPE_CONTRACT_EXPIRING => 'danger',
+                default => 'warning',
+            };
+
+            $items[] = [
+                'id' => (string) $row->alert_id,
+                'source' => 'persisted',
+                'alert_type' => (string) $row->alert_type,
+                'type_label' => Alert::TYPE_LABELS[$row->alert_type] ?? (string) $row->alert_type,
+                'title' => (string) $row->title,
+                'summary' => '',
+                'status' => 'open',
+                'status_label' => 'نشط',
+                'severity' => $severity,
+                'is_open' => true,
+                'due_date' => $row->due_date?->format('Y-m-d'),
+                'handled_by' => null,
+                'handled_at' => null,
+                'can_manage' => false,
+                'update_url' => null,
+                'url' => null,
+            ];
+        }
+
+        // 2. التنبيهات الحية من لقطة النظام المرتبطة بهذا الكادر (مع منع التكرار)
+        $snapshot = $this->scanAndCache();
+        $unitIds = $user->accessibleUnitIds();
+        $isGlobalPrivileged = $user->isSuperAdmin() || $user->isUniversityAdmin() || $unitIds === null;
+        $accessibleUnitIds = $isGlobalPrivileged ? [] : $unitIds;
+
+        foreach ($snapshot['items'] as $live) {
+            if (($live['employee_id'] ?? null) !== $empId) {
+                continue;
+            }
+            if (($live['category'] ?? null) === 'hourly_contract' && $hasOpenContractAlert) {
+                continue;
+            }
+            if (! $this->userCanSeeAlert($user, $live, $isGlobalPrivileged, $accessibleUnitIds)) {
+                continue;
+            }
+
+            $categoryLabel = match ($live['category'] ?? '') {
+                'hourly_contract' => 'عقد متعاقد',
+                'decision_expiry' => 'قرار إداري',
+                'change_request' => 'طلب اعتماد',
+                default => 'تنبيه فوري',
+            };
+
+            $items[] = [
+                'id' => (string) ($live['alert_key'] ?? ''),
+                'source' => 'live',
+                'alert_type' => (string) ($live['category'] ?? 'live'),
+                'type_label' => $categoryLabel,
+                'title' => (string) ($live['title'] ?? ''),
+                'summary' => (string) ($live['summary'] ?? ''),
+                'status' => 'open',
+                'status_label' => 'فوري',
+                'severity' => (string) ($live['severity'] ?? 'warning'),
+                'is_open' => true,
+                'due_date' => null,
+                'handled_by' => null,
+                'handled_at' => null,
+                'can_manage' => false,
+                'update_url' => null,
+                'url' => ($live['url'] ?? null) && ($live['url'] !== route('employees.show', $empId, false))
+                    ? (string) $live['url']
+                    : null,
+            ];
+        }
+
+        // ترتيب: النشطة أولاً (حسب الخطورة ثم تاريخ الاستحقاق)، ثم المعالجة
+        $sevOrder = ['danger' => 0, 'warning' => 1, 'info' => 2];
+        usort($items, static function (array $a, array $b) use ($sevOrder): int {
+            if ($a['is_open'] !== $b['is_open']) {
+                return $a['is_open'] ? -1 : 1;
+            }
+            if ($a['is_open']) {
+                $sa = $sevOrder[$a['severity']] ?? 3;
+                $sb = $sevOrder[$b['severity']] ?? 3;
+                if ($sa !== $sb) {
+                    return $sa <=> $sb;
+                }
+            }
+            $da = $a['due_date'] ?? '9999-12-31';
+            $db = $b['due_date'] ?? '9999-12-31';
+
+            return strcmp($da, $db);
+        });
+
+        $openCount = count(array_filter($items, fn (array $i): bool => $i['is_open']));
+        $resolvedCount = count($items) - $openCount;
+
+        return [
+            'items' => $items,
+            'open_count' => $openCount,
+            'resolved_count' => $resolvedCount,
+            'total_count' => count($items),
+            'can_view' => true,
+            'can_manage_any' => $canManageAny,
+        ];
     }
 
     private function userCanSeeAlert(

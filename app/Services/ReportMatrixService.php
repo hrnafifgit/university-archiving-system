@@ -483,6 +483,21 @@ class ReportMatrixService
         ];
     }
 
+    public function getSummaryStar2(?string $collegeId = null, ?array $scopeUnitIds = null, array $allowedStaffTypes = ['all'], string $dataDomain = 'all', ?string $employeeId = null): array
+    {
+        $statsService = app(StatisticsService::class);
+        $adminMatrices = $statsService->computeAdministrativeMatrices($collegeId, $scopeUnitIds, $allowedStaffTypes, $dataDomain, $employeeId);
+        $totalStaff = (int) ($adminMatrices['gender']['total'] ?? 0);
+
+        return [
+            'id' => 'star2',
+            'code' => 'star2',
+            'title' => 'احصائيات اجمالية ورسوم بيانية',
+            'totalStaff' => $totalStaff,
+            'matrices' => $adminMatrices,
+        ];
+    }
+
     /**
      * بناء كتلة جدول ومخطط بياني موحدة متوافقة مع واجهة star1.
      */

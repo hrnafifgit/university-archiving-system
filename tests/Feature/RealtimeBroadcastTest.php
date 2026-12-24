@@ -137,10 +137,9 @@ class RealtimeBroadcastTest extends TestCase
             ->assertJsonPath('ok', true)
             ->assertJsonStructure(['ok', 'html', 'mobile_html', 'stats']);
 
-        $this->getJson(route('alerts.index', ['ajax' => 1]))
+        $this->getJson(route('alerts.summary'))
             ->assertOk()
-            ->assertJsonPath('ok', true)
-            ->assertJsonStructure(['ok', 'html', 'total_active_count', 'filtered_count']);
+            ->assertJsonStructure(['alerts', 'unread_count', 'dismissed_count', 'scanned_at']);
 
         $org = $this->createOrgHierarchy();
         $emp = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id);

@@ -104,43 +104,23 @@
                     aria-label="إحصائيات وتفاصيل الوحدة">
                 <i class="fa-solid fa-chart-pie text-xs"></i>
             </button>
-            @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.update'))
-                <x-button type="button"
-                        variant="bordered-icon"
-                        size="icon-xs"
-                        onclick="selectOrgUnit(this.closest('.org-row')); openEditUnitFromDetail()"
-                        class="hidden lg:inline-flex text-compact"
-                        title="تعديل">
-                    <i class="fa-solid fa-pen-to-square"></i>
-                </x-button>
-            @endif
-            @if(($currentUser ?? \App\Models\AppUser::current())?->hasPermission('master_data.delete'))
-                <x-button type="button"
-                        variant="secondary"
-                        size="icon-xs"
-                        onclick="deleteOrgUnitRow(this.closest('.org-row'))"
-                        class="hidden lg:inline-flex hover:bg-rose-50 text-slate-500 hover:text-rose-600 border-slate-200 hover:border-rose-300 text-compact"
-                        title="حذف">
-                    <i class="fa-solid fa-trash-can"></i>
-                </x-button>
-            @endif
         </div>
     </div>
 
-    <ul class="dept-list hidden border-r border-slate-200 mr-2 pr-2 lg:mr-4 lg:pr-3 py-1 space-y-1">
-        @forelse($nodeChildren as $childNode)
-            @include('master_data.partials._org_tree_node', [
-                'node'             => $childNode,
-                'depth'            => ($depth ?? 2) + 1,
-                'parentName'       => $node->unit_name_ar,
-                'orgUnitsByParent' => $orgUnitsByParent,
-                'docCountsByUnit'  => $docCountsByUnit,
-                'staffStatsByUnit' => $staffStatsByUnit ?? collect(),
-                'rootUniv'         => $rootUniv,
-                'currentUser'      => $currentUser ?? null,
-            ])
-        @empty
-            <li class="dept-empty-node px-2.5 py-1 text-compact text-slate-400 italic">لا توجد وحدات تابعة لهذه الوحدة.</li>
-        @endforelse
-    </ul>
+    @if($nodeChildren->isNotEmpty())
+        <ul class="dept-list hidden border-r border-slate-200 mr-2 pr-2 lg:mr-4 lg:pr-3 py-1 space-y-1">
+            @foreach($nodeChildren as $childNode)
+                @include('master_data.partials._org_tree_node', [
+                    'node'             => $childNode,
+                    'depth'            => ($depth ?? 2) + 1,
+                    'parentName'       => $node->unit_name_ar,
+                    'orgUnitsByParent' => $orgUnitsByParent,
+                    'docCountsByUnit'  => $docCountsByUnit,
+                    'staffStatsByUnit' => $staffStatsByUnit ?? collect(),
+                    'rootUniv'         => $rootUniv,
+                    'currentUser'      => $currentUser ?? null,
+                ])
+            @endforeach
+        </ul>
+    @endif
 </li>

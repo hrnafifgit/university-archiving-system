@@ -5,10 +5,12 @@ namespace App\Services;
 use App\Events\Realtime\SidebarTabUpdated;
 use App\Models\AcademicRank;
 use App\Models\AppointingAuthority;
+use App\Models\AppUser;
 use App\Models\Country;
 use App\Models\DecisionType;
 use App\Models\DocumentType;
 use App\Models\EmploymentStatus;
+use App\Models\Governorate;
 use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
@@ -45,7 +47,7 @@ final class ReferenceCacheService
         Cache::forever('uas_ref_version', $next);
 
         if ($broadcast) {
-            $actorId = \App\Models\AppUser::current()?->user_id;
+            $actorId = AppUser::current()?->user_id;
             RealtimeDispatcher::dispatchThrottled(
                 'reference_data',
                 1,
@@ -252,5 +254,10 @@ final class ReferenceCacheService
     public static function appointingAuthorities(): Collection
     {
         return self::rememberHydrated('appointing_authorities_arr', AppointingAuthority::class, fn () => AppointingAuthority::orderBy('name_ar')->get());
+    }
+
+    public static function governorates(): Collection
+    {
+        return self::rememberHydrated('governorates_arr', Governorate::class, fn () => Governorate::orderBy('name_ar')->get());
     }
 }

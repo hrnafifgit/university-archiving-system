@@ -37,7 +37,7 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
         backgroundColor,
         borderColor: isCircular ? '#ffffff' : baseHex,
         borderWidth: isCircular ? 2 : (isLine ? 2.5 : 0),
-        borderRadius: type === 'bar' ? 8 : undefined,
+        borderRadius: type === 'bar' ? 0 : undefined,
         maxBarThickness: type === 'bar' ? (isHorizontalBar ? 36 : 24) : undefined,
         fill: isFilledLine,
         tension: isLine ? (extraOptions.tension ?? 0.35) : undefined,
@@ -143,12 +143,12 @@ function initDashboardCharts() {
 
     const matrices = parsed.matrices || {};
     const legacySpecs = [
-        { canvasId: 'chart-gender', type: 'doughnut', key: 'gender', color: ['#15803d', '#0284c7', '#94a3b8'] },
-        { canvasId: 'chart-rank', type: 'bar', key: 'ranks', color: ['#14532d', '#15803d', '#0f766e', '#0284c7', '#4f46e5', '#d97706'] },
-        { canvasId: 'chart-appointment', type: 'bar', key: 'position', color: ['#0f766e', '#0284c7', '#15803d', '#4f46e5', '#d97706'] },
-        { canvasId: 'chart-payroll', type: 'bar', key: 'payroll', color: ['#15803d', '#0284c7', '#d97706', '#64748b'] },
-        { canvasId: 'chart-qualification', type: 'bar', key: 'qualifications', color: ['#4f46e5', '#0284c7', '#0f766e', '#15803d', '#d97706'] },
-        { canvasId: 'chart-academic', type: 'bar', key: 'academicStatus', color: ['#15803d', '#0284c7', '#d97706', '#7c3aed', '#e11d48'], options: { indexAxis: 'y' } },
+        { canvasId: 'chart-gender', type: 'pie', key: 'gender', color: ['#4f81bd', '#c0504d', '#94a3b8'], options: { plugins: { legend: { display: true, position: 'right', labels: { boxWidth: 10, padding: 6, font: { size: 10, weight: 'bold' } } } } } },
+        { canvasId: 'chart-rank', type: 'bar', key: 'ranks', color: '#c0504d' },
+        { canvasId: 'chart-appointment', type: 'bar', key: 'position', color: '#c0504d' },
+        { canvasId: 'chart-payroll', type: 'bar', key: 'payroll', color: '#c0504d' },
+        { canvasId: 'chart-qualification', type: 'bar', key: 'qualifications', color: '#c0504d' },
+        { canvasId: 'chart-academic', type: 'bar', key: 'academicStatus', color: '#c0504d' },
     ];
     legacySpecs.forEach((spec) => renderDashboardChart(ChartCtor, matrices, spec));
 }

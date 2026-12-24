@@ -6,6 +6,8 @@
                     {{-- 1. لوحة المؤشرات والمخططات البيانية star1 (مطابقة للواجهة الرئيسية والإكسل 1:1) --}}
                     @if($matrixCode === 'star1')
                         @include('reports.partials._star1_content')
+                    @elseif($matrixCode === 'star2')
+                        @include('reports.partials._star2_content')
                     @else
                         <!-- =================== الصفحة الأولى: ورقة الجدول الإحصائي A4 كاملة بالعرض =================== -->
                         <div id="matrix-table-container" class="print-table-sheet {{ $matrixCode === 'eh1' ? 'eh1-print-sheet' : '' }}">
@@ -56,7 +58,7 @@
                                                 @php $val = $matrixData['matrix'][$fName][$col] ?? 0; @endphp
                                                 <div class="rounded-lg border px-2 py-1.5 flex items-center justify-between gap-1 {{ $val > 0 ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-slate-50/40 border-slate-100 text-slate-400' }}">
                                                     <span class="truncate">{{ $col }}</span>
-                                                    <strong class="font-mono {{ $val > 0 ? 'text-slate-900 font-black' : '' }}">{{ $val }}</strong>
+                                                    <strong class="font-mono {{ $val > 0 ? 'text-slate-900 font-black' : '' }}">{{ (int) $val === 0 ? '-' : $val }}</strong>
                                                 </div>
                                             @endforeach
                                         </div>
@@ -90,9 +92,15 @@
                                             @endforeach
 
                                             <!-- عمود الإجمالي على أقصى اليسار باللون الأزرق الفاتح #d9e1f2 -->
-                                            <th class="p-1.5 border border-black bg-[#d9e1f2] text-black font-black text-center text-xs {{ $matrixCode === 'eh1' ? 'eh1-total-th' : 'print:text-2xs print:py-1 min-w-[70px] print:min-w-0' }}">
-                                                الإجمالي
-                                            </th>
+                                            @if($matrixCode === 'eh1')
+                                                <th class="border border-black bg-[#d9e1f2] text-black font-black text-center eh1-total-th" title="الإجمالي">
+                                                    <span class="eh1-vlabel">الإجمالي</span>
+                                                </th>
+                                            @else
+                                                <th class="p-1.5 border border-black bg-[#d9e1f2] text-black font-black text-center text-xs print:text-2xs print:py-1 min-w-[70px] print:min-w-0">
+                                                    الإجمالي
+                                                </th>
+                                            @endif
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -111,7 +119,7 @@
                                                 @foreach($matrixData['columns'] as $col)
                                                     @php $val = $matrixData['matrix'][$fName][$col] ?? 0; @endphp
                                                     <td class="p-1 border border-black text-center font-mono font-black text-xs print:text-micro-plus print:py-0.5 bg-white text-black">
-                                                        {{ $val }}
+                                                        {{ (int) $val === 0 ? '-' : $val }}
                                                     </td>
                                                 @endforeach
 

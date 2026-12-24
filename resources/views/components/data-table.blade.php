@@ -20,7 +20,11 @@
 ])
 
 <div {{ $attributes->merge(['class' => 'flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg md:overflow-hidden relative']) }}>
-    {{ $filters ?? '' }}
+    @if(isset($filters) && trim((string) $filters) !== '')
+        <div class="sticky top-0 z-20 bg-white rounded-t-lg shadow-xs md:static md:z-auto md:bg-transparent md:rounded-none md:shadow-none max-h-[55dvh] overflow-y-auto md:max-h-none md:overflow-visible overscroll-contain shrink-0 print:hidden">
+            {{ $filters }}
+        </div>
+    @endif
 
     <div id="{{ $mobileListId }}" class="md:hidden divide-y divide-slate-200">
         {{ $mobile ?? '' }}

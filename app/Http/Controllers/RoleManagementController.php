@@ -136,7 +136,7 @@ class RoleManagementController extends Controller
                 $scopeLevel = $selectedUnit->effectiveScopeLevel();
             }
             if ($scopeLevel === 'unit') {
-                $scopeLevel = 'faculty';
+                return $this->liveErrorResponse($request, 'لا يمكن ترقية نطاق الوحدة تلقائياً؛ يرجى اختيار وحدة تنظيمية محددة لتعيين مستواها الفعلي.');
             }
             if ($scopeLevel === 'system') {
                 return $this->liveErrorResponse($request, 'نطاق إدارة النظام الشاملة محصور بدور مدير النظام (SUPER_ADMIN) فقط.');
@@ -166,9 +166,8 @@ class RoleManagementController extends Controller
 
             $crossedSelfBoundary = $previousScopeLevel !== $scopeLevel
                 && ($previousScopeLevel === 'self' || $scopeLevel === 'self');
-            $upgradeStaleSelfUsers = $scopeLevel !== 'self' && $role->role_code === 'EMPLOYEE_SELF';
 
-            if ($applyToAll || $crossedSelfBoundary || $upgradeStaleSelfUsers) {
+            if ($applyToAll || $crossedSelfBoundary) {
                 $roleUsers = $role->users()
                     ->with(['employee.currentUnitAssignment.organizationalUnit.unitType', 'employee.currentUnitAssignment.organizationalUnit.parent.unitType'])
                     ->withCount('roles')
@@ -178,9 +177,8 @@ class RoleManagementController extends Controller
                         continue;
                     }
                     if (! $applyToAll) {
-                        $isStaleSelf = $upgradeStaleSelfUsers && $rUser->scope_level === 'self';
                         $matchesPreviousDefault = $crossedSelfBoundary && $rUser->scope_level === $previousScopeLevel;
-                        if (! $isStaleSelf && ! $matchesPreviousDefault) {
+                        if (! $matchesPreviousDefault) {
                             continue;
                         }
                     }

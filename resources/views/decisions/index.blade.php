@@ -32,10 +32,12 @@
         </x-slot:search>
 
         <x-slot:filter>
-            <x-subnav-action onclick="document.getElementById('decisions-adv-filters')?.classList.toggle('hidden')"
+            <x-subnav-action data-excel-filter-toggle
+                             onclick="toggleExcelFilters(this)"
+                             aria-pressed="{{ $hasDecFilter ? 'true' : 'false' }}"
                              :variant="$hasDecFilter ? 'primary-soft' : 'secondary'"
                              :badge="collect(['type_id', 'is_valid'])->filter(fn ($k) => request()->filled($k))->count() ?: null"
-                             icon="fa-solid fa-sliders" label="تصفية" title="تصفية حسب نوع القرار" />
+                             icon="fa-solid fa-filter" label="تصفية" title="إظهار أسهم التصفية في أعمدة الجدول" />
         </x-slot:filter>
 
         @if($canDeleteDecisions)
@@ -81,26 +83,6 @@
         spinnerId="decisions-scroll-spinner"
         countId="decisions-loaded-count"
         indicatorId="decisions-scroll-down-indicator">
-        <x-slot:filters>
-            <div id="decisions-adv-filters" class="{{ $hasDecFilter ? '' : 'hidden ' }}px-3 py-2 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center gap-2 print:hidden">
-                <label for="dec-filter-type" class="text-xs font-bold text-slate-600 shrink-0">نوع القرار:</label>
-                <select id="dec-filter-type" name="type_id" form="decisions-filter-form" onchange="document.getElementById('decisions-filter-form').requestSubmit()" class="bg-white border border-slate-300 px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-56">
-                    <option value="">-- كافة أنواع القرارات --</option>
-                    @foreach($decisionTypes as $dt)
-                        <option value="{{ $dt->decision_type_id }}" {{ (string)request('type_id') === (string)$dt->decision_type_id ? 'selected' : '' }}>
-                            {{ $dt->type_name_ar }}
-                        </option>
-                    @endforeach
-                </select>
-                <label for="dec-filter-status" class="text-xs font-bold text-slate-600 shrink-0 mr-2">الحالة:</label>
-                <select id="dec-filter-status" name="is_valid" form="decisions-filter-form" onchange="document.getElementById('decisions-filter-form').requestSubmit()" class="bg-white border border-slate-300 px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-primary font-medium rounded-md w-44">
-                    <option value="">-- كل الحالات --</option>
-                    <option value="1" {{ request('is_valid') === '1' ? 'selected' : '' }}>سارٍ</option>
-                    <option value="expired" {{ request('is_valid') === 'expired' ? 'selected' : '' }}>منتهي المدة</option>
-                    <option value="0" {{ request('is_valid') === '0' ? 'selected' : '' }}>غير سارٍ</option>
-                </select>
-            </div>
-        </x-slot:filters>
         <x-slot:mobile>
             @include('decisions._mobile_cards', ['decisions' => $decisions, 'startIndex' => 0, 'canUpdateDecisions' => $canUpdateDecisions, 'canManageDecisions' => $canManageDecisions, 'canDeleteDecisions' => $canDeleteDecisions])
         </x-slot:mobile>
@@ -108,11 +90,28 @@
             <tr>
                 <th class="py-2.5 px-3 w-10 text-center text-slate-500 font-bold">#</th>
                 <th class="py-2.5 px-3 w-36 text-center font-mono text-slate-700">رقم القرار</th>
-                <th class="py-2.5 px-3 w-36 text-slate-700">نوع القرار</th>
+                <th class="py-2.5 px-3 w-40 text-slate-700">
+                    <x-excel-col-filter
+                        label="نوع القرار"
+                        name="type_id"
+                        form="decisions-filter-form"
+                        :selected="request('type_id')"
+                        :options="$decisionTypes->pluck('type_name_ar', 'decision_type_id')->all()"
+                        allLabel="كافة أنواع القرارات" />
+                </th>
                 <th class="py-2.5 px-3 w-52 text-slate-900">الكادر المعني</th>
                 <th class="py-2.5 px-3 w-28 text-center text-slate-700">تاريخ الإصدار</th>
                 <th class="py-2.5 px-3 w-28 text-center text-slate-700">تاريخ الانتهاء</th>
-                <th class="py-2.5 px-3 w-24 text-center text-slate-700">الحالة</th>
+                <th class="py-2.5 px-3 w-28 text-center text-slate-700">
+                    <x-excel-col-filter
+                        label="الحالة"
+                        name="is_valid"
+                        form="decisions-filter-form"
+                        :selected="request('is_valid')"
+                        :options="['1' => 'سارٍ', 'expired' => 'منتهي المدة', '0' => 'غير سارٍ']"
+                        allLabel="كل الحالات"
+                        align="center" />
+                </th>
                 <th class="py-2.5 px-3 text-slate-700">ملاحظات</th>
             </tr>
         </x-slot:head>

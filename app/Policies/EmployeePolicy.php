@@ -10,8 +10,19 @@ class EmployeePolicy
 {
     public function __construct(private readonly UnifiedAuthorizationService $authorization) {}
 
+    public function viewOwnProfile(AppUser $user, Employee $employee): bool
+    {
+        return $user->canViewOwnProfile()
+            && $user->ownsEmployeeRecord((string) $employee->employee_id)
+            && ($employee->is_active || $user->isSuperAdmin());
+    }
+
     public function view(AppUser $user, Employee $employee): bool
     {
+        if ($this->viewOwnProfile($user, $employee)) {
+            return true;
+        }
+
         return $this->authorization->allows($user, 'employees.view', $employee);
     }
 
@@ -37,9 +48,9 @@ class EmployeePolicy
             && $this->authorization->allows($user, 'employees.create', $employee);
     }
 
-    public function createChangeRequest(AppUser $user, Employee $employee): bool
+    public function createChangeRequest(AppUser $user, Employee $employee, ?string $targetTable = null, ?string $category = null): bool
     {
-        return $this->authorization->allows($user, 'change_requests.create', $employee);
+        return $user->canSubmitChangeRequestFor($employee, $targetTable, $category);
     }
 
     public function update(AppUser $user, Employee $employee): bool
@@ -59,11 +70,19 @@ class EmployeePolicy
 
     public function downloadArchive(AppUser $user, Employee $employee): bool
     {
-        return $this->authorization->allows($user, 'archive.view|employees.export|reports.view', $employee);
+        if ($this->viewOwnProfile($user, $employee)) {
+            return true;
+        }
+
+        return $this->authorization->allows($user, 'archive.view|employees.export', $employee);
     }
 
     public function printContract(AppUser $user, Employee $employee): bool
     {
+        if ($this->viewOwnProfile($user, $employee)) {
+            return true;
+        }
+
         return $this->authorization->allows($user, 'employees.view|employees.export', $employee);
     }
 }
