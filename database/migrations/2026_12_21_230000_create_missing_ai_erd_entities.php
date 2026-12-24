@@ -9,6 +9,41 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Ensure parent AI chat tables exist on fresh databases before creating FKs below
+        if (! Schema::hasTable('ai_chat_sessions')) {
+            Schema::create('ai_chat_sessions', function (Blueprint $table) {
+                $table->uuid('session_id')->primary();
+                $table->uuid('user_id');
+                $table->string('title', 200)->default('محادثة جديدة');
+                $table->string('model', 100)->nullable();
+                $table->timestamp('last_message_at')->nullable();
+                $table->timestamps();
+
+                $table->foreign('user_id')
+                    ->references('user_id')
+                    ->on('app_users')
+                    ->onDelete('cascade');
+                $table->index(['user_id', 'last_message_at'], 'idx_ai_chat_sessions_user');
+            });
+        }
+
+        if (! Schema::hasTable('ai_chat_messages')) {
+            Schema::create('ai_chat_messages', function (Blueprint $table) {
+                $table->uuid('message_id')->primary();
+                $table->uuid('session_id');
+                $table->string('role', 20);
+                $table->text('content')->nullable();
+                $table->jsonb('metadata')->nullable();
+                $table->timestamp('created_at')->useCurrent();
+
+                $table->foreign('session_id')
+                    ->references('session_id')
+                    ->on('ai_chat_sessions')
+                    ->onDelete('cascade');
+                $table->index(['session_id', 'created_at'], 'idx_ai_chat_messages_session');
+            });
+        }
+
         // 1. ai_session_memory: short-term entity & turn context linked to user + chat session
         if (! Schema::hasTable('ai_session_memory')) {
             Schema::create('ai_session_memory', function (Blueprint $table) {
