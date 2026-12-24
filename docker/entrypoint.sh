@@ -93,19 +93,34 @@ if [ "$DB_CONNECTION" = "pgsql" ] || [ "$DB_CONFIGURED" = "true" ]; then
     echo "Database is ready."
 fi
 
-# Run migrations and idempotent master seeders when auto-migrate is active (fail-fast on error)
+# Cache configuration, routes, and compiled views with live container environment
+php /var/www/html/artisan optimize --no-interaction
+
+# Run migrations and idempotent master seeders without blocking port binding on high-latency DBs
 if [ "$AUTO_MIGRATE" = "true" ] || [ "$DB_CONFIGURED" = "true" ]; then
     echo "Running database migrations..."
     php /var/www/html/artisan migrate --force --no-interaction
 
     if [ "${AUTO_SEED:-true}" = "true" ]; then
-        echo "Seeding roles, permissions, and reference tables..."
-        php /var/www/html/artisan db:seed --class=SystemAuthSeeder --force --no-interaction
-        php /var/www/html/artisan db:seed --class=PersonnelRecordsMasterSeeder --force --no-interaction
+        (
+            echo "Checking seed state in background..."
+            if php -r '
+                require "/var/www/html/vendor/autoload.php";
+                $app = require "/var/www/html/bootstrap/app.php";
+                $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+                $hasRoles = Illuminate\Support\Facades\DB::table("app_roles")->exists();
+                $hasUnits = Illuminate\Support\Facades\DB::table("organizational_units")->exists();
+                exit(($hasRoles && $hasUnits) ? 0 : 1);
+            ' 2>/dev/null; then
+                echo "Master seed data already present; skipping seeders."
+            else
+                echo "Seeding roles, permissions, and reference tables in background..."
+                php /var/www/html/artisan db:seed --class=SystemAuthSeeder --force --no-interaction
+                php /var/www/html/artisan db:seed --class=PersonnelRecordsMasterSeeder --force --no-interaction
+                echo "Background seeding completed."
+            fi
+        ) &
     fi
 fi
-
-# Cache configuration, routes, and compiled views with live container environment
-php /var/www/html/artisan optimize --no-interaction
 
 exec /usr/bin/supervisord -c /etc/supervisord.conf
