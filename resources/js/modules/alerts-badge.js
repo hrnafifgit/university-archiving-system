@@ -6,7 +6,18 @@ if (!window.__uasHeaderAlertsAsyncBound) {
 
     let lastFetchedAt = 0;
     let inflightPromise = null;
+    let activeAbortCtrl = null;
+    let isPageUnloading = false;
     let lastSummary = null;
+
+    window.addEventListener('beforeunload', () => {
+        isPageUnloading = true;
+        activeAbortCtrl?.abort();
+    });
+    window.addEventListener('pagehide', () => {
+        isPageUnloading = true;
+        activeAbortCtrl?.abort();
+    });
 
     function dispatchAlertsSummary(data) {
         document.dispatchEvent(new CustomEvent('uas:header-alerts-summary', { detail: data }));
@@ -46,6 +57,7 @@ if (!window.__uasHeaderAlertsAsyncBound) {
         if (inflightPromise) return;
 
         const ctrl = new AbortController();
+        activeAbortCtrl = ctrl;
         const timeoutId = setTimeout(() => ctrl.abort(), 10000);
 
         inflightPromise = fetch(summaryUrl, {
@@ -68,13 +80,21 @@ if (!window.__uasHeaderAlertsAsyncBound) {
                 dispatchAlertsSummary(data);
             })
             .catch((error) => {
-                if (error?.name !== 'AbortError') {
+                const isTransientAbort =
+                    isPageUnloading ||
+                    ctrl.signal.aborted ||
+                    error?.name === 'AbortError' ||
+                    (error instanceof TypeError && /NetworkError|Failed to fetch|Load failed/i.test(String(error.message || '')));
+                if (!isTransientAbort) {
                     console.error('Unable to load operational alerts.', error);
                     document.dispatchEvent(new CustomEvent('uas:header-alerts-summary-error', { detail: error }));
                 }
             })
             .finally(() => {
                 clearTimeout(timeoutId);
+                if (activeAbortCtrl === ctrl) {
+                    activeAbortCtrl = null;
+                }
                 inflightPromise = null;
             });
     }

@@ -39,9 +39,9 @@
                     searchTarget="#emp-sidebar-search-input" />
             </div>
 
-            <!-- منطقة المعاينة المباشرة مع بطاقة قراءة هاتفية متكاملة + عارض A4 التفاعلي -->
+            <!-- منطقة المعاينة المباشرة مع عارض A4 التفاعلي -->
             <div id="individual-preview-pane"
-                 class="flex-1 flex flex-col lg:min-h-0 overflow-hidden bg-[#c9d3db] rounded-xs border border-slate-300 relative print:bg-white print:border-none w-full max-w-full transition-opacity duration-150">
+                 class="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#c9d3db] rounded-xs border border-slate-300 relative print:bg-white print:border-none w-full max-w-full transition-opacity duration-150">
                 @include('reports.partials._individual_preview')
             </div>
 
@@ -51,6 +51,7 @@
             $individualReportConfig = [
                 'employeeId' => $activeEmployeeId ?? $employee?->employee_id,
                 'deferPreview' => $deferIndividualPreview ?? false,
+                'previewMode' => $previewMode ?? 'statement',
                 'sidebarHasMore' => $sidebarHasMore ?? false,
                 'reportsIndexUrl' => route('reports.index'),
             ];

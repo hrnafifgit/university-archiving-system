@@ -106,7 +106,7 @@ class UserController extends Controller
                 $query->where('is_active', $request->status === 'active');
             }
 
-            $pagedUsers = BrowseLimitService::paginate($query->orderBy('username'), $request, 20);
+            $pagedUsers = BrowseLimitService::paginate($query->orderBy('username'), $request, BrowseLimitService::DEFAULT_PER_PAGE);
             $users = $pagedUsers['paginator'];
             $usersActualTotal = $pagedUsers['actualTotal'];
             $usersCapReached = $pagedUsers['capReached'];
@@ -180,9 +180,10 @@ class UserController extends Controller
 
         $stats = ['total_users' => 0, 'active_users' => 0, 'system_admins' => 0, 'total_roles' => 0];
         if ($activeTab === 'users') {
+            $totalUsersCount = AppUser::withoutGlobalScope(ActiveOnlyScope::class)->count();
             $activeUsersCount = AppUser::where('app_users.is_active', true)->count();
             $stats = [
-                'total_users' => $activeUsersCount,
+                'total_users' => $totalUsersCount,
                 'active_users' => $activeUsersCount,
                 'system_admins' => AppUser::whereHas('roles', fn ($rq) => $rq->where('role_code', 'SUPER_ADMIN'))->count(),
                 'total_roles' => AppRole::count(),

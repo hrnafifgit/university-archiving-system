@@ -12,11 +12,58 @@ if (!window.__uasPjaxInitialized) {
     window.__pjaxLoadedScripts = pjaxLoadedScripts;
 
     let pjaxAbort = null;
+    let isNavLocked = false;
+    let navOverlayEl = null;
+    let navOverlaySafetyTimer = null;
+    const NAV_OVERLAY_SAFETY_MS = 10000;
     const pjaxPrefetchCache = new Map();
     const pjaxInflight = new Map();
     const PJAX_PREFETCH_TTL_MS = 4000;
     // Keep single persistent WebSocket & shell state across SPA-like PJAX transitions.
     const USE_FULL_PAGE_NAVIGATION_TRIAL = false;
+
+    function ensureNavOverlay() {
+        if (navOverlayEl && document.body.contains(navOverlayEl)) return navOverlayEl;
+        const el = document.createElement('div');
+        el.id = 'uas-nav-overlay';
+        el.className = 'print:hidden select-none';
+        el.setAttribute('aria-hidden', 'true');
+        el.setAttribute('role', 'status');
+        el.innerHTML = '';
+        document.body.appendChild(el);
+        navOverlayEl = el;
+        return el;
+    }
+
+    function showNavOverlay() {
+        const el = ensureNavOverlay();
+        el.classList.add('is-active');
+        el.setAttribute('aria-hidden', 'false');
+        if (navOverlaySafetyTimer) clearTimeout(navOverlaySafetyTimer);
+        navOverlaySafetyTimer = setTimeout(() => {
+            isNavLocked = false;
+            hideNavOverlay();
+        }, NAV_OVERLAY_SAFETY_MS);
+    }
+
+    function hideNavOverlay() {
+        if (navOverlaySafetyTimer) {
+            clearTimeout(navOverlaySafetyTimer);
+            navOverlaySafetyTimer = null;
+        }
+        if (navOverlayEl) {
+            navOverlayEl.classList.remove('is-active');
+            navOverlayEl.setAttribute('aria-hidden', 'true');
+        }
+    }
+
+    window.uasShowNavOverlay = showNavOverlay;
+    window.uasHideNavOverlay = hideNavOverlay;
+    window.addEventListener('pageshow', () => {
+        isNavLocked = false;
+        window.uasClearSwipeState?.();
+        hideNavOverlay();
+    });
 
     function invalidatePjaxCache() {
         pjaxPrefetchCache.clear();
@@ -153,6 +200,11 @@ if (!window.__uasPjaxInitialized) {
     }
 
     async function pjaxNavigate(url, pushHistory = true, focusTarget = null) {
+        if (isNavLocked) return;
+        isNavLocked = true;
+        window.uasClearSwipeState?.();
+        showNavOverlay();
+
         if (USE_FULL_PAGE_NAVIGATION_TRIAL) {
             window.location.assign(url);
             return;
@@ -185,6 +237,7 @@ if (!window.__uasPjaxInitialized) {
                 return;
             }
 
+            window.uasClearSwipeState?.();
             const portal = document.getElementById('system-modals-portal');
             if (portal) portal.innerHTML = '';
 
@@ -251,6 +304,8 @@ if (!window.__uasPjaxInitialized) {
             if (err && err.name === 'AbortError') return;
             window.location.href = url;
         } finally {
+            isNavLocked = false;
+            hideNavOverlay();
             const durationMs = Math.round(performance.now() - startedAt);
             window.__uasNavigationMetrics = window.__uasNavigationMetrics || [];
             window.__uasNavigationMetrics.push({
@@ -550,6 +605,31 @@ if (!window.__uasPjaxInitialized) {
             };
 
             acceptBtn.focus();
+        };
+
+        window.submitConfirm = function (event, message) {
+            const form = event?.target instanceof HTMLFormElement
+                ? event.target
+                : event?.currentTarget instanceof HTMLFormElement
+                    ? event.currentTarget
+                    : null;
+            if (!form) return true;
+            if (form.dataset.uasConfirmed === '1') {
+                delete form.dataset.uasConfirmed;
+                return true;
+            }
+            if (event && typeof event.preventDefault === 'function') {
+                event.preventDefault();
+            }
+            window.uasConfirm(message || form.getAttribute('data-confirm') || 'هل أنت متأكد من المتابعة؟', () => {
+                form.dataset.uasConfirmed = '1';
+                if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                } else {
+                    form.submit();
+                }
+            });
+            return false;
         };
 
         document.addEventListener(

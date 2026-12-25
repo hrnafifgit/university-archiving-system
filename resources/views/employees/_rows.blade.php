@@ -8,10 +8,22 @@
         $deptName = $subDeptUnit?->unit_name_ar ?? ($unit?->unit_name_ar ?? '—');
         $empRec = $emp->active_employment;
         $acadRank = $emp->current_academic_rank;
+        $canSwipeEditEmp = \App\Models\AppUser::canCurrent('employees.update');
     @endphp
     <tr class="employee-row hover:bg-slate-50/80 transition cursor-pointer select-none {{ $rowNum % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }} {{ ! $emp->is_active ? 'opacity-65' : '' }}"
         onclick="selectEmployeeRow(this, event)"
         ondblclick="openSelectedEmployeeRow(this, event)"
+        data-swipe-row
+        data-swipe-right-url="{{ route('employees.show', $emp->employee_id) }}"
+        data-swipe-right-label="التفاصيل"
+        data-swipe-right-icon="fa-solid fa-id-card"
+        data-swipe-right-tone="emerald"
+        @if($canSwipeEditEmp)
+        data-swipe-left-url="{{ route('employees.edit', $emp->employee_id) }}"
+        data-swipe-left-label="تعديل"
+        data-swipe-left-icon="fa-solid fa-pen-to-square"
+        data-swipe-left-tone="amber"
+        @endif
         data-emp-id="{{ $emp->employee_id }}"
         data-show-url="{{ route('employees.show', $emp->employee_id) }}"
         data-edit-url="{{ route('employees.edit', $emp->employee_id) }}"
@@ -24,7 +36,7 @@
         <td class="py-2.5 px-2.5 font-bold text-slate-900 hover:text-primary transition">
             <div class="flex items-center gap-2 min-w-0">
                 @if($emp->photoDocument?->currentVersion)
-                    <img src="{{ route('archive.preview', $emp->photoDocument->currentVersion->document_version_id) }}" class="w-6 h-6 rounded-full object-cover shrink-0 border border-slate-200" alt="">
+                    <img src="{{ route('archive.preview', $emp->photoDocument->currentVersion->document_version_id) }}" width="24" height="24" loading="lazy" decoding="async" class="w-6 h-6 rounded-full object-cover shrink-0 border border-slate-200" alt="">
                 @else
                     <span class="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 text-2xs shrink-0">
                         <i class="fa-solid fa-user"></i>

@@ -11,7 +11,19 @@
             default    => ['bg-slate-100 text-slate-600 border-slate-200', $con->contract_status === 'upcoming' ? 'قادم' : 'غير محدد'],
         };
     @endphp
-    <tr class="hover:bg-slate-50/70 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}">
+    <tr class="hover:bg-slate-50/70 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}"
+        @if($emp)
+        data-swipe-row
+        data-swipe-right-url="{{ route('employees.show', $emp->employee_id) }}"
+        data-swipe-right-label="التفاصيل"
+        data-swipe-right-icon="fa-solid fa-id-card"
+        data-swipe-right-tone="emerald"
+        data-swipe-left-url="{{ route('employees.contracts.print', [$emp->employee_id, $con->contract_id]) }}"
+        data-swipe-left-target="_blank"
+        data-swipe-left-label="طباعة العقد"
+        data-swipe-left-icon="fa-solid fa-print"
+        data-swipe-left-tone="sky"
+        @endif>
         <td class="py-2 px-2.5 text-center font-mono text-slate-400">{{ $rowSerial }}</td>
         <td class="py-2 px-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">{{ $con->contract_number ?? '—' }}</td>
         <td class="py-2 px-2.5 font-semibold text-primary">

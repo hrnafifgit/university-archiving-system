@@ -8,6 +8,7 @@ use App\Support\DashboardContext;
 use App\Support\StaffConstants;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class DashboardController extends Controller
 {
@@ -31,7 +32,10 @@ class DashboardController extends Controller
         }
 
         if ($request->boolean('refresh')) {
-            StaffConstants::clearStatsCache();
+            $cooldownKey = 'dashboard_manual_refresh:'.($user?->user_id ?? $request->ip());
+            if ($user?->isSuperAdmin() || Cache::add($cooldownKey, 1, 20)) {
+                StaffConstants::clearStatsCache();
+            }
         }
 
         $metrics = $this->buildMetrics($user, $context);

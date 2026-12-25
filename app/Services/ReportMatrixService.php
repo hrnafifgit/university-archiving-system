@@ -57,41 +57,15 @@ class ReportMatrixService
             return $this->facultiesMemo[$memoKey] = ['غير محدد'];
         }
 
-        $preferredOrder = [
-            'كلية طب الاسنان',
-            'كلية الاداب',
-            'كلية الهندسة',
-            'كلية العلوم التطبيقية',
-            'كلية العلوم التطبيقية والتربوية النادرة',
-            'كلية العلوم الادارية',
-            'كلية التربية',
-            'كلية الزراعة وعلوم الاغذية',
-            'مركز الحاسوب',
-            'مركز التعليم المستمر',
-            'مركز الارشاد',
-            'مركز اللغات',
-            'الكلية النوعية بالسده',
-            'كلية القانون',
-            'مركز البيئة',
-            'كلية الطب والعلوم الصحية',
-        ];
-
         $ordered = [];
-        foreach ($preferredOrder as $po) {
-            foreach ($dbFaculties as $dbf) {
-                if ($this->isSameFaculty($po, $dbf) && ! in_array($dbf, $ordered)) {
-                    $ordered[] = $dbf;
-                }
-            }
-        }
-
         foreach ($dbFaculties as $dbf) {
-            if (! in_array($dbf, $ordered)) {
-                $ordered[] = $dbf;
+            $trimmed = trim((string) $dbf);
+            if ($trimmed !== '' && ! in_array($trimmed, $ordered, true)) {
+                $ordered[] = $trimmed;
             }
         }
 
-        if (! in_array('غير محدد', $ordered)) {
+        if (! in_array('غير محدد', $ordered, true)) {
             $ordered[] = 'غير محدد';
         }
 
@@ -153,23 +127,52 @@ class ReportMatrixService
     {
         $ca = $this->cleanArabic($a);
         $cb = $this->cleanArabic($b);
-        if ($ca === $cb) {
-            return true;
+        if ($ca === '' || $cb === '') {
+            return false;
         }
 
-        $keywords = [
-            'طب الاسنان', 'الاداب', 'الهندسه', 'النادره', 'العلوم التطبيقيه',
-            'العلوم الاداريه', 'التربيه', 'الزراعه', 'التعليم المستمر',
-            'الحاسوب', 'الارشاد', 'اللغات', 'بالسده', 'القانون', 'البيئه', 'الطب والعلوم الصحيه',
-        ];
+        return $ca === $cb;
+    }
 
-        foreach ($keywords as $kw) {
-            if (str_contains($ca, $kw) && str_contains($cb, $kw)) {
-                return true;
+    /**
+     * بناء أعمدة المصفوفة ديناميكياً من المرجع الفعلي في قاعدة البيانات مع إدراج أي قيم إضافية في النتائج.
+     *
+     * @param  iterable<mixed>  $referenceNames
+     * @param  iterable<object>  $records
+     * @return list<string>
+     */
+    private function buildDynamicMatrixColumns(iterable $referenceNames, iterable $records, string $colProp = 'col_val'): array
+    {
+        $columns = [];
+        $normalizedSeen = [];
+
+        foreach ($referenceNames as $refName) {
+            $label = trim((string) $refName);
+            if ($label === '' || $label === 'غير محدد') {
+                continue;
+            }
+            $norm = $this->cleanArabic($label);
+            if (! isset($normalizedSeen[$norm])) {
+                $columns[] = $label;
+                $normalizedSeen[$norm] = true;
             }
         }
 
-        return false;
+        foreach ($records as $row) {
+            $val = trim((string) ($row->{$colProp} ?? ''));
+            if ($val === '' || $val === 'غير محدد') {
+                continue;
+            }
+            $norm = $this->cleanArabic($val);
+            if (! isset($normalizedSeen[$norm])) {
+                $columns[] = $val;
+                $normalizedSeen[$norm] = true;
+            }
+        }
+
+        $columns[] = 'غير محدد';
+
+        return $columns;
     }
 
     /**
@@ -274,9 +277,10 @@ class ReportMatrixService
                 ->groupBy('raw_faculty_name', 'col_val')
                 ->get();
 
-            $columns = [
-                'مثبت', 'متعاقد', 'منتدب', 'غير محدد',
-            ];
+            $columns = $this->buildDynamicMatrixColumns(
+                ReferenceCacheService::jobPositions()->pluck('position_name_ar'),
+                $records
+            );
 
             return $this->formatMatrix('eh2', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الموقف الوظيفي', 'الموقف الوظيفي', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);
@@ -302,12 +306,10 @@ class ReportMatrixService
                 ->groupBy('raw_faculty_name', 'col_val')
                 ->get();
 
-            $columns = [
-                'موجود', 'منقطع', 'موفد بالخارج', 'موفد بالداخل', 'موفد',
-                'اجازة تفرغ علمي', 'اجازة تفرغ براتب', 'اجازة بدون راتب',
-                'منقول من الجامعة', 'مهمة وطنية', 'بلغ اجل التقاعد', 'متوفي',
-                'مفصول', 'غير موجود', 'مريض', 'غير محدد',
-            ];
+            $columns = $this->buildDynamicMatrixColumns(
+                ReferenceCacheService::employmentStatuses()->pluck('status_name_ar'),
+                $records
+            );
 
             return $this->formatMatrix('eh3', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الحالة ش اكاديمية', 'الحالة ش اكاديمية', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);
@@ -332,7 +334,10 @@ class ReportMatrixService
                 ->groupBy('raw_faculty_name', 'col_val')
                 ->get();
 
-            $columns = ['نائب وزير', 'استاذ', 'استاذ مشارك', 'استاذ مساعد', 'مدرس', 'معيد', 'باحث', 'غير محدد'];
+            $columns = $this->buildDynamicMatrixColumns(
+                ReferenceCacheService::jobGrades()->pluck('grade_name_ar'),
+                $records
+            );
 
             return $this->formatMatrix('eh4', 'احصائية بعدد الكوادر في الكليات والمراكز بحسب الدرجة الوظيفية', 'الدرجة الوظيفية', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);
@@ -357,7 +362,10 @@ class ReportMatrixService
                 ->groupBy('raw_faculty_name', 'col_val')
                 ->get();
 
-            $columns = ['أستاذ', 'أستاذ مشارك', 'أستاذ مساعد', 'مدرس', 'معيد', 'باحث', 'غير محدد'];
+            $columns = $this->buildDynamicMatrixColumns(
+                ReferenceCacheService::academicRanks()->pluck('rank_name_ar'),
+                $records
+            );
 
             return $this->formatMatrix('eh5', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الدرجة ش اكاديمية', 'الدرجة ش اكاديمية', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);
@@ -389,7 +397,10 @@ class ReportMatrixService
                 ->groupBy('raw_faculty_name', 'col_val')
                 ->get();
 
-            $columns = ['دكتوراه', 'دكتوراه مهنية', 'ماجستير', 'ماجستير مهني', 'بورد', 'بكالوريوس', 'غير محدد'];
+            $columns = $this->buildDynamicMatrixColumns(
+                ReferenceCacheService::qualificationLevels()->sortByDesc('level_order')->pluck('level_name_ar'),
+                $records
+            );
 
             return $this->formatMatrix('eh6', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب المؤهل', 'المؤهل', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);
@@ -415,7 +426,10 @@ class ReportMatrixService
                 ->groupBy('raw_faculty_name', 'col_val')
                 ->get();
 
-            $columns = ['مثبت', 'بدون راتب', 'خفض واضافة', 'احلال', 'بدل', 'غير محدد'];
+            $columns = $this->buildDynamicMatrixColumns(
+                ReferenceCacheService::jobPositions()->pluck('position_name_ar'),
+                $records
+            );
 
             return $this->formatMatrix('eh7', 'احصائية بعدد اعضاء هيئة التدريس في الكليات والمراكز بحسب الموقف الوظيفي', 'الموقف الوظيفي', $records, $faculties, $columns, 'col_val');
         }, $allowedStaffTypes, $dataDomain);

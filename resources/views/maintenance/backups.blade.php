@@ -105,13 +105,13 @@
                 احفظ الملف منفصلاً عن النسخة الاحتياطية؛ يُلزم فقط عند النقل لخادم جديد.
             </div>
             <div>
-                <label class="block text-compact font-bold text-slate-700 mb-1">كلمة المرور (10+ أحرف) <span class="text-rose-600">*</span></label>
-                <input type="password" name="passphrase" required minlength="10" autocomplete="new-password"
+                <label class="block text-compact font-bold text-slate-700 mb-1">كلمة المرور (12+ حرفاً) <span class="text-rose-600">*</span></label>
+                <input type="password" name="passphrase" required minlength="12" autocomplete="new-password"
                        class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:border-primary focus:outline-none">
             </div>
             <div>
                 <label class="block text-compact font-bold text-slate-700 mb-1">تأكيد كلمة المرور <span class="text-rose-600">*</span></label>
-                <input type="password" name="passphrase_confirmation" required minlength="10" autocomplete="new-password"
+                <input type="password" name="passphrase_confirmation" required minlength="12" autocomplete="new-password"
                        class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono focus:border-primary focus:outline-none">
             </div>
             <x-modal-footer closeId="modal-export-recovery-key" submitLabel="تنزيل المفتاح" submitIcon="fa-solid fa-download" />
@@ -119,7 +119,7 @@
     </x-modal>
 @endif
 
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     function buildSuggestedName(form) {
         const now = new Date();

@@ -1,5 +1,12 @@
 @forelse($logs as $log)
-    <div class="px-3 py-2.5 space-y-1 text-xs">
+    <div class="px-3 py-2.5 bg-white space-y-1 text-xs"
+         @if($log->old_values || $log->new_values)
+         data-swipe-row
+         data-swipe-right-action="audit-details"
+         data-swipe-right-label="التفاصيل"
+         data-swipe-right-icon="fa-solid fa-eye"
+         data-swipe-right-tone="emerald"
+         @endif>
         <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
                 <span class="text-compact font-bold shrink-0 {{ $log->actionBadgeClass() }}">

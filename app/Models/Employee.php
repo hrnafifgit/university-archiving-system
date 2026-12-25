@@ -418,7 +418,7 @@ class Employee extends Model
 
     public function hasDualNote(): bool
     {
-        return str_contains((string) $this->notes, 'مزدوج');
+        return str_contains((string) ($this->attributes['notes'] ?? ''), 'مزدوج');
     }
 
     public static function appendDualNoteText(?string $notes): string
@@ -579,7 +579,7 @@ class Employee extends Model
             'administrative_permanent' => $query->whereHas('administrativeStaff'),
             'hourly_academic' => $query->whereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw(StaffConstants::hourlyAcademicSqlCondition('hourly_contractors'))),
             'hourly_administrative' => $query->whereHas('hourlyContractor', fn (Builder $hq) => $hq->whereRaw('NOT ('.StaffConstants::hourlyAcademicSqlCondition('hourly_contractors').')')),
-            'dual' => $query->where(fn (Builder $q) => $q->where('notes', 'like', '%مزدوج%')->orWhere(fn (Builder $s) => $s->whereHas('academicStaff')->whereHas('administrativeStaff'))),
+            'dual' => $query->where(fn (Builder $s) => $s->whereHas('academicStaff')->whereHas('administrativeStaff')),
             'hourly', 'contractor' => $query->whereHas('hourlyContractor'),
             default => $query,
         };

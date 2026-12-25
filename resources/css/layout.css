@@ -16,8 +16,18 @@ html.uas-app-root {
     height: 100%;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    touch-action: pan-x pan-y;
     font-feature-settings: "locl" 0, "numr" 0, "tnum" 1;
     font-variant-numeric: tabular-nums lining-nums;
+}
+
+body.uas-app-shell,
+body.uas-auth {
+    touch-action: pan-x pan-y;
+}
+
+[data-swipe-row] {
+    touch-action: pan-y;
 }
 
 /* تحجيم ذكي للخطوط ومقاييس النظام حسب دقة ونوع الشاشة عبر متغيرات الملف الرئيسي */
@@ -189,7 +199,6 @@ body.uas-app-shell .text-xs {
         z-index: 9940;
         width: 4.5rem;
         transform: translateX(0);
-        will-change: transform;
         transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
     }
     #system-sidebar-slot.mobile-sidebar-hidden {

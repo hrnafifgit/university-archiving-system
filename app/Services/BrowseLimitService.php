@@ -15,6 +15,11 @@ class BrowseLimitService
     public const MAX_BROWSE_RECORDS = 0;
 
     /**
+     * الحجم الافتراضي الموحّد للتحميل التدريجي عبر جميع القوائم والجداول (10 عناصر لكل دفعة).
+     */
+    public const DEFAULT_PER_PAGE = 10;
+
+    /**
      * ترقيم نتائج الاستعلام بدون أي سقف أقصى لعدد السجلات المسموح بتصفحها.
      *
      * @return array{

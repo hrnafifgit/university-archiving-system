@@ -73,7 +73,7 @@ class DecisionController extends Controller
             };
         }
 
-        $paged = BrowseLimitService::paginate($decisionsQuery->orderByDesc('issue_date'), $request, 25);
+        $paged = BrowseLimitService::paginate($decisionsQuery->orderByDesc('issue_date'), $request, BrowseLimitService::DEFAULT_PER_PAGE);
         $decisions = $paged['paginator'];
         $decisionsHasMore = $paged['hasMore'];
         $decisionsCapReached = $paged['capReached'];
@@ -850,7 +850,7 @@ class DecisionController extends Controller
             $decisionsActualTotal = $decisions->count();
             $decisionsCapReached = false;
         } else {
-            $paged = BrowseLimitService::paginate($query->orderByDesc('issue_date'), $request, 25);
+            $paged = BrowseLimitService::paginate($query->orderByDesc('issue_date'), $request, BrowseLimitService::DEFAULT_PER_PAGE);
             $decisions = $paged['paginator'];
             $decisionsActualTotal = $paged['actualTotal'];
             $decisionsCapReached = $paged['capReached'];
@@ -958,7 +958,7 @@ class DecisionController extends Controller
             $contractsHasMore = false;
             $startIndex = 0;
         } else {
-            $paged = BrowseLimitService::paginate($query->orderBy('contract_end_date'), $request, 25);
+            $paged = BrowseLimitService::paginate($query->orderBy('contract_end_date'), $request, BrowseLimitService::DEFAULT_PER_PAGE);
             $contracts = $paged['paginator'];
             $contractsActualTotal = $paged['actualTotal'];
             $contractsCapReached = $paged['capReached'];

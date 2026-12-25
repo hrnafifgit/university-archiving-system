@@ -91,7 +91,7 @@
 <html lang="ar" dir="rtl" class="uas-app-root h-full overflow-hidden">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="csp-nonce" content="{{ $cspNonce ?? '' }}">
     <title>@yield('title', 'جامعة إب - نظام إدارة وأرشفة الكادر')</title>
@@ -135,7 +135,7 @@
         <div class="h-[52px] lg:h-[58px] px-3 flex items-center justify-between border-b border-gray-200 shrink-0">
             <a href="{{ $homeRoute }}" class="flex items-center gap-2 overflow-hidden group min-w-0" title="{{ ($isSelf && ! $canViewDashboard) ? 'ملفي الشخصي' : 'الرئيسية' }}">
                 <x-university-logo
-                    class="w-14 h-8 shrink-0"
+                    class="w-10 h-10 shrink-0"
                     imgClass="h-full w-full object-contain"
                     fallbackSize="text-xs text-primary" />
                 <div class="sidebar-text flex flex-col leading-tight whitespace-nowrap overflow-hidden">
@@ -405,7 +405,7 @@
                     <div id="quickAddError" class="hidden text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-2 rounded-lg text-compact"></div>
                 </form>
             </div>
-            <div class="flex justify-end gap-2 px-4 py-2.5 bg-white/95 backdrop-blur-sm border-t border-slate-200 shadow-[0_-6px_16px_-10px_rgba(15,23,42,0.18)] shrink-0">
+            <div class="flex justify-end gap-2 px-4 py-2.5 bg-white/97 lg:bg-white/95 lg:backdrop-blur-sm border-t border-slate-200 shadow-[0_-6px_16px_-10px_rgba(15,23,42,0.18)] shrink-0">
                 <x-button type="button" variant="subtle" size="sm" class="px-3.5 border-transparent font-semibold" onclick="closeQuickAdd()">إلغاء</x-button>
                 <x-button type="submit" id="quickAddSubmitBtn" form="quickAddForm" variant="primary" size="sm" class="px-4" icon="fa-solid fa-check">
                     حفظ وإدراج

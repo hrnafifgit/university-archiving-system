@@ -116,15 +116,26 @@
                                      title="أرشفة وثيقة جديدة" />
                 @endif
                 @if($hdrCanViewReports)
+                    <x-subnav-action :href="route('reports.index', ['type' => 'individual', 'employee_id' => $employee->employee_id, 'view' => 'id_card'])"
+                                     variant="secondary"
+                                     icon="fa-solid fa-id-card text-primary"
+                                     label="البطاقة"
+                                     title="تكوين وطباعة البطاقة الوظيفية داخل تبويب بيان الحالة" />
                     <x-subnav-action :href="route('reports.index', ['employee_id' => $employee->employee_id])"
                                      variant="secondary"
                                      icon="fa-solid fa-print"
                                      label="بيان حالة"
                                      title="طباعة بيان حالة" />
+                @else
+                    <x-subnav-action :href="route('employees.id_card', $employee->employee_id)"
+                                     variant="secondary"
+                                     icon="fa-solid fa-id-card text-primary"
+                                     label="البطاقة"
+                                     title="تكوين وطباعة البطاقة الوظيفية" />
                 @endif
                 @if($hdrCanDeleteEmp)
                     <form method="POST" action="{{ route('employees.toggle_active', $employee->employee_id) }}" class="m-0 inline-flex shrink-0"
-                          onsubmit="return submitConfirm(event, '{{ $employee->is_active ? 'هل تريد تعطيل ملف هذا الكادر (نشط = 0)؟' : 'هل تريد إعادة تفعيل ملف هذا الكادر (نشط = 1)؟' }}');">
+                          data-confirm="{{ $employee->is_active ? 'هل تريد تعطيل ملف هذا الكادر (نشط = 0)؟' : 'هل تريد إعادة تفعيل ملف هذا الكادر (نشط = 1)؟' }}">
                         @csrf
                         <x-subnav-action type="submit"
                                          :variant="$employee->is_active ? 'danger' : 'secondary'"

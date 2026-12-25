@@ -6,6 +6,9 @@
     'selected' => '',
     'allLabel' => 'الكل',
     'align' => 'start',
+    'alwaysVisible' => false,
+    'removable' => false,
+    'columnKey' => '',
 ])
 
 @php
@@ -21,11 +24,13 @@
         'end' => 'justify-end',
         default => 'justify-start',
     };
+    $showBtn = $isFiltered || $alwaysVisible;
 @endphp
 
 <div class="inline-flex items-center gap-1 max-w-full {{ $justifyClass }}"
      data-excel-filter
      data-filter-active="{{ $isFiltered ? '1' : '0' }}"
+     data-always-open="{{ $alwaysVisible ? '1' : '0' }}"
      data-filter-name="{{ $name }}"
      data-filter-form="{{ $form }}">
     <input type="hidden"
@@ -39,7 +44,7 @@
             aria-haspopup="listbox"
             aria-expanded="false"
             title="{{ $isFiltered ? ('تصفية نشطة: '.($normalizedOptions[$selectedStr] ?? $selectedStr)) : ('تصفية '.$label) }}"
-            class="{{ $isFiltered ? 'inline-flex' : 'hidden' }} items-center justify-center w-5 h-5 rounded border transition shrink-0 cursor-pointer {{ $isFiltered ? 'bg-primary text-white border-primary shadow-2xs' : 'bg-slate-100/90 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border-slate-300' }}">
+            class="{{ $showBtn ? 'inline-flex' : 'hidden' }} print:hidden items-center justify-center w-4.5 h-4.5 rounded border transition shrink-0 cursor-pointer {{ $isFiltered ? 'bg-primary text-white border-primary shadow-2xs' : ($alwaysVisible ? 'bg-transparent hover:bg-slate-200/80 text-slate-400 hover:text-slate-700 border-transparent hover:border-slate-300' : 'bg-slate-100/90 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border-slate-300') }}">
         <i class="fa-solid {{ $isFiltered ? 'fa-filter text-[9px]' : 'fa-caret-down text-[11px]' }}" aria-hidden="true"></i>
     </button>
 
@@ -97,5 +102,16 @@
                 </button>
             @endforeach
         </div>
+
+        @if($removable && $columnKey !== '')
+            <div class="p-1 border-t border-slate-200 bg-slate-50/80">
+                <button type="button"
+                        data-excel-remove-col="{{ $columnKey }}"
+                        class="w-full text-right px-2 py-1.5 rounded flex items-center gap-2 text-2xs font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+                    <i class="fa-solid fa-eye-slash text-[10px] shrink-0"></i>
+                    <span>إخفاء هذا العمود</span>
+                </button>
+            </div>
+        @endif
     </div>
 </div>

@@ -3,6 +3,7 @@
  * custom column builder state, and Chart.js matrices renderer.
  */
 let activeIndividualEmpId = null;
+let activeIndividualViewMode = 'statement';
 let activeIndividualFetchController = null;
 let activeSidebarSearchController = null;
 let individualMobileMode = 'a4';
@@ -25,158 +26,379 @@ function readJsonEl(id) {
 }
 
 /* ======================================================
-   A4 Zoom & Pinch Controls
+   A4 Status Statement Smooth GPU Zoom Engine (60/120fps)
+   - Only #a4-paper zooms via GPU translate3d() + scale()
+   - Zero CSS `zoom` reflows during pinch / wheel gestures
+   - Commits sizer width/height + scroll offset once on settle
 ====================================================== */
-window.applyZoom = function (zoom, focalClient = null) {
-    const paper = document.getElementById('a4-paper');
-    const previewContainer = document.getElementById('report-preview-container');
-    const zoomBadge = document.getElementById('zoom-percentage-badge');
-    const nextZoom = Math.max(0.35, Math.min(zoom, 2.0));
+const REPORT_MIN_ZOOM = 0.35;
+const REPORT_MAX_ZOOM = 2.5;
+let zoomRafId = null;
+let zoomWheelCommitTimer = null;
+let zoomAnimTimer = null;
+let lastZoomBadgeText = '';
+let cachedPaperBaseW = 0;
+let cachedPaperBaseH = 0;
+let activeZoomGesture = null;
 
-    let anchor = null;
-    if (paper && previewContainer && focalClient) {
-        const paperRect = paper.getBoundingClientRect();
-        if (paperRect.width > 0 && paperRect.height > 0) {
-            anchor = {
-                ratioX: (focalClient.x - paperRect.left) / paperRect.width,
-                ratioY: (focalClient.y - paperRect.top) / paperRect.height,
-                clientX: focalClient.x,
-                clientY: focalClient.y,
-            };
-        }
+function clampZoom(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 1.0;
+    return Math.max(REPORT_MIN_ZOOM, Math.min(REPORT_MAX_ZOOM, n));
+}
+
+function getZoomElements() {
+    const previewContainer = document.getElementById('report-preview-container');
+    const sizer = document.getElementById('a4-zoom-sizer');
+    const paper = document.getElementById('a4-paper');
+    return { previewContainer, sizer, paper };
+}
+
+function measurePaperBase(paper, force = false) {
+    if (!paper) return { w: 794, h: 1122 };
+    if (force || cachedPaperBaseW <= 0 || cachedPaperBaseH <= 0) {
+        const w = paper.offsetWidth;
+        const h = paper.offsetHeight;
+        if (w > 0) cachedPaperBaseW = w;
+        if (h > 0) cachedPaperBaseH = h;
     }
+    return {
+        w: cachedPaperBaseW > 0 ? cachedPaperBaseW : 794,
+        h: cachedPaperBaseH > 0 ? cachedPaperBaseH : 1122,
+    };
+}
+
+function updateZoomBadge(zoom) {
+    const text = `${Math.round(zoom * 100)}%`;
+    if (text === lastZoomBadgeText) return;
+    const zoomBadge = document.getElementById('zoom-percentage-badge');
+    if (zoomBadge) {
+        zoomBadge.textContent = text;
+        lastZoomBadgeText = text;
+    }
+}
+
+function cancelZoomTimers() {
+    if (zoomRafId !== null) {
+        cancelAnimationFrame(zoomRafId);
+        zoomRafId = null;
+    }
+    if (zoomWheelCommitTimer !== null) {
+        clearTimeout(zoomWheelCommitTimer);
+        zoomWheelCommitTimer = null;
+    }
+    if (zoomAnimTimer !== null) {
+        clearTimeout(zoomAnimTimer);
+        zoomAnimTimer = null;
+    }
+}
+
+function syncSizerToZoom(sizer, paper, zoom) {
+    if (!sizer || !paper) return;
+    const { w, h } = measurePaperBase(paper);
+    sizer.style.width = `${Math.round(w * zoom)}px`;
+    sizer.style.height = `${Math.round(h * zoom)}px`;
+}
+
+function scheduleGestureFrame(paper) {
+    if (zoomRafId !== null) return;
+    zoomRafId = requestAnimationFrame(() => {
+        zoomRafId = null;
+        if (!activeZoomGesture || !paper) return;
+        const { tx, ty, zoom } = activeZoomGesture;
+        paper.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${zoom.toFixed(4)})`;
+        updateZoomBadge(zoom);
+    });
+}
+
+function commitActiveGesture(previewContainer, sizer, paper) {
+    if (zoomRafId !== null) {
+        cancelAnimationFrame(zoomRafId);
+        zoomRafId = null;
+    }
+    if (zoomWheelCommitTimer !== null) {
+        clearTimeout(zoomWheelCommitTimer);
+        zoomWheelCommitTimer = null;
+    }
+    if (zoomAnimTimer !== null) {
+        clearTimeout(zoomAnimTimer);
+        zoomAnimTimer = null;
+    }
+
+    paper?.classList.remove('is-zoom-animating');
+    sizer?.classList.remove('is-gesturing');
+    const g = activeZoomGesture;
+    if (!g || !previewContainer || !sizer || !paper) {
+        activeZoomGesture = null;
+        return;
+    }
+
+    const nextZoom = clampZoom(g.zoom);
+    const { w: baseW } = measurePaperBase(paper);
+    const desiredPaperLeft = g.startPaperRect.left + g.tx;
+    const desiredPaperTop = g.startPaperRect.top + g.ty;
 
     window.__reportCurrentZoom = nextZoom;
-    if (paper) {
-        if ('zoom' in paper.style) {
-            paper.style.zoom = nextZoom;
-            paper.style.transform = '';
-            paper.style.transformOrigin = '';
-        } else {
-            paper.style.transform = `scale(${nextZoom})`;
-            paper.style.transformOrigin = 'top right';
-        }
+    syncSizerToZoom(sizer, paper, nextZoom);
+    paper.style.transform = `translate3d(0px, 0px, 0) scale(${nextZoom.toFixed(4)})`;
+    updateZoomBadge(nextZoom);
+
+    const committedRect = sizer.getBoundingClientRect();
+    if (Math.round(baseW * nextZoom) <= previewContainer.clientWidth) {
+        // When zoomed out narrower than viewport, always keep strictly centered
+        previewContainer.scrollLeft = 0;
+    } else {
+        const dx = committedRect.left - desiredPaperLeft;
+        if (Math.abs(dx) > 0.5) previewContainer.scrollLeft += dx;
     }
-    if (zoomBadge) {
-        zoomBadge.textContent = `${Math.round(nextZoom * 100)}%`;
+    const dy = committedRect.top - desiredPaperTop;
+    if (Math.abs(dy) > 0.5) previewContainer.scrollTop += dy;
+
+    activeZoomGesture = null;
+}
+
+window.applyZoom = function (zoom = 1.0, focalClient = null, animate = false) {
+    const { previewContainer, sizer, paper } = getZoomElements();
+    const nextZoom = clampZoom(zoom);
+
+    if (!paper || !sizer || !previewContainer) {
+        window.__reportCurrentZoom = nextZoom;
+        updateZoomBadge(nextZoom);
+        return;
     }
 
-    if (anchor && paper && previewContainer) {
-        const newPaperRect = paper.getBoundingClientRect();
-        const targetClientX = newPaperRect.left + anchor.ratioX * newPaperRect.width;
-        const targetClientY = newPaperRect.top + anchor.ratioY * newPaperRect.height;
-        previewContainer.scrollLeft += targetClientX - anchor.clientX;
-        previewContainer.scrollTop += targetClientY - anchor.clientY;
+    if (activeZoomGesture) {
+        commitActiveGesture(previewContainer, sizer, paper);
     }
+    cancelZoomTimers();
+
+    const prevZoom = clampZoom(window.__reportCurrentZoom || 1.0);
+    const { w: baseW } = measurePaperBase(paper);
+
+    if (!animate || Math.abs(nextZoom - prevZoom) < 0.002) {
+        let anchor = null;
+        if (focalClient && Math.round(baseW * nextZoom) > previewContainer.clientWidth) {
+            const rect = sizer.getBoundingClientRect();
+            anchor = {
+                paperX: (focalClient.x - rect.left) / prevZoom,
+                paperY: (focalClient.y - rect.top) / prevZoom,
+                screenX: focalClient.x,
+                screenY: focalClient.y,
+            };
+        }
+
+        paper.classList.remove('is-zoom-animating');
+        sizer.classList.remove('is-gesturing');
+        window.__reportCurrentZoom = nextZoom;
+        syncSizerToZoom(sizer, paper, nextZoom);
+        paper.style.transform = `translate3d(0px, 0px, 0) scale(${nextZoom.toFixed(4)})`;
+        updateZoomBadge(nextZoom);
+
+        if (Math.round(baseW * nextZoom) <= previewContainer.clientWidth) {
+            previewContainer.scrollLeft = 0;
+        } else if (anchor) {
+            const newRect = sizer.getBoundingClientRect();
+            const dx = newRect.left - (anchor.screenX - anchor.paperX * nextZoom);
+            const dy = newRect.top - (anchor.screenY - anchor.paperY * nextZoom);
+            if (Math.abs(dx) > 0.5) previewContainer.scrollLeft += dx;
+            if (Math.abs(dy) > 0.5) previewContainer.scrollTop += dy;
+        }
+        return;
+    }
+
+    const startRect = sizer.getBoundingClientRect();
+    const cRect = previewContainer.getBoundingClientRect();
+    const fitsHorizontally = Math.round(baseW * nextZoom) <= previewContainer.clientWidth;
+    const focusX = focalClient ? focalClient.x : cRect.left + cRect.width / 2;
+    const focusY = focalClient ? focalClient.y : cRect.top + cRect.height / 2;
+    const paperX = (focusX - startRect.left) / prevZoom;
+    const paperY = (focusY - startRect.top) / prevZoom;
+    const targetLeftWhenCentered = cRect.left + (cRect.width - baseW * nextZoom) / 2;
+    const tx = fitsHorizontally
+        ? (targetLeftWhenCentered - startRect.left)
+        : (focusX - startRect.left - paperX * nextZoom);
+    const ty = focusY - startRect.top - paperY * nextZoom;
+
+    activeZoomGesture = {
+        startZoom: prevZoom,
+        startPaperRect: startRect,
+        paperX,
+        paperY,
+        tx,
+        ty,
+        zoom: nextZoom,
+    };
+
+    updateZoomBadge(nextZoom);
+    sizer.classList.add('is-gesturing');
+    paper.classList.add('is-zoom-animating');
+    paper.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${nextZoom.toFixed(4)})`;
+
+    zoomAnimTimer = setTimeout(() => {
+        commitActiveGesture(previewContainer, sizer, paper);
+    }, 175);
 };
 
 window.zoomStep = function (delta) {
-    const previewContainer = document.getElementById('report-preview-container');
-    let focal = null;
-    if (previewContainer) {
-        const rect = previewContainer.getBoundingClientRect();
-        focal = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    }
-    window.applyZoom(window.__reportCurrentZoom + delta, focal);
+    const { previewContainer } = getZoomElements();
+    if (!previewContainer) return;
+    const rect = previewContainer.getBoundingClientRect();
+    const focal = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const baseZoom = activeZoomGesture ? activeZoomGesture.zoom : (window.__reportCurrentZoom || 1.0);
+    window.applyZoom(baseZoom + delta, focal, true);
 };
 
-window.setZoom = function (val) {
-    window.applyZoom(val);
+window.setZoom = function (val = 1.0) {
+    window.applyZoom(val, null, true);
 };
 
 window.fitToPage = function () {
-    const previewContainer = document.getElementById('report-preview-container');
-    if (previewContainer && previewContainer.clientWidth < 820 && previewContainer.clientWidth > 0) {
-        const containerWidth = previewContainer.clientWidth - 16;
-        const optimalZoom = Math.max(0.35, Math.min(0.95, containerWidth / 800));
-        window.applyZoom(optimalZoom);
+    const { previewContainer, sizer, paper } = getZoomElements();
+    if (previewContainer && sizer && paper && previewContainer.clientWidth > 0) {
+        const { w } = measurePaperBase(paper, true);
+        const pad = window.innerWidth < 640 ? 16 : 24;
+        const available = Math.max(120, previewContainer.clientWidth - pad);
+        const target = available < w ? clampZoom(available / w) : 1.0;
+        window.applyZoom(target, null, false);
+        previewContainer.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     } else {
-        window.applyZoom(1.0);
-    }
-    if (previewContainer) {
-        previewContainer.scrollTo({
-            top: 0,
-            left: 0,
-            behavior: 'smooth',
-        });
+        window.applyZoom(1.0, null, false);
     }
 };
 
 window.initReportPreviewZoom = function (preserveZoom = false) {
-    const previewContainer = document.getElementById('report-preview-container');
-    const paper = document.getElementById('a4-paper');
-    if (!previewContainer || !paper) return;
+    const { previewContainer, sizer, paper } = getZoomElements();
+    if (!previewContainer || !sizer || !paper) return;
+
+    cancelZoomTimers();
+    activeZoomGesture = null;
+    lastZoomBadgeText = '';
+    measurePaperBase(paper, true);
 
     if (preserveZoom) {
-        window.applyZoom(window.__reportCurrentZoom || 1.0);
+        window.applyZoom(window.__reportCurrentZoom || 1.0, null, false);
     } else {
-        setTimeout(() => {
-            if (previewContainer.clientWidth < 820 && previewContainer.clientWidth > 0) {
+        requestAnimationFrame(() => {
+            if (previewContainer.clientWidth > 0 && previewContainer.clientWidth < 830) {
                 window.fitToPage();
             } else {
-                window.applyZoom(1.0);
+                window.applyZoom(1.0, null, false);
             }
-        }, 50);
+        });
+    }
+
+    // Re-sync sizer height once webfonts finish loading (prevents short scroll height)
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+            const current = getZoomElements();
+            if (current.paper !== paper || activeZoomGesture) return;
+            measurePaperBase(paper, true);
+            syncSizerToZoom(sizer, paper, clampZoom(window.__reportCurrentZoom || 1.0));
+        }).catch(() => {});
     }
 
     if (window.__reportZoomBoundEl === previewContainer) return;
     window.__reportZoomBoundEl = previewContainer;
 
-    let initialTouchDist = null;
-    let pinchStartZoom = window.__reportCurrentZoom;
+    let pinchStartDist = 0;
 
-    const getTouchMidpoint = (t1, t2) => ({
+    const getMidpoint = (t1, t2) => ({
         x: (t1.clientX + t2.clientX) / 2,
         y: (t1.clientY + t2.clientY) / 2,
     });
 
+    const beginGestureAt = (focalX, focalY) => {
+        const cur = getZoomElements();
+        if (!cur.previewContainer || !cur.sizer || !cur.paper) return null;
+        if (zoomAnimTimer !== null) {
+            clearTimeout(zoomAnimTimer);
+            zoomAnimTimer = null;
+            commitActiveGesture(cur.previewContainer, cur.sizer, cur.paper);
+        }
+        cur.paper.classList.remove('is-zoom-animating');
+
+        const startZoom = activeZoomGesture ? activeZoomGesture.zoom : clampZoom(window.__reportCurrentZoom || 1.0);
+        if (activeZoomGesture) {
+            // Re-anchor smoothly inside ongoing wheel burst without reflowing sizer
+            const g = activeZoomGesture;
+            const curPaperLeft = g.startPaperRect.left + g.tx;
+            const curPaperTop = g.startPaperRect.top + g.ty;
+            g.paperX = (focalX - curPaperLeft) / startZoom;
+            g.paperY = (focalY - curPaperTop) / startZoom;
+            g.startZoom = startZoom;
+            return g;
+        }
+
+        measurePaperBase(cur.paper);
+        const startPaperRect = cur.sizer.getBoundingClientRect();
+        cur.sizer.classList.add('is-gesturing');
+        activeZoomGesture = {
+            startZoom,
+            startPaperRect,
+            paperX: (focalX - startPaperRect.left) / startZoom,
+            paperY: (focalY - startPaperRect.top) / startZoom,
+            tx: 0,
+            ty: 0,
+            zoom: startZoom,
+        };
+        return activeZoomGesture;
+    };
+
+    const onPinchMove = (e) => {
+        if (!e.touches || e.touches.length < 2 || !activeZoomGesture || pinchStartDist <= 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY,
+        );
+        const mid = getMidpoint(e.touches[0], e.touches[1]);
+        const g = activeZoomGesture;
+        const nextZoom = clampZoom(g.startZoom * (dist / pinchStartDist));
+
+        g.zoom = nextZoom;
+        g.tx = mid.x - g.startPaperRect.left - g.paperX * nextZoom;
+        g.ty = mid.y - g.startPaperRect.top - g.paperY * nextZoom;
+
+        const cur = getZoomElements();
+        scheduleGestureFrame(cur.paper);
+    };
+
+    const onPinchEnd = (e) => {
+        if (!e.touches || e.touches.length < 2) {
+            pinchStartDist = 0;
+            previewContainer.removeEventListener('touchmove', onPinchMove);
+            const cur = getZoomElements();
+            if (cur.previewContainer && cur.sizer && cur.paper) {
+                commitActiveGesture(cur.previewContainer, cur.sizer, cur.paper);
+            }
+        }
+    };
+
+    // Only attach non-passive touchmove when TWO fingers are actually down (zero cost for 1-finger scroll!)
     previewContainer.addEventListener(
         'touchstart',
         (e) => {
-            if (e.touches.length >= 2) {
-                e.preventDefault();
-                e.stopPropagation();
-                initialTouchDist = Math.hypot(
-                    e.touches[0].clientX - e.touches[1].clientX,
-                    e.touches[0].clientY - e.touches[1].clientY,
-                );
-                pinchStartZoom = window.__reportCurrentZoom;
+            if (!e.touches || e.touches.length < 2) return;
+            const cur = getZoomElements();
+            if (!cur.previewContainer || !cur.sizer || !cur.paper) return;
+            if (activeZoomGesture) {
+                commitActiveGesture(cur.previewContainer, cur.sizer, cur.paper);
             }
+            const mid = getMidpoint(e.touches[0], e.touches[1]);
+            pinchStartDist = Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY,
+            );
+            beginGestureAt(mid.x, mid.y);
+            previewContainer.addEventListener('touchmove', onPinchMove, { passive: false });
         },
-        { passive: false },
+        { passive: true },
     );
 
-    previewContainer.addEventListener(
-        'touchmove',
-        (e) => {
-            if (e.touches.length >= 2) {
-                e.preventDefault();
-                e.stopPropagation();
-                const currentDist = Math.hypot(
-                    e.touches[0].clientX - e.touches[1].clientX,
-                    e.touches[0].clientY - e.touches[1].clientY,
-                );
-                if (!initialTouchDist) {
-                    initialTouchDist = currentDist;
-                    pinchStartZoom = window.__reportCurrentZoom;
-                    return;
-                }
-                const midpoint = getTouchMidpoint(e.touches[0], e.touches[1]);
-                window.applyZoom(pinchStartZoom * (currentDist / initialTouchDist), midpoint);
-            }
-        },
-        { passive: false },
-    );
-
-    ['touchend', 'touchcancel'].forEach((evtName) => {
-        previewContainer.addEventListener(
-            evtName,
-            (e) => {
-                if (e.touches.length < 2) initialTouchDist = null;
-            },
-            { passive: true },
-        );
-    });
+    previewContainer.addEventListener('touchend', onPinchEnd, { passive: true });
+    previewContainer.addEventListener('touchcancel', onPinchEnd, { passive: true });
 
     ['gesturestart', 'gesturechange'].forEach((evtName) => {
         previewContainer.addEventListener(
@@ -192,12 +414,33 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
     previewContainer.addEventListener(
         'wheel',
         (e) => {
-            if (e.ctrlKey) {
-                e.preventDefault();
-                e.stopPropagation();
-                const delta = e.deltaY < 0 ? 0.05 : -0.05;
-                window.applyZoom(window.__reportCurrentZoom + delta, { x: e.clientX, y: e.clientY });
-            }
+            if (!(e.ctrlKey || e.metaKey)) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            const cur = getZoomElements();
+            if (!cur.paper) return;
+
+            const g = beginGestureAt(e.clientX, e.clientY);
+            if (!g) return;
+
+            const factor = Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0028);
+            const nextZoom = clampZoom(g.zoom * factor);
+
+            g.zoom = nextZoom;
+            g.tx = (e.clientX - g.paperX * nextZoom) - g.startPaperRect.left;
+            g.ty = (e.clientY - g.paperY * nextZoom) - g.startPaperRect.top;
+
+            scheduleGestureFrame(cur.paper);
+
+            if (zoomWheelCommitTimer !== null) clearTimeout(zoomWheelCommitTimer);
+            zoomWheelCommitTimer = setTimeout(() => {
+                zoomWheelCommitTimer = null;
+                const done = getZoomElements();
+                if (done.previewContainer && done.sizer && done.paper) {
+                    commitActiveGesture(done.previewContainer, done.sizer, done.paper);
+                }
+            }, 120);
         },
         { passive: false },
     );
@@ -352,6 +595,21 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
     fetchUrl.searchParams.set('type', 'individual');
     fetchUrl.searchParams.set('partial', 'preview');
     if (empId) fetchUrl.searchParams.set('employee_id', empId);
+    if (activeIndividualViewMode === 'id_card') {
+        fetchUrl.searchParams.set('view', 'id_card');
+    } else {
+        fetchUrl.searchParams.delete('view');
+    }
+
+    const historyUrl = new URL(targetUrl, window.location.origin);
+    historyUrl.searchParams.set('type', 'individual');
+    if (empId) historyUrl.searchParams.set('employee_id', empId);
+    if (activeIndividualViewMode === 'id_card') {
+        historyUrl.searchParams.set('view', 'id_card');
+    } else {
+        historyUrl.searchParams.delete('view');
+    }
+    historyUrl.searchParams.delete('partial');
 
     pane.classList.add('opacity-60');
 
@@ -363,7 +621,7 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
         });
 
         if (!response.ok) {
-            window.location.href = targetUrl;
+            window.location.href = historyUrl.toString();
             return;
         }
 
@@ -375,13 +633,43 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
         window.initReportPreviewZoom(shouldPreserveZoom);
 
         if (pushHistory && window.history && typeof window.history.pushState === 'function') {
-            window.history.pushState({ employeeId: empId }, '', targetUrl);
+            window.history.pushState({ employeeId: empId, viewMode: activeIndividualViewMode }, '', historyUrl.toString());
         }
     } catch (err) {
         if (err && err.name === 'AbortError') return;
         pane.classList.remove('opacity-60');
-        window.location.href = targetUrl;
+        window.location.href = historyUrl.toString();
     }
+};
+
+window.switchIndividualViewMode = function (mode) {
+    const nextMode = mode === 'id_card' ? 'id_card' : 'statement';
+    if (activeIndividualViewMode === nextMode) return;
+    activeIndividualViewMode = nextMode;
+
+    const cfg = readJsonEl('individual-report-config');
+    const baseUrl = cfg?.reportsIndexUrl || window.location.pathname;
+    const empId = activeIndividualEmpId || cfg?.employeeId;
+    if (!empId) return;
+
+    const targetUrl = new URL(baseUrl, window.location.origin);
+    targetUrl.searchParams.set('type', 'individual');
+    targetUrl.searchParams.set('employee_id', empId);
+    if (nextMode === 'id_card') {
+        targetUrl.searchParams.set('view', 'id_card');
+    }
+
+    // Update sidebar links to keep selected view mode when clicking another employee
+    document.querySelectorAll('#emp-sidebar-list a[data-emp-link]').forEach((link) => {
+        try {
+            const u = new URL(link.href, window.location.origin);
+            if (nextMode === 'id_card') u.searchParams.set('view', 'id_card');
+            else u.searchParams.delete('view');
+            link.href = u.toString();
+        } catch (_) {}
+    });
+
+    window.loadIndividualEmployee(empId, targetUrl.toString(), true);
 };
 
 async function refreshSidebarList(searchTerm, append = false) {
@@ -400,6 +688,7 @@ async function refreshSidebarList(searchTerm, append = false) {
     url.searchParams.set('type', 'individual');
     url.searchParams.set('partial', 'sidebar');
     url.searchParams.set('sidebar_page', String(sidebarPage));
+    if (activeIndividualViewMode === 'id_card') url.searchParams.set('view', 'id_card');
     if (searchTerm.trim() !== '') url.searchParams.set('search_emp', searchTerm.trim());
     if (activeIndividualEmpId) url.searchParams.set('employee_id', activeIndividualEmpId);
 
@@ -456,6 +745,7 @@ function initIndividualSidebar() {
     const cfg = readJsonEl('individual-report-config');
     if (cfg) {
         activeIndividualEmpId = cfg.employeeId ?? null;
+        activeIndividualViewMode = cfg.previewMode === 'id_card' ? 'id_card' : 'statement';
         sidebarHasMore = Boolean(cfg.sidebarHasMore);
         sidebarPage = 1;
 
@@ -522,21 +812,100 @@ function initIndividualSidebar() {
 }
 
 /* ======================================================
-   Custom Report Column Selector
+   Custom Report Column Selector & Header Bar Menus
 ====================================================== */
+let activeColMenuPanel = null;
+let activeColMenuBtn = null;
+let activeColMenuParent = null;
+
+function positionFloatingPanel(anchorEl, panel, fallbackWidth = 220) {
+    const rect = anchorEl.getBoundingClientRect();
+    const width = panel.offsetWidth || fallbackWidth;
+    const margin = 8;
+
+    let left = rect.left;
+    if (left + width > window.innerWidth - margin) {
+        left = Math.max(margin, window.innerWidth - width - margin);
+    }
+    if (left < margin) left = margin;
+
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const height = panel.offsetHeight || 220;
+    let top = rect.bottom + 4;
+    if (spaceBelow < height + margin && rect.top > height + margin) {
+        top = Math.max(margin, rect.top - height - 4);
+    }
+
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+    panel.style.right = 'auto';
+}
+
+function closeActiveColMenu() {
+    if (activeColMenuPanel) {
+        activeColMenuPanel.classList.add('hidden');
+        activeColMenuPanel.style.top = '';
+        activeColMenuPanel.style.left = '';
+        activeColMenuPanel.style.right = '';
+        if (activeColMenuParent && activeColMenuPanel.parentElement === document.body) {
+            activeColMenuParent.appendChild(activeColMenuPanel);
+        }
+    }
+    if (activeColMenuBtn) {
+        activeColMenuBtn.setAttribute('aria-expanded', 'false');
+    }
+    activeColMenuPanel = null;
+    activeColMenuBtn = null;
+    activeColMenuParent = null;
+}
+
+function submitCustomBuilderForm() {
+    const form = document.getElementById('custom-builder-form');
+    if (!form) return;
+    if (typeof form.requestSubmit === 'function') {
+        form.requestSubmit();
+    } else {
+        form.submit();
+    }
+}
+
 window.updateColumnsCount = function () {
-    const checked = document.querySelectorAll('.cb-col-check:checked').length;
+    const popover = document.getElementById('custom-columns-popover');
+    const checked = (popover || document).querySelectorAll('.cb-col-check:checked').length;
     const badge = document.getElementById('custom-selected-count-badge');
+    const applyBtn = document.getElementById('btn-apply-custom-columns');
+    const hint = document.getElementById('custom-columns-popover-hint');
     if (badge) badge.textContent = checked;
+    if (applyBtn) {
+        applyBtn.disabled = checked === 0;
+        applyBtn.classList.toggle('opacity-50', checked === 0);
+        applyBtn.classList.toggle('cursor-not-allowed', checked === 0);
+    }
+    if (hint) {
+        hint.textContent = checked === 0 ? 'يجب اختيار عمود واحد على الأقل' : `محدد ${checked} عمود`;
+        hint.classList.toggle('text-rose-600', checked === 0);
+        hint.classList.toggle('text-slate-500', checked > 0);
+    }
 };
 
 window.toggleCustomColGroup = function (btn) {
     const group = btn?.closest('[data-col-group]');
     if (!group) return;
-    const checks = Array.from(group.querySelectorAll('.cb-col-check'));
+    const checks = Array.from(group.querySelectorAll('.cb-col-check')).filter((c) => c.closest('[data-col-item]')?.offsetParent !== null);
     if (checks.length === 0) return;
-    const shouldCheck = !checks.every(c => c.checked);
-    checks.forEach(c => { c.checked = shouldCheck; });
+    const shouldCheck = !checks.every((c) => c.checked);
+    checks.forEach((c) => {
+        c.checked = shouldCheck;
+    });
+    window.updateColumnsCount();
+};
+
+window.setAllCustomColumns = function (checked) {
+    const popover = document.getElementById('custom-columns-popover');
+    if (!popover) return;
+    popover.querySelectorAll('.cb-col-check').forEach((c) => {
+        c.checked = Boolean(checked);
+    });
     window.updateColumnsCount();
 };
 
@@ -552,36 +921,232 @@ window.selectDefaultCustomColumns = function () {
         'academic_rank',
         'academic_status',
     ]);
-    document.querySelectorAll('.cb-col-check').forEach(c => {
+    document.querySelectorAll('.cb-col-check').forEach((c) => {
         c.checked = defaults.has(c.value);
     });
     window.updateColumnsCount();
 };
 
-window.toggleColumnsPanel = function () {
-    const panel = document.getElementById('columns-selection-panel');
-    const btn = document.getElementById('btn-toggle-columns');
-    if (!panel) return;
+window.filterCustomColumnsPopover = function (query) {
+    const popover = document.getElementById('custom-columns-popover');
+    if (!popover) return;
+    const q = (query || '').trim().toLowerCase();
+    popover.querySelectorAll('[data-col-group]').forEach((group) => {
+        let visibleCount = 0;
+        group.querySelectorAll('[data-col-item]').forEach((item) => {
+            const hay = (item.getAttribute('data-col-item') || '').toLowerCase();
+            const match = q === '' || hay.includes(q);
+            item.classList.toggle('hidden', !match);
+            if (match) visibleCount += 1;
+        });
+        group.classList.toggle('hidden', visibleCount === 0);
+    });
+};
 
-    const isHidden = panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !isHidden);
-    if (btn) {
-        btn.classList.toggle('bg-primary/10', isHidden);
-        btn.classList.toggle('border-primary/40', isHidden);
-        btn.classList.toggle('text-primary', isHidden);
+window.closeCustomColumnsPopover = function () {
+    const popover = document.getElementById('custom-columns-popover');
+    const headerBtn = document.getElementById('btn-header-add-columns');
+    if (popover) {
+        popover.classList.add('hidden');
+        popover.style.top = '';
+        popover.style.left = '';
+        popover.style.right = '';
     }
-    localStorage.setItem('uas_custom_columns_collapsed', isHidden ? 'false' : 'true');
+    if (headerBtn) {
+        headerBtn.setAttribute('aria-expanded', 'false');
+    }
+};
+
+window.openCustomColumnsPopover = function (anchorEl = null) {
+    const popover = document.getElementById('custom-columns-popover');
+    if (!popover) return;
+    closeActiveColMenu();
+
+    const isOpening = popover.classList.contains('hidden');
+    if (!isOpening) {
+        window.closeCustomColumnsPopover();
+        return;
+    }
+
+    if (popover.parentElement !== document.body) {
+        document.body.appendChild(popover);
+    }
+
+    const searchInput = document.getElementById('custom-columns-search-input');
+    if (searchInput) {
+        searchInput.value = '';
+        window.filterCustomColumnsPopover('');
+    }
+    window.updateColumnsCount();
+
+    popover.classList.remove('hidden');
+    const anchor = anchorEl instanceof Element ? anchorEl : document.getElementById('btn-header-add-columns');
+    if (anchor && anchor.offsetParent !== null) {
+        positionFloatingPanel(anchor, popover, 340);
+    } else {
+        const w = popover.offsetWidth || 340;
+        popover.style.left = `${Math.max(8, Math.round((window.innerWidth - w) / 2))}px`;
+        popover.style.top = '72px';
+        popover.style.right = 'auto';
+    }
+
+    document.getElementById('btn-header-add-columns')?.setAttribute('aria-expanded', 'true');
+    searchInput?.focus({ preventScroll: true });
+};
+
+window.applyCustomColumnsPopover = function () {
+    const popover = document.getElementById('custom-columns-popover');
+    const container = document.getElementById('custom-builder-selected-cols-inputs');
+    if (!popover || !container) return;
+
+    const selected = Array.from(popover.querySelectorAll('.cb-col-check:checked')).map((c) => c.value);
+    if (selected.length === 0) {
+        window.updateColumnsCount();
+        return;
+    }
+
+    container.innerHTML = '';
+    selected.forEach((colKey) => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'columns[]';
+        input.value = colKey;
+        input.setAttribute('data-selected-col-input', colKey);
+        container.appendChild(input);
+    });
+
+    window.closeCustomColumnsPopover();
+    submitCustomBuilderForm();
+};
+
+window.removeCustomColumn = function (colKey) {
+    const container = document.getElementById('custom-builder-selected-cols-inputs');
+    if (!container || !colKey) return;
+    const inputs = Array.from(container.querySelectorAll('input[name="columns[]"]'));
+    if (inputs.length <= 1) return;
+
+    inputs.forEach((inp) => {
+        if (inp.value === colKey) inp.remove();
+    });
+
+    closeActiveColMenu();
+    submitCustomBuilderForm();
+};
+
+window.clearCustomFilter = function (filterName) {
+    if (!filterName) return;
+    const form = document.getElementById('custom-builder-form');
+    if (!form) return;
+
+    form.querySelectorAll(`[data-custom-hidden-filter="${CSS.escape(filterName)}"]`).forEach((el) => {
+        el.value = '';
+    });
+    document.querySelectorAll(`[data-excel-filter][data-filter-form="custom-builder-form"][data-filter-name="${CSS.escape(filterName)}"] [data-excel-filter-input]`).forEach((el) => {
+        el.value = '';
+    });
+
+    submitCustomBuilderForm();
+};
+
+window.clearAllCustomFilters = function () {
+    const form = document.getElementById('custom-builder-form');
+    if (!form) return;
+
+    form.querySelectorAll('[data-custom-hidden-filter]').forEach((el) => {
+        el.value = '';
+    });
+    document.querySelectorAll('[data-excel-filter][data-filter-form="custom-builder-form"] [data-excel-filter-input]').forEach((el) => {
+        el.value = '';
+    });
+
+    submitCustomBuilderForm();
+};
+
+window.toggleColumnsPanel = function () {
+    window.openCustomColumnsPopover();
 };
 
 window.restoreCustomColumnsState = function () {
-    const panel = document.getElementById('columns-selection-panel');
-    const btn = document.getElementById('btn-toggle-columns');
-    if (!panel) return;
-    if (panel.dataset.defaultOpen === '1') {
-        panel.classList.remove('hidden');
-        if (btn) btn.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
-    }
+    closeActiveColMenu();
+    window.closeCustomColumnsPopover();
 };
+
+function bindCustomHeaderMenus() {
+    if (window.__uasCustomColMenusBound) return;
+    window.__uasCustomColMenusBound = true;
+
+    document.addEventListener('click', (e) => {
+        const target = e.target instanceof Element ? e.target : null;
+        if (!target) return;
+
+        const actionBtn = target.closest('[data-col-action]');
+        if (actionBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const action = actionBtn.getAttribute('data-col-action');
+            if (action === 'remove') {
+                const colKey = actionBtn.getAttribute('data-col-key') || '';
+                window.removeCustomColumn(colKey);
+            } else if (action === 'manage') {
+                window.openCustomColumnsPopover(document.getElementById('btn-header-add-columns'));
+            }
+            return;
+        }
+
+        const menuBtn = target.closest('[data-col-menu-btn]');
+        const th = target.closest('th');
+        const colMenuWrapper = menuBtn
+            ? menuBtn.closest('[data-col-menu]')
+            : (th && !target.closest('[data-excel-filter], a, input, select, button') ? th.querySelector('[data-col-menu]') : null);
+
+        if (colMenuWrapper) {
+            const btn = colMenuWrapper.querySelector('[data-col-menu-btn]');
+            const panel = colMenuWrapper.querySelector('[data-col-menu-panel]');
+            if (!btn || !panel) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (activeColMenuBtn === btn) {
+                closeActiveColMenu();
+                return;
+            }
+            window.closeCustomColumnsPopover();
+            closeActiveColMenu();
+            activeColMenuParent = panel.parentElement;
+            activeColMenuPanel = panel;
+            activeColMenuBtn = btn;
+
+            if (panel.parentElement !== document.body) {
+                document.body.appendChild(panel);
+            }
+            panel.classList.remove('hidden');
+            positionFloatingPanel(btn, panel, 192);
+            btn.setAttribute('aria-expanded', 'true');
+            return;
+        }
+
+        if (activeColMenuPanel && !activeColMenuPanel.contains(target)) {
+            closeActiveColMenu();
+        }
+
+        const popover = document.getElementById('custom-columns-popover');
+        if (
+            popover &&
+            !popover.classList.contains('hidden') &&
+            !popover.contains(target) &&
+            !target.closest('[onclick*="openCustomColumnsPopover"]')
+        ) {
+            window.closeCustomColumnsPopover();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeActiveColMenu();
+            window.closeCustomColumnsPopover();
+        }
+    });
+}
 
 /* ======================================================
    Matrices Chart.js Builder
@@ -951,6 +1516,7 @@ function initReportsWorkspace() {
     window.initReportPreviewZoom(false);
     checkAutoPrintReport();
     initIndividualSidebar();
+    bindCustomHeaderMenus();
     window.restoreCustomColumnsState();
     matrixChartAttempts = 0;
     initMatricesCharts();

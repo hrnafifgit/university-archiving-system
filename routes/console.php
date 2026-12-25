@@ -3,8 +3,8 @@
 use Illuminate\Support\Facades\Schedule;
 
 // المهام المجدولة الدورية للنظام
-$backupDailyAt = (string) env('BACKUP_DAILY_AT', '00:00');
-$backupKeepCount = max(1, (int) env('BACKUP_KEEP_COUNT', 30));
+$backupDailyAt = (string) config('services.backup.daily_at', '00:00');
+$backupKeepCount = max(1, (int) config('services.backup.keep_count', 30));
 Schedule::command('uas:alerts-scan')->hourly()->withoutOverlapping();
 Schedule::command('uas:alerts-scan --daily')
     ->dailyAt('01:00')

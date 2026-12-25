@@ -89,9 +89,7 @@ class EmployeeContractController extends EmployeeOperationController
                 ['employee_id' => $employee->employee_id],
                 [
                     'first_contract_date' => $validated['contract_start_date'],
-                    'contract_start_date' => $validated['contract_start_date'],
-                    'contract_end_date' => $validated['contract_end_date'],
-                    'weekly_hours' => $validated['weekly_hours'] ?? null,
+                    'job_classification' => 'administrative',
                 ]
             );
 

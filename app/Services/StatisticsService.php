@@ -239,7 +239,7 @@ class StatisticsService
         $applyActiveDocumentRelations($docQuery, 'd');
         $applyConfFilter($docQuery, 'd');
         if ($periodStart) {
-            $docQuery->where('d.created_at', '>=', $periodStart);
+            $docQuery->whereDate('d.document_date', '>=', $periodStart->toDateString());
         }
 
         $totalDocuments = (clone $docQuery)->count();
@@ -252,7 +252,7 @@ class StatisticsService
                 $applyActiveDocumentRelations($j, 'd');
                 $applyConfFilter($j, 'd');
                 if ($periodStart) {
-                    $j->where('d.created_at', '>=', $periodStart);
+                    $j->whereDate('d.document_date', '>=', $periodStart->toDateString());
                 }
             })
             ->select(
@@ -271,16 +271,14 @@ class StatisticsService
         $applyActiveDocumentRelations($versionQuery, 'd');
         $applyConfFilter($versionQuery, 'd');
         if ($periodStart) {
-            $versionQuery->where('d.created_at', '>=', $periodStart);
+            $versionQuery->where('dv.uploaded_at', '>=', $periodStart);
         }
 
         $totalVersions = (clone $versionQuery)->count('dv.document_version_id');
-        $totalBytes = 0.0;
-        $totalStorageMB = 0.0;
-        $totalStorageGB = 0.0;
-        $avgFileSizeKB = 0.0;
+        $totalBytesInt = 0;
 
         $mimeBuckets = [];
+        $mimeBytes = [];
         foreach ((clone $versionQuery)->get(['dv.original_file_name', 'dv.storage_key']) as $vRow) {
             $ext = strtolower(pathinfo((string) ($vRow->original_file_name ?? ''), PATHINFO_EXTENSION));
             $mime = match ($ext) {
@@ -288,20 +286,41 @@ class StatisticsService
                 'jpg', 'jpeg', 'png', 'gif', 'webp' => 'image/'.$ext,
                 default => 'application/octet-stream',
             };
+            $relKey = ltrim((string) ($vRow->storage_key ?? ''), '/\\');
+            $fileBytes = 0;
+            if ($relKey !== '') {
+                $privPath = storage_path('app/private/'.$relKey);
+                if (is_file($privPath)) {
+                    $fileBytes = (int) (@filesize($privPath) ?: 0);
+                } else {
+                    $legacyPath = storage_path('app/'.$relKey);
+                    if (is_file($legacyPath)) {
+                        $fileBytes = (int) (@filesize($legacyPath) ?: 0);
+                    }
+                }
+            }
             $mimeBuckets[$mime] = ($mimeBuckets[$mime] ?? 0) + 1;
+            $mimeBytes[$mime] = ($mimeBytes[$mime] ?? 0) + $fileBytes;
+            $totalBytesInt += $fileBytes;
         }
         arsort($mimeBuckets);
 
-        $storageByMime = collect($mimeBuckets)->map(function ($count, $mime) {
+        $totalBytes = (float) $totalBytesInt;
+        $totalStorageMB = round($totalBytes / (1024 * 1024), 2);
+        $totalStorageGB = round($totalBytes / (1024 * 1024 * 1024), 3);
+        $avgFileSizeKB = $totalVersions > 0 ? round(($totalBytes / $totalVersions) / 1024, 1) : 0.0;
+
+        $storageByMime = collect($mimeBuckets)->map(function ($count, $mime) use ($mimeBytes) {
             $label = str_contains($mime, 'pdf')
                 ? 'ملفات PDF'
                 : (str_contains($mime, 'image') ? 'صور رقمية' : 'مستندات أخرى');
+            $bytes = (int) ($mimeBytes[$mime] ?? 0);
 
             return (object) [
                 'mime' => $mime,
                 'count' => (int) $count,
-                'total_bytes' => 0,
-                'size_mb' => 0.0,
+                'total_bytes' => $bytes,
+                'size_mb' => round($bytes / (1024 * 1024), 2),
                 'label' => $label,
             ];
         })->values();

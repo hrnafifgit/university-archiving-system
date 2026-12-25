@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\AppUser;
 use App\Models\Employee;
+use App\Models\EmployeeQualification;
+use App\Models\EmployeeUnitAssignment;
 use App\Models\OrganizationalUnit;
 use App\Services\AuditLogService;
 use App\Services\BrowseLimitService;
@@ -11,9 +13,12 @@ use App\Services\EncryptionAtRestService;
 use App\Services\ReferenceCacheService;
 use App\Services\ReportMatrixService;
 use App\Services\XlsxSpreadsheetService;
+use App\Support\Code128Svg;
+use App\Support\Pdf417Svg;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class ReportController extends Controller
 {
@@ -38,6 +43,7 @@ class ReportController extends Controller
         $user = $this->currentUser();
 
         if ($reportType === 'individual' && $request->input('partial') === 'preview') {
+            $previewMode = $request->input('view') === 'id_card' ? 'id_card' : 'statement';
             $targetEmpId = $request->input('employee_id');
             $employee = $targetEmpId
                 ? Employee::visibleTo($user)->where('employee_id', $targetEmpId)->with($this->reportRelations($user))->first()
@@ -48,17 +54,34 @@ class ReportController extends Controller
             $latestDecision = $employee
                 ? $employee->decisions->sortByDesc('issue_date')->first()
                 : null;
+            $isAcademicStatement = $employee !== null && $employee->primaryCategory() === 'academic';
+            $academicStatement = ($previewMode === 'statement' && $isAcademicStatement)
+                ? $this->buildAcademicStatementData($employee, $qualificationsByLevel)
+                : null;
+            $idCardData = ($employee && $previewMode === 'id_card')
+                ? self::buildIdCardData($employee)
+                : null;
 
             return view('reports.partials._individual_preview', compact(
                 'employee',
                 'qualificationsByLevel',
-                'latestDecision'
+                'latestDecision',
+                'isAcademicStatement',
+                'academicStatement',
+                'previewMode',
+                'idCardData'
             ));
         }
 
         if ($reportType === 'individual' && $request->input('partial') === 'sidebar') {
+            $previewMode = $request->input('view') === 'id_card' ? 'id_card' : 'statement';
             $empListQuery = Employee::visibleTo($user)
                 ->select(['employee_id', 'full_name_ar', 'employee_number'])
+                ->with([
+                    'academicStaff:employee_id',
+                    'administrativeStaff:employee_id',
+                    'hourlyContractor:employee_id,job_classification',
+                ])
                 ->orderBy('full_name_ar');
 
             if ($request->filled('search_emp')) {
@@ -66,7 +89,7 @@ class ReportController extends Controller
                 $empListQuery->search($s, false);
             }
 
-            $pagedSidebar = BrowseLimitService::paginate($empListQuery, $request, 30, 'sidebar_page');
+            $pagedSidebar = BrowseLimitService::paginate($empListQuery, $request, BrowseLimitService::DEFAULT_PER_PAGE, 'sidebar_page');
             $employeeList = $pagedSidebar['paginator']->getCollection();
             $activeEmpId = $request->input('employee_id');
             $employee = $activeEmpId ? (object) ['employee_id' => $activeEmpId] : null;
@@ -81,7 +104,7 @@ class ReportController extends Controller
                 'browse_cap_message' => $pagedSidebar['capReached']
                     ? BrowseLimitService::capNoticeMessage($pagedSidebar['actualTotal'], $pagedSidebar['cap'])
                     : null,
-                'html' => $isEmptySidebarAppend ? '' : view('reports.partials._individual_sidebar_list', compact('employeeList', 'employee'))->render(),
+                'html' => $isEmptySidebarAppend ? '' : view('reports.partials._individual_sidebar_list', compact('employeeList', 'employee', 'previewMode'))->render(),
             ]);
         }
         $scopeUnitIds = $user?->accessibleUnitIds();
@@ -139,6 +162,10 @@ class ReportController extends Controller
         $employee = null;
         $qualificationsByLevel = ['bachelor' => null, 'master' => null, 'phd' => null];
         $latestDecision = null;
+        $isAcademicStatement = false;
+        $academicStatement = null;
+        $previewMode = $request->input('view') === 'id_card' ? 'id_card' : 'statement';
+        $idCardData = null;
         $rosterEmployees = collect();
         $rosterHasMore = false;
         $rosterCapReached = false;
@@ -163,6 +190,11 @@ class ReportController extends Controller
         if ($reportType === 'individual') {
             $empListQuery = Employee::visibleTo($user)
                 ->select(['employee_id', 'full_name_ar', 'employee_number'])
+                ->with([
+                    'academicStaff:employee_id',
+                    'administrativeStaff:employee_id',
+                    'hourlyContractor:employee_id,job_classification',
+                ])
                 ->orderBy('full_name_ar');
 
             if ($request->filled('search_emp')) {
@@ -170,7 +202,7 @@ class ReportController extends Controller
                 $empListQuery->search($s, false);
             }
 
-            $pagedSidebar = BrowseLimitService::paginate($empListQuery, $request, 30, 'sidebar_page');
+            $pagedSidebar = BrowseLimitService::paginate($empListQuery, $request, BrowseLimitService::DEFAULT_PER_PAGE, 'sidebar_page');
             $employeeList = $pagedSidebar['paginator']->getCollection();
             $sidebarHasMore = $pagedSidebar['hasMore'];
             $sidebarTotal = $pagedSidebar['actualTotal'];
@@ -191,6 +223,13 @@ class ReportController extends Controller
             if ($employee) {
                 $qualificationsByLevel = $this->extractQualificationsByLevel($employee);
                 $latestDecision = $employee->decisions->sortByDesc('issue_date')->first();
+                $isAcademicStatement = $employee->primaryCategory() === 'academic';
+                $academicStatement = ($previewMode === 'statement' && $isAcademicStatement)
+                    ? $this->buildAcademicStatementData($employee, $qualificationsByLevel)
+                    : null;
+                $idCardData = $previewMode === 'id_card'
+                    ? self::buildIdCardData($employee)
+                    : null;
             }
         } elseif ($reportType === 'roster_19') {
             $rosterQuery = $this->buildFilteredRosterQuery($request, $user)
@@ -338,6 +377,10 @@ class ReportController extends Controller
             'employee',
             'qualificationsByLevel',
             'latestDecision',
+            'isAcademicStatement',
+            'academicStatement',
+            'previewMode',
+            'idCardData',
             'rosterEmployees',
             'rosterHasMore',
             'rosterCapReached',
@@ -428,7 +471,8 @@ class ReportController extends Controller
             $facultyIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id'));
             $query->whereHas('unitAssignments', function (Builder $u) use ($facultyIds) {
                 $u->where('is_primary_unit', true)
-                    ->whereIn('organizational_unit_id', $facultyIds);
+                    ->whereIn('organizational_unit_id', $facultyIds)
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('employee_organizational_units', 'employee_organizational_units.employee_id'));
             });
         }
 
@@ -436,14 +480,16 @@ class ReportController extends Controller
             $deptId = $request->input('department_id');
             $query->whereHas('unitAssignments', function (Builder $u) use ($deptId) {
                 $u->where('is_primary_unit', true)
-                    ->where('organizational_unit_id', $deptId);
+                    ->where('organizational_unit_id', $deptId)
+                    ->whereRaw(EmployeeUnitAssignment::latestPrimarySqlCondition('employee_organizational_units', 'employee_organizational_units.employee_id'));
             });
         }
 
         if ($request->filled('rank_id')) {
             $rankId = $request->input('rank_id');
             $query->whereHas('academicStaff.rankHistories', function (Builder $r) use ($rankId) {
-                $r->where('academic_rank_id', $rankId);
+                $r->where('academic_rank_id', $rankId)
+                    ->whereRaw('NOT EXISTS (SELECT 1 FROM academic_rank_histories arh_o WHERE arh_o.employee_id = academic_rank_histories.employee_id AND arh_o.start_date > academic_rank_histories.start_date)');
             });
         }
 
@@ -526,6 +572,7 @@ class ReportController extends Controller
             'currentUnitAssignment.organizationalUnit.parent',
             'latestUnitAssignment.organizationalUnit.parent',
             'academicStaff.rankHistories.academicRank',
+            'academicStaff.rankHistories.decision',
             'academicStaff.currentRankAssignment.academicRank',
             'academicStaff.latestRankAssignment.academicRank',
             'administrativeStaff.currentGradeAssignment.jobGrade',
@@ -544,6 +591,7 @@ class ReportController extends Controller
             'qualifications.level',
             'qualifications.specialization',
             'qualifications.university.country',
+            'qualifications.grade',
             'decisions.type',
             'documents' => fn ($q) => tap($q, $visibleDocsScope)->with(['versions', 'documentType']),
             'photoDocument' => fn ($q) => tap($q, $visibleDocsScope)->with('currentVersion'),
@@ -559,7 +607,7 @@ class ReportController extends Controller
         foreach ($emp->qualifications as $q) {
             $lvlName = (string) ($q->level?->level_name_ar ?? '');
 
-            if (str_contains($lvlName, 'دكتوراه')) {
+            if (str_contains($lvlName, 'دكتوراه') || str_contains($lvlName, 'دكتوراة')) {
                 $phd = $q;
             } elseif (str_contains($lvlName, 'ماجستير')) {
                 $master = $q;
@@ -572,6 +620,488 @@ class ReportController extends Controller
             'bachelor' => $bachelor,
             'master' => $master,
             'phd' => $phd,
+        ];
+    }
+
+    /**
+     * تجهيز بيانات البطاقة الوظيفية الرسمية لجامعة إب (وجه + ظهر مع باركود Code 128 وشعار الجمهورية اليمنية).
+     *
+     * @return array<string, mixed>
+     */
+    public static function buildIdCardData(Employee $emp): array
+    {
+        $primaryRec = $emp->active_employment;
+        $ou = $emp->current_unit;
+        $faculty = $ou?->rootBranchUnit() ?? $ou;
+        $dept = $ou?->subUnitOrDepartment();
+
+        $category = $emp->primaryCategory();
+        $isAcademic = $category === 'academic';
+
+        $workplace = collect([$faculty?->unit_name_ar, $dept?->unit_name_ar])
+            ->filter()
+            ->unique()
+            ->implode(' - ');
+        if ($workplace === '') {
+            $workplace = 'رئاسة الجامعة';
+        }
+
+        $jobTitle = $primaryRec?->jobTitle?->title_name_ar;
+        $rankName = $emp->current_academic_rank?->rank_name_ar;
+        $gradeName = $emp->current_job_grade?->grade_name_ar;
+        $positionText = $isAcademic
+            ? ($jobTitle ?: ($rankName ?: ($emp->hourlyContractor?->classification_label ?: 'عضو هيئة تدريس')))
+            : ($jobTitle ?: ($gradeName ?: ($emp->hourlyContractor?->classification_label ?: 'موظف إداري')));
+
+        $rawCode = trim((string) ($emp->employee_number ?: ''));
+        $barcodeValue = Code128Svg::sanitize(
+            $rawCode !== '' ? $rawCode : ('IBB-'.strtoupper(substr(str_replace('-', '', (string) $emp->employee_id), 0, 10)))
+        );
+
+        $issueCarbon = now();
+        $expiryCarbon = $issueCarbon->copy()->addYears(3);
+
+        // تشفير الحمولة الكاملة بـ AES-256-GCM وترميزها داخل باركود PDF417 قياسي (ISO/IEC 15438)
+        $encryptedPayload = Pdf417Svg::encryptPayload([
+            'v' => 1,
+            'org' => 'IBB-UNIV',
+            'id' => $barcodeValue,
+            'name' => $emp->full_name_ar,
+            'cat' => $isAcademic ? 'ACAD' : 'ADMIN',
+            'unit' => $workplace,
+            'pos' => $positionText,
+            'iss' => $issueCarbon->format('Y-m-d'),
+            'exp' => $expiryCarbon->format('Y-m-d'),
+        ]);
+        $pdf417Svg = Pdf417Svg::renderSvg($encryptedPayload, 4.5, 2);
+
+        $basePath = rtrim((string) request()->getBasePath(), '/');
+        $hasYemenEmblem = file_exists(public_path('images/yemen-emblem.png'));
+        $hasUnivLogo = file_exists(public_path('images/logo.png'));
+
+        $photoUrl = $emp->photoDocument?->currentVersion
+            ? route('archive.preview', $emp->photoDocument->currentVersion->document_version_id)
+            : null;
+        $verificationCode = strtoupper(substr(hash('sha256', (string) $emp->employee_id.'|'.$barcodeValue), 0, 5));
+
+        return [
+            'full_name_ar' => $emp->full_name_ar,
+            'workplace' => $workplace,
+            'position_text' => $positionText,
+            'employee_number' => $emp->employee_number ?: null,
+            'is_academic' => $isAcademic,
+            'issuing_authority' => 'جامعة إب',
+            'right_sign_title' => $isAcademic ? 'مدير عام الشؤون الأكاديمية' : 'مدير عام الموارد البشرية',
+            'left_sign_title' => 'رئيس جامعة إب',
+            'return_department' => $isAcademic ? 'الإدارة العامة للشؤون الأكاديمية' : 'الإدارة العامة للموارد البشرية',
+            'barcode_value' => $barcodeValue,
+            'barcode_svg' => $pdf417Svg,
+            'encrypted_payload' => $encryptedPayload,
+            'verification_code' => $verificationCode,
+            'issue_date' => $issueCarbon->format('Y/m/d'),
+            'expiry_date' => $expiryCarbon->format('Y/m/d'),
+            'has_yemen_emblem' => $hasYemenEmblem,
+            'yemen_emblem_url' => $hasYemenEmblem ? ($basePath.'/images/yemen-emblem.png') : null,
+            'has_univ_logo' => $hasUnivLogo,
+            'univ_logo_url' => $hasUnivLogo ? ($basePath.'/images/logo.png') : null,
+            'photo_url' => $photoUrl,
+        ];
+    }
+
+    /**
+     * تجهيز بيانات نموذج بيان الحالة الوظيفية والأكاديمية (صفحتان وفق النموذج المعتمد).
+     *
+     * @param  array{bachelor: ?EmployeeQualification, master: ?EmployeeQualification, phd: ?EmployeeQualification}  $qualificationsByLevel
+     * @return array<string, mixed>
+     */
+    private function buildAcademicStatementData(Employee $emp, array $qualificationsByLevel): array
+    {
+        $primaryRec = $emp->active_employment;
+        $ou = $emp->current_unit;
+        $faculty = $ou?->rootBranchUnit() ?? $ou;
+        $dept = $ou?->subUnitOrDepartment();
+
+        $bachelor = $qualificationsByLevel['bachelor'];
+        $master = $qualificationsByLevel['master'];
+        $phd = $qualificationsByLevel['phd'];
+        $docs = $emp->documents;
+        $decisions = $emp->decisions;
+
+        $matchDocs = static function (callable $predicate) use ($docs) {
+            return $docs->filter($predicate)->values();
+        };
+
+        $personalDocMatches = $matchDocs(function ($doc): bool {
+            $type = (string) ($doc->documentType?->type_name_ar ?? '');
+            $title = (string) ($doc->document_title ?? '');
+            $haystack = $type.' '.$title;
+
+            return str_contains($haystack, 'بطاقة')
+                || str_contains($haystack, 'هوية')
+                || str_contains($haystack, 'جواز');
+        });
+        $personalDoc = $personalDocMatches->sortByDesc('document_date')->first();
+
+        $genderNorm = StaffConstants::normalizeGender($emp->gender);
+
+        $generalSpec = $emp->qualifications
+            ->first(fn ($q) => $q->specialization?->specialization_type === 'general')
+            ?->specialization?->specialization_name_ar
+            ?? $bachelor?->specialization?->specialization_name_ar;
+
+        $exactSpec = $emp->exactSpecialization?->specialization_name_ar
+            ?? $phd?->specialization?->specialization_name_ar
+            ?? $master?->specialization?->specialization_name_ar
+            ?? $bachelor?->specialization?->specialization_name_ar;
+
+        $appointmentDecision = $decisions
+            ->filter(function ($dec): bool {
+                $typeName = (string) ($dec->type?->type_name_ar ?? '');
+
+                return str_contains($typeName, 'تعيين') || str_contains($typeName, 'تثبيت');
+            })
+            ->sortBy(fn ($dec) => $dec->issue_date?->timestamp ?? PHP_INT_MAX)
+            ->first();
+
+        $rawStatus = trim((string) ($primaryRec?->employmentStatus?->status_name_ar ?? ''));
+        $statusKey = null;
+        $statusNote = null;
+        if ($rawStatus === '' && $emp->isHourly()) {
+            $latestContract = $emp->hourlyContractor?->latestContract;
+            if ($latestContract && $latestContract->contract_status === 'active') {
+                $statusKey = 'active';
+            } elseif ($latestContract) {
+                $statusKey = 'other';
+                $statusNote = $latestContract->contract_status_label;
+            }
+        } elseif ($rawStatus !== '') {
+            if (in_array($rawStatus, ['موجود', 'على رأس العمل'], true)) {
+                $statusKey = 'active';
+            } elseif (str_contains($rawStatus, 'منتدب') || str_contains($rawStatus, 'ندب')) {
+                $statusKey = 'seconded';
+            } elseif (str_contains($rawStatus, 'معار') || str_contains($rawStatus, 'إعارة') || str_contains($rawStatus, 'اعارة')) {
+                $statusKey = 'loaned';
+            } elseif (str_contains($rawStatus, 'إجازة') || str_contains($rawStatus, 'اجازة') || str_contains($rawStatus, 'تفرغ') || str_contains($rawStatus, 'مفرغ')) {
+                $statusKey = 'leave';
+            } elseif (str_contains($rawStatus, 'موفد') || str_contains($rawStatus, 'مبتعث') || str_contains($rawStatus, 'بعثة')) {
+                $statusKey = 'dispatched';
+            } else {
+                $statusKey = 'other';
+                $statusNote = $rawStatus;
+            }
+        }
+
+        $firstAppointDate = $emp->first_appointment_date
+            ?? $emp->academicStaff?->academic_appointment_date
+            ?? $primaryRec?->start_date;
+        $commencementDate = $emp->academicStaff?->academic_appointment_date
+            ?? $primaryRec?->start_date;
+
+        $findEquivalency = static function ($qual) use ($docs): ?string {
+            if (! $qual) {
+                return null;
+            }
+            $eqDoc = $docs
+                ->where('qualification_id', $qual->qualification_id)
+                ->first(function ($doc): bool {
+                    $text = (string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? '');
+
+                    return str_contains($text, 'معادلة') || str_contains($text, 'اعتراف');
+                });
+
+            return $eqDoc?->document_title;
+        };
+
+        $standardIds = array_filter([
+            $bachelor?->qualification_id,
+            $master?->qualification_id,
+            $phd?->qualification_id,
+        ]);
+        $otherQuals = $emp->qualifications
+            ->reject(fn ($q) => in_array($q->qualification_id, $standardIds, true))
+            ->values();
+
+        $qualificationRows = [
+            ['label' => 'بكالوريوس', 'qual' => $bachelor, 'equivalency' => $findEquivalency($bachelor)],
+            ['label' => 'ماجستير', 'qual' => $master, 'equivalency' => $findEquivalency($master)],
+            ['label' => 'دكتوراه', 'qual' => $phd, 'equivalency' => $findEquivalency($phd)],
+        ];
+
+        if ($otherQuals->isEmpty()) {
+            $qualificationRows[] = ['label' => 'مؤهل آخر', 'qual' => null, 'equivalency' => null];
+        } else {
+            foreach ($otherQuals as $otherQual) {
+                $qualificationRows[] = [
+                    'label' => $otherQual->level?->level_name_ar ?: 'مؤهل آخر',
+                    'qual' => $otherQual,
+                    'equivalency' => $findEquivalency($otherQual),
+                ];
+            }
+        }
+
+        $rankHistories = ($emp->academicStaff?->rankHistories ?? collect())
+            ->sortBy(fn ($rh) => $rh->start_date?->timestamp ?? 0)
+            ->values()
+            ->map(fn ($rh): array => [
+                'rank_name' => $rh->academicRank?->rank_name_ar,
+                'decision_number' => $rh->decision?->decision_number,
+                'decision_date' => $rh->decision?->issue_date?->format('Y/m/d'),
+                'entitlement_date' => $rh->start_date?->format('Y/m/d'),
+                'notes' => $rh->decision?->statement ? Str::limit(trim((string) $rh->decision->statement), 60) : null,
+            ])
+            ->all();
+
+        $movementDecisions = $decisions
+            ->filter(function ($dec): bool {
+                $typeName = (string) ($dec->type?->type_name_ar ?? '');
+
+                return str_contains($typeName, 'إيفاد')
+                    || str_contains($typeName, 'ايفاد')
+                    || str_contains($typeName, 'تفرغ')
+                    || str_contains($typeName, 'إجازة')
+                    || str_contains($typeName, 'اجازة')
+                    || str_contains($typeName, 'ندب')
+                    || str_contains($typeName, 'انتداب')
+                    || str_contains($typeName, 'إعارة')
+                    || str_contains($typeName, 'اعارة');
+            })
+            ->sortByDesc(fn ($dec) => $dec->issue_date?->timestamp ?? $dec->effective_start_date?->timestamp ?? 0)
+            ->values()
+            ->map(function ($dec): array {
+                $decisionInfo = collect([
+                    $dec->decision_number,
+                    $dec->issue_date?->format('Y/m/d'),
+                ])->filter()->implode(' - ');
+
+                $period = null;
+                if ($dec->effective_start_date || $dec->effective_end_date) {
+                    $period = ($dec->effective_start_date?->format('Y/m/d') ?? '—')
+                        .' – '
+                        .($dec->effective_end_date?->format('Y/m/d') ?? 'مفتوح');
+                }
+
+                $statusNotes = collect([
+                    $dec->effective_status_label,
+                    $dec->statement ? Str::limit(trim((string) $dec->statement), 38) : null,
+                ])->filter()->implode(' / ');
+
+                return [
+                    'action_type' => $dec->type?->type_name_ar,
+                    'country_entity' => null,
+                    'decision_info' => $decisionInfo !== '' ? $decisionInfo : null,
+                    'period' => $period,
+                    'status_notes' => $statusNotes !== '' ? $statusNotes : null,
+                ];
+            })
+            ->all();
+
+        $committeeDecisions = $decisions
+            ->filter(fn ($dec): bool => str_contains((string) ($dec->type?->type_name_ar ?? ''), 'لجان')
+                || str_contains((string) ($dec->type?->type_name_ar ?? ''), 'لجنة'));
+        $committeesText = $committeeDecisions->isNotEmpty()
+            ? $committeeDecisions->map(fn ($dec) => $dec->decision_number ? ('لجنة بقرار '.$dec->decision_number) : 'عضوية لجنة')->implode('، ')
+            : null;
+
+        $jobTitleName = (string) ($primaryRec?->jobTitle?->title_name_ar ?? '');
+        $adminPosition = null;
+        if ($jobTitleName !== '' && (
+            str_contains($jobTitleName, 'عميد')
+            || str_contains($jobTitleName, 'نائب')
+            || str_contains($jobTitleName, 'رئيس')
+            || str_contains($jobTitleName, 'مدير')
+            || str_contains($jobTitleName, 'أمين')
+            || str_contains($jobTitleName, 'مشرف')
+        )) {
+            $adminPosition = $jobTitleName;
+        }
+
+        $docChecklistDefinitions = [
+            [
+                'label' => 'صورة البطاقة الشخصية',
+                'present_label' => 'موجودة',
+                'absent_label' => 'غير موجودة',
+                'matcher' => fn ($doc): bool => str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'بطاقة')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'هوية')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'جواز'),
+            ],
+            [
+                'label' => 'المؤهلات العلمية وشهادات التخرج',
+                'present_label' => 'موجودة',
+                'absent_label' => 'غير موجودة',
+                'matcher' => fn ($doc): bool => ! empty($doc->qualification_id)
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? ''), 'شهادة')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? ''), 'مؤهل')
+                    || str_contains((string) ($doc->document_title ?? ''), 'بكالوريوس')
+                    || str_contains((string) ($doc->document_title ?? ''), 'ماجستير')
+                    || str_contains((string) ($doc->document_title ?? ''), 'دكتوراه'),
+            ],
+            [
+                'label' => 'شهادات المعادلة / الاعتراف',
+                'present_label' => 'موجودة',
+                'absent_label' => 'غير موجودة',
+                'matcher' => fn ($doc): bool => str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'معادلة')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'اعتراف'),
+            ],
+            [
+                'label' => 'قرار التعيين والمباشرة',
+                'present_label' => 'موجود',
+                'absent_label' => 'غير موجود',
+                'matcher' => fn ($doc): bool => str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'تعيين')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'مباشرة'),
+            ],
+            [
+                'label' => 'قرارات الترقيات الأكاديمية',
+                'present_label' => 'موجودة',
+                'absent_label' => 'غير موجودة',
+                'matcher' => fn ($doc): bool => str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'ترقية')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'ترقيات'),
+            ],
+            [
+                'label' => 'قرارات الايفاد والتمديد وانهاء الايفاد',
+                'present_label' => 'موجودة',
+                'absent_label' => 'غير موجودة',
+                'matcher' => fn ($doc): bool => str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'إيفاد')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'ايفاد')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'تفرغ')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'تمديد'),
+            ],
+            [
+                'label' => 'قرارات الاجازات والانتداب والاعارة',
+                'present_label' => 'موجودة',
+                'absent_label' => 'غير موجودة',
+                'matcher' => fn ($doc): bool => str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'إجازة')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'اجازة')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'انتداب')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'ندب')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'إعارة')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'اعارة')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'تكليف'),
+            ],
+            [
+                'label' => 'السيرة الذاتية المحدثة',
+                'present_label' => 'موجودة',
+                'absent_label' => 'غير موجودة',
+                'matcher' => fn ($doc): bool => str_contains(mb_strtolower((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? '')), 'سيرة')
+                    || str_contains(mb_strtolower((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? '')), 'c.v')
+                    || str_contains(mb_strtolower((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? '')), 'cv'),
+            ],
+            [
+                'label' => 'الانتاج العلمي / قائمة الأبحاث',
+                'present_label' => 'موجود',
+                'absent_label' => 'غير موجود',
+                'matcher' => fn ($doc): bool => str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'إنتاج')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'انتاج')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'أبحاث')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'ابحاث')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'بحث')
+                    || str_contains((string) ($doc->documentType?->type_name_ar ?? '').' '.(string) ($doc->document_title ?? ''), 'منشور'),
+            ],
+        ];
+
+        $checklist = [];
+        $presentCount = 0;
+        $missingNumbers = [];
+        foreach ($docChecklistDefinitions as $idx => $def) {
+            $matched = $matchDocs($def['matcher']);
+            $hasScan = $matched->contains(fn ($doc) => $doc->versions->isNotEmpty());
+            $isPresent = $matched->isNotEmpty();
+            $latestVersion = null;
+            if ($isPresent) {
+                $presentCount++;
+                $latestVersion = $matched
+                    ->flatMap(fn ($doc) => $doc->versions)
+                    ->sortByDesc('version_number')
+                    ->first();
+            } else {
+                $missingNumbers[] = $idx + 1;
+            }
+
+            $note = null;
+            if ($isPresent) {
+                $note = $hasScan
+                    ? ('مؤرشف إلكترونياً ('.$matched->count().')')
+                    : ('مسجل ورقياً ('.$matched->count().')');
+            }
+
+            $checklist[] = [
+                'index' => $idx + 1,
+                'label' => $def['label'],
+                'present_label' => $def['present_label'],
+                'absent_label' => $def['absent_label'],
+                'is_present' => $isPresent,
+                'has_scan' => $hasScan,
+                'note' => $note,
+                'preview_url' => $latestVersion ? route('archive.preview', $latestVersion->document_version_id) : null,
+            ];
+        }
+
+        $totalChecklist = count($checklist);
+        $missingCount = $totalChecklist - $presentCount;
+        $fileStatus = match (true) {
+            $presentCount === $totalChecklist => 'complete',
+            $presentCount === 0 => 'incomplete',
+            default => 'in_progress',
+        };
+
+        $birthPlace = collect([$emp->birthGovernorate?->name_ar, $emp->place_of_birth])->filter()->implode(' - ');
+        $workplace = collect([$faculty?->unit_name_ar, $dept?->unit_name_ar])->filter()->unique()->implode(' - ');
+
+        return [
+            'statement_number' => $emp->employee_number ?: null,
+            'prepared_date' => now()->format('Y / m / d'),
+            'has_yemen_emblem' => file_exists(public_path('images/yemen-emblem.png')),
+            'yemen_emblem_url' => file_exists(public_path('images/yemen-emblem.png'))
+                ? (rtrim((string) request()->getBasePath(), '/').'/images/yemen-emblem.png')
+                : null,
+            'personal' => [
+                'full_name_ar' => $emp->full_name_ar,
+                'employee_number' => $emp->employee_number,
+                'national_id' => $emp->national_id,
+                'date_of_birth' => $emp->date_of_birth?->format('Y/m/d'),
+                'gender' => $genderNorm,
+                'phone_number' => $emp->phone_number,
+                'email' => $emp->email,
+                'birth_place' => $birthPlace !== '' ? $birthPlace : null,
+                'address' => $emp->address,
+                'personal_doc_type' => $personalDoc?->documentType?->type_name_ar,
+                'personal_doc_date' => $personalDoc?->document_date?->format('Y/m/d'),
+            ],
+            'employment' => [
+                'faculty' => $faculty?->unit_name_ar,
+                'department' => $dept?->unit_name_ar,
+                'general_specialization' => $generalSpec,
+                'exact_specialization' => $exactSpec,
+                'job_title' => $primaryRec?->jobTitle?->title_name_ar ?? ($emp->isHourly() ? $emp->hourlyContractor?->classification_label : null),
+                'job_grade' => $emp->current_job_grade?->grade_name_ar,
+                'academic_rank' => $emp->current_academic_rank?->rank_name_ar,
+                'appointment_date' => $firstAppointDate?->format('Y/m/d'),
+                'appointment_decision_number' => $appointmentDecision?->decision_number,
+                'appointment_decision_date' => $appointmentDecision?->issue_date?->format('Y/m/d'),
+                'appointing_authority' => $emp->appointingAuthority?->name_ar,
+                'commencement_date' => $commencementDate?->format('Y/m/d'),
+                'status_key' => $statusKey,
+                'status_note' => $statusNote,
+                'actual_workplace' => $workplace !== '' ? $workplace : null,
+                'retirement_date' => $emp->retirement_date?->format('Y/m/d'),
+                'service_years' => $emp->service_years !== null ? ($emp->service_years.' سنة') : null,
+            ],
+            'qualifications' => $qualificationRows,
+            'rank_histories' => $rankHistories,
+            'movements' => $movementDecisions,
+            'activity' => [
+                'committees' => $committeesText,
+                'admin_positions' => $adminPosition,
+            ],
+            'checklist' => $checklist,
+            'review' => [
+                'file_status' => $fileStatus,
+                'missing_items' => $missingCount === 0 ? 'لا توجد' : ('البنود رقم: '.implode('، ', $missingNumbers)),
+                'missing_count' => $missingCount,
+                'specialist_notes' => $emp->notes ?: ($emp->isHourly() && $emp->hourlyContractor?->latestContract
+                    ? ('متعاقد أكاديمي - عقد رقم '.($emp->hourlyContractor->latestContract->contract_number ?: '—'))
+                    : null),
+                'archive_number' => $emp->employee_number,
+            ],
         ];
     }
 
@@ -707,9 +1237,9 @@ class ReportController extends Controller
             'contractor_classification' => $hourly ? $hourly->classification_label : '—',
             'first_contract_date' => $hourly?->first_contract_date?->format('Y-m-d') ?? '—',
             'contract_number' => $latestContract?->contract_number ?? '—',
-            'weekly_hours' => $latestContract?->weekly_hours ?? $hourly?->weekly_hours ?? '—',
-            'contract_start_date' => ($latestContract?->contract_start_date ?? $hourly?->contract_start_date)?->format('Y-m-d') ?? '—',
-            'contract_end_date' => ($latestContract?->contract_end_date ?? $hourly?->contract_end_date)?->format('Y-m-d') ?? '—',
+            'weekly_hours' => $latestContract?->weekly_hours ?? '—',
+            'contract_start_date' => $latestContract?->contract_start_date?->format('Y-m-d') ?? '—',
+            'contract_end_date' => $latestContract?->contract_end_date?->format('Y-m-d') ?? '—',
             'contract_status' => $latestContract?->contract_status_label ?? '—',
             'dual_role_conflict' => $emp->hasDualRoleConflict() ? 'نعم — تعارض أدوار' : 'لا',
         ];

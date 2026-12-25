@@ -29,7 +29,12 @@
     }
 
     $basePath = rtrim((string) request()->getBasePath(), '/');
-    $logoUrl = $memoizedLogoPath !== null ? ($basePath . '/' . ltrim($memoizedLogoPath, '/')) : null;
+    $logoVersion = ($memoizedLogoPath !== null && file_exists(public_path($memoizedLogoPath)))
+        ? filemtime(public_path($memoizedLogoPath))
+        : null;
+    $logoUrl = $memoizedLogoPath !== null
+        ? ($basePath . '/' . ltrim($memoizedLogoPath, '/') . ($logoVersion ? '?v=' . $logoVersion : ''))
+        : null;
 @endphp
 
 <div {{ $attributes->merge(['class' => "flex items-center justify-center overflow-hidden shrink-0 " . ($class ?: 'w-10 h-10')]) }}>

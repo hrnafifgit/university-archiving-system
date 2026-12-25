@@ -13,11 +13,12 @@
                 @endif
             </td>
         @endforeach
+        <td class="print:hidden w-12 bg-transparent"></td>
     </tr>
 @empty
     @if(! isset($isAppend) || ! $isAppend)
         <tr>
-            <td colspan="{{ max(1, count($selectedColumns)) }}" class="py-12 text-center text-slate-400 font-bold">
+            <td colspan="{{ max(1, count($selectedColumns)) + 1 }}" class="py-12 text-center text-slate-400 font-bold">
                 <i class="fa-solid fa-inbox text-2xl text-slate-300 mb-2 block"></i>
                 لا توجد بيانات مطابقة لمعايير التقرير المحددة.
             </td>

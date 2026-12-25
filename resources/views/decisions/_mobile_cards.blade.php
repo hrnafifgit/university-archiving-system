@@ -13,11 +13,26 @@
         $empSummary = $visibleMembersMobile->count() > 1
             ? 'قرار جماعي (' . $visibleMembersMobile->count() . ' كوادر)'
             : ($visiblePrimaryMobile?->full_name_ar ?? '—');
+        $canSwipeEditDec = ($canUpdateDecisions ?? $canManageDecisions ?? false);
+        $hasSwipePreviewDec = (bool) $decVerMobile;
     @endphp
-    <div class="decision-row px-3 py-2.5 text-xs cursor-pointer select-none hover:bg-slate-50 transition space-y-1 {{ ! $decIsActive ? 'opacity-65' : '' }}"
+    <div class="decision-row px-3 py-2.5 bg-white text-xs cursor-pointer select-none hover:bg-slate-50 transition space-y-1 {{ ! $decIsActive ? 'opacity-65' : '' }}"
          onclick="selectDecisionRow(this, event)"
          ondblclick="previewSelectedDecisionRow(this, event)"
-         data-edit-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.edit', $dec->decision_id) : '' }}"
+         data-swipe-row
+         @if($hasSwipePreviewDec)
+         data-swipe-right-action="decision-preview"
+         data-swipe-right-label="معاينة"
+         data-swipe-right-icon="fa-solid fa-eye"
+         data-swipe-right-tone="emerald"
+         @endif
+         @if($canSwipeEditDec)
+         data-swipe-left-url="{{ route('decisions.edit', $dec->decision_id) }}"
+         data-swipe-left-label="تعديل"
+         data-swipe-left-icon="fa-solid fa-pen-to-square"
+         data-swipe-left-tone="amber"
+         @endif
+         data-edit-url="{{ $canSwipeEditDec ? route('decisions.edit', $dec->decision_id) : '' }}"
          data-update-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.update', $dec->decision_id) : '' }}"
          data-delete-url="{{ ($canDeleteDecisions ?? false) ? route('decisions.destroy', $dec->decision_id) : '' }}"
          data-is-active="{{ $decIsActive ? '1' : '0' }}"

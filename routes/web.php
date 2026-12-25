@@ -172,8 +172,8 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     // لوحة العمليات المركزية
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
-    Route::get('/dashboard/live-data', [DashboardController::class, 'liveData'])->name('dashboard.live_data');
-    Route::get('/dashboard/live-audit-stats', [DashboardController::class, 'liveAuditStats'])->name('dashboard.live_audit_stats');
+    Route::get('/dashboard/live-data', [DashboardController::class, 'liveData'])->middleware('throttle:browse-search')->name('dashboard.live_data');
+    Route::get('/dashboard/live-audit-stats', [DashboardController::class, 'liveAuditStats'])->middleware('throttle:browse-search')->name('dashboard.live_audit_stats');
     Route::get('/search/global', GlobalSearchController::class)->middleware('throttle:browse-search')->name('search.global');
 
     // بوابة الحساب الذاتي والأمان والملف الشخصي للموظف
@@ -189,6 +189,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/employees/ocr-extract', [EmployeeController::class, 'extractFromDocument'])->middleware([EnsureHasPermission::class.':employees.create', 'throttle:heavy-export'])->name('employees.ocr_extract');
     Route::post('/employees', [EmployeeController::class, 'store'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.store');
     Route::get('/employees/{id}', [EmployeeController::class, 'show'])->whereUuid('id')->name('employees.show');
+    Route::get('/employees/{id}/id-card', [EmployeeController::class, 'idCard'])->whereUuid('id')->name('employees.id_card');
     Route::get('/employees/{id}/edit', [EmployeeController::class, 'edit'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.edit');
     Route::put('/employees/{id}', [EmployeeController::class, 'update'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.update');
     Route::get('/employees/{id}/live-sections', [EmployeeController::class, 'liveSections'])->whereUuid('id')->name('employees.live_sections');

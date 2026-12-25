@@ -91,7 +91,7 @@ function initInfiniteScrollContainers() {
                 if (window.innerWidth >= 768 || mainScrollRaf) return;
                 mainScrollRaf = requestAnimationFrame(() => {
                     mainScrollRaf = 0;
-                    if (mainContainer.scrollTop + mainContainer.clientHeight >= mainContainer.scrollHeight - 140) {
+                    if (mainContainer.scrollTop + mainContainer.clientHeight >= mainContainer.scrollHeight - 300) {
                         activeInstances.forEach((inst) => inst.onMobileScroll());
                     }
                 });
@@ -109,6 +109,7 @@ function initInfiniteScrollContainers() {
         let inflightAbort = null;
         let consecutiveErrors = 0;
         let scrollRaf = 0;
+        let mobileSentinel = null;
 
         function abortInflight() {
             if (inflightAbort) {
@@ -178,7 +179,12 @@ function initInfiniteScrollContainers() {
 
                 if (hasHtml || hasMobileHtml) {
                     if (tbody && data.html) tbody.insertAdjacentHTML('beforeend', data.html);
-                    if (mobileList && data.mobile_html) mobileList.insertAdjacentHTML('beforeend', data.mobile_html);
+                    if (mobileList && data.mobile_html) {
+                        mobileList.insertAdjacentHTML('beforeend', data.mobile_html);
+                        if (mobileSentinel && mobileSentinel.parentElement === mobileList) {
+                            mobileList.appendChild(mobileSentinel);
+                        }
+                    }
                     nextPage = data.nextPage || nextPage + 1;
                     hasMorePages = Boolean(data.hasMore);
                     if (countEl && data.loadedCount !== undefined) {
@@ -228,7 +234,7 @@ function initInfiniteScrollContainers() {
                 if (scrollRaf) return;
                 scrollRaf = requestAnimationFrame(() => {
                     scrollRaf = 0;
-                    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 100) {
+                    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 260) {
                         loadMore();
                     }
                     updateScrollIndicator();
@@ -264,11 +270,12 @@ function initInfiniteScrollContainers() {
 
         let mobileObserver = null;
         if (mobileList && 'IntersectionObserver' in window) {
-            const sentinel = document.createElement('div');
-            sentinel.className = 'md:hidden h-1 w-full pointer-events-none shrink-0';
-            sentinel.setAttribute('aria-hidden', 'true');
-            mobileList.after(sentinel);
+            mobileSentinel = document.createElement('div');
+            mobileSentinel.className = 'md:hidden h-1 w-full pointer-events-none shrink-0';
+            mobileSentinel.setAttribute('aria-hidden', 'true');
+            mobileList.appendChild(mobileSentinel);
 
+            const observerRoot = mobileList.closest('.overflow-y-auto, .overflow-auto') || mainContainer || null;
             mobileObserver = new IntersectionObserver(
                 (entries) => {
                     if (!document.body.contains(container)) {
@@ -280,9 +287,9 @@ function initInfiniteScrollContainers() {
                         loadMore();
                     }
                 },
-                { rootMargin: '200px 0px' }
+                { root: observerRoot, rootMargin: '300px 0px' }
             );
-            mobileObserver.observe(sentinel);
+            mobileObserver.observe(mobileSentinel);
         }
 
         const instance = {

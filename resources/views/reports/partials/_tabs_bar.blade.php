@@ -21,14 +21,32 @@
             @endif
         </x-slot:extra>
 
-        @if(in_array($activeTab, ['roster_19', 'contractors'], true))
+        @if(in_array($activeTab, ['roster_19', 'custom_builder', 'contractors'], true))
             <x-slot:search>
-                <form method="GET"
+                <form id="subnav-search-form"
+                      method="GET"
                       action="{{ $activeTab === 'contractors' ? route('reports.contractors') : route('reports.index') }}"
                       class="m-0">
                     @if($activeTab === 'roster_19')
                         <input type="hidden" name="type" value="roster_19">
                         <input type="hidden" name="staff_type" value="{{ request('staff_type', '') }}">
+                        <div class="relative w-full md:w-52">
+                            <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                            <input type="text" name="search" value="{{ request('search') }}" data-search-on-enter
+                                   placeholder="بحث بالاسم أو الرقم..."
+                                   class="w-full h-8 bg-slate-50 border border-slate-200 pr-8 pl-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-primary focus:bg-white rounded-md">
+                        </div>
+                    @elseif($activeTab === 'custom_builder')
+                        <input type="hidden" name="type" value="custom_builder">
+                        <input type="hidden" name="generated" value="1">
+                        @foreach(['staff_type', 'gender', 'appointment_basis', 'faculty_id', 'department_id', 'rank_id', 'status_id', 'contract_status'] as $keepKey)
+                            @if(request()->filled($keepKey) && request($keepKey) !== 'all')
+                                <input type="hidden" name="{{ $keepKey }}" value="{{ request($keepKey) }}">
+                            @endif
+                        @endforeach
+                        @foreach(($selectedColumns ?? []) as $keepCol)
+                            <input type="hidden" name="columns[]" value="{{ $keepCol }}">
+                        @endforeach
                         <div class="relative w-full md:w-52">
                             <i class="fa-solid fa-magnifying-glass absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                             <input type="text" name="search" value="{{ request('search') }}" data-search-on-enter
