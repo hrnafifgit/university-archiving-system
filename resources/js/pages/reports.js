@@ -3,6 +3,7 @@
  * custom column builder state, and Chart.js matrices renderer.
  */
 let activeIndividualEmpId = null;
+let activeIndividualViewMode = 'statement';
 let activeIndividualFetchController = null;
 let activeSidebarSearchController = null;
 let individualMobileMode = 'a4';
@@ -25,158 +26,533 @@ function readJsonEl(id) {
 }
 
 /* ======================================================
-   A4 Zoom & Pinch Controls
+   A4 Status Statement Smooth GPU Zoom Engine (60/120fps)
+   - Only #a4-paper zooms via GPU translate3d() + scale()
+   - Zero CSS `zoom` reflows during pinch / wheel gestures
+   - Commits sizer width/height + scroll offset once on settle
 ====================================================== */
-window.applyZoom = function (zoom, focalClient = null) {
-    const paper = document.getElementById('a4-paper');
-    const previewContainer = document.getElementById('report-preview-container');
-    const zoomBadge = document.getElementById('zoom-percentage-badge');
-    const nextZoom = Math.max(0.35, Math.min(zoom, 2.0));
+const REPORT_MIN_ZOOM = 0.08;
+const REPORT_MAX_ZOOM = 2.5;
+const A4_LANDSCAPE_MAX_WIDTH = 1122;
+let zoomRafId = null;
+let zoomWheelCommitTimer = null;
+let zoomAnimTimer = null;
+let lastZoomBadgeText = '';
+let cachedPaperBaseW = 0;
+let cachedPaperBaseH = 0;
+let activeZoomGesture = null;
 
-    let anchor = null;
-    if (paper && previewContainer && focalClient) {
-        const paperRect = paper.getBoundingClientRect();
-        if (paperRect.width > 0 && paperRect.height > 0) {
-            anchor = {
-                ratioX: (focalClient.x - paperRect.left) / paperRect.width,
-                ratioY: (focalClient.y - paperRect.top) / paperRect.height,
-                clientX: focalClient.x,
-                clientY: focalClient.y,
-            };
-        }
+function isReportSheetCanvas(paper) {
+    return Boolean(paper && paper.classList && paper.classList.contains('report-sheet-canvas'));
+}
+
+function isFluidLandscapeSheet(paper) {
+    return Boolean(paper && paper.classList && paper.classList.contains('a4-landscape-fluid'));
+}
+
+function isEh1LandscapeSheet(paper) {
+    return Boolean(paper && paper.classList && paper.classList.contains('a4-landscape-eh1'));
+}
+
+function isMatricesDesktopNative(paper) {
+    return Boolean(
+        paper
+        && paper.classList
+        && paper.classList.contains('matrices-desktop-native')
+        && window.innerWidth >= 768
+    );
+}
+
+function isMobileNativeTable(paper) {
+    return Boolean(
+        paper
+        && paper.classList
+        && paper.classList.contains('mobile-native-table')
+        && window.innerWidth < 768
+    );
+}
+
+function isNativeFlowMode(paper) {
+    return isMatricesDesktopNative(paper) || isMobileNativeTable(paper);
+}
+
+function resetNativeFlowStyles(sizer, paper) {
+    if (sizer) {
+        sizer.classList.remove('is-gesturing');
+        sizer.style.width = '';
+        sizer.style.height = '';
     }
+    if (paper) {
+        paper.classList.remove('is-zoom-animating');
+        paper.style.transform = '';
+    }
+    cachedPaperBaseW = 0;
+    cachedPaperBaseH = 0;
+    window.__reportCurrentZoom = 1.0;
+    updateZoomBadge(1.0);
+}
+
+/**
+ * Simple universal rule for all report tables:
+ * if natural horizontal width exceeds A4 landscape width (1122px minus sheet padding),
+ * rotate headers vertically to fit all columns on one A4 landscape page; otherwise keep horizontal.
+ */
+const A4_HORIZONTAL_MAX_COLS = 16;
+
+function clearAutoVerticalHeaders(scope = document) {
+    const root = scope instanceof Element ? scope : document;
+    root.querySelectorAll('table.is-header-vertical, table.is-print-compact').forEach((table) => {
+        table.classList.remove('is-header-vertical', 'is-print-compact');
+    });
+    root.querySelectorAll('#a4-paper.has-vertical-headers').forEach((paper) => {
+        paper.classList.remove('has-vertical-headers');
+    });
+}
+
+/**
+ * Simple print-only rule for A4 landscape:
+ * - Always apply compact horizontal cell sizing first (`.is-print-compact`).
+ * - roster_19 keeps its calibrated 100% horizontal layout.
+ * - Matrices (eh2..eh9) and custom_builder only rotate headers vertically
+ *   when column count exceeds A4_HORIZONTAL_MAX_COLS (16).
+ */
+function applyAutoVerticalHeaders(scope = document) {
+    if (window.innerWidth < 768) return;
+    const root = scope instanceof Element ? scope : document;
+    const tables = root.querySelectorAll(
+        '#custom-builder-table, #matrix-table-container .matrix-table:not(.matrix-table-eh1)'
+    );
+
+    tables.forEach((table) => {
+        if (!table || table.offsetParent === null) return;
+        const paper = table.closest('#a4-paper.report-sheet-canvas');
+        const colCount = table.id === 'custom-builder-table'
+            ? table.querySelectorAll('thead tr:first-child th:not(.hidden)').length
+            : table.querySelectorAll('thead tr:first-child th').length;
+        const shouldBeVertical = colCount > A4_HORIZONTAL_MAX_COLS;
+
+        table.classList.remove('is-header-vertical', 'is-print-compact');
+        table.classList.add(shouldBeVertical ? 'is-header-vertical' : 'is-print-compact');
+        if (paper) paper.classList.toggle('has-vertical-headers', shouldBeVertical);
+    });
+}
+
+window.applyAutoVerticalHeaders = applyAutoVerticalHeaders;
+window.clearAutoVerticalHeaders = clearAutoVerticalHeaders;
+
+function clampZoom(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 1.0;
+    return Math.max(REPORT_MIN_ZOOM, Math.min(REPORT_MAX_ZOOM, n));
+}
+
+function getZoomElements() {
+    const previewContainer = document.getElementById('report-preview-container');
+    const sizer = document.getElementById('a4-zoom-sizer');
+    const paper = document.getElementById('a4-paper');
+    return { previewContainer, sizer, paper };
+}
+
+function measurePaperBase(paper, force = false) {
+    if (!paper) return { w: 794, h: 1122 };
+    if (force || cachedPaperBaseW <= 0 || cachedPaperBaseH <= 0) {
+        const w = isReportSheetCanvas(paper) ? Math.max(paper.offsetWidth, paper.scrollWidth) : paper.offsetWidth;
+        const h = isReportSheetCanvas(paper) ? Math.max(paper.offsetHeight, paper.scrollHeight) : paper.offsetHeight;
+        if (w > 0) cachedPaperBaseW = w;
+        if (h > 0) cachedPaperBaseH = h;
+    }
+    return {
+        w: cachedPaperBaseW > 0 ? cachedPaperBaseW : 794,
+        h: cachedPaperBaseH > 0 ? cachedPaperBaseH : 1122,
+    };
+}
+
+window.refreshReportZoomSize = function () {
+    const { previewContainer, sizer, paper } = getZoomElements();
+    if (!previewContainer || !sizer || !paper || activeZoomGesture) return;
+    if (isNativeFlowMode(paper)) {
+        resetNativeFlowStyles(sizer, paper);
+        return;
+    }
+    measurePaperBase(paper, true);
+    syncSizerToZoom(sizer, paper, clampZoom(window.__reportCurrentZoom || 1.0));
+};
+
+function updateZoomBadge(zoom) {
+    const text = `${Math.round(zoom * 100)}%`;
+    if (text === lastZoomBadgeText) return;
+    const zoomBadge = document.getElementById('zoom-percentage-badge');
+    if (zoomBadge) {
+        zoomBadge.textContent = text;
+        lastZoomBadgeText = text;
+    }
+}
+
+function cancelZoomTimers() {
+    if (zoomRafId !== null) {
+        cancelAnimationFrame(zoomRafId);
+        zoomRafId = null;
+    }
+    if (zoomWheelCommitTimer !== null) {
+        clearTimeout(zoomWheelCommitTimer);
+        zoomWheelCommitTimer = null;
+    }
+    if (zoomAnimTimer !== null) {
+        clearTimeout(zoomAnimTimer);
+        zoomAnimTimer = null;
+    }
+}
+
+function syncSizerToZoom(sizer, paper, zoom) {
+    if (!sizer || !paper) return;
+    const { w, h } = measurePaperBase(paper);
+    sizer.style.width = `${Math.round(w * zoom)}px`;
+    sizer.style.height = `${Math.round(h * zoom)}px`;
+}
+
+function scheduleGestureFrame(paper) {
+    if (zoomRafId !== null) return;
+    zoomRafId = requestAnimationFrame(() => {
+        zoomRafId = null;
+        if (!activeZoomGesture || !paper) return;
+        const { tx, ty, zoom } = activeZoomGesture;
+        paper.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${zoom.toFixed(4)})`;
+        updateZoomBadge(zoom);
+    });
+}
+
+function commitActiveGesture(previewContainer, sizer, paper) {
+    if (zoomRafId !== null) {
+        cancelAnimationFrame(zoomRafId);
+        zoomRafId = null;
+    }
+    if (zoomWheelCommitTimer !== null) {
+        clearTimeout(zoomWheelCommitTimer);
+        zoomWheelCommitTimer = null;
+    }
+    if (zoomAnimTimer !== null) {
+        clearTimeout(zoomAnimTimer);
+        zoomAnimTimer = null;
+    }
+
+    paper?.classList.remove('is-zoom-animating');
+    sizer?.classList.remove('is-gesturing');
+    const g = activeZoomGesture;
+    if (!g || !previewContainer || !sizer || !paper) {
+        activeZoomGesture = null;
+        return;
+    }
+
+    const nextZoom = clampZoom(g.zoom);
+    const { w: baseW } = measurePaperBase(paper);
+    const desiredPaperLeft = g.startPaperRect.left + g.tx;
+    const desiredPaperTop = g.startPaperRect.top + g.ty;
 
     window.__reportCurrentZoom = nextZoom;
-    if (paper) {
-        if ('zoom' in paper.style) {
-            paper.style.zoom = nextZoom;
-            paper.style.transform = '';
-            paper.style.transformOrigin = '';
-        } else {
-            paper.style.transform = `scale(${nextZoom})`;
-            paper.style.transformOrigin = 'top right';
-        }
+    syncSizerToZoom(sizer, paper, nextZoom);
+    paper.style.transform = `translate3d(0px, 0px, 0) scale(${nextZoom.toFixed(4)})`;
+    updateZoomBadge(nextZoom);
+
+    const committedRect = sizer.getBoundingClientRect();
+    if (Math.round(baseW * nextZoom) <= previewContainer.clientWidth) {
+        // When zoomed out narrower than viewport, always keep strictly centered
+        previewContainer.scrollLeft = 0;
+    } else {
+        const dx = committedRect.left - desiredPaperLeft;
+        if (Math.abs(dx) > 0.5) previewContainer.scrollLeft += dx;
     }
-    if (zoomBadge) {
-        zoomBadge.textContent = `${Math.round(nextZoom * 100)}%`;
+    const dy = committedRect.top - desiredPaperTop;
+    if (Math.abs(dy) > 0.5) previewContainer.scrollTop += dy;
+
+    activeZoomGesture = null;
+}
+
+window.applyZoom = function (zoom = 1.0, focalClient = null, animate = false) {
+    const { previewContainer, sizer, paper } = getZoomElements();
+    const nextZoom = clampZoom(zoom);
+
+    if (!paper || !sizer || !previewContainer) {
+        window.__reportCurrentZoom = nextZoom;
+        updateZoomBadge(nextZoom);
+        return;
     }
 
-    if (anchor && paper && previewContainer) {
-        const newPaperRect = paper.getBoundingClientRect();
-        const targetClientX = newPaperRect.left + anchor.ratioX * newPaperRect.width;
-        const targetClientY = newPaperRect.top + anchor.ratioY * newPaperRect.height;
-        previewContainer.scrollLeft += targetClientX - anchor.clientX;
-        previewContainer.scrollTop += targetClientY - anchor.clientY;
+    if (isNativeFlowMode(paper)) {
+        cancelZoomTimers();
+        activeZoomGesture = null;
+        resetNativeFlowStyles(sizer, paper);
+        return;
     }
+
+    if (activeZoomGesture) {
+        commitActiveGesture(previewContainer, sizer, paper);
+    }
+    cancelZoomTimers();
+
+    const prevZoom = clampZoom(window.__reportCurrentZoom || 1.0);
+    const { w: baseW } = measurePaperBase(paper);
+
+    if (!animate || Math.abs(nextZoom - prevZoom) < 0.002) {
+        let anchor = null;
+        if (focalClient && Math.round(baseW * nextZoom) > previewContainer.clientWidth) {
+            const rect = sizer.getBoundingClientRect();
+            anchor = {
+                paperX: (focalClient.x - rect.left) / prevZoom,
+                paperY: (focalClient.y - rect.top) / prevZoom,
+                screenX: focalClient.x,
+                screenY: focalClient.y,
+            };
+        }
+
+        paper.classList.remove('is-zoom-animating');
+        sizer.classList.remove('is-gesturing');
+        window.__reportCurrentZoom = nextZoom;
+        syncSizerToZoom(sizer, paper, nextZoom);
+        paper.style.transform = `translate3d(0px, 0px, 0) scale(${nextZoom.toFixed(4)})`;
+        updateZoomBadge(nextZoom);
+
+        if (Math.round(baseW * nextZoom) <= previewContainer.clientWidth) {
+            previewContainer.scrollLeft = 0;
+        } else if (anchor) {
+            const newRect = sizer.getBoundingClientRect();
+            const dx = newRect.left - (anchor.screenX - anchor.paperX * nextZoom);
+            const dy = newRect.top - (anchor.screenY - anchor.paperY * nextZoom);
+            if (Math.abs(dx) > 0.5) previewContainer.scrollLeft += dx;
+            if (Math.abs(dy) > 0.5) previewContainer.scrollTop += dy;
+        }
+        return;
+    }
+
+    const startRect = sizer.getBoundingClientRect();
+    const cRect = previewContainer.getBoundingClientRect();
+    const fitsHorizontally = Math.round(baseW * nextZoom) <= previewContainer.clientWidth;
+    const focusX = focalClient ? focalClient.x : cRect.left + cRect.width / 2;
+    const focusY = focalClient ? focalClient.y : cRect.top + cRect.height / 2;
+    const paperX = (focusX - startRect.left) / prevZoom;
+    const paperY = (focusY - startRect.top) / prevZoom;
+    const targetLeftWhenCentered = cRect.left + (cRect.width - baseW * nextZoom) / 2;
+    const tx = fitsHorizontally
+        ? (targetLeftWhenCentered - startRect.left)
+        : (focusX - startRect.left - paperX * nextZoom);
+    const ty = focusY - startRect.top - paperY * nextZoom;
+
+    activeZoomGesture = {
+        startZoom: prevZoom,
+        startPaperRect: startRect,
+        paperX,
+        paperY,
+        tx,
+        ty,
+        zoom: nextZoom,
+    };
+
+    updateZoomBadge(nextZoom);
+    sizer.classList.add('is-gesturing');
+    paper.classList.add('is-zoom-animating');
+    paper.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${nextZoom.toFixed(4)})`;
+
+    zoomAnimTimer = setTimeout(() => {
+        commitActiveGesture(previewContainer, sizer, paper);
+    }, 175);
 };
 
 window.zoomStep = function (delta) {
-    const previewContainer = document.getElementById('report-preview-container');
-    let focal = null;
-    if (previewContainer) {
-        const rect = previewContainer.getBoundingClientRect();
-        focal = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    }
-    window.applyZoom(window.__reportCurrentZoom + delta, focal);
+    const { previewContainer } = getZoomElements();
+    if (!previewContainer) return;
+    const rect = previewContainer.getBoundingClientRect();
+    const focal = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const baseZoom = activeZoomGesture ? activeZoomGesture.zoom : (window.__reportCurrentZoom || 1.0);
+    const step = (delta < 0 && baseZoom <= 0.45) || (delta > 0 && baseZoom < 0.4) ? delta * 0.5 : delta;
+    window.applyZoom(baseZoom + step, focal, true);
 };
 
-window.setZoom = function (val) {
-    window.applyZoom(val);
+window.setZoom = function (val = 1.0) {
+    window.applyZoom(val, null, true);
 };
 
 window.fitToPage = function () {
-    const previewContainer = document.getElementById('report-preview-container');
-    if (previewContainer && previewContainer.clientWidth < 820 && previewContainer.clientWidth > 0) {
-        const containerWidth = previewContainer.clientWidth - 16;
-        const optimalZoom = Math.max(0.35, Math.min(0.95, containerWidth / 800));
-        window.applyZoom(optimalZoom);
-    } else {
-        window.applyZoom(1.0);
+    const { previewContainer, sizer, paper } = getZoomElements();
+    if (previewContainer && sizer && paper && isNativeFlowMode(paper)) {
+        resetNativeFlowStyles(sizer, paper);
+        return;
     }
-    if (previewContainer) {
-        previewContainer.scrollTo({
-            top: 0,
-            left: 0,
-            behavior: 'smooth',
-        });
+    if (previewContainer && sizer && paper && previewContainer.clientWidth > 0) {
+        const { w } = measurePaperBase(paper, true);
+        const pad = window.innerWidth < 640 ? 16 : 24;
+        const available = Math.max(120, previewContainer.clientWidth - pad);
+        const target = available < w ? clampZoom(available / w) : 1.0;
+        window.applyZoom(target, null, false);
+        previewContainer.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    } else {
+        window.applyZoom(1.0, null, false);
     }
 };
 
+function scrollToRtlStart(previewContainer, paper) {
+    if (!previewContainer || !isReportSheetCanvas(paper)) return;
+    if (previewContainer.scrollWidth > previewContainer.clientWidth) {
+        previewContainer.scrollLeft = Math.max(0, previewContainer.scrollWidth - previewContainer.clientWidth);
+    }
+}
+
 window.initReportPreviewZoom = function (preserveZoom = false) {
-    const previewContainer = document.getElementById('report-preview-container');
-    const paper = document.getElementById('a4-paper');
-    if (!previewContainer || !paper) return;
+    const { previewContainer, sizer, paper } = getZoomElements();
+    if (!previewContainer || !sizer || !paper) return;
+
+    cancelZoomTimers();
+    activeZoomGesture = null;
+    lastZoomBadgeText = '';
+
+    if (isNativeFlowMode(paper)) {
+        resetNativeFlowStyles(sizer, paper);
+        return;
+    }
+
+    measurePaperBase(paper, true);
 
     if (preserveZoom) {
-        window.applyZoom(window.__reportCurrentZoom || 1.0);
+        window.applyZoom(window.__reportCurrentZoom || 1.0, null, false);
     } else {
-        setTimeout(() => {
-            if (previewContainer.clientWidth < 820 && previewContainer.clientWidth > 0) {
+        requestAnimationFrame(() => {
+            if (isReportSheetCanvas(paper)) {
+                const isMatricesDesktop = paper.classList.contains('matrices-desktop-sheet');
+                const paperW = measurePaperBase(paper, true).w;
+                const isMobile = window.innerWidth < 768;
+                if (isMatricesDesktop && previewContainer.clientWidth > 0 && previewContainer.clientWidth < paperW + 24 && (isMobile || !isFluidLandscapeSheet(paper))) {
+                    window.fitToPage();
+                } else {
+                    const autoFitThreshold = isEh1LandscapeSheet(paper) ? 1304 : 1146;
+                    if (!isFluidLandscapeSheet(paper) && previewContainer.clientWidth > 0 && previewContainer.clientWidth < autoFitThreshold) {
+                        window.fitToPage();
+                    } else {
+                        window.applyZoom(1.0, null, false);
+                        scrollToRtlStart(previewContainer, paper);
+                    }
+                }
+            } else if (previewContainer.clientWidth > 0 && previewContainer.clientWidth < 830) {
                 window.fitToPage();
             } else {
-                window.applyZoom(1.0);
+                window.applyZoom(1.0, null, false);
             }
-        }, 50);
+        });
+    }
+
+    // Re-sync sizer height once webfonts finish loading (prevents short scroll height)
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+            const current = getZoomElements();
+            if (current.paper !== paper || activeZoomGesture) return;
+            const wasAtLeftEdge = previewContainer.scrollLeft <= 1;
+            measurePaperBase(paper, true);
+            syncSizerToZoom(sizer, paper, clampZoom(window.__reportCurrentZoom || 1.0));
+            if (!preserveZoom && wasAtLeftEdge && isReportSheetCanvas(paper)) {
+                scrollToRtlStart(previewContainer, paper);
+            }
+        }).catch(() => {});
     }
 
     if (window.__reportZoomBoundEl === previewContainer) return;
     window.__reportZoomBoundEl = previewContainer;
 
-    let initialTouchDist = null;
-    let pinchStartZoom = window.__reportCurrentZoom;
+    let pinchStartDist = 0;
 
-    const getTouchMidpoint = (t1, t2) => ({
+    const getMidpoint = (t1, t2) => ({
         x: (t1.clientX + t2.clientX) / 2,
         y: (t1.clientY + t2.clientY) / 2,
     });
 
+    const beginGestureAt = (focalX, focalY) => {
+        const cur = getZoomElements();
+        if (!cur.previewContainer || !cur.sizer || !cur.paper) return null;
+        if (zoomAnimTimer !== null) {
+            clearTimeout(zoomAnimTimer);
+            zoomAnimTimer = null;
+            commitActiveGesture(cur.previewContainer, cur.sizer, cur.paper);
+        }
+        cur.paper.classList.remove('is-zoom-animating');
+
+        const startZoom = activeZoomGesture ? activeZoomGesture.zoom : clampZoom(window.__reportCurrentZoom || 1.0);
+        if (activeZoomGesture) {
+            // Re-anchor smoothly inside ongoing wheel burst without reflowing sizer
+            const g = activeZoomGesture;
+            const curPaperLeft = g.startPaperRect.left + g.tx;
+            const curPaperTop = g.startPaperRect.top + g.ty;
+            g.paperX = (focalX - curPaperLeft) / startZoom;
+            g.paperY = (focalY - curPaperTop) / startZoom;
+            g.startZoom = startZoom;
+            return g;
+        }
+
+        measurePaperBase(cur.paper);
+        const startPaperRect = cur.sizer.getBoundingClientRect();
+        cur.sizer.classList.add('is-gesturing');
+        activeZoomGesture = {
+            startZoom,
+            startPaperRect,
+            paperX: (focalX - startPaperRect.left) / startZoom,
+            paperY: (focalY - startPaperRect.top) / startZoom,
+            tx: 0,
+            ty: 0,
+            zoom: startZoom,
+        };
+        return activeZoomGesture;
+    };
+
+    const onPinchMove = (e) => {
+        if (!e.touches || e.touches.length < 2 || !activeZoomGesture || pinchStartDist <= 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY,
+        );
+        const mid = getMidpoint(e.touches[0], e.touches[1]);
+        const g = activeZoomGesture;
+        const nextZoom = clampZoom(g.startZoom * (dist / pinchStartDist));
+
+        g.zoom = nextZoom;
+        g.tx = mid.x - g.startPaperRect.left - g.paperX * nextZoom;
+        g.ty = mid.y - g.startPaperRect.top - g.paperY * nextZoom;
+
+        const cur = getZoomElements();
+        scheduleGestureFrame(cur.paper);
+    };
+
+    const onPinchEnd = (e) => {
+        if (!e.touches || e.touches.length < 2) {
+            pinchStartDist = 0;
+            previewContainer.removeEventListener('touchmove', onPinchMove);
+            const cur = getZoomElements();
+            if (cur.previewContainer && cur.sizer && cur.paper) {
+                commitActiveGesture(cur.previewContainer, cur.sizer, cur.paper);
+            }
+        }
+    };
+
+    // Only attach non-passive touchmove when TWO fingers are actually down (zero cost for 1-finger scroll!)
     previewContainer.addEventListener(
         'touchstart',
         (e) => {
-            if (e.touches.length >= 2) {
-                e.preventDefault();
-                e.stopPropagation();
-                initialTouchDist = Math.hypot(
-                    e.touches[0].clientX - e.touches[1].clientX,
-                    e.touches[0].clientY - e.touches[1].clientY,
-                );
-                pinchStartZoom = window.__reportCurrentZoom;
+            if (!e.touches || e.touches.length < 2) return;
+            const cur = getZoomElements();
+            if (!cur.previewContainer || !cur.sizer || !cur.paper || isNativeFlowMode(cur.paper)) return;
+            if (activeZoomGesture) {
+                commitActiveGesture(cur.previewContainer, cur.sizer, cur.paper);
             }
+            const mid = getMidpoint(e.touches[0], e.touches[1]);
+            pinchStartDist = Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY,
+            );
+            beginGestureAt(mid.x, mid.y);
+            previewContainer.addEventListener('touchmove', onPinchMove, { passive: false });
         },
-        { passive: false },
+        { passive: true },
     );
 
-    previewContainer.addEventListener(
-        'touchmove',
-        (e) => {
-            if (e.touches.length >= 2) {
-                e.preventDefault();
-                e.stopPropagation();
-                const currentDist = Math.hypot(
-                    e.touches[0].clientX - e.touches[1].clientX,
-                    e.touches[0].clientY - e.touches[1].clientY,
-                );
-                if (!initialTouchDist) {
-                    initialTouchDist = currentDist;
-                    pinchStartZoom = window.__reportCurrentZoom;
-                    return;
-                }
-                const midpoint = getTouchMidpoint(e.touches[0], e.touches[1]);
-                window.applyZoom(pinchStartZoom * (currentDist / initialTouchDist), midpoint);
-            }
-        },
-        { passive: false },
-    );
-
-    ['touchend', 'touchcancel'].forEach((evtName) => {
-        previewContainer.addEventListener(
-            evtName,
-            (e) => {
-                if (e.touches.length < 2) initialTouchDist = null;
-            },
-            { passive: true },
-        );
-    });
+    previewContainer.addEventListener('touchend', onPinchEnd, { passive: true });
+    previewContainer.addEventListener('touchcancel', onPinchEnd, { passive: true });
 
     ['gesturestart', 'gesturechange'].forEach((evtName) => {
         previewContainer.addEventListener(
@@ -192,12 +568,32 @@ window.initReportPreviewZoom = function (preserveZoom = false) {
     previewContainer.addEventListener(
         'wheel',
         (e) => {
-            if (e.ctrlKey) {
-                e.preventDefault();
-                e.stopPropagation();
-                const delta = e.deltaY < 0 ? 0.05 : -0.05;
-                window.applyZoom(window.__reportCurrentZoom + delta, { x: e.clientX, y: e.clientY });
-            }
+            if (!(e.ctrlKey || e.metaKey)) return;
+            const cur = getZoomElements();
+            if (!cur.paper || isNativeFlowMode(cur.paper)) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            const g = beginGestureAt(e.clientX, e.clientY);
+            if (!g) return;
+
+            const factor = Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0028);
+            const nextZoom = clampZoom(g.zoom * factor);
+
+            g.zoom = nextZoom;
+            g.tx = (e.clientX - g.paperX * nextZoom) - g.startPaperRect.left;
+            g.ty = (e.clientY - g.paperY * nextZoom) - g.startPaperRect.top;
+
+            scheduleGestureFrame(cur.paper);
+
+            if (zoomWheelCommitTimer !== null) clearTimeout(zoomWheelCommitTimer);
+            zoomWheelCommitTimer = setTimeout(() => {
+                zoomWheelCommitTimer = null;
+                const done = getZoomElements();
+                if (done.previewContainer && done.sizer && done.paper) {
+                    commitActiveGesture(done.previewContainer, done.sizer, done.paper);
+                }
+            }, 120);
         },
         { passive: false },
     );
@@ -276,6 +672,7 @@ function checkAutoPrintReport() {
         const triggerPrint = () => {
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
+                    if (window.uasIsPrintLocked?.()) return;
                     prepareChartsForPrint();
                     window.print();
                 });
@@ -352,6 +749,21 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
     fetchUrl.searchParams.set('type', 'individual');
     fetchUrl.searchParams.set('partial', 'preview');
     if (empId) fetchUrl.searchParams.set('employee_id', empId);
+    if (activeIndividualViewMode === 'id_card') {
+        fetchUrl.searchParams.set('view', 'id_card');
+    } else {
+        fetchUrl.searchParams.delete('view');
+    }
+
+    const historyUrl = new URL(targetUrl, window.location.origin);
+    historyUrl.searchParams.set('type', 'individual');
+    if (empId) historyUrl.searchParams.set('employee_id', empId);
+    if (activeIndividualViewMode === 'id_card') {
+        historyUrl.searchParams.set('view', 'id_card');
+    } else {
+        historyUrl.searchParams.delete('view');
+    }
+    historyUrl.searchParams.delete('partial');
 
     pane.classList.add('opacity-60');
 
@@ -363,7 +775,7 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
         });
 
         if (!response.ok) {
-            window.location.href = targetUrl;
+            window.location.href = historyUrl.toString();
             return;
         }
 
@@ -375,13 +787,43 @@ window.loadIndividualEmployee = async function (empId, targetUrl, pushHistory = 
         window.initReportPreviewZoom(shouldPreserveZoom);
 
         if (pushHistory && window.history && typeof window.history.pushState === 'function') {
-            window.history.pushState({ employeeId: empId }, '', targetUrl);
+            window.history.pushState({ employeeId: empId, viewMode: activeIndividualViewMode }, '', historyUrl.toString());
         }
     } catch (err) {
         if (err && err.name === 'AbortError') return;
         pane.classList.remove('opacity-60');
-        window.location.href = targetUrl;
+        window.location.href = historyUrl.toString();
     }
+};
+
+window.switchIndividualViewMode = function (mode) {
+    const nextMode = mode === 'id_card' ? 'id_card' : 'statement';
+    if (activeIndividualViewMode === nextMode) return;
+    activeIndividualViewMode = nextMode;
+
+    const cfg = readJsonEl('individual-report-config');
+    const baseUrl = cfg?.reportsIndexUrl || window.location.pathname;
+    const empId = activeIndividualEmpId || cfg?.employeeId;
+    if (!empId) return;
+
+    const targetUrl = new URL(baseUrl, window.location.origin);
+    targetUrl.searchParams.set('type', 'individual');
+    targetUrl.searchParams.set('employee_id', empId);
+    if (nextMode === 'id_card') {
+        targetUrl.searchParams.set('view', 'id_card');
+    }
+
+    // Update sidebar links to keep selected view mode when clicking another employee
+    document.querySelectorAll('#emp-sidebar-list a[data-emp-link]').forEach((link) => {
+        try {
+            const u = new URL(link.href, window.location.origin);
+            if (nextMode === 'id_card') u.searchParams.set('view', 'id_card');
+            else u.searchParams.delete('view');
+            link.href = u.toString();
+        } catch (_) {}
+    });
+
+    window.loadIndividualEmployee(empId, targetUrl.toString(), true);
 };
 
 async function refreshSidebarList(searchTerm, append = false) {
@@ -400,6 +842,7 @@ async function refreshSidebarList(searchTerm, append = false) {
     url.searchParams.set('type', 'individual');
     url.searchParams.set('partial', 'sidebar');
     url.searchParams.set('sidebar_page', String(sidebarPage));
+    if (activeIndividualViewMode === 'id_card') url.searchParams.set('view', 'id_card');
     if (searchTerm.trim() !== '') url.searchParams.set('search_emp', searchTerm.trim());
     if (activeIndividualEmpId) url.searchParams.set('employee_id', activeIndividualEmpId);
 
@@ -456,6 +899,7 @@ function initIndividualSidebar() {
     const cfg = readJsonEl('individual-report-config');
     if (cfg) {
         activeIndividualEmpId = cfg.employeeId ?? null;
+        activeIndividualViewMode = cfg.previewMode === 'id_card' ? 'id_card' : 'statement';
         sidebarHasMore = Boolean(cfg.sidebarHasMore);
         sidebarPage = 1;
 
@@ -522,66 +966,287 @@ function initIndividualSidebar() {
 }
 
 /* ======================================================
-   Custom Report Column Selector
+   Custom Report Top Checkbox Column Selector & Filter Controls
+   - Checkboxes at top immediately toggle column visibility in place
+   - Only checked columns are rendered, printed, and exported
 ====================================================== */
-window.updateColumnsCount = function () {
-    const checked = document.querySelectorAll('.cb-col-check:checked').length;
-    const badge = document.getElementById('custom-selected-count-badge');
-    if (badge) badge.textContent = checked;
-};
-
-window.toggleCustomColGroup = function (btn) {
-    const group = btn?.closest('[data-col-group]');
-    if (!group) return;
-    const checks = Array.from(group.querySelectorAll('.cb-col-check'));
-    if (checks.length === 0) return;
-    const shouldCheck = !checks.every(c => c.checked);
-    checks.forEach(c => { c.checked = shouldCheck; });
-    window.updateColumnsCount();
-};
-
-window.selectDefaultCustomColumns = function () {
-    const defaults = new Set([
-        'serial',
-        'employee_number',
-        'full_name_ar',
-        'gender',
-        'appointment_basis',
-        'faculty',
-        'dept',
-        'academic_rank',
-        'academic_status',
-    ]);
-    document.querySelectorAll('.cb-col-check').forEach(c => {
-        c.checked = defaults.has(c.value);
-    });
-    window.updateColumnsCount();
-};
-
-window.toggleColumnsPanel = function () {
-    const panel = document.getElementById('columns-selection-panel');
-    const btn = document.getElementById('btn-toggle-columns');
-    if (!panel) return;
-
-    const isHidden = panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !isHidden);
-    if (btn) {
-        btn.classList.toggle('bg-primary/10', isHidden);
-        btn.classList.toggle('border-primary/40', isHidden);
-        btn.classList.toggle('text-primary', isHidden);
+function submitCustomBuilderForm() {
+    const form = document.getElementById('custom-builder-form');
+    if (!form) return;
+    if (typeof form.requestSubmit === 'function') {
+        form.requestSubmit();
+    } else {
+        form.submit();
     }
-    localStorage.setItem('uas_custom_columns_collapsed', isHidden ? 'false' : 'true');
+}
+
+function getSelectedCustomColumns() {
+    const checkboxes = Array.from(document.querySelectorAll('[data-custom-col-checkbox]'));
+    return checkboxes
+        .filter((cb) => cb instanceof HTMLInputElement && cb.checked)
+        .map((cb) => cb.value)
+        .filter(Boolean);
+}
+
+function syncHiddenColumnInputs(container, selectedList, markHiddenAttr = false) {
+    if (!container) return;
+    container.innerHTML = '';
+    selectedList.forEach((colKey) => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'columns[]';
+        input.value = colKey;
+        if (markHiddenAttr) {
+            input.setAttribute('data-custom-hidden-column', '');
+        }
+        container.appendChild(input);
+    });
+}
+
+function syncSelectedColumnsToUrls(selectedList) {
+    const applyParams = (url) => {
+        url.searchParams.delete('masked');
+        url.searchParams.delete('columns[]');
+        url.searchParams.delete('columns');
+        selectedList.forEach((colKey) => {
+            url.searchParams.append('columns[]', colKey);
+        });
+    };
+
+    try {
+        const url = new URL(window.location.href);
+        applyParams(url);
+        window.history.replaceState(window.history.state, '', url.toString());
+    } catch (_) {}
+
+    document.querySelectorAll('[data-print-url]').forEach((btn) => {
+        const rawPrintUrl = btn.getAttribute('data-print-url');
+        if (!rawPrintUrl) return;
+        try {
+            const pUrl = new URL(rawPrintUrl, window.location.origin);
+            applyParams(pUrl);
+            btn.setAttribute('data-print-url', pUrl.toString());
+        } catch (_) {}
+    });
+
+    document.querySelectorAll('[data-custom-export-sync]').forEach((link) => {
+        const rawHref = link.getAttribute('href');
+        if (!rawHref) return;
+        try {
+            const eUrl = new URL(rawHref, window.location.origin);
+            applyParams(eUrl);
+            link.setAttribute('href', eUrl.toString());
+        } catch (_) {}
+    });
+}
+
+function applyCustomColumnsSelection(selectedList, updateUrl = true) {
+    const checkboxes = Array.from(document.querySelectorAll('[data-custom-col-checkbox]'));
+    if (checkboxes.length === 0) return;
+
+    const availableKeys = checkboxes.map((cb) => cb.value).filter(Boolean);
+    const allowedSet = new Set(availableKeys);
+    const normalized = Array.from(new Set(selectedList.filter((k) => allowedSet.has(k))));
+    if (normalized.length === 0) return;
+
+    const selectedSet = new Set(normalized);
+
+    checkboxes.forEach((cb) => {
+        const isChecked = selectedSet.has(cb.value);
+        cb.checked = isChecked;
+        const chip = cb.closest('[data-custom-col-chip]');
+        if (chip) {
+            chip.classList.toggle('bg-primary-surface', isChecked);
+            chip.classList.toggle('border-primary/40', isChecked);
+            chip.classList.toggle('text-primary', isChecked);
+            chip.classList.toggle('bg-slate-50', !isChecked);
+            chip.classList.toggle('border-slate-200', !isChecked);
+            chip.classList.toggle('text-slate-600', !isChecked);
+            chip.classList.toggle('hover:bg-slate-100', !isChecked);
+        }
+    });
+
+    const countEl = document.getElementById('custom-selected-cols-count');
+    if (countEl) {
+        countEl.textContent = `${normalized.length} / ${availableKeys.length}`;
+    }
+
+    document.querySelectorAll('[data-custom-col-group-panel]').forEach((panel) => {
+        const groupKey = panel.getAttribute('data-custom-col-group-panel') || '';
+        const groupChecks = Array.from(panel.querySelectorAll('[data-custom-col-checkbox]'));
+        const checkedCount = groupChecks.filter((cb) => cb.checked).length;
+        const badge = document.querySelector(`[data-custom-col-group-count="${CSS.escape(groupKey)}"]`);
+        if (badge) {
+            badge.textContent = `${checkedCount}/${groupChecks.length}`;
+            const tab = document.querySelector(`[data-custom-col-group-tab="${CSS.escape(groupKey)}"]`);
+            const isTabActive = tab?.getAttribute('aria-selected') === 'true';
+            badge.classList.toggle('bg-white/20', isTabActive);
+            badge.classList.toggle('text-white', isTabActive);
+            badge.classList.toggle('bg-primary/10', !isTabActive && checkedCount > 0);
+            badge.classList.toggle('text-primary', !isTabActive && checkedCount > 0);
+            badge.classList.toggle('bg-slate-200/80', !isTabActive && checkedCount === 0);
+            badge.classList.toggle('text-slate-500', !isTabActive && checkedCount === 0);
+        }
+    });
+
+    syncHiddenColumnInputs(document.getElementById('custom-builder-columns-hidden'), normalized, true);
+    syncHiddenColumnInputs(document.querySelector('#subnav-search-form [data-custom-search-columns]'), normalized, false);
+
+    document.querySelectorAll('#custom-builder-table th[data-col-key]').forEach((th) => {
+        th.classList.toggle('hidden', !selectedSet.has(th.getAttribute('data-col-key') || ''));
+    });
+
+    document.querySelectorAll('#custom-builder-tbody td[data-col-key]').forEach((td) => {
+        td.classList.toggle('hidden', !selectedSet.has(td.getAttribute('data-col-key') || ''));
+    });
+
+    if (updateUrl) {
+        syncSelectedColumnsToUrls(normalized);
+    }
+
+    window.refreshReportZoomSize?.();
+}
+
+window.clearCustomFilter = function (filterName) {
+    if (!filterName) return;
+    const form = document.getElementById('custom-builder-form');
+    if (!form) return;
+
+    form.querySelectorAll(`[data-custom-hidden-filter="${CSS.escape(filterName)}"]`).forEach((el) => {
+        el.value = '';
+    });
+    document.querySelectorAll(`[data-excel-filter][data-filter-form="custom-builder-form"][data-filter-name="${CSS.escape(filterName)}"] [data-excel-filter-input]`).forEach((el) => {
+        el.value = '';
+    });
+
+    submitCustomBuilderForm();
+};
+
+window.clearAllCustomFilters = function () {
+    const form = document.getElementById('custom-builder-form');
+    if (!form) return;
+
+    form.querySelectorAll('[data-custom-hidden-filter]').forEach((el) => {
+        el.value = '';
+    });
+    document.querySelectorAll('[data-excel-filter][data-filter-form="custom-builder-form"] [data-excel-filter-input]').forEach((el) => {
+        el.value = '';
+    });
+
+    submitCustomBuilderForm();
 };
 
 window.restoreCustomColumnsState = function () {
-    const panel = document.getElementById('columns-selection-panel');
-    const btn = document.getElementById('btn-toggle-columns');
-    if (!panel) return;
-    if (panel.dataset.defaultOpen === '1') {
-        panel.classList.remove('hidden');
-        if (btn) btn.classList.add('bg-primary/10', 'border-primary/40', 'text-primary');
+    if (document.getElementById('custom-builder-table') && document.querySelector('[data-custom-col-checkbox]')) {
+        applyCustomColumnsSelection(getSelectedCustomColumns(), false);
     }
 };
+
+function bindCustomHeaderMenus() {
+    if (window.__uasCustomColMenusBound) return;
+    window.__uasCustomColMenusBound = true;
+
+    document.addEventListener('uas:infinite-appended', () => {
+        if (document.getElementById('custom-builder-table') && document.querySelector('[data-custom-col-checkbox]')) {
+            applyCustomColumnsSelection(getSelectedCustomColumns(), false);
+            return;
+        }
+        window.refreshReportZoomSize?.();
+    });
+
+    let lastIsDesktopViewport = window.innerWidth >= 768;
+    window.addEventListener('resize', () => {
+        const isDesktopViewport = window.innerWidth >= 768;
+        const { paper } = getZoomElements();
+        if (isDesktopViewport !== lastIsDesktopViewport && (paper?.classList.contains('matrices-desktop-native') || paper?.classList.contains('mobile-native-table'))) {
+            lastIsDesktopViewport = isDesktopViewport;
+            window.initReportPreviewZoom(false);
+            if (window.matrixChartInstance && typeof window.matrixChartInstance.resize === 'function') {
+                requestAnimationFrame(() => window.matrixChartInstance.resize());
+            }
+            return;
+        }
+        lastIsDesktopViewport = isDesktopViewport;
+        window.refreshReportZoomSize?.();
+    }, { passive: true });
+
+    document.addEventListener('change', (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLInputElement) || !target.matches('[data-custom-col-checkbox]')) return;
+        const selected = getSelectedCustomColumns();
+        if (selected.length === 0) {
+            target.checked = true;
+            return;
+        }
+        applyCustomColumnsSelection(selected, true);
+    });
+
+    document.addEventListener('click', (e) => {
+        const target = e.target instanceof Element ? e.target : null;
+        if (!target) return;
+
+        const groupTab = target.closest('[data-custom-col-group-tab]');
+        if (groupTab) {
+            e.preventDefault();
+            const groupKey = groupTab.getAttribute('data-custom-col-group-tab') || '';
+            const wasActive = groupTab.getAttribute('aria-selected') === 'true';
+
+            document.querySelectorAll('[data-custom-col-group-tab]').forEach((tab) => {
+                const key = tab.getAttribute('data-custom-col-group-tab') || '';
+                const isActive = !wasActive && key === groupKey;
+                tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                tab.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+                tab.classList.toggle('bg-primary', isActive);
+                tab.classList.toggle('border-primary', isActive);
+                tab.classList.toggle('text-white', isActive);
+                tab.classList.toggle('shadow-2xs', isActive);
+                tab.classList.toggle('bg-slate-50', !isActive);
+                tab.classList.toggle('border-slate-200', !isActive);
+                tab.classList.toggle('text-slate-700', !isActive);
+                tab.classList.toggle('hover:bg-slate-100', !isActive);
+
+                const panel = document.querySelector(`[data-custom-col-group-panel="${CSS.escape(key)}"]`);
+                if (panel) {
+                    panel.classList.toggle('hidden', !isActive);
+                }
+
+                const badge = tab.querySelector('[data-custom-col-group-count]');
+                if (badge) {
+                    const countText = (badge.textContent || '').trim();
+                    const hasSelected = !countText.startsWith('0/');
+                    badge.classList.toggle('bg-white/20', isActive);
+                    badge.classList.toggle('text-white', isActive);
+                    badge.classList.toggle('bg-primary/10', !isActive && hasSelected);
+                    badge.classList.toggle('text-primary', !isActive && hasSelected);
+                    badge.classList.toggle('bg-slate-200/80', !isActive && !hasSelected);
+                    badge.classList.toggle('text-slate-500', !isActive && !hasSelected);
+                }
+            });
+            return;
+        }
+
+        if (target.closest('[data-custom-cols-select-all]')) {
+            e.preventDefault();
+            const allKeys = Array.from(document.querySelectorAll('[data-custom-col-checkbox]'))
+                .map((cb) => cb.value)
+                .filter(Boolean);
+            applyCustomColumnsSelection(allKeys, true);
+            return;
+        }
+
+        if (target.closest('[data-custom-cols-reset-default]')) {
+            e.preventDefault();
+            const bar = document.getElementById('custom-columns-selector-bar');
+            const defaults = (bar?.getAttribute('data-default-columns') || '')
+                .split(',')
+                .map((k) => k.trim())
+                .filter(Boolean);
+            if (defaults.length > 0) {
+                applyCustomColumnsSelection(defaults, true);
+            }
+        }
+    });
+}
 
 /* ======================================================
    Matrices Chart.js Builder
@@ -619,31 +1284,22 @@ function makeBarOptions(xTicksOverrides = {}) {
         animation: false,
         plugins: {
             legend: { display: false },
-            datalabels: {
-                anchor: 'end',
-                align: 'top',
-                offset: 2,
-                clamp: true,
-                clip: false,
-                font: { weight: 'bold', size: 9 },
-                color: '#000000',
-                formatter: (val) => (Number(val) > 0 ? String(val) : ''),
-            },
+            datalabels: { display: false },
         },
-        layout: { padding: { top: 22 } },
+        layout: { padding: { top: 8 } },
         scales: {
             y: {
                 position: 'right',
                 beginAtZero: true,
-                grace: '18%',
-                ticks: { font: { size: 8, weight: '600' }, color: '#000000', precision: 0 },
-                grid: { color: '#9ca3af', lineWidth: 0.6 },
-                border: { color: '#7f7f7f' },
+                grace: '12%',
+                ticks: { font: { size: 8, weight: '600' }, color: '#3d433c', precision: 0 },
+                grid: { color: '#e3e3dc', lineWidth: 0.7 },
+                border: { color: '#d0d0c6' },
             },
             x: {
-                ticks: Object.assign({ font: { size: 8, weight: '700' }, color: '#000000', maxRotation: 35, minRotation: 0 }, xTicksOverrides),
+                ticks: Object.assign({ font: { size: 8, weight: '700' }, color: '#3d433c', maxRotation: 35, minRotation: 0 }, xTicksOverrides),
                 grid: { display: false },
-                border: { color: '#7f7f7f' },
+                border: { color: '#d0d0c6' },
             },
         },
     };
@@ -660,7 +1316,7 @@ function renderStar1Charts(m) {
             datasets: [
                 {
                     data: m.gender?.data || [],
-                    backgroundColor: ['#4f81bd', '#c0504d', '#94a3b8'],
+                    backgroundColor: ['#0e5638', '#14b8a6', '#878c81'],
                     borderWidth: 1.5,
                     borderColor: '#ffffff',
                 },
@@ -673,7 +1329,7 @@ function renderStar1Charts(m) {
             plugins: {
                 legend: {
                     position: 'right',
-                    labels: { boxWidth: 10, padding: 6, font: { size: 9, weight: 'bold' } },
+                    labels: { boxWidth: 10, padding: 6, font: { size: 9, weight: 'bold' }, color: '#283029' },
                 },
                 datalabels: {
                     color: '#ffffff',
@@ -685,27 +1341,27 @@ function renderStar1Charts(m) {
     });
 
     const star1Bars = [
-        { id: 'chart-rank', key: 'ranks', color: '#c0504d', maxBarThickness: 26, ticks: {} },
-        { id: 'chart-appointment', key: 'position', color: '#c0504d', maxBarThickness: 26, ticks: {} },
+        { id: 'chart-rank', key: 'ranks', color: '#0e5638', maxBarThickness: 24, ticks: {} },
+        { id: 'chart-appointment', key: 'position', color: '#0e5638', maxBarThickness: 24, ticks: {} },
         {
             id: 'chart-payroll',
             key: 'payroll',
-            color: '#c0504d',
-            maxBarThickness: 24,
+            color: '#0e5638',
+            maxBarThickness: 22,
             ticks: { maxRotation: 35, font: { size: 8, weight: '600' } },
         },
         {
             id: 'chart-qualification',
             key: 'qualifications',
-            color: '#c0504d',
-            maxBarThickness: 24,
+            color: '#0e5638',
+            maxBarThickness: 22,
             ticks: { maxRotation: 40, font: { size: 7.5, weight: '600' } },
         },
         {
             id: 'chart-academic',
             key: 'academicStatus',
-            color: '#c0504d',
-            maxBarThickness: 22,
+            color: '#0e5638',
+            maxBarThickness: 20,
             ticks: { maxRotation: 50, font: { size: 7.5, weight: '600' }, autoSkip: false },
         },
     ];
@@ -715,7 +1371,7 @@ function renderStar1Charts(m) {
             type: 'bar',
             data: {
                 labels: m[key]?.labels || [],
-                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 0, maxBarThickness }],
+                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 2, maxBarThickness }],
             },
             options: makeBarOptions(ticks),
         });
@@ -730,19 +1386,10 @@ function renderStar2Charts(m) {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
-        layout: { padding: { top: 22, left: 4, right: 4 } },
+        layout: { padding: { top: 8, left: 4, right: 4 } },
         plugins: {
             legend: { display: false },
-            datalabels: {
-                anchor: 'end',
-                align: 'top',
-                offset: 2,
-                clamp: true,
-                clip: false,
-                font: { weight: 'bold', size: 8.5 },
-                color: '#000000',
-                formatter: (val) => (Number(val) > 0 ? String(val) : ''),
-            },
+            datalabels: { display: false },
         },
         scales: {
             x: {
@@ -818,17 +1465,10 @@ function renderStar2Charts(m) {
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
-            layout: { padding: { top: 16, left: 4, right: 4 } },
+            layout: { padding: { top: 8, left: 4, right: 4 } },
             plugins: {
                 legend: { display: false },
-                datalabels: {
-                    anchor: 'end',
-                    align: 'top',
-                    offset: 1,
-                    font: { weight: 'bold', size: 8 },
-                    color: '#000000',
-                    formatter: (val) => (val > 0 ? val : ''),
-                },
+                datalabels: { display: false },
             },
             scales: {
                 x: {
@@ -913,22 +1553,13 @@ function initMatricesCharts() {
                 responsive: true,
                 maintainAspectRatio: false,
                 animation: false,
-                layout: { padding: { top: 22 } },
+                layout: { padding: { top: 8 } },
                 plugins: {
                     legend: {
                         position: 'left',
                         labels: { boxWidth: 12, font: { size: 10, weight: 'bold' }, padding: 8 },
                     },
-                    datalabels: {
-                        anchor: 'end',
-                        align: 'top',
-                        offset: 2,
-                        clamp: true,
-                        clip: false,
-                        font: { weight: 'bold', size: 9 },
-                        color: '#000000',
-                        formatter: (val) => (Number(val) > 0 ? String(val) : ''),
-                    },
+                    datalabels: { display: false },
                 },
                 scales: {
                     y: {
@@ -948,18 +1579,31 @@ function initMatricesCharts() {
 }
 
 function initReportsWorkspace() {
+    clearAutoVerticalHeaders();
     window.initReportPreviewZoom(false);
     checkAutoPrintReport();
     initIndividualSidebar();
+    bindCustomHeaderMenus();
     window.restoreCustomColumnsState();
     matrixChartAttempts = 0;
     initMatricesCharts();
+    requestAnimationFrame(() => {
+        window.refreshReportZoomSize?.();
+        setTimeout(() => window.refreshReportZoomSize?.(), 150);
+    });
 }
 
 if (!window.__reportsWorkspaceBound) {
     window.__reportsWorkspaceBound = true;
-    window.addEventListener('beforeprint', prepareChartsForPrint);
-    window.addEventListener('afterprint', cleanupPrintCharts);
+    window.addEventListener('beforeprint', () => {
+        applyAutoVerticalHeaders();
+        prepareChartsForPrint();
+    });
+    window.addEventListener('afterprint', () => {
+        clearAutoVerticalHeaders();
+        cleanupPrintCharts();
+        window.refreshReportZoomSize?.();
+    });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && typeof window.closeEmpDrawer === 'function') {
             window.closeEmpDrawer();

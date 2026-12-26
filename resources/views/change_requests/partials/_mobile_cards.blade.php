@@ -7,7 +7,20 @@
         $mobileStatusClass = $statusClasses[$req->status] ?? 'bg-slate-100 text-slate-700 border-slate-200';
         $mobileStatusLabel = $statusLabels[$req->status] ?? $req->status;
     @endphp
-    <div class="px-3 py-2.5 space-y-1.5 text-xs">
+    <div class="px-3 py-2.5 bg-white space-y-1.5 text-xs"
+         data-swipe-row
+         @if($req->employee_id)
+         data-swipe-right-url="{{ route('employees.show', $req->employee_id) }}"
+         data-swipe-right-label="ملف الكادر"
+         data-swipe-right-icon="fa-solid fa-id-card"
+         data-swipe-right-tone="emerald"
+         @endif
+         @if($canProcessThisMobile)
+         data-swipe-left-action="cr-review"
+         data-swipe-left-label="مراجعة"
+         data-swipe-left-icon="fa-solid fa-file-circle-check"
+         data-swipe-left-tone="amber"
+         @endif>
         <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0 flex-1">
                 @if($req->employee_id)

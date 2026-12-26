@@ -67,7 +67,9 @@ class EmployeeController extends Controller
                 ->where('employees.is_active', false)
             : Employee::visibleTo($user))
             ->approvedOnly()
-            ->withCount('documents')
+            ->withCount([
+                'documents' => fn ($dq) => $dq->visibleTo($user)->respectingConfidentiality($user),
+            ])
             ->with([
                 'currentUnitAssignment.organizationalUnit.parent.parent.parent',
                 'latestUnitAssignment.organizationalUnit.parent.parent.parent',
@@ -91,7 +93,7 @@ class EmployeeController extends Controller
             $query->orderByRaw("EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id AND es.is_active = TRUE WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.status_name_ar IN ('موجود', 'على رأس العمل')) DESC")
                 ->orderBy('full_name_ar'),
             $request,
-            15
+            BrowseLimitService::DEFAULT_PER_PAGE
         );
         $employees = $paged['paginator'];
         $totalMatched = $paged['actualTotal'];
@@ -186,7 +188,7 @@ class EmployeeController extends Controller
             $query->orderByRaw("EXISTS (SELECT 1 FROM employment_records er JOIN employment_statuses es ON es.employment_status_id = er.employment_status_id AND es.is_active = TRUE WHERE er.employee_id = employees.employee_id AND er.is_primary = true AND er.end_date IS NULL AND es.status_name_ar IN ('موجود', 'على رأس العمل')) DESC")
                 ->orderBy('full_name_ar');
 
-            $paged = BrowseLimitService::paginate($query, $request, 15);
+            $paged = BrowseLimitService::paginate($query, $request, BrowseLimitService::DEFAULT_PER_PAGE);
             $items = $paged['paginator']->getCollection()->map($mapEmployee)->values();
 
             return response()->json(array_merge([
@@ -758,6 +760,61 @@ class EmployeeController extends Controller
     }
 
     /**
+     * تكوين وطباعة البطاقة الوظيفية الرسمية للكادر (بتصميم البطاقة الشخصية اليمنية وجه/ظهر مع باركود).
+     */
+    public function idCard(string $id)
+    {
+        $user = $this->currentUser();
+        $isOwnProfile = $user !== null && $user->ownsEmployeeRecord($id);
+
+        if ($isOwnProfile) {
+            $employee = Employee::findOrFail($id);
+            abort_unless(
+                $user->canViewOwnProfile() || $user->hasPermission('employees.view'),
+                403,
+                'ليس لديك صلاحية عرض البطاقة الوظيفية.'
+            );
+        } else {
+            abort_unless($user && $user->hasPermission('employees.view'), 403, 'ليس لديك صلاحية تكوين بطاقة هذا الكادر.');
+            $employee = $this->findVisibleEmployeeOrFail($id);
+            $this->authorizePolicy($user, 'view', $employee, 'ليس لديك صلاحية عرض ملف هذا الكادر ضمن نطاقك.');
+        }
+
+        // المستخدمون المصرح لهم بالتقارير تُفتح لهم البطاقة داخل تبويب بيان الحالة نفسه
+        if ($user && $user->hasPermission('reports.view') && ! request()->boolean('standalone')) {
+            return redirect()->route('reports.index', [
+                'type' => 'individual',
+                'employee_id' => $employee->employee_id,
+                'view' => 'id_card',
+            ]);
+        }
+
+        $visibleDocsScope = fn ($q) => $q->respectingConfidentiality($user);
+        $employee->load([
+            'photoDocument' => fn ($q) => tap($q, $visibleDocsScope)->with('currentVersion'),
+            'currentUnitAssignment.organizationalUnit.parent',
+            'latestUnitAssignment.organizationalUnit.parent',
+            'academicStaff.currentRankAssignment.academicRank',
+            'academicStaff.latestRankAssignment.academicRank',
+            'administrativeStaff.currentGradeAssignment.jobGrade',
+            'administrativeStaff.latestGradeAssignment.jobGrade',
+            'hourlyContractor.latestContract',
+            'currentEmployment.employmentStatus',
+            'currentEmployment.jobPosition',
+            'currentEmployment.jobTitle',
+            'latestEmployment.employmentStatus',
+            'latestEmployment.jobPosition',
+            'latestEmployment.jobTitle',
+        ]);
+
+        return view('employees.id_card', [
+            'employee' => $employee,
+            'isOwnProfile' => $isOwnProfile,
+            'idCardData' => ReportController::buildIdCardData($employee),
+        ]);
+    }
+
+    /**
      * إرجاع أجزاء ملف الموظف المحدّثة بشكل غير متزامن لتحديث الواجهة لحظياً بدون إعادة تحميل.
      */
     public function liveSections(Request $request, string $id): JsonResponse
@@ -770,7 +827,7 @@ class EmployeeController extends Controller
         $photoDocId = $employee->photoDocument?->document_id;
         $archivedDocs = $employee->documents
             ->filter(fn ($d) => $d->document_id !== $photoDocId && ! str_contains((string) $d->documentType?->type_name_ar, 'صورة شخصية'))
-            ->sortByDesc('created_at');
+            ->sortByDesc('document_date');
         $curr = $employee->active_employment;
         $currUnit = $employee->current_unit;
         $acadRank = $employee->current_academic_rank;
@@ -1130,16 +1187,19 @@ class EmployeeController extends Controller
             'count' => $employees->count(),
             'employee_ids' => $employees->pluck('employee_id')->all(),
         ]);
-        StaffConstants::clearStatsCache(
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
-            $employee->primaryCategory()
-        );
+        $singleEmployee = $employees->count() === 1 ? $employees->first() : null;
+        $targetUnitId = $singleEmployee?->current_unit?->organizational_unit_id
+            ? (string) $singleEmployee->current_unit->organizational_unit_id
+            : null;
+        $targetCategory = $singleEmployee?->primaryCategory();
+
+        StaffConstants::clearStatsCache($targetUnitId, $targetCategory);
 
         RealtimeDispatcher::dispatch(new SidebarTabUpdated(
             'employees',
             $user?->user_id ? (string) $user->user_id : null,
-            $employee->current_unit?->organizational_unit_id ? (string) $employee->current_unit->organizational_unit_id : null,
-            $employee->primaryCategory()
+            $targetUnitId,
+            $targetCategory
         ));
 
         $label = $activeFlag ? 'إعادة تنشيط' : 'أرشفة وتعطيل';

@@ -552,23 +552,54 @@ function bindGlobals() {
         activeInstance.close();
     });
 
+    const SKIP_MUTATION_TAGS = new Set(['TR', 'TD', 'TH', 'I', 'SPAN', 'SMALL', 'STRONG', 'EM', 'IMG', 'BR', 'HR', 'PATH', 'SVG']);
+    let pendingNodes = new Set();
+    let mutationRaf = 0;
+
+    function flushPendingSelectNodes() {
+        mutationRaf = 0;
+        const nodes = Array.from(pendingNodes);
+        pendingNodes.clear();
+        for (let i = 0; i < nodes.length; i += 1) {
+            const node = nodes[i];
+            if (!node.isConnected) continue;
+            if (node.tagName === 'SELECT') {
+                if (shouldEnhance(node)) createInstance(node);
+            } else if (node.querySelector?.('select')) {
+                initSearchableSelects(node);
+            }
+        }
+    }
+
     const onViewportChange = () => {
         if (activeInstance) activeInstance.reposition();
     };
     window.addEventListener('resize', onViewportChange, { passive: true });
-    window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
+    window.addEventListener('scroll', (e) => {
+        if (!activeInstance) return;
+        const target = e.target;
+        if (target instanceof Element && target.closest('.uas-combo-dropdown')) return;
+        activeInstance.reposition();
+    }, { passive: true, capture: true });
 
-    // Auto-enhance selects inserted dynamically (repeaters, modals, PJAX)
+    // Auto-enhance selects inserted dynamically (repeaters, modals, PJAX) — batched via rAF
     const bodyObserver = new MutationObserver((mutations) => {
-        for (const m of mutations) {
-            m.addedNodes.forEach((node) => {
-                if (!(node instanceof Element)) return;
-                if (node.tagName === 'SELECT') {
-                    if (shouldEnhance(node)) createInstance(node);
-                } else if (node.querySelector && node.querySelector('select')) {
-                    initSearchableSelects(node);
+        let queued = false;
+        for (let i = 0; i < mutations.length; i += 1) {
+            const added = mutations[i].addedNodes;
+            for (let j = 0; j < added.length; j += 1) {
+                const node = added[j];
+                if (!(node instanceof Element)) continue;
+                if (SKIP_MUTATION_TAGS.has(node.tagName)) continue;
+                if (node.id === 'uas-fast-scroll-rail' || node.id === 'uas-toast-container' || node.classList.contains('uas-swipe-backdrop')) continue;
+                if (node.tagName === 'SELECT' || node.firstElementChild) {
+                    pendingNodes.add(node);
+                    queued = true;
                 }
-            });
+            }
+        }
+        if (queued && !mutationRaf) {
+            mutationRaf = requestAnimationFrame(flushPendingSelectNodes);
         }
     });
     if (document.body) {

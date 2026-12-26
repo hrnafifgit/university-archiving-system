@@ -11,11 +11,27 @@
             ? $decDocRow->toViewerPayload($decVerRow, $dec->type?->type_name_ar ?? 'قرار إداري', $dec->decision_number) + ['employeeName' => $visiblePrimaryRow?->full_name_ar]
             : null;
     @endphp
-    @php $decIsActive = (bool) ($dec->is_active ?? true); @endphp
+    @php
+        $decIsActive = (bool) ($dec->is_active ?? true);
+        $canSwipeEditDec = ($canUpdateDecisions ?? $canManageDecisions ?? false);
+    @endphp
     <tr class="decision-row cursor-pointer select-none hover:bg-slate-50/80 transition {{ $rowNumber % 2 === 1 ? 'bg-white' : 'bg-slate-50/30' }} {{ ! $decIsActive ? 'opacity-65' : '' }}"
         onclick="selectDecisionRow(this, event)"
         ondblclick="previewSelectedDecisionRow(this, event)"
-        data-edit-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.edit', $dec->decision_id) : '' }}"
+        data-swipe-row
+        @if($decVerRow)
+        data-swipe-right-action="decision-preview"
+        data-swipe-right-label="معاينة"
+        data-swipe-right-icon="fa-solid fa-eye"
+        data-swipe-right-tone="emerald"
+        @endif
+        @if($canSwipeEditDec)
+        data-swipe-left-url="{{ route('decisions.edit', $dec->decision_id) }}"
+        data-swipe-left-label="تعديل"
+        data-swipe-left-icon="fa-solid fa-pen-to-square"
+        data-swipe-left-tone="amber"
+        @endif
+        data-edit-url="{{ $canSwipeEditDec ? route('decisions.edit', $dec->decision_id) : '' }}"
         data-update-url="{{ ($canUpdateDecisions ?? $canManageDecisions ?? false) ? route('decisions.update', $dec->decision_id) : '' }}"
         data-delete-url="{{ ($canDeleteDecisions ?? false) ? route('decisions.destroy', $dec->decision_id) : '' }}"
         data-is-active="{{ $decIsActive ? '1' : '0' }}"

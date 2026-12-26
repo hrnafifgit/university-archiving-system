@@ -25,6 +25,7 @@ use App\Support\StaffConstants;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -73,7 +74,7 @@ class ArchiveController extends Controller
                     ->withCount('versions')
                     ->orderByDesc('documents.document_date'),
                 $request,
-                25
+                BrowseLimitService::DEFAULT_PER_PAGE
             );
             $documents = $pagedDocs['paginator'];
             $documentsActualTotal = $pagedDocs['actualTotal'];
@@ -317,7 +318,7 @@ class ArchiveController extends Controller
             }])
             ->orderBy('full_name_ar');
 
-        $paged = BrowseLimitService::paginate($empQuery, $request, 25);
+        $paged = BrowseLimitService::paginate($empQuery, $request, BrowseLimitService::DEFAULT_PER_PAGE);
         $employees = $paged['paginator'];
 
         return response()->json([
@@ -871,7 +872,8 @@ class ArchiveController extends Controller
         $document = Document::with(['employee', 'documentType', 'versions'])->findOrFail($docId);
         $this->authorizeDocumentAccess(AppUser::current($request), $document);
 
-        $versions = $document->versions->map(function (DocumentVersion $v): array {
+        $maxVersionNumber = (int) $document->versions->max('version_number');
+        $versions = $document->versions->map(function (DocumentVersion $v) use ($maxVersionNumber): array {
             $physicalPath = DocumentStorageService::resolvePhysicalPath($v);
             $hasFile = $physicalPath !== null && file_exists($physicalPath);
             $fileSizeBytes = $hasFile ? (int) ($v->file_size_bytes ?: @filesize($physicalPath)) : 0;
@@ -884,7 +886,7 @@ class ArchiveController extends Controller
             return [
                 'version_id' => $v->document_version_id,
                 'version_number' => (int) $v->version_number,
-                'is_current' => (bool) $v->is_current,
+                'is_current' => $maxVersionNumber > 0 && (int) $v->version_number === $maxVersionNumber,
                 'mime_type' => (string) ($v->mime_type ?? ''),
                 'original_file_name' => (string) ($v->original_file_name ?? ''),
                 'file_size_bytes' => $fileSizeBytes,
@@ -913,6 +915,20 @@ class ArchiveController extends Controller
         $version = DocumentVersion::with('document.employee')->findOrFail($versionId);
         $this->authorizeDocumentVersionAccess($request, $version, 'view');
 
+        $isConfidential = (bool) ($version->document?->is_confidential ?? false);
+        $declaredMime = strtolower((string) ($version->mime_type ?? ''));
+        $isCacheableImage = ! $isConfidential && in_array($declaredMime, ['image/jpeg', 'image/png'], true);
+        $etag = $isCacheableImage
+            ? '"'.sha1((string) $version->document_version_id.'|'.(string) ($version->checksum_sha256 ?? '')).'"'
+            : null;
+
+        if ($etag !== null && trim((string) $request->headers->get('If-None-Match', '')) === $etag) {
+            return response('', 304, [
+                'ETag' => $etag,
+                'Cache-Control' => 'private, max-age=3600',
+            ]);
+        }
+
         $path = DocumentStorageService::resolvePhysicalPath($version);
         if ($path && file_exists($path)) {
             $plainBytes = EncryptionAtRestService::decryptFileContents($path, 'document', $version->checksum_sha256);
@@ -926,16 +942,24 @@ class ArchiveController extends Controller
             $safeName = preg_replace('/[\r\n\x00"]/', '_', basename($rawName)) ?: 'document.bin';
             $encodedName = rawurlencode($safeName);
 
-            $headers = [
+            $cacheHeaders = ($isCacheableImage && in_array($actualMime, ['image/jpeg', 'image/png'], true) && $etag !== null)
+                ? [
+                    'Cache-Control' => 'private, max-age=3600',
+                    'ETag' => $etag,
+                ]
+                : [
+                    'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                    'Pragma' => 'no-cache',
+                ];
+
+            $headers = array_merge([
                 'Content-Type' => $responseMime,
                 'Content-Length' => (string) strlen($plainBytes),
                 'Content-Disposition' => "{$dispositionType}; filename=\"{$encodedName}\"; filename*=UTF-8''{$encodedName}",
                 'Content-Security-Policy' => "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self'; frame-ancestors 'self'",
                 'X-Frame-Options' => 'SAMEORIGIN',
                 'X-Content-Type-Options' => 'nosniff',
-                'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
-                'Pragma' => 'no-cache',
-            ];
+            ], $cacheHeaders);
 
             return response($plainBytes, 200, $headers);
         }
@@ -1222,28 +1246,38 @@ class ArchiveController extends Controller
 
     private function estimateTotalStorageBytes($filteredDocumentsQuery): int
     {
-        $disk = Storage::disk(DocumentStorageService::diskName());
         $keys = DocumentVersion::whereIn(
             'document_id',
             $filteredDocumentsQuery->select('documents.document_id')
         )
             ->whereNotNull('storage_key')
             ->where('storage_key', '!=', '')
+            ->orderBy('document_version_id')
             ->limit(2000)
             ->pluck('storage_key');
 
-        $total = 0;
-        foreach ($keys as $key) {
-            try {
-                if ($disk->exists((string) $key)) {
-                    $total += (int) $disk->size((string) $key);
-                }
-            } catch (\Throwable) {
-                continue;
-            }
+        if ($keys->isEmpty()) {
+            return 0;
         }
 
-        return $total;
+        $statsVersion = (int) Cache::get('uas_stats_version', 1);
+        $cacheKey = 'uas_archive_bytes_v'.$statsVersion.'_'.md5(implode('|', $keys->all()));
+
+        return (int) Cache::remember($cacheKey, 600, function () use ($keys): int {
+            $disk = Storage::disk(DocumentStorageService::diskName());
+            $total = 0;
+            foreach ($keys as $key) {
+                try {
+                    if ($disk->exists((string) $key)) {
+                        $total += (int) $disk->size((string) $key);
+                    }
+                } catch (\Throwable) {
+                    continue;
+                }
+            }
+
+            return $total;
+        });
     }
 
     private function detectMimeFromBytes(string $bytes): string

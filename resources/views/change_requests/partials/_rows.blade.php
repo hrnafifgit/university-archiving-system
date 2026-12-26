@@ -16,7 +16,20 @@
         $reqEmpName = $req->employee?->full_name_ar ?? ($req->requested_values['full_name_ar'] ?? 'كادر جديد قيد الاعتماد');
         $requesterName = $req->requestedBy?->display_name ?? $req->requestedBy?->username ?? '—';
     @endphp
-    <tr class="hover:bg-slate-50/80 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}">
+    <tr class="hover:bg-slate-50/80 transition {{ $idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30' }}"
+        data-swipe-row
+        @if($req->employee_id)
+        data-swipe-right-url="{{ route('employees.show', $req->employee_id) }}"
+        data-swipe-right-label="ملف الكادر"
+        data-swipe-right-icon="fa-solid fa-id-card"
+        data-swipe-right-tone="emerald"
+        @endif
+        @if($canProcessThisRow)
+        data-swipe-left-action="cr-review"
+        data-swipe-left-label="مراجعة"
+        data-swipe-left-icon="fa-solid fa-file-circle-check"
+        data-swipe-left-tone="amber"
+        @endif>
         <td class="py-2.5 px-3 truncate">
             @if($req->employee_id)
                 <a href="{{ route('employees.show', $req->employee_id) }}" class="font-bold text-primary hover:underline block truncate" title="{{ $reqEmpName }}">

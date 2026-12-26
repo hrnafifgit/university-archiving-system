@@ -105,7 +105,7 @@ class OperationalAlertService
         $expiringContracts = ContractorContract::with('employee:employee_id,full_name_ar,employee_number')
             ->whereNotNull('contract_end_date')
             ->whereDate('contract_end_date', '<=', $contractThreshold)
-            ->whereHas('employee', $activeFilter)
+            ->whereHas('employee', fn ($q) => $q->where('employees.is_active', true)->whereHas('hourlyContractor'))
             ->whereNotExists(function ($sub) use ($today) {
                 $sub->selectRaw('1')
                     ->from('contractor_contracts as newer')
@@ -434,7 +434,7 @@ class OperationalAlertService
             ])
                 ->whereNotNull('contract_end_date')
                 ->whereDate('contract_end_date', '<=', $threshold->toDateString())
-                ->whereHas('employee', fn ($q) => $q->active())
+                ->whereHas('employee', fn ($q) => $q->where('employees.is_active', true)->whereHas('hourlyContractor'))
                 ->whereNotExists(function ($sub) use ($today) {
                     $sub->selectRaw('1')
                         ->from('contractor_contracts as newer')

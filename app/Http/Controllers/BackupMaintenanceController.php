@@ -49,11 +49,14 @@ class BackupMaintenanceController extends Controller
                 $includeSettings,
                 $strictPgDump
             );
-            $keepCount = max(1, (int) env('BACKUP_KEEP_COUNT', 30));
+            $keepCount = max(1, (int) config('services.backup.keep_count', 30));
             $this->backupService->pruneOldBackups($keepCount);
         } catch (\Throwable $e) {
             Log::error('Manual backup creation failed', ['exception' => $e->getMessage()]);
-            $errMessage = 'تعذر إنشاء النسخة الاحتياطية: '.$e->getMessage();
+            $safeDetail = ($e instanceof \RuntimeException || $e instanceof \InvalidArgumentException || ! app()->environment('production'))
+                ? $e->getMessage()
+                : 'حدث خطأ داخلي أثناء إنشاء النسخة الاحتياطية؛ يرجى مراجعة سجلات الخادم.';
+            $errMessage = 'تعذر إنشاء النسخة الاحتياطية: '.$safeDetail;
             if ($request->expectsJson()) {
                 return response()->json(['ok' => false, 'message' => $errMessage], 500);
             }
@@ -187,7 +190,10 @@ class BackupMaintenanceController extends Controller
                 'source' => $originalName,
                 'exception' => $e->getMessage(),
             ]);
-            $errMsg = 'تعذر استرداد النسخة الاحتياطية: '.$e->getMessage();
+            $safeDetail = ($e instanceof \RuntimeException || $e instanceof \InvalidArgumentException || ! app()->environment('production'))
+                ? $e->getMessage()
+                : 'حدث خطأ داخلي أثناء استرداد النسخة الاحتياطية؛ يرجى مراجعة سجلات الخادم.';
+            $errMsg = 'تعذر استرداد النسخة الاحتياطية: '.$safeDetail;
             if ($request->expectsJson()) {
                 return response()->json(['ok' => false, 'message' => $errMsg], 422);
             }

@@ -173,7 +173,7 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $this->assertNotNull(DocumentStorageService::resolvePhysicalPath($v1));
     }
 
-    public function test_only_staff_report_csv_export_is_available(): void
+    public function test_only_approved_reports_excel_export_is_available(): void
     {
         $this->actingAsSuperAdmin();
         $org = $this->createOrgHierarchy();
@@ -186,31 +186,50 @@ class OperationsAndExcelLifecycleTest extends TestCase
         $this->assertFalse(Route::has('reports.matrix.export'));
         $this->assertFalse(Route::has('archive.export'));
 
-        $csvResponse = $this->get(route('reports.export', [
+        $xlsxResponse = $this->get(route('reports.export', [
             'type' => 'roster_19',
-            'format' => 'csv',
+            'format' => 'xlsx',
         ]));
-        $csvResponse->assertStatus(200)
-            ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
-        $this->assertStringContainsString($emp->full_name_ar, $csvResponse->streamedContent());
+        $xlsxResponse->assertStatus(200);
+        $this->assertStringStartsWith(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $xlsxResponse->headers->get('Content-Type')
+        );
+        $parsedRows = app(XlsxSpreadsheetService::class)->parseSpreadsheetRows(
+            $xlsxResponse->baseResponse->getFile()->getPathname(),
+            'xlsx'
+        );
+        $flatContent = implode(' ', array_map(static fn (array $r): string => implode(' ', $r), $parsedRows));
+        $this->assertStringContainsString($emp->full_name_ar, $flatContent);
 
         $this->get(route('reports.export', [
             'type' => 'roster_19',
-            'format' => 'xlsx',
+            'format' => 'csv',
         ]))->assertNotFound();
 
         $this->get(route('reports.export', [
             'type' => 'custom_builder',
-            'format' => 'csv',
+            'format' => 'xlsx',
+        ]))->assertOk();
+
+        $this->get(route('reports.export', [
+            'type' => 'contractors',
+            'format' => 'xlsx',
+        ]))->assertOk();
+
+        $this->get(route('reports.export', [
+            'type' => 'matrices',
+            'format' => 'xlsx',
         ]))->assertNotFound();
 
         $this->get(route('reports.index', ['type' => 'roster_19']))
             ->assertStatus(200)
-            ->assertSee('تنزيل كشف الكادر بصيغة CSV')
-            ->assertDontSee('Excel (.xlsx)');
+            ->assertSee('data-excel-export', false)
+            ->assertDontSee('تنزيل كشف الكادر بصيغة CSV');
 
         $this->get(route('reports.index', ['type' => 'matrices']))
             ->assertStatus(200)
+            ->assertDontSee('data-excel-export', false)
             ->assertDontSee('تنزيل CSV');
     }
 

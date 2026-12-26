@@ -55,4 +55,12 @@ return [
         ))),
     ],
 
+    'backup' => [
+        'daily_at' => (string) env('BACKUP_DAILY_AT', '00:00'),
+        'keep_count' => max(1, (int) env('BACKUP_KEEP_COUNT', 30)),
+        'ai_root_path' => env('UAS_AI_ROOT_PATH'),
+        'pg_dump_binary' => env('PG_DUMP_BINARY'),
+        'psql_binary' => env('PSQL_BINARY'),
+    ],
+
 ];

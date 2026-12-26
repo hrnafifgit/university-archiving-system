@@ -14,8 +14,6 @@ use App\Models\JobGrade;
 use App\Models\JobPosition;
 use App\Models\JobTitle;
 use App\Models\QualificationLevel;
-use App\Models\SystemPolicy;
-use App\Services\SystemPolicyService;
 use Illuminate\Http\Request;
 
 class PersonnelReferenceController extends MasterDataMutationController
@@ -77,46 +75,6 @@ class PersonnelReferenceController extends MasterDataMutationController
         ]);
 
         return $this->finishLookupMutation('ranks', 'RANK_UPDATE', 'academic_ranks', $rank->academic_rank_id, $old, $validated, 'تم تعديل الرتبة الأكاديمية بنجاح.');
-    }
-
-    /**
-     * تحديث سياسات وضوابط الكادر الديناميكية من شاشة الهيكل والبيانات المرجعية.
-     */
-    public function updatePolicies(Request $request)
-    {
-        $policies = SystemPolicy::all()->keyBy('policy_key');
-        $input = (array) $request->input('policies', []);
-        $rules = [];
-        foreach ($policies as $key => $policy) {
-            if ($policy->value_type === 'mode') {
-                $rules["policies.{$key}"] = 'required|in:block,warn,off';
-            } elseif ($policy->value_type === 'integer') {
-                $rules["policies.{$key}"] = 'required|integer|min:0|max:100';
-            } else {
-                $rules["policies.{$key}"] = 'nullable|in:0,1';
-            }
-        }
-
-        $validated = $request->validate($rules);
-        $now = now();
-        $updated = [];
-        foreach ($policies as $key => $policy) {
-            if (! array_key_exists($key, $validated['policies'] ?? [])) {
-                continue;
-            }
-            $newVal = (string) $validated['policies'][$key];
-            if ($policy->policy_value !== $newVal) {
-                $policy->update([
-                    'policy_value' => $newVal,
-                    'updated_at' => $now,
-                ]);
-                $updated[$key] = $newVal;
-            }
-        }
-
-        SystemPolicyService::clearCache();
-
-        return $this->finishLookupMutation('policies', 'SYSTEM_POLICIES_UPDATE', 'system_policies', null, [], $updated, 'تم حفظ سياسات وضوابط الكادر بنجاح.', clearRefCache: true);
     }
 
     private function validateRankQualificationRange(array $validated): ?string

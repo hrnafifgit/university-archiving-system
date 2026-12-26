@@ -130,7 +130,11 @@ class EmployeeImportController extends Controller
                 $defaultLabel
             );
         } catch (\Throwable $e) {
-            return back()->withErrors(['excel_file' => $e->getMessage()]);
+            $safeMsg = ($e instanceof \RuntimeException || $e instanceof \InvalidArgumentException || ! app()->environment('production'))
+                ? $e->getMessage()
+                : 'تعذر تحليل ملف الاستيراد؛ يرجى التحقق من صيغة الملف وسلامة الأعمدة.';
+
+            return back()->withErrors(['excel_file' => $safeMsg]);
         }
 
         return view('employees.import', [
@@ -160,9 +164,13 @@ class EmployeeImportController extends Controller
             try {
                 $result = $this->importService->commit($token, $user, $chunkSize);
             } catch (\Throwable $e) {
+                $safeMsg = ($e instanceof \RuntimeException || $e instanceof \InvalidArgumentException || ! app()->environment('production'))
+                    ? $e->getMessage()
+                    : 'تعذر إتمام دفعة الاستيراد بسبب خطأ داخلي؛ يرجى مراجعة سجلات النظام.';
+
                 return response()->json([
                     'ok' => false,
-                    'message' => $e->getMessage(),
+                    'message' => $safeMsg,
                 ], 422);
             }
 

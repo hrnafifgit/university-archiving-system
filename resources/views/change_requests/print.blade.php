@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>خلاصة طلب التعديل - {{ $req->reference_code }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
@@ -26,7 +26,7 @@
     <x-button :href="route('change_requests.index')" variant="secondary" size="sm" class="px-3 rounded">
         ← العودة لسجل الطلبات
     </x-button>
-    <x-button type="button" onclick="window.print()" variant="primary" size="sm" class="px-4 rounded shadow-xs" icon="fa-solid fa-print ml-1">
+    <x-button type="button" data-print-trigger onclick="window.uasTriggerPrint ? window.uasTriggerPrint(this) : window.print()" variant="primary" size="sm" class="px-4 rounded shadow-xs" icon="fa-solid fa-print ml-1">
         طباعة النموذج الرسمي
     </x-button>
 </div>

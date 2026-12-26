@@ -81,9 +81,23 @@ class ChangeRequest extends Model
         return strtoupper(substr((string) $this->request_id, -8));
     }
 
+    public function getNotesAttribute(): ?string
+    {
+        if (array_key_exists('notes', $this->attributes) && $this->attributes['notes'] !== null) {
+            return (string) $this->attributes['notes'];
+        }
+
+        $requested = $this->requested_values;
+        if (is_array($requested) && isset($requested['_notes']) && is_string($requested['_notes']) && trim($requested['_notes']) !== '') {
+            return trim($requested['_notes']);
+        }
+
+        return null;
+    }
+
     public function getChangeCategoryAttribute(): string
     {
-        if ($this->request_type === 'document_attachment' || $this->target_table === 'documents') {
+        if ($this->request_type === 'document_attachment' || in_array($this->target_table, ['documents', 'document_versions'], true)) {
             return 'document_upload';
         }
 
@@ -158,7 +172,11 @@ class ChangeRequest extends Model
 
     public function getRequestChannelLabelAttribute(): string
     {
-        $channel = $this->requestedBy?->isFacultyAdmin() ? 'college_office' : 'web_portal';
+        $requested = $this->requested_values;
+        $storedChannel = is_array($requested) && isset($requested['_request_channel']) && is_string($requested['_request_channel']) && $requested['_request_channel'] !== ''
+            ? $requested['_request_channel']
+            : null;
+        $channel = $storedChannel ?? ($this->requestedBy?->isFacultyAdmin() ? 'college_office' : 'web_portal');
 
         return StaffConstants::requestChannelLabel($channel);
     }

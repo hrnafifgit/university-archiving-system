@@ -57,7 +57,12 @@
         border-radius: var(--radius-md);
     }
 
-    :where(body.uas-app-shell) :where(*) {
+    /* حصر scrollbar-width على حاويات التمرير الفعلية بدلاً من * لتحسين حساب الأنماط */
+    body.uas-app-shell .overflow-auto,
+    body.uas-app-shell .overflow-y-auto,
+    body.uas-app-shell .overflow-x-auto,
+    #system-main-container,
+    #system-sidebar-nav {
         scrollbar-width: thin;
         scrollbar-color: var(--color-slate-300) transparent;
     }
@@ -657,9 +662,8 @@
 body.uas-app-shell {
     background-color: var(--color-canvas);
     background-image:
-        radial-gradient(60rem 22rem at 100% -6rem, rgb(23 128 79 / 0.07), transparent 70%),
-        radial-gradient(40rem 18rem at 0% 0%, rgb(94 234 212 / 0.09), transparent 70%);
-    background-attachment: fixed;
+        radial-gradient(60rem 22rem at 100% -6rem, rgb(23 128 79 / 0.06), transparent 70%),
+        radial-gradient(40rem 18rem at 0% 0%, rgb(94 234 212 / 0.07), transparent 70%);
 }
 
 body.uas-app-shell #system-main-shell,
@@ -1209,13 +1213,61 @@ body.uas-app-shell #system-role-footer {
     }
 }
 
+/* تحسينات أداء حاسمة لشاشات الهاتف والتابلت: إلغاء الضبابية والحركات المتتابعة وإضافة content-visibility */
+@media (max-width: 1023.98px) {
+    .uas-modal-backdrop {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background-color: rgb(8 28 19 / 0.62) !important;
+    }
+    .uas-toast,
+    .uas-auth-feature,
+    .uas-auth-card {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    .uas-toast {
+        background-color: rgb(255 255 255 / 0.98) !important;
+    }
+    .uas-auth-card {
+        background-color: rgb(255 255 255 / 0.97) !important;
+    }
+    #system-main-container > :not(script):not(template):not(#uas-toast-container),
+    #system-main-container .dashboard-summary-grid > * {
+        animation: none !important;
+    }
+    #system-main-container .bg-white.border {
+        box-shadow: 0 1px 2px rgb(22 29 24 / 0.04) !important;
+    }
+}
+
+/* طبقة التظليل الخفيفة أثناء الانتقال بين الواجهات أو التمرير لفتح صفحة (تمنع تكدس الطلبات) */
+#uas-nav-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9970;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgb(15 23 42 / 0.16);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+}
+
+#uas-nav-overlay.is-active {
+    opacity: 1;
+    pointer-events: auto;
+    cursor: progress;
+}
+
 /* رفع زر المساعد الذكي العائم فوق شريط التنقل السفلي في معالج إضافة/تعديل الكادر */
-body:has(#emp-wizard-footer) #uas-ai-fab {
+body.uas-has-wizard-footer #uas-ai-fab {
     bottom: 4.75rem;
 }
 
 @media (min-width: 640px) {
-    body:has(#emp-wizard-footer) #uas-ai-fab {
+    body.uas-has-wizard-footer #uas-ai-fab {
         bottom: 4.5rem;
     }
 }

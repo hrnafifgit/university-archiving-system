@@ -261,6 +261,7 @@ window.deleteReferenceSelection = function () {
 };
 
 let lazyReferenceSearchTimer = null;
+let lazyReferenceRootAbortCtrl = null;
 
 export function lazyReferenceContainer() {
     return document.querySelector('[data-reference-tab]');
@@ -436,18 +437,27 @@ async function loadLazyChildrenForList(list, level, parentId, context = {}, offs
     }
 
     const tab = lazyReferenceTab();
-    const response = await fetch(lazyReferenceUrl({
-        tab,
-        level,
-        parent_id: parentId,
-        country_id: context.countryId,
-        university_id: context.universityId,
-        reference_id: context.referenceId,
-        offset,
-        limit: 10,
-    }).toString(), { headers: { Accept: 'application/json' } });
-    const data = await response.json();
-    if (!response.ok || !data.ok) {
+    let response;
+    let data;
+    try {
+        response = await fetch(lazyReferenceUrl({
+            tab,
+            level,
+            parent_id: parentId,
+            country_id: context.countryId,
+            university_id: context.universityId,
+            reference_id: context.referenceId,
+            offset,
+            limit: 10,
+        }).toString(), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        data = await response.json();
+    } catch (error) {
+        if (error?.name === 'AbortError') return;
+        list.innerHTML = '<li class="px-2.5 py-1 text-rose-500">تعذر تحميل السجلات.</li>';
+        list.dataset.loaded = '0';
+        return;
+    }
+    if (!response.ok || !data?.ok) {
         list.innerHTML = '<li class="px-2.5 py-1 text-rose-500">تعذر تحميل السجلات.</li>';
         list.dataset.loaded = '0';
         return;
@@ -476,13 +486,36 @@ export async function loadLazyReferenceRoot(search = '') {
     const root = document.getElementById('lazy-reference-root');
     const empty = document.getElementById('lazy-reference-empty');
     if (!root) return;
+    if (lazyReferenceRootAbortCtrl) {
+        lazyReferenceRootAbortCtrl.abort();
+    }
+    const ctrl = new AbortController();
+    lazyReferenceRootAbortCtrl = ctrl;
     root.innerHTML = '<li class="px-2.5 py-2 text-slate-400">جاري التحميل...</li>';
 
     const tab = lazyReferenceTab();
     const url = lazyReferenceUrl({ tab, level: 'root', search });
-    const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
-    const data = await response.json();
-    if (!response.ok || !data.ok) {
+    let response;
+    let data;
+    try {
+        response = await fetch(url.toString(), {
+            signal: ctrl.signal,
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+        });
+        data = await response.json();
+    } catch (error) {
+        if (ctrl.signal.aborted || error?.name === 'AbortError') return;
+        if (document.body.contains(root)) {
+            root.innerHTML = '<li class="px-2.5 py-2 text-rose-500">تعذر تحميل البيانات.</li>';
+        }
+        return;
+    } finally {
+        if (lazyReferenceRootAbortCtrl === ctrl) {
+            lazyReferenceRootAbortCtrl = null;
+        }
+    }
+    if (!response.ok || !data?.ok) {
         root.innerHTML = '<li class="px-2.5 py-2 text-rose-500">تعذر تحميل البيانات.</li>';
         return;
     }

@@ -52,9 +52,13 @@ if (!window.__uasEmployeesBound) {
                 : (isActive ? 'تعطيل ملف الكادر (نشط = 0)' : 'تفعيل ملف الكادر (نشط = 1)');
             toggleBtn.setAttribute('aria-label', isActive ? 'تعطيل' : 'تفعيل');
         }
-        window.__selectedEmpToggleMsg = isActive
+        const toggleMsg = isActive
             ? 'هل تريد تعطيل ملف الكادر المحدد (نشط = 0) دون حذف سجلاته؟'
             : 'هل تريد إعادة تفعيل ملف الكادر المحدد (نشط = 1)؟';
+        window.__selectedEmpToggleMsg = toggleMsg;
+        if (toggleForm) {
+            toggleForm.setAttribute('data-confirm', toggleMsg);
+        }
     }
 
     window.selectEmployeeRow = function (row, event) {

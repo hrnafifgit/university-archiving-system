@@ -158,11 +158,12 @@ class EmployeeAssignmentController extends EmployeeOperationController
         ];
 
         if ($this->shouldQueueWorkflow()) {
+            $compositeTargetId = $assignment->organizational_unit_id.'|'.$assignment->start_date->format('Y-m-d');
             $this->queueWorkflowMutation(
                 $employee,
                 'unit_data',
                 'employee_organizational_units',
-                $employee->employee_id,
+                $compositeTargetId,
                 $unitPayload,
                 array_intersect_key($old, $unitPayload),
                 'طلب تعديل سجل الوحدة التنظيمية'

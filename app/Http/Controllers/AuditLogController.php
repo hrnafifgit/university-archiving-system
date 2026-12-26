@@ -76,7 +76,7 @@ class AuditLogController extends Controller
             });
         }
 
-        $paged = BrowseLimitService::paginate($query->latest('occurred_at'), $request, 25);
+        $paged = BrowseLimitService::paginate($query->latest('occurred_at'), $request, BrowseLimitService::DEFAULT_PER_PAGE);
         $logs = $paged['paginator'];
         $auditHasMore = $paged['hasMore'];
         $auditCapReached = $paged['capReached'];

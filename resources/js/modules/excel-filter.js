@@ -33,16 +33,17 @@ if (!window.__uasExcelFilterBound) {
         root.classList?.toggle('excel-filters-active', active);
         root.querySelectorAll('[data-excel-filter]').forEach((wrapper) => {
             const isFiltered = wrapper.getAttribute('data-filter-active') === '1';
+            const isAlwaysOpen = wrapper.getAttribute('data-always-open') === '1';
             const btn = wrapper.querySelector('[data-excel-filter-btn]');
             const th = wrapper.closest('th');
             if (btn) {
-                const shouldShow = active || isFiltered;
+                const shouldShow = active || isFiltered || isAlwaysOpen;
                 btn.classList.toggle('hidden', !shouldShow);
                 btn.classList.toggle('inline-flex', shouldShow);
             }
             if (th) {
-                th.classList.toggle('cursor-pointer', active);
-                th.classList.toggle('hover:bg-slate-100/90', active);
+                th.classList.toggle('cursor-pointer', active || isAlwaysOpen);
+                th.classList.toggle('hover:bg-slate-100/90', active || isAlwaysOpen);
             }
         });
     }
@@ -205,6 +206,18 @@ if (!window.__uasExcelFilterBound) {
             return;
         }
 
+        const removeColBtn = target.closest('[data-excel-remove-col]');
+        if (removeColBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const colKey = removeColBtn.getAttribute('data-excel-remove-col') || '';
+            closeActiveExcelMenu();
+            if (colKey && typeof window.removeCustomColumn === 'function') {
+                window.removeCustomColumn(colKey);
+            }
+            return;
+        }
+
         const triggerBtn = target.closest('[data-excel-filter-btn]');
         if (triggerBtn) {
             e.preventDefault();
@@ -215,9 +228,10 @@ if (!window.__uasExcelFilterBound) {
 
         const th = target.closest('th');
         const main = document.getElementById('system-main-container');
-        if (th && main?.classList.contains('excel-filters-active')) {
+        if (th) {
             const wrapper = th.querySelector('[data-excel-filter]');
-            if (wrapper && !target.closest('a, input, select')) {
+            const isAlwaysOpen = wrapper?.getAttribute('data-always-open') === '1';
+            if (wrapper && (isAlwaysOpen || main?.classList.contains('excel-filters-active')) && !target.closest('a, input, select, button')) {
                 e.preventDefault();
                 e.stopPropagation();
                 openFilterMenuForWrapper(wrapper);

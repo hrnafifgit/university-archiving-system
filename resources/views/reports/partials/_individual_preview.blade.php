@@ -1,10 +1,10 @@
-<!-- شريط الأدوات: زر قائمة الكادر + أدوات الزوم -->
-<div class="bg-white border-b border-slate-200 px-2.5 py-2 flex items-center justify-between gap-2 shrink-0 shadow-2xs z-30 select-none print:hidden w-full max-w-full">
+<!-- شريط الأدوات: زر قائمة الكادر + اسم الموظف + نمط المعاينة -->
+<div class="bg-white border-b border-slate-200 px-2 sm:px-2.5 py-1.5 sm:py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 shadow-2xs z-30 select-none print:hidden w-full max-w-full">
 
     <div class="flex items-center gap-2 min-w-0 flex-1">
         <!-- زر السهم الجانبي لفتح قائمة الكادر واختيار موظف على شاشات الهاتف -->
         <x-button type="button" variant="primary" size="xs" onclick="toggleEmpDrawer()" id="btn-toggle-emp-drawer"
-                class="md:hidden px-2.5 h-7 text-xs gap-1.5 rounded-md shadow-2xs border-primary-dark shrink-0"
+                class="md:hidden px-2.5 h-8 sm:h-7 text-xs gap-1.5 rounded-md shadow-2xs border-primary-dark shrink-0"
                 title="فتح / طي قائمة الكادر">
             <i class="fa-solid fa-users text-gold text-[10px]"></i>
             <span class="text-xs">الكادر</span>
@@ -17,46 +17,40 @@
         </span>
     </div>
 
-    <!-- أزرار التقريب والتبعيد والقرص باللمس (تظهر على الديسكتوب والهاتف) -->
-    <div id="ind-zoom-controls" class="flex items-center gap-1 text-xs shrink-0">
-        <x-button type="button" variant="primary-soft" size="none" onclick="fitToPage()"
-                class="bg-primary-surface border-primary/30 px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs gap-1 shadow-2xs"
-                title="توسيط الشاشة وملاءمة أبعاد الوثيقة">
-            <i class="fa-solid fa-expand text-gold text-[10px]"></i>
-            <span class="hidden sm:inline">توسيط</span>
-        </x-button>
-
-        <div class="h-4 w-px bg-slate-300 mx-0.5"></div>
-
-        <x-button type="button" variant="subtle" size="none" onclick="zoomStep(-0.05)"
-                class="text-dark w-6 h-6 rounded shadow-2xs"
-                title="تصغير (تبعيد الزوم)">
-            <i class="fa-solid fa-minus text-[10px]"></i>
-        </x-button>
-
-        <span id="zoom-percentage-badge" class="font-mono font-bold text-[11px] sm:text-xs bg-slate-50 border border-slate-300 px-1 sm:px-2 py-0.5 rounded text-primary min-w-[42px] sm:min-w-[50px] text-center shadow-2xs">
-            100%
-        </span>
-
-        <x-button type="button" variant="subtle" size="none" onclick="zoomStep(0.05)"
-                class="text-dark w-6 h-6 rounded shadow-2xs"
-                title="تكبير (تقريب الزوم)">
-            <i class="fa-solid fa-plus text-[10px]"></i>
-        </x-button>
-
-        <x-button type="button" variant="subtle" size="none" onclick="setZoom(1.0)"
-                class="text-dark px-1.5 py-0.5 rounded text-[10.5px] sm:text-[11px] hidden xs:inline-block"
-                title="الحجم الأصلي الطبيعي 100%">
-            100%
-        </x-button>
-    </div>
+    @if($employee)
+        @php $curMode = $previewMode ?? 'statement'; @endphp
+        <div class="w-full sm:w-auto grid grid-cols-2 sm:inline-flex items-center bg-slate-100 border border-slate-200 rounded-md p-0.5 gap-0.5 shrink-0" role="tablist" aria-label="نمط المعاينة">
+            <button type="button"
+                    role="tab"
+                    aria-selected="{{ $curMode === 'statement' ? 'true' : 'false' }}"
+                    data-ind-mode-btn="statement"
+                    onclick="switchIndividualViewMode('statement')"
+                    class="px-2 py-1 sm:py-0.5 rounded text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center {{ $curMode === 'statement' ? 'bg-white text-primary shadow-2xs border border-slate-200' : 'text-slate-600 hover:text-slate-900 border border-transparent' }}">
+                بيان الحالة
+            </button>
+            <button type="button"
+                    role="tab"
+                    aria-selected="{{ $curMode === 'id_card' ? 'true' : 'false' }}"
+                    data-ind-mode-btn="id_card"
+                    onclick="switchIndividualViewMode('id_card')"
+                    class="px-2 py-1 sm:py-0.5 rounded text-[11px] font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1 {{ $curMode === 'id_card' ? 'bg-white text-primary shadow-2xs border border-slate-200' : 'text-slate-600 hover:text-slate-900 border border-transparent' }}">
+                <i class="fa-solid fa-id-card text-[10px]"></i>
+                <span>البطاقة</span>
+            </button>
+        </div>
+    @endif
 
 </div>
 
-<!-- مساحة المعاينة الحاوية القابلة للتمرير والقرص باللمس (تظهر مباشرةً بورقة A4 على الهاتف والديسكتوب والطباعة) -->
-<div id="report-preview-container" data-employee-id="{{ $employee?->employee_id }}" class="allow-zoom flex print:!flex flex-1 overflow-auto no-scrollbar p-2 justify-start items-start min-h-0 relative select-none print:p-0 print:overflow-visible w-full max-w-full" data-allow-zoom="true">
+<!-- مساحة معاينة بيان الحالة المعزولة (تقبل التقريب والتبعيد لورقة A4 فقط دون التأثير على بقية الواجهة) -->
+<div id="report-preview-container"
+     data-employee-id="{{ $employee?->employee_id }}"
+     data-allow-zoom="true"
+     dir="ltr"
+     class="isolate block print:!block flex-1 overflow-auto no-scrollbar p-2 pb-20 sm:p-3 sm:pb-6 min-h-0 relative print:p-0 print:overflow-visible w-full max-w-full"
+     style="contain: layout paint; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y;">
     @if(!$employee)
-        <div class="bg-white p-6 text-center rounded border border-slate-300 my-auto text-xs shadow-md max-w-sm mx-auto">
+        <div dir="rtl" class="bg-white p-6 text-center rounded border border-slate-300 my-6 text-xs shadow-md max-w-sm mx-auto">
             <i class="fa-solid fa-user-tie text-3xl text-slate-300 mb-2 block"></i>
             <p class="font-bold text-slate-600 mb-3">اختر أحد أعضاء الكادر من القائمة لعرض بيان حالته الرسمي.</p>
             <x-button type="button" variant="primary" size="sm" onclick="openEmpDrawer()" class="md:hidden px-3 rounded gap-2 shadow">
@@ -65,7 +59,16 @@
                 <i class="fa-solid fa-chevron-left text-xs"></i>
             </x-button>
         </div>
+    @elseif(($previewMode ?? 'statement') === 'id_card' && ! empty($idCardData))
+        <div id="a4-zoom-sizer">
+            @include('reports.partials._individual_preview_id_card')
+        </div>
+    @elseif(! empty($isAcademicStatement) && ! empty($academicStatement))
+        <div id="a4-zoom-sizer">
+            @include('reports.partials._individual_preview_academic')
+        </div>
     @else
+        <div id="a4-zoom-sizer">
         @php
             $primaryRec = $employee->active_employment;
             $ou = $employee->current_unit;
@@ -99,8 +102,8 @@
             }
         @endphp
 
-        <!-- مستند A4 الرسمي مع التحجيم الأصلي المدمج دون انفصال الطبقات -->
-        <div id="a4-paper" class="bg-white border border-slate-400 shadow-xl p-5 mx-auto text-slate-900 text-xs space-y-2.5 print:border-none print:shadow-none print:p-0 print:max-w-none print:w-full shrink-0"
+        <!-- مستند A4 الرسمي مع التحجيم المعزول GPU -->
+        <div id="a4-paper" dir="rtl" class="bg-white border border-slate-400 shadow-xl p-5 text-slate-900 text-xs space-y-2.5 print:border-none print:shadow-none print:p-0 print:max-w-none print:w-full shrink-0"
              style="width: 800px; min-width: 800px; max-width: 800px; font-family: Arial, 'Cairo', Tahoma, sans-serif; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;">
 
             <!-- 1. الترويسة المعتمدة -->
@@ -451,6 +454,7 @@
                 </table>
             @endif
 
+        </div>
         </div>
     @endif
 </div>

@@ -9,6 +9,7 @@ use App\Models\AppUser;
 use App\Models\ChangeRequest;
 use App\Models\Document;
 use App\Models\Employee;
+use App\Services\ArabicSearchService;
 use App\Services\BrowseLimitService;
 use App\Services\ChangeRequestSchemaService;
 use App\Services\DocumentStorageService;
@@ -17,6 +18,7 @@ use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class ChangeRequestController extends Controller
 {
@@ -37,6 +39,15 @@ class ChangeRequestController extends Controller
         $approverCandidates = WorkflowService::activeApproverCandidates();
 
         $openItems = (clone $baseQuery)
+            ->with([
+                'employee.unitAssignments',
+                'employee.academicStaff',
+                'employee.administrativeStaff',
+                'employee.hourlyContractor',
+                'requestedBy.roles.permissions',
+                'requestedBy.directPermissions',
+                'approvals',
+            ])
             ->whereIn('status', ['pending', 'in_review'])
             ->get();
         $stageByRequestId = [];
@@ -127,7 +138,9 @@ class ChangeRequestController extends Controller
         $defaultQueue = $hasExplicitFilter
             ? 'all'
             : ($actingLevel === null ? 'all' : 'my_turn');
-        $queueFilter = (string) $request->input('queue', $defaultQueue);
+        $queueFilter = $request->has('queue')
+            ? (string) ($request->input('queue') ?: 'all')
+            : $defaultQueue;
         if ($queueFilter === 'returned') {
             $queueFilter = $defaultQueue;
         }
@@ -198,20 +211,21 @@ class ChangeRequestController extends Controller
 
         if ($request->filled('search')) {
             $term = trim((string) $request->input('search'));
-            $query->where(function ($q) use ($term) {
-                $q->whereHas('employee', function ($eq) use ($term) {
-                    $eq->where('full_name_ar', 'like', "%{$term}%")
-                        ->orWhere('employee_number', 'like', "%{$term}%");
-                })->orWhereRaw("requested_values->>'full_name_ar' ILIKE ?", ["%{$term}%"])
-                    ->orWhereRaw("requested_values->>'employee_number' ILIKE ?", ["%{$term}%"])
-                    ->orWhereHas('requestedBy', function ($uq) use ($term) {
-                        $uq->where('username', 'like', "%{$term}%")
-                            ->orWhereHas('employee', fn ($ueq) => $ueq->where('full_name_ar', 'like', "%{$term}%"));
+            $pattern = ArabicSearchService::likePattern($term);
+            $query->where(function ($q) use ($pattern) {
+                $q->whereHas('employee', function ($eq) use ($pattern) {
+                    $eq->where('full_name_ar', 'ILIKE', $pattern)
+                        ->orWhere('employee_number', 'ILIKE', $pattern);
+                })->orWhereRaw("requested_values->>'full_name_ar' ILIKE ?", [$pattern])
+                    ->orWhereRaw("requested_values->>'employee_number' ILIKE ?", [$pattern])
+                    ->orWhereHas('requestedBy', function ($uq) use ($pattern) {
+                        $uq->where('username', 'ILIKE', $pattern)
+                            ->orWhereHas('employee', fn ($ueq) => $ueq->where('full_name_ar', 'ILIKE', $pattern));
                     });
             });
         }
 
-        $pagedRequests = BrowseLimitService::paginate($query->orderBy('submitted_at', 'desc'), $request, 15);
+        $pagedRequests = BrowseLimitService::paginate($query->orderBy('submitted_at', 'desc'), $request, BrowseLimitService::DEFAULT_PER_PAGE);
         $requests = $pagedRequests['paginator'];
         $requestsActualTotal = $pagedRequests['actualTotal'];
         $requestsCapReached = $pagedRequests['capReached'];
@@ -907,16 +921,38 @@ class ChangeRequestController extends Controller
             ])->withInput();
         }
 
-        if ($targetTable === 'documents' && ! $user->canViewConfidentialDocuments()) {
-            if (array_key_exists('is_confidential', $requestedValues)) {
-                abort(403, 'لا تملك صلاحية تعديل درجة سرية الوثائق.');
+        if ($targetTable === 'employee_decisions' && ! empty($requestedValues['_employee_ids']) && is_array($requestedValues['_employee_ids'])) {
+            $memberIds = collect($requestedValues['_employee_ids'])
+                ->filter(fn ($id) => is_string($id) && Str::isUuid($id))
+                ->unique()
+                ->values();
+            if ($memberIds->count() !== count(array_filter($requestedValues['_employee_ids'], fn ($v) => $v !== null && $v !== ''))) {
+                abort(403, 'قائمة الموظفين المرتبطين بالقرار تحتوي على معرفات غير صالحة.');
             }
-            $targetDocId = (string) (request()->input('target_record_id') ?? '');
+            if ($memberIds->isNotEmpty()) {
+                $resolvedEmployees = Employee::whereIn('employee_id', $memberIds->all())->get()->keyBy('employee_id');
+                foreach ($memberIds as $mid) {
+                    $memberEmp = $resolvedEmployees->get($mid);
+                    if (! $memberEmp || ! $user->canAccessEmployee($memberEmp)) {
+                        abort(403, 'لا تملك صلاحية ربط موظف خارج نطاقك الإداري أو النوعي بالقرار.');
+                    }
+                }
+            }
+        }
+
+        if (in_array($targetTable, ['documents', 'document_versions'], true)) {
+            $targetDocId = (string) ($requestedValues['document_id'] ?? request()->input('target_record_id') ?? '');
             if ($targetDocId !== '' && Str::isUuid($targetDocId)) {
                 $existingDoc = Document::find($targetDocId);
-                if ($existingDoc && ! $user->canAccessConfidentialDocument($existingDoc)) {
+                if (! $existingDoc || ($employee && (string) $existingDoc->employee_id !== (string) $employee->employee_id)) {
+                    abort(403, 'الوثيقة المحددة لا تتبع الكادر المستهدف بطلب التعديل.');
+                }
+                if (! $user->canViewConfidentialDocuments() && ! $user->canAccessConfidentialDocument($existingDoc)) {
                     abort(403, 'لا تملك صلاحية طلب تعديل وثيقة سرية.');
                 }
+            }
+            if (! $user->canViewConfidentialDocuments() && array_key_exists('is_confidential', $requestedValues)) {
+                abort(403, 'لا تملك صلاحية تعديل درجة سرية الوثائق.');
             }
         }
 

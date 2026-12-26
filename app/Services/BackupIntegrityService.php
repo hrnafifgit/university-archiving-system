@@ -714,7 +714,7 @@ class BackupIntegrityService
      */
     public function aiRootDirectory(): string
     {
-        $configured = env('UAS_AI_ROOT_PATH');
+        $configured = config('services.backup.ai_root_path');
         if (is_string($configured) && trim($configured) !== '') {
             return rtrim(trim($configured), '\\/');
         }
@@ -1174,8 +1174,12 @@ class BackupIntegrityService
 
     private function resolvePostgresBinary(string $name, string $envKey): ?string
     {
-        $configured = env($envKey);
-        if (! empty($configured) && file_exists($configured)) {
+        $configured = match ($envKey) {
+            'PG_DUMP_BINARY' => config('services.backup.pg_dump_binary'),
+            'PSQL_BINARY' => config('services.backup.psql_binary'),
+            default => null,
+        };
+        if (is_string($configured) && $configured !== '' && file_exists($configured)) {
             return $configured;
         }
 

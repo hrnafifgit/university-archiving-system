@@ -61,9 +61,21 @@
         $isSelfRow = (string) $u->user_id === (string) session('logged_user_id');
         $directAllowCount = $u->directPermissions->filter(fn ($p) => strtolower((string) ($p->pivot?->effect ?? 'allow')) !== 'deny')->count();
         $directDenyCount = $u->directPermissions->filter(fn ($p) => strtolower((string) ($p->pivot?->effect ?? 'allow')) === 'deny')->count();
+        $canSwipeEditUser = \App\Models\AppUser::canCurrent('users.update');
     @endphp
     <tr class="hover:bg-slate-50/80 transition cursor-pointer {{ $rowNumber % 2 == 0 ? 'bg-slate-50/30' : 'bg-white' }}"
         data-user-row
+        data-swipe-row
+        data-swipe-right-url="{{ route('users.index', ['tab' => 'matrix', 'mode' => 'users', 'user_id' => $u->user_id]) }}"
+        data-swipe-right-label="الصلاحيات"
+        data-swipe-right-icon="fa-solid fa-shield-halved"
+        data-swipe-right-tone="emerald"
+        @if($canSwipeEditUser)
+        data-swipe-left-action="user-edit"
+        data-swipe-left-label="تعديل"
+        data-swipe-left-icon="fa-solid fa-pen-to-square"
+        data-swipe-left-tone="amber"
+        @endif
         data-user="{{ json_encode($projectUserPayload($u), JSON_UNESCAPED_UNICODE) }}"
         data-username="{{ $u->username }}"
         data-is-admin="{{ $isPrimaryOwner ? '1' : '0' }}"

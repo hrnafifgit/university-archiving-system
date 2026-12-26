@@ -480,7 +480,6 @@ class AuthController extends Controller
                     'national_id' => $natId,
                     'gender' => StaffConstants::normalizeGender($validated['gender'] ?? null) ?? StaffConstants::GENDER_MALE,
                     'phone_number' => ! empty($validated['phone_number']) ? trim($validated['phone_number']) : null,
-                    'notes' => $isDual ? Employee::appendDualNoteText(null) : null,
                     'staff_type' => $staffType,
                     'is_dual_role' => $isDual,
                     'job_classification' => $hourlyClassification,

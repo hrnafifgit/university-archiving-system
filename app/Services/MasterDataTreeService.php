@@ -105,16 +105,32 @@ class MasterDataTreeService
                     ->where('eua_newer.is_primary_unit', true)
                     ->whereColumn('eua_newer.start_date', '>', 'eua.start_date');
             })
-            ->whereExists(function ($q) {
-                $q->select(DB::raw(1))
-                    ->from('employment_records as er_act')
-                    ->join('employment_statuses as es_act', function ($join): void {
-                        $join->on('es_act.employment_status_id', '=', 'er_act.employment_status_id')
-                            ->where('es_act.is_active', true);
-                    })
-                    ->whereColumn('er_act.employee_id', 'e.employee_id')
-                    ->whereNull('er_act.end_date')
-                    ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
+            ->where(function ($activeStaffQuery) {
+                $todayStr = now()->toDateString();
+                $activeStaffQuery->whereExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('employment_records as er_act')
+                        ->join('employment_statuses as es_act', function ($join): void {
+                            $join->on('es_act.employment_status_id', '=', 'er_act.employment_status_id')
+                                ->where('es_act.is_active', true);
+                        })
+                        ->whereColumn('er_act.employee_id', 'e.employee_id')
+                        ->whereNull('er_act.end_date')
+                        ->whereIn('es_act.status_name_ar', ['موجود', 'على رأس العمل']);
+                })->orWhereExists(function ($hq) use ($todayStr) {
+                    $hq->select(DB::raw(1))
+                        ->from('hourly_contractors as hc_act')
+                        ->join('contractor_contracts as cc_act', 'cc_act.employee_id', '=', 'hc_act.employee_id')
+                        ->whereColumn('hc_act.employee_id', 'e.employee_id')
+                        ->where(function ($s) use ($todayStr) {
+                            $s->whereNull('cc_act.contract_start_date')
+                                ->orWhereDate('cc_act.contract_start_date', '<=', $todayStr);
+                        })
+                        ->where(function ($eDate) use ($todayStr) {
+                            $eDate->whereNull('cc_act.contract_end_date')
+                                ->orWhereDate('cc_act.contract_end_date', '>=', $todayStr);
+                        });
+                });
             })
             ->selectRaw("
                 eua.organizational_unit_id,
@@ -371,6 +387,9 @@ class MasterDataTreeService
         string $searchPattern,
         Builder $visibleEmployeeIdsSub
     ): ?JsonResponse {
+        $canManage = (bool) $currentUser?->isSuperAdmin();
+        $canDeleteOwner = (bool) $currentUser?->isSystemOwner();
+
         if ($level === 'root') {
             $query = Country::query();
             if ($search !== '') {
@@ -410,7 +429,7 @@ class MasterDataTreeService
                     ->pluck('total', 'country_id')
                 : collect();
 
-            $items = $countries->map(function (Country $country) use ($universityCounts, $memberCounts, $qualificationCounts): array {
+            $items = $countries->map(function (Country $country) use ($universityCounts, $memberCounts, $qualificationCounts, $canManage, $canDeleteOwner): array {
                 $universities = $universityCounts[$country->country_id] ?? null;
 
                 return [
@@ -431,8 +450,8 @@ class MasterDataTreeService
                         ['label' => 'الموظفون أصحاب المؤهلات', 'value' => (int) ($memberCounts[$country->country_id] ?? 0)],
                     ],
                     'parent_name' => null,
-                    'can_manage' => true,
-                    'can_delete' => true,
+                    'can_manage' => $canManage,
+                    'can_delete' => $canDeleteOwner,
                     'update_url' => route(self::TREE_ROUTES['countries'][0], $country->country_id),
                     'destroy_url' => route(self::TREE_ROUTES['countries'][1], $country->country_id),
                     'payload' => $country->toArray(),
@@ -557,7 +576,7 @@ class MasterDataTreeService
                     ->groupBy('eq.university_id')->pluck('total', 'university_id')
                 : collect();
 
-            $items = $universities->map(function (University $university) use ($employeeCounts, $qualificationLevelCounts, $qualificationStats, $highestCountsByUniv): array {
+            $items = $universities->map(function (University $university) use ($employeeCounts, $qualificationLevelCounts, $qualificationStats, $highestCountsByUniv, $canManage, $canDeleteOwner): array {
                 $qualificationSummary = $qualificationStats[$university->university_id] ?? null;
                 $highestCount = (int) ($highestCountsByUniv[$university->university_id] ?? 0);
 
@@ -586,8 +605,8 @@ class MasterDataTreeService
                         'total_label' => 'المؤهلات المسجلة',
                     ],
                     'parent_name' => $university->country?->country_name_ar,
-                    'can_manage' => true,
-                    'can_delete' => true,
+                    'can_manage' => $canManage,
+                    'can_delete' => $canDeleteOwner,
                     'update_url' => route(self::TREE_ROUTES['universities'][0], $university->university_id),
                     'destroy_url' => route(self::TREE_ROUTES['universities'][1], $university->university_id),
                     'payload' => [
@@ -647,7 +666,7 @@ class MasterDataTreeService
                 : collect();
 
             return $this->cappedTreeResponse(
-                $qualifications->map(function ($qualification) use ($highestCountsByLevel): array {
+                $qualifications->map(function ($qualification) use ($highestCountsByLevel, $canManage, $canDeleteOwner): array {
                     $highestCount = (int) ($highestCountsByLevel[$qualification->qualification_level_id] ?? 0);
 
                     return [
@@ -674,8 +693,8 @@ class MasterDataTreeService
                             'total_label' => 'سجلات المستوى',
                         ],
                         'parent_name' => null,
-                        'can_manage' => true,
-                        'can_delete' => true,
+                        'can_manage' => $canManage,
+                        'can_delete' => $canDeleteOwner,
                         'update_url' => route(self::TREE_ROUTES['qualification_levels'][0], $qualification->qualification_level_id),
                         'destroy_url' => route(self::TREE_ROUTES['qualification_levels'][1], $qualification->qualification_level_id),
                         'payload' => [

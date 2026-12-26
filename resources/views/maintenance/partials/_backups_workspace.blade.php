@@ -3,8 +3,8 @@
         <span class="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
             <i class="fa-regular fa-clock text-primary"></i>
             <span>نسخ يومي تلقائي:</span>
-            <strong class="font-mono text-slate-800" dir="ltr">{{ env('BACKUP_DAILY_AT', '00:00') }}</strong>
-            <span class="text-slate-400">({{ max(1, (int) env('BACKUP_KEEP_COUNT', 30)) }} نسخة محفوظة)</span>
+            <strong class="font-mono text-slate-800" dir="ltr">{{ config('services.backup.daily_at', '00:00') }}</strong>
+            <span class="text-slate-400">({{ max(1, (int) config('services.backup.keep_count', 30)) }} نسخة محفوظة)</span>
         </span>
         @if(!empty($keyFingerprint))
             <span class="inline-flex items-center gap-1.5 font-mono text-2xs text-slate-500 whitespace-nowrap" title="بصمة مفتاح التشفير APP_KEY — احفظ ملف .uas-key منفصلاً للنقل لخادم جديد">

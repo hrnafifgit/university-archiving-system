@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - مركز التقارير والإحصائيات الرسمي')
 
 @section('content')
-<div id="reports-workspace" class="flex-1 flex flex-col lg:min-h-0 gap-1.5 pb-2 lg:pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
+<div id="reports-workspace" class="flex-1 flex flex-col min-h-0 overflow-hidden gap-1.5 pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
 
     <!-- شريط التبويبات والإجراءات الموحد -->
     @include('reports.partials._tabs_bar', ['activeTab' => $reportType, 'matrixCode' => $matrixCode])
@@ -23,16 +23,739 @@
     <!-- أنماط الطباعة الدقيقة لتعبئة ورقة A4 كاملة بالضبط مع إلزام المتصفحات بالحفاظ على ألوان الخلايا والخلفيات -->
     <style>
     /* دعم كروم وفايرفوكس وإيدج الصارم لألوان الخلايا والوثائق الرسمية */
-    #a4-paper, #a4-paper table, #a4-paper td, #a4-paper th, .matrix-table, .matrix-table th, .matrix-table td {
+    #a4-paper, #a4-paper table, #a4-paper td, #a4-paper th,
+    .academic-a4-page, .academic-a4-page table, .academic-a4-page td, .academic-a4-page th,
+    .matrix-table, .matrix-table th, .matrix-table td {
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
         color-adjust: exact !important;
     }
 
+    /* =========================================================================
+       حاوية التقريب والتبعيد المعزولة GPU-accelerated (60/120fps بدون إعادة تخطيط)
+    ========================================================================= */
+    #report-preview-container {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        touch-action: pan-x pan-y;
+    }
+    #a4-zoom-sizer {
+        position: relative;
+        margin: 0 auto;
+        flex-shrink: 0;
+        direction: ltr;
+        text-align: right;
+        overflow: hidden;
+    }
+    #a4-zoom-sizer.is-gesturing {
+        overflow: visible;
+    }
+    #a4-zoom-sizer > #a4-paper {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform-origin: 0 0;
+        will-change: transform;
+        backface-visibility: hidden;
+        margin: 0 !important;
+    }
+    #a4-zoom-sizer > #a4-paper.is-zoom-animating {
+        transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #a4-zoom-sizer > #a4-paper.report-sheet-canvas,
+    #a4-zoom-sizer > #a4-paper.a4-landscape-sheet {
+        width: 1122px;
+        min-width: 1122px;
+        min-height: 794px;
+        box-sizing: border-box;
+    }
+    #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-eh1 {
+        width: 1280px;
+        min-width: 1280px;
+        min-height: 794px;
+    }
+    #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-fluid {
+        width: max-content;
+        min-width: 1122px;
+        min-height: 794px;
+    }
+    @media (max-width: 767px) {
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas:not(.matrices-desktop-sheet),
+        #a4-zoom-sizer > #a4-paper.a4-landscape-sheet:not(.matrices-desktop-sheet),
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-eh1:not(.matrices-desktop-sheet),
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-fluid:not(.matrices-desktop-sheet) {
+            width: 100%;
+            min-width: 0 !important;
+            min-height: 0;
+        }
+        #report-preview-container.mobile-native-container {
+            direction: rtl;
+            contain: none !important;
+            touch-action: pan-x pan-y;
+        }
+        #report-preview-container.mobile-native-container > #a4-zoom-sizer {
+            width: max-content !important;
+            min-width: 100% !important;
+            height: auto !important;
+            margin: 0 !important;
+            overflow: visible !important;
+        }
+        #report-preview-container.mobile-native-container > #a4-zoom-sizer > #a4-paper.mobile-native-table {
+            position: static !important;
+            top: auto !important;
+            left: auto !important;
+            width: max-content !important;
+            min-width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
+            transform: none !important;
+            will-change: auto !important;
+            backface-visibility: visible !important;
+        }
+    }
+    @media screen and (min-width: 768px) {
+        #report-preview-container.matrices-preview-container {
+            direction: rtl;
+            contain: none !important;
+            touch-action: auto;
+        }
+        #report-preview-container.matrices-preview-container > #a4-zoom-sizer {
+            width: 100% !important;
+            height: auto !important;
+            margin: 0 !important;
+            overflow: visible !important;
+        }
+        #report-preview-container.matrices-preview-container > #a4-zoom-sizer > #a4-paper.matrices-desktop-native {
+            position: static !important;
+            top: auto !important;
+            left: auto !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: none !important;
+            min-height: 0 !important;
+            height: auto !important;
+            transform: none !important;
+            will-change: auto !important;
+            backface-visibility: visible !important;
+        }
+        #report-preview-container.matrices-preview-container.is-star1-container > #a4-zoom-sizer {
+            display: flex;
+            flex-direction: column;
+            min-height: 100%;
+        }
+        #report-preview-container.matrices-preview-container.is-star1-container > #a4-zoom-sizer > #a4-paper.matrices-desktop-native {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+        }
+        .matrix-table-eh1 {
+            min-width: 1280px;
+        }
+    }
+
+    /* =========================================================================
+       تصميم البطاقة الوظيفية لجامعة إب (حماية أمنية متقدمة — 85.6 × 53.98 مم)
+    ========================================================================= */
+    .id-card-sheet-root {
+        width: 794px;
+        min-width: 794px;
+        max-width: 794px;
+        padding: 36px 24px;
+        background: #f1f5f9;
+        border: 1px solid #cbd5e1;
+        box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.18);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 20px;
+        font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
+        color: #1e293b;
+        box-sizing: border-box;
+    }
+    .id-card-pair {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        justify-content: center;
+        align-items: flex-start;
+        gap: 20px;
+        width: 100%;
+    }
+    .id-card-slot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    @media screen and (max-width: 639px) {
+        .id-card-sheet-root {
+            width: 380px;
+            min-width: 380px;
+            max-width: 380px;
+            padding: 20px 16px;
+        }
+        .id-card-pair {
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
+    }
+    .mod-card {
+        width: 85.6mm;
+        height: 53.98mm;
+        background: #f8fbfa;
+        border: 0.3mm solid #d1e3dd;
+        border-radius: 3.2mm;
+        overflow: hidden;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 10px 22px -10px rgba(15, 23, 42, 0.25);
+        box-sizing: border-box;
+    }
+    .mod-card-wave {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 0;
+    }
+    .mod-front-header {
+        position: relative;
+        z-index: 2;
+        height: 9mm;
+        padding: 0 4.2mm;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex-shrink: 0;
+    }
+    .mod-hdr-ar {
+        font-size: 7.4pt;
+        font-weight: 800;
+        color: #1e293b;
+        text-align: right;
+    }
+    .mod-hdr-logo {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .mod-hdr-logo img {
+        height: 6.4mm;
+        width: auto;
+        max-width: 24mm;
+        object-fit: contain;
+        display: block;
+    }
+    .mod-front-body {
+        position: relative;
+        z-index: 2;
+        flex: 1;
+        display: flex;
+        align-items: stretch;
+        justify-content: space-between;
+        gap: 2.8mm;
+        padding: 2mm 4.2mm 2.8mm;
+        min-height: 0;
+    }
+    .mod-fields {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 0;
+    }
+    .mod-fields-list {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2.1mm;
+    }
+    .mod-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: flex-start;
+        gap: 1.2mm;
+        line-height: 1.3;
+    }
+    .mod-label {
+        width: auto;
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+    }
+    .mod-lbl-ar {
+        font-size: 5.7pt;
+        font-weight: 800;
+        color: #0f172a;
+        white-space: nowrap;
+    }
+    .mod-value {
+        flex: 1;
+        min-width: 0;
+        font-size: 5.8pt;
+        font-weight: 700;
+        color: #0f172a;
+        text-align: right;
+        white-space: normal;
+        overflow-wrap: break-word;
+    }
+    .mod-val-name {
+        font-size: 6.5pt;
+        font-weight: 800;
+    }
+    .mod-val-mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        font-size: 5.9pt;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .mod-front-signs {
+        margin-top: 0;
+        padding-top: 1.5mm;
+        flex-shrink: 0;
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 2mm;
+        align-items: end;
+    }
+    .mod-sign {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 0.7mm;
+        min-width: 0;
+    }
+    .mod-sign-line {
+        width: 100%;
+        max-width: 24mm;
+        height: 4.2mm;
+        border-bottom: 0.2mm solid #64748b;
+    }
+    .mod-sign-lbl {
+        font-size: 4.9pt;
+        font-weight: 800;
+        color: #0f172a;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+    .mod-media-col {
+        width: 17.5mm;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.8mm;
+        flex-shrink: 0;
+        padding: 0.4mm 0;
+    }
+    .mod-photo-box {
+        width: 16.4mm;
+        height: 19mm;
+        border-radius: 5.2mm 1.2mm 5.2mm 1.2mm;
+        border: 0.45mm solid #b5ded3;
+        background: #ffffff;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .mod-photo-box img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+    }
+    .mod-photo-fallback {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        color: #64748b;
+        background: #eef4f2;
+        font-size: 11pt;
+    }
+    .mod-photo-fallback svg {
+        width: 78%;
+        height: 82%;
+        display: block;
+    }
+    .mod-photo-box img.mod-photo-fallback-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+        display: block;
+    }
+    .mod-qr-box {
+        width: 15.8mm;
+        height: 15.8mm;
+        border-radius: 1.4mm 5.2mm 1.4mm 5.2mm;
+        border: 0.45mm solid #b5ded3;
+        background: #ffffff;
+        padding: 1.4mm;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        flex-shrink: 0;
+        box-sizing: border-box;
+    }
+    .mod-qr-box svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+    }
+    .mod-card-back {
+        align-items: center;
+        justify-content: center;
+        padding: 7mm 7mm;
+        text-align: center;
+    }
+    .mod-back-warning {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2.2mm;
+        max-width: 68mm;
+    }
+    .mod-warn-title {
+        font-size: 9pt;
+        font-weight: 900;
+        color: #0e5638;
+        line-height: 1.2;
+    }
+    .mod-warn-text {
+        margin: 0;
+        font-size: 7pt;
+        font-weight: 700;
+        color: #1e293b;
+        line-height: 1.65;
+    }
+
+    /* =========================================================================
+       تصميم بيان الحالة الوظيفية والأكاديمية (مطابق لنموذج جامعة إب - صفحتان)
+    ========================================================================= */
+    .academic-statement-root {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        width: 794px;
+        min-width: 794px;
+        max-width: 794px;
+        font-family: 'Cairo', 'Amiri', 'Traditional Arabic', Arial, sans-serif;
+        color: #0f172a;
+        background: transparent;
+    }
+    .academic-a4-page {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.25);
+        width: 794px;
+        min-height: 1122px;
+        padding: 32px 38px 26px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        box-sizing: border-box;
+    }
+    .academic-page-body {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+    }
+    .acad-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 78px;
+        padding-bottom: 6px;
+    }
+    .acad-header-right {
+        width: 225px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        flex-shrink: 0;
+    }
+    .acad-brand-lockup {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 9px;
+    }
+    .acad-univ-logo {
+        height: 54px !important;
+        width: auto !important;
+        max-width: 58px;
+        justify-content: flex-start !important;
+    }
+    .acad-univ-logo-img {
+        height: 54px;
+        width: auto;
+        max-width: 58px;
+        object-fit: contain;
+    }
+    .acad-brand-text {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        line-height: 1.1;
+    }
+    .acad-brand-ar {
+        font-size: 20px;
+        font-weight: 900;
+        color: #0e5638;
+        white-space: nowrap;
+    }
+    .acad-brand-en {
+        font-size: 10.5px;
+        font-weight: 800;
+        color: #16a34a;
+        letter-spacing: 0.4px;
+        white-space: nowrap;
+        margin-top: 2px;
+    }
+    .acad-header-center {
+        flex: 1 1 auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+    }
+    .acad-emblem-img {
+        height: 66px;
+        width: auto;
+        max-width: 120px;
+        object-fit: contain;
+        display: block;
+    }
+    .acad-header-left {
+        width: 225px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        flex-shrink: 0;
+        font-size: 12.5px;
+        font-weight: 800;
+        color: #0f172a;
+        text-align: center;
+    }
+    .acad-meta-line {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        white-space: nowrap;
+    }
+    .acad-header-rule {
+        width: 100%;
+        height: 0;
+        border-bottom: 3.5px solid #0b3d6d;
+        margin-top: 2px;
+        margin-bottom: 14px;
+    }
+    .acad-main-title {
+        font-size: 19px;
+        font-weight: 900;
+        color: #0b3d6d;
+        text-align: right;
+        margin: 4px 0 12px;
+        line-height: 1.3;
+    }
+    .acad-section {
+        margin-bottom: 16px;
+    }
+    .acad-section-first-p2 {
+        margin-top: 4px;
+    }
+    .acad-section-title {
+        font-size: 12.5px;
+        font-weight: 800;
+        color: #0b3d6d;
+        text-align: right;
+        margin: 0 0 6px;
+        line-height: 1.35;
+    }
+    .acad-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        border: 1px solid #6f8699;
+        font-size: 10.5px;
+        line-height: 1.4;
+        color: #0f172a;
+    }
+    .acad-table th,
+    .acad-table td {
+        border: 1px solid #7f95a6;
+        padding: 5px 7px;
+        vertical-align: middle;
+        word-break: break-word;
+        overflow-wrap: break-word;
+    }
+    .acad-kv-table .acad-label {
+        width: 19%;
+        background-color: #d6e8f0;
+        font-weight: 800;
+        text-align: center;
+        color: #0f172a;
+    }
+    .acad-kv-table .acad-value {
+        width: 31%;
+        background-color: #ffffff;
+        font-weight: 600;
+        text-align: center;
+        color: #0f172a;
+    }
+    .acad-value-strong {
+        font-weight: 800 !important;
+        color: #0f172a;
+    }
+    .acad-mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+    }
+    .acad-dots {
+        color: #475569;
+        letter-spacing: 0.5px;
+        font-weight: 500;
+        font-size: 9.5px;
+    }
+    .acad-grid-table thead th {
+        background-color: #bddde8;
+        font-weight: 800;
+        text-align: center;
+        color: #0f172a;
+        padding: 6px 5px;
+        line-height: 1.3;
+    }
+    .acad-grid-table tbody td {
+        background-color: #ffffff;
+        text-align: center;
+        height: 29px;
+        padding: 4px 6px;
+        font-weight: 600;
+    }
+    .acad-grid-table tbody td.acad-row-label {
+        background-color: #e6f2f6;
+        font-weight: 800;
+    }
+    .acad-checklist-table tbody td {
+        height: 28px;
+    }
+    .acad-doc-name {
+        text-align: right !important;
+        padding-right: 10px !important;
+        font-weight: 700 !important;
+    }
+    .acad-note-text {
+        font-size: 9.5px;
+        font-weight: 600;
+        color: #1e293b;
+    }
+    .acad-preview-link {
+        color: #0b3d6d;
+        margin-right: 5px;
+        font-size: 9px;
+    }
+    .acad-single-status {
+        display: inline-block;
+        padding: 1px 10px;
+        border-radius: 4px;
+        background-color: #e6f2f6;
+        border: 1px solid #9cc0cf;
+        color: #0b3d6d;
+        font-weight: 800;
+        font-size: 10.5px;
+    }
+    .acad-doc-status {
+        display: inline-block;
+        padding: 1px 10px;
+        border-radius: 4px;
+        font-weight: 800;
+        font-size: 10px;
+    }
+    .acad-doc-status.is-present {
+        background-color: #e6f4ea;
+        border: 1px solid #86c79a;
+        color: #166534;
+    }
+    .acad-doc-status.is-absent {
+        background-color: #f8fafc;
+        border: 1px solid #cbd5e1;
+        color: #475569;
+    }
+    .acad-file-status {
+        display: inline-block;
+        padding: 1px 10px;
+        border-radius: 4px;
+        font-weight: 800;
+        font-size: 10.5px;
+    }
+    .acad-file-status.is-complete {
+        background-color: #e6f4ea;
+        border: 1px solid #86c79a;
+        color: #166534;
+    }
+    .acad-file-status.is-in_progress {
+        background-color: #fef3c7;
+        border: 1px solid #fcd34d;
+        color: #92400e;
+    }
+    .acad-file-status.is-incomplete {
+        background-color: #fee2e2;
+        border: 1px solid #fca5a5;
+        color: #991b1b;
+    }
+    .acad-declaration {
+        font-size: 10.5px;
+        font-weight: 800;
+        color: #0f172a;
+        text-align: right;
+        margin: 0 0 8px;
+        line-height: 1.5;
+    }
+    .acad-sign-table thead th {
+        background-color: #dcebf2;
+        font-weight: 800;
+        text-align: center;
+        color: #0f172a;
+        padding: 6px 4px;
+        font-size: 10.5px;
+    }
+    .acad-sign-table tbody td {
+        height: 54px;
+        background-color: #ffffff;
+    }
+    .acad-footer {
+        text-align: center;
+        font-size: 9.5px;
+        color: #64748b;
+        font-weight: 600;
+        padding-top: 12px;
+        margin-top: auto;
+    }
+
     /* تنسيق خاص فقط بمصفوفة EH1 (الإحصائية بحسب القسم - 42+ عمود) للعرض والطباعة */
     .matrix-table-eh1 {
         width: 100%;
-        min-width: 1280px;
+        min-width: 0;
         border-collapse: collapse;
         table-layout: fixed;
     }
@@ -516,8 +1239,12 @@
             #roster-scroll-container,
             #custom-builder-wrapper,
             #custom-builder-wrapper > div,
-            #custom-scroll-container {
+            #custom-scroll-container,
+            #report-preview-container,
+            #a4-zoom-sizer,
+            #a4-paper.report-sheet-canvas {
                 width: 100% !important;
+                min-width: 0 !important;
                 max-width: 100% !important;
                 overflow: visible !important;
                 max-height: none !important;
@@ -525,6 +1252,9 @@
                 display: block !important;
                 border: none !important;
                 box-shadow: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: transparent !important;
             }
             #roster-19-wrapper table {
                 width: 100% !important;
@@ -602,10 +1332,10 @@
                 color: #0f172a !important;
             }
             #custom-builder-wrapper thead th {
-                background-color: #f1f5f9 !important;
-                color: #0f172a !important;
+                background-color: var(--color-primary) !important;
+                color: #ffffff !important;
                 font-weight: 800 !important;
-                border-color: #475569 !important;
+                border-color: var(--color-primary-dark) !important;
             }
             #custom-builder-wrapper .print\:grid {
                 display: grid !important;
@@ -638,7 +1368,42 @@
             border: none !important;
             box-shadow: none !important;
         }
-        #a4-paper {
+        #a4-zoom-sizer {
+            width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            display: block !important;
+            position: static !important;
+            overflow: visible !important;
+        }
+        #a4-zoom-sizer > #a4-paper,
+        #a4-paper,
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas,
+        #a4-zoom-sizer > #a4-paper.a4-landscape-sheet,
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-eh1,
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-fluid {
+            position: static !important;
+            top: auto !important;
+            left: auto !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            background: transparent !important;
+            will-change: auto !important;
+            backface-visibility: visible !important;
+            transition: none !important;
+            transform: none !important;
+            zoom: 1 !important;
+        }
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) {
             zoom: 1 !important;
             transform: none !important;
             margin: 0 auto !important;
@@ -651,26 +1416,26 @@
             page-break-inside: avoid !important;
             break-inside: avoid !important;
         }
-        #a4-paper img {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) img {
             height: 20mm !important;
             max-height: 20mm !important;
             width: auto !important;
         }
         /* المسافات بين الجداول بالمليمتر لتوزيع الصفحة بالتساوي على كامل الورقة */
-        #a4-paper > * + * {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) > * + * {
             margin-top: 3.2mm !important;
         }
-        #a4-paper table {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) table {
             width: 100% !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
         }
-        #a4-paper tr {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) tr {
             page-break-inside: avoid !important;
             break-inside: avoid !important;
         }
         /* ضبط حشوات الخلايا رأسياً لتملأ صفحة A4 بالكامل بتناسق رصين وإلزام ألوان الخلفية */
-        #a4-paper td, #a4-paper th {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) td, #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) th {
             padding-top: 2.8px !important;
             padding-bottom: 2.8px !important;
             padding-left: 4px !important;
@@ -680,6 +1445,181 @@
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
             color-adjust: exact !important;
+        }
+        /* طباعة البطاقة الوظيفية (وجه + ظهر بالحجم الفيزيائي الدقيق 85.6 × 53.98 مم) */
+        #a4-paper.id-card-sheet-root {
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 12mm 0 0 !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+            display: block !important;
+        }
+        .id-card-pair {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            justify-content: center !important;
+            align-items: flex-start !important;
+            gap: 8mm !important;
+        }
+        .id-card-slot {
+            padding: 2mm !important;
+            border: 0.25mm dashed #94a3b8 !important;
+            border-radius: 2mm !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+        .mod-card {
+            width: 85.6mm !important;
+            height: 53.98mm !important;
+            border: 0.35mm solid #94a3b8 !important;
+            box-shadow: none !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        /* طباعة بيان الحالة الأكاديمي (صفحتان A4 مستقلتان مطابقتان تماماً للشاشة) */
+        #a4-paper.academic-statement-root {
+            display: block !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            gap: 0 !important;
+        }
+        .academic-a4-page {
+            width: 100% !important;
+            min-height: 280mm !important;
+            height: auto !important;
+            padding: 2mm 2mm !important;
+            margin: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            background: #ffffff !important;
+        }
+        .academic-a4-page.academic-page-break {
+            page-break-after: always !important;
+            break-after: page !important;
+        }
+        .academic-a4-page:last-child {
+            page-break-after: auto !important;
+            break-after: auto !important;
+        }
+        .acad-header {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            gap: 12px !important;
+            min-height: 21mm !important;
+            padding-bottom: 2mm !important;
+        }
+        .acad-header-right {
+            width: 58mm !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+        }
+        .acad-header-left {
+            width: 58mm !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 1.4mm !important;
+            font-size: 9pt !important;
+        }
+        .acad-brand-lockup {
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 2.2mm !important;
+        }
+        .acad-brand-ar {
+            font-size: 14pt !important;
+            color: #0e5638 !important;
+        }
+        .acad-brand-en {
+            font-size: 7.5pt !important;
+            color: #16a34a !important;
+        }
+        .acad-header-center {
+            flex: 1 1 auto !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }
+        .acad-emblem-img {
+            height: 18mm !important;
+            max-height: 18mm !important;
+            width: auto !important;
+            display: block !important;
+        }
+        .acad-header-rule {
+            display: block !important;
+            width: 100% !important;
+            border-bottom: 3.5px solid #0b3d6d !important;
+            margin-top: 1mm !important;
+            margin-bottom: 4mm !important;
+        }
+        .acad-univ-logo,
+        .acad-univ-logo-img {
+            height: 14.5mm !important;
+            max-height: 14.5mm !important;
+            width: auto !important;
+        }
+        .acad-main-title {
+            font-size: 14.5pt !important;
+            color: #0b3d6d !important;
+            margin: 1mm 0 3.5mm !important;
+        }
+        .acad-section {
+            margin-bottom: 4.5mm !important;
+        }
+        .acad-section-title {
+            font-size: 9.8pt !important;
+            color: #0b3d6d !important;
+            margin: 0 0 1.8mm !important;
+        }
+        .acad-table {
+            width: 100% !important;
+            font-size: 8.2pt !important;
+            line-height: 1.35 !important;
+            border: 1px solid #6f8699 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+        .acad-table th,
+        .acad-table td {
+            border: 1px solid #7f95a6 !important;
+            padding: 4px 6px !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+        }
+        .acad-grid-table tbody td {
+            height: 27px !important;
+        }
+        .acad-checklist-table tbody td {
+            height: 26px !important;
+        }
+        .acad-sign-table tbody td {
+            height: 15mm !important;
+        }
+        .acad-footer {
+            display: block !important;
+            text-align: center !important;
+            font-size: 7.5pt !important;
+            color: #64748b !important;
+            padding-top: 3mm !important;
+            margin-top: auto !important;
         }
     }
 </style>

@@ -8,6 +8,7 @@ use App\Models\EmployeeDecision;
 use App\Models\EmployeeQualification;
 use App\Models\QualificationLevel;
 use App\Services\OperationalAlertService;
+use App\Services\XlsxSpreadsheetService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
@@ -41,22 +42,50 @@ class Phase5ReportsAndExportTest extends TestCase
 
         $this->assertFalse(Route::has('employees.export'));
 
-        // CSV مسموح فقط في كشف الكادر.
-        $repCsvRes = $this->get(route('reports.export', [
+        // تم إلغاء تصدير CSV بالكامل واستبداله بملفات Excel (.xlsx) للتقارير الثلاثة المعتمدة فقط.
+        $this->get(route('reports.export', [
             'type' => 'roster_19',
             'format' => 'csv',
             'columns' => ['full_name_ar', 'dual_role_conflict'],
-        ]));
-        $repCsvRes->assertStatus(200);
-        $repCsv = $repCsvRes->streamedContent();
-        $this->assertStringContainsString('تعارض الأدوار', $repCsv);
-        $this->assertStringContainsString('د. فحص التصدير المتعارض', $repCsv);
+        ]))->assertNotFound();
 
-        $this->get(route('reports.export', [
+        // تصدير كشف الكادر بصيغة Excel (.xlsx) الافتراضي (18 عموداً مطابقة للعرض + ترويسات مجمّعة)
+        $repXlsxRes = $this->get(route('reports.export', [
+            'type' => 'roster_19',
+            'format' => 'xlsx',
+        ]));
+        $repXlsxRes->assertStatus(200);
+        $this->assertStringStartsWith(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $repXlsxRes->headers->get('Content-Type')
+        );
+        $this->assertStringContainsString('.xlsx', (string) $repXlsxRes->headers->get('Content-Disposition'));
+        $xlsxFile = $repXlsxRes->baseResponse->getFile()->getPathname();
+        $parsedXlsx = app(XlsxSpreadsheetService::class)->parseSpreadsheetRows($xlsxFile, 'xlsx');
+        $this->assertStringContainsString('كشف بيانات الكادر في الجامعة', $parsedXlsx[0][0] ?? '');
+        $this->assertContains('البيانات الأساسية والشخصية', $parsedXlsx[2] ?? []);
+        $this->assertCount(18, $parsedXlsx[3] ?? []);
+        $this->assertContains('المسمى الوظيفي', $parsedXlsx[3] ?? []);
+        $this->assertContains('الدرجة الوظيفية', $parsedXlsx[3] ?? []);
+        $flatXlsxText = implode(' ', array_map(fn (array $r): string => implode(' ', $r), $parsedXlsx));
+        $this->assertStringContainsString('د. فحص التصدير المتعارض', $flatXlsxText);
+
+        // تصدير كشف الكادر بصيغة Excel (.xlsx) بأعمدة مخصصة صريحة
+        $repXlsxCustomRes = $this->get(route('reports.export', [
             'type' => 'roster_19',
             'format' => 'xlsx',
             'columns' => ['full_name_ar', 'dual_role_conflict'],
-        ]))->assertNotFound();
+        ]));
+        $repXlsxCustomRes->assertStatus(200);
+        $parsedCustomXlsx = app(XlsxSpreadsheetService::class)->parseSpreadsheetRows(
+            $repXlsxCustomRes->baseResponse->getFile()->getPathname(),
+            'xlsx'
+        );
+        $this->assertSame(['الاسم الرباعي', 'تعارض الأدوار'], $parsedCustomXlsx[0] ?? []);
+        $this->assertStringContainsString(
+            'د. فحص التصدير المتعارض',
+            implode(' ', array_map(fn (array $r): string => implode(' ', $r), $parsedCustomXlsx))
+        );
 
         $this->get(route('reports.export', [
             'type' => 'custom_builder',

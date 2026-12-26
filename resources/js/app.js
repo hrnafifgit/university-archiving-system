@@ -9,9 +9,12 @@ import './modules/sidebar';
 import './modules/quick-add';
 import './modules/infinite-scroll';
 import './modules/fast-scroll';
+import './modules/swipe-actions';
 import './modules/doc-viewer';
 import './modules/global-search';
 import './modules/excel-filter';
+import './modules/excel-export-progress';
+import './modules/print-guard';
 import './modules/unit-tree-dropdown';
 import { bootstrapSearchableSelects } from './modules/searchable-select';
 import { initPjaxShell } from './modules/pjax';
@@ -793,20 +796,9 @@ function normalizeViewportOnEntry() {
     }
 
     const meta = document.querySelector('meta[name="viewport"]');
-    const standardContent = 'width=device-width, initial-scale=1.0';
-    if (meta && meta.getAttribute('content') !== standardContent) {
-        meta.setAttribute('content', standardContent);
-    }
-
-    // عند الدخول من واجهة تسجيل الدخول، أعد ضبط مقياس العرض للأجهزة اللمسية إلى 1.0 بسلاسة
-    if (document.body?.classList.contains('uas-auth')) {
-        if (meta && (window.visualViewport?.scale || 1) > 1.02) {
-            meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0');
-            requestAnimationFrame(() => {
-                meta.setAttribute('content', standardContent);
-                window.scrollTo(0, 0);
-            });
-        }
+    const lockedContent = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+    if (meta && meta.getAttribute('content') !== lockedContent) {
+        meta.setAttribute('content', lockedContent);
     }
 }
 
@@ -815,17 +807,46 @@ window.addEventListener('pageshow', normalizeViewportOnEntry);
 
 if (!window.__uasZoomGuardBound) {
     window.__uasZoomGuardBound = true;
-    const isInsideReportPreview = (target) => {
-        const el = target instanceof Element ? target : null;
-        return Boolean(el?.closest('#report-preview-container'));
-    };
-    // الإبقاء على عزل معاينة التقارير A4 فقط، مع السماح للمستخدم بتعديل وإعادة ضبط الزوم (Ctrl+0 / Ctrl+± / Pinch) بحرية في كامل النظام
+
+    // منع التكبير والتصغير عبر لوحة المفاتيح وgesture على iOS/Safari (بينما يتم منع القرص بالإصبعين على مستوى CSS touch-action بتكلفة 0ms)
     document.addEventListener('wheel', (e) => {
-        if (e.ctrlKey && isInsideReportPreview(e.target)) {
+        if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
         }
     }, { passive: false });
+
+    // منع التكبير والتصغير عبر لوحة المفاتيح (مع استثناء معاينة بيان الحالة #a4-paper فقط)
+    document.addEventListener('keydown', (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return;
+        const zoomKeys = ['+', '=', '-', '_', '0'];
+        const zoomCodes = ['Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'Digit0', 'Numpad0'];
+        if (!zoomKeys.includes(e.key) && !zoomCodes.includes(e.code)) return;
+
+        e.preventDefault();
+        if (!document.getElementById('a4-paper') || !document.getElementById('report-preview-container')) {
+            return;
+        }
+        if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+            window.zoomStep?.(0.1);
+        } else if (e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+            window.zoomStep?.(-0.1);
+        } else if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') {
+            window.setZoom?.(1.0);
+        }
+    }, { passive: false, capture: true });
+
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
+        document.addEventListener(evtName, (e) => {
+            e.preventDefault();
+        }, { passive: false });
+    });
 }
+
+function syncWizardFooterState() {
+    document.body?.classList.toggle('uas-has-wizard-footer', Boolean(document.getElementById('emp-wizard-footer')));
+}
+syncWizardFooterState();
+document.addEventListener('uas:page-load', syncWizardFooterState);
 
 function initFooterClock() {
     const hijriEl = document.getElementById('uas-footer-hijri');

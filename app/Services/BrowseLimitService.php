@@ -15,6 +15,11 @@ class BrowseLimitService
     public const MAX_BROWSE_RECORDS = 0;
 
     /**
+     * الحجم الافتراضي الموحّد للتحميل التدريجي عبر جميع القوائم والجداول (10 عناصر لكل دفعة).
+     */
+    public const DEFAULT_PER_PAGE = 10;
+
+    /**
      * ترقيم نتائج الاستعلام بدون أي سقف أقصى لعدد السجلات المسموح بتصفحها.
      *
      * @return array{
@@ -51,6 +56,68 @@ class BrowseLimitService
             $items,
             $actualTotal,
             $perPage,
+            $requestedPage,
+            [
+                'path' => $request->url(),
+                'pageName' => $pageName,
+            ]
+        );
+        $paginator->appends($request->except([$pageName, 'ajax']));
+
+        $loadedCount = min($actualTotal, $offset + $items->count());
+        $hasMore = ($offset + $items->count()) < $actualTotal;
+
+        return [
+            'paginator' => $paginator,
+            'actualTotal' => $actualTotal,
+            'loadedCount' => $loadedCount,
+            'hasMore' => $hasMore,
+            'capReached' => false,
+            'cap' => null,
+            'startIndex' => $offset,
+        ];
+    }
+
+    /**
+     * ترقيم تدريجي بحجم دفعة أولى مختلف عن دفعات التمرير التالية (مثلاً 30 ثم 20 لكل سكرول).
+     *
+     * @return array{
+     *     paginator: LengthAwarePaginator,
+     *     actualTotal: int,
+     *     loadedCount: int,
+     *     hasMore: bool,
+     *     capReached: bool,
+     *     cap: ?int,
+     *     startIndex: int
+     * }
+     */
+    public static function paginateBatch(
+        EloquentBuilder|QueryBuilder $query,
+        Request $request,
+        int $initialPerPage,
+        int $perPage,
+        string $pageName = 'page'
+    ): array {
+        $initialPerPage = max(1, $initialPerPage);
+        $perPage = max(1, $perPage);
+        $requestedPage = max(1, (int) $request->input($pageName, 1));
+
+        $countQuery = clone $query;
+        $actualTotal = $countQuery instanceof EloquentBuilder
+            ? (int) $countQuery->toBase()->getCountForPagination()
+            : (int) $countQuery->getCountForPagination();
+
+        $limit = $requestedPage === 1 ? $initialPerPage : $perPage;
+        $offset = $requestedPage === 1 ? 0 : $initialPerPage + (($requestedPage - 2) * $perPage);
+
+        $items = $offset >= $actualTotal
+            ? collect()
+            : (clone $query)->offset($offset)->limit($limit)->get();
+
+        $paginator = new LengthAwarePaginator(
+            $items,
+            $actualTotal,
+            $limit,
             $requestedPage,
             [
                 'path' => $request->url(),

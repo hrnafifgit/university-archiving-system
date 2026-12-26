@@ -13,6 +13,7 @@ if (!window.__uasFastScrollInitialized) {
     const MIN_FAST_DELTA_PX = 28; // Show immediately on noticeable scroll movement
     const THUMB_HEIGHT = 44;
     const EDGE_PAD_Y = 10;
+    const HEADER_GAP_PX = 6;
 
     let wrapperEl = null;
     let thumbEl = null;
@@ -26,15 +27,40 @@ if (!window.__uasFastScrollInitialized) {
     let dragStartRatio = 0;
     let rafUpdate = 0;
 
+    let scrollableCache = new WeakMap();
+    let boundsCache = new WeakMap();
+    let headerElsCache = null;
+
+    function resetLayoutCaches() {
+        scrollableCache = new WeakMap();
+        boundsCache = new WeakMap();
+        headerElsCache = null;
+    }
+
     function isScrollableElement(el) {
         if (!el || el === document || el === window) return false;
         if (!(el instanceof HTMLElement)) return false;
-        if (el.closest('.uas-modal-panel, [data-excel-filter-menu], #header-alerts-popover')) return false;
-        if (el.clientHeight < 180 || el.clientWidth < 180) return false;
-        const style = window.getComputedStyle(el);
-        const overflowY = style.overflowY;
-        if (overflowY !== 'auto' && overflowY !== 'scroll' && overflowY !== 'overlay') return false;
-        return el.scrollHeight > el.clientHeight * MIN_SCROLL_RATIO && el.scrollHeight - el.clientHeight > 120;
+
+        const cached = scrollableCache.get(el);
+        const now = performance.now();
+        if (cached && now - cached.ts < 800) {
+            return cached.ok;
+        }
+
+        let ok = false;
+        if (
+            !el.closest('.uas-modal-panel, [data-excel-filter-menu], [data-col-menu-panel], #custom-columns-popover, #header-alerts-popover')
+            && el.clientHeight >= 180
+            && el.clientWidth >= 180
+            && el.scrollHeight > el.clientHeight * MIN_SCROLL_RATIO
+            && el.scrollHeight - el.clientHeight > 120
+        ) {
+            const overflowY = window.getComputedStyle(el).overflowY;
+            ok = overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
+        }
+
+        scrollableCache.set(el, { ok, ts: now });
+        return ok;
     }
 
     function ensureElements() {
@@ -42,7 +68,7 @@ if (!window.__uasFastScrollInitialized) {
 
         wrapperEl = document.createElement('div');
         wrapperEl.id = 'uas-fast-scroll-rail';
-        wrapperEl.className = 'fixed z-[9940] pointer-events-none opacity-0 transition-opacity duration-200 print:hidden select-none';
+        wrapperEl.className = 'fixed z-[40] pointer-events-none opacity-0 transition-opacity duration-200 print:hidden select-none';
         wrapperEl.setAttribute('aria-hidden', 'true');
         wrapperEl.style.width = '40px';
         wrapperEl.style.display = 'none';
@@ -117,13 +143,67 @@ if (!window.__uasFastScrollInitialized) {
         thumbEl.addEventListener('pointercancel', endDrag);
     }
 
-    function getTrackBounds(target) {
+    function getHeaderFloorY(target, containerRect, railLeft) {
+        let floorY = Math.max(8, containerRect.top + EDGE_PAD_Y);
+
+        if (!headerElsCache) {
+            headerElsCache = Array.from(document.querySelectorAll('#mobile-top-header, #system-subnav-header, header'));
+        }
+        // 1. Respect visible top page headers overlapping the rail horizontally
+        for (let i = 0; i < headerElsCache.length; i += 1) {
+            const hdr = headerElsCache[i];
+            if (!(hdr instanceof HTMLElement) || target.contains(hdr) || !hdr.isConnected) continue;
+            const hRect = hdr.getBoundingClientRect();
+            if (hRect.height <= 0 || hRect.width <= 0) continue;
+            const overlapsX = railLeft < hRect.right && railLeft + 40 > hRect.left;
+            if (overlapsX && hRect.top <= containerRect.top + 4 && hRect.bottom > floorY && hRect.bottom < containerRect.bottom - 56) {
+                floorY = Math.max(floorY, hRect.bottom + HEADER_GAP_PX);
+            }
+        }
+
+        // 2. Respect sticky / top table headers (<thead>) inside the scroll container (cached list per container)
+        let cached = boundsCache.get(target);
+        if (!cached || !Array.isArray(cached.stickyEls)) {
+            const stickyEls = [];
+            target.querySelectorAll('thead, .sticky').forEach((el) => {
+                if (!(el instanceof HTMLElement)) return;
+                const pos = window.getComputedStyle(el).position;
+                if (pos === 'sticky' || pos === 'fixed') {
+                    stickyEls.push(el);
+                }
+            });
+            cached = { ...(cached || {}), stickyEls, bounds: null, ts: 0 };
+            boundsCache.set(target, cached);
+        }
+
+        for (let i = 0; i < cached.stickyEls.length; i += 1) {
+            const el = cached.stickyEls[i];
+            if (!el.isConnected) continue;
+            const sRect = el.getBoundingClientRect();
+            if (sRect.height <= 0 || sRect.height > containerRect.height * 0.45) continue;
+            const overlapsTopEdge = sRect.top <= containerRect.top + 12 && sRect.bottom > containerRect.top;
+            if (overlapsTopEdge && sRect.bottom < containerRect.bottom - 56) {
+                floorY = Math.max(floorY, sRect.bottom + HEADER_GAP_PX);
+            }
+        }
+
+        return floorY;
+    }
+
+    function getTrackBounds(target, forceRefresh = false) {
+        const now = performance.now();
+        const cached = boundsCache.get(target);
+        if (!forceRefresh && cached?.bounds && now - cached.ts < 450) {
+            return cached.bounds;
+        }
         const rect = target.getBoundingClientRect();
-        const top = Math.max(8, rect.top + EDGE_PAD_Y);
+        const left = Math.max(2, rect.left + 2);
+        const top = getHeaderFloorY(target, rect, left);
         const bottom = Math.min(window.innerHeight - 8, rect.bottom - EDGE_PAD_Y);
         const height = Math.max(THUMB_HEIGHT + 16, bottom - top);
-        const left = Math.max(2, rect.left + 2);
-        return { top, height, left };
+        const bounds = { top, height, left };
+        boundsCache.set(target, { ...(boundsCache.get(target) || {}), bounds, ts: now });
+        return bounds;
     }
 
     function positionThumb(target) {
@@ -224,6 +304,7 @@ if (!window.__uasFastScrollInitialized) {
     document.addEventListener('scroll', onAnyScroll, { capture: true, passive: true });
 
     window.addEventListener('resize', () => {
+        resetLayoutCaches();
         if (activeTarget && wrapperEl && wrapperEl.classList.contains('opacity-100')) {
             if (!document.body.contains(activeTarget) || !isScrollableElement(activeTarget)) {
                 hideNow();
@@ -234,6 +315,7 @@ if (!window.__uasFastScrollInitialized) {
     }, { passive: true });
 
     document.addEventListener('uas:page-load', () => {
+        resetLayoutCaches();
         activeTarget = null;
         lastScrollMap = new WeakMap();
         hideNow();

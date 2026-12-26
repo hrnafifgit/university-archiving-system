@@ -10,8 +10,20 @@
             ?? $emp->academicStaff?->academic_appointment_date
             ?? $emp->administrativeStaff?->admin_appointment_date
             ?? $empRec?->start_date;
+        $canSwipeEditRosterEmp = \App\Models\AppUser::canCurrent('employees.update');
     @endphp
-    <div class="border border-slate-200 rounded-xl bg-white p-3 shadow-2xs text-xs space-y-2">
+    <div class="border border-slate-200 rounded-xl bg-white p-3 shadow-2xs text-xs space-y-2"
+         data-swipe-row
+         data-swipe-right-url="{{ route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id]) }}"
+         data-swipe-right-label="بيان الحالة"
+         data-swipe-right-icon="fa-solid fa-file-contract"
+         data-swipe-right-tone="emerald"
+         @if($canSwipeEditRosterEmp)
+         data-swipe-left-url="{{ route('employees.edit', $emp->employee_id) }}"
+         data-swipe-left-label="تعديل"
+         data-swipe-left-icon="fa-solid fa-pen-to-square"
+         data-swipe-left-tone="amber"
+         @endif>
         <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
             <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">

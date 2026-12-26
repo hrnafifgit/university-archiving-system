@@ -1,5 +1,12 @@
 @forelse($logs as $log)
-<tr class="hover:bg-slate-50/80 transition-colors">
+<tr class="hover:bg-slate-50/80 transition-colors"
+    @if($log->old_values || $log->new_values)
+    data-swipe-row
+    data-swipe-right-action="audit-details"
+    data-swipe-right-label="التفاصيل"
+    data-swipe-right-icon="fa-solid fa-eye"
+    data-swipe-right-tone="emerald"
+    @endif>
     <td class="p-2.5 text-center font-mono text-slate-400 font-bold text-compact">
         {{ $log->audit_log_id }}
     </td>

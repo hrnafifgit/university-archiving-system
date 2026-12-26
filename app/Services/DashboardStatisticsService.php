@@ -544,6 +544,7 @@ class DashboardStatisticsService
 
             $categoryCounts = [];
             $authorityCounts = [];
+            $channelCounts = [];
             foreach ($scopedRequests as $sr) {
                 $reqValues = is_string($sr->requested_values) ? (json_decode($sr->requested_values, true) ?? []) : [];
                 $cat = match ($sr->target_table) {
@@ -555,22 +556,27 @@ class DashboardStatisticsService
                     'employee_organizational_units' => 'unit_data',
                     'employment_records' => 'employment_data',
                     'employee_qualifications' => 'qualification',
-                    'documents' => 'document_upload',
+                    'documents', 'document_versions' => 'document_upload',
                     default => 'personal_data',
                 };
                 $auth = match ($sr->target_table) {
-                    'documents' => 'archive',
+                    'documents', 'document_versions' => 'archive',
                     'employee_decisions' => 'legal_affairs',
                     'academic_staff', 'academic_rank_histories' => 'academic_affairs',
                     'administrative_staff', 'administrative_grade_histories' => 'hr',
                     default => (($reqValues['staff_type'] ?? null) === 'academic' ? 'academic_affairs' : 'hr'),
                 };
+                $channelKey = is_string($reqValues['_request_channel'] ?? null) && $reqValues['_request_channel'] !== ''
+                    ? $reqValues['_request_channel']
+                    : 'web_portal';
                 $categoryCounts[$cat] = ($categoryCounts[$cat] ?? 0) + 1;
                 $authorityCounts[$auth] = ($authorityCounts[$auth] ?? 0) + 1;
+                $channelCounts[$channelKey] = ($channelCounts[$channelKey] ?? 0) + 1;
             }
 
             arsort($categoryCounts);
             arsort($authorityCounts);
+            arsort($channelCounts);
 
             $categoryItems = collect($categoryCounts)->map(fn ($total, $cat) => (object) [
                 'name' => StaffConstants::changeRequestCategoryLabel((string) $cat),
@@ -582,10 +588,15 @@ class DashboardStatisticsService
                 'total' => (int) $total,
             ])->values();
 
-            $channelItems = collect([(object) [
-                'name' => 'بوابة الويب',
-                'total' => $scopedRequests->count(),
-            ]]);
+            $channelItems = $channelCounts !== []
+                ? collect($channelCounts)->map(fn ($total, $ch) => (object) [
+                    'name' => StaffConstants::requestChannelLabel((string) $ch),
+                    'total' => (int) $total,
+                ])->values()
+                : collect([(object) [
+                    'name' => StaffConstants::requestChannelLabel('web_portal'),
+                    'total' => 0,
+                ]]);
 
             $unitItems = DB::table('change_requests as cr')
                 ->join('employee_organizational_units as eou', function ($j) {
@@ -714,14 +725,13 @@ class DashboardStatisticsService
         $canUsers = $context->can('users');
         $canRoles = $context->can('roles');
         $data = $this->rememberModule($context, 'users_roles', true, function () use ($context, $canUsers, $canRoles): array {
-            $scopedUserQuery = DB::table('app_users as u')
-                ->where('u.is_active', true);
+            $allScopedUsersQuery = DB::table('app_users as u');
             if ($context->effectiveUnitIds !== null) {
                 $unitIds = $context->effectiveUnitIds;
                 if (empty($unitIds)) {
-                    $scopedUserQuery->whereRaw('1 = 0');
+                    $allScopedUsersQuery->whereRaw('1 = 0');
                 } else {
-                    $scopedUserQuery->where(function ($q) use ($unitIds) {
+                    $allScopedUsersQuery->where(function ($q) use ($unitIds) {
                         $q->whereIn('u.scope_unit_id', $unitIds)
                             ->orWhereExists(function ($employeeAssignmentQuery) use ($unitIds): void {
                                 $employeeAssignmentQuery->selectRaw('1')
@@ -733,17 +743,16 @@ class DashboardStatisticsService
                 }
             }
 
-            $userStats = (clone $scopedUserQuery)->selectRaw('
-                COUNT(*) as total_users,
-                COUNT(*) as active_users
-            ')->first();
-
-            $totalUsers = (int) ($userStats->total_users ?? 0);
-            $activeUsers = (int) ($userStats->active_users ?? 0);
+            $totalUsers = (int) (clone $allScopedUsersQuery)->count();
+            $scopedUserQuery = (clone $allScopedUsersQuery)->where('u.is_active', true);
+            $activeUsers = (int) (clone $scopedUserQuery)->count();
 
             $statusItems = collect([
                 (object) ['name' => 'حسابات نشطة', 'total' => $activeUsers],
             ]);
+            if ($totalUsers > $activeUsers) {
+                $statusItems->push((object) ['name' => 'حسابات معطلة / بانتظار التفعيل', 'total' => $totalUsers - $activeUsers]);
+            }
 
             $scopeItems = (clone $scopedUserQuery)
                 ->select('u.scope_level', DB::raw('COUNT(*) as total'))

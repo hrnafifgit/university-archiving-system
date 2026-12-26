@@ -10,8 +10,20 @@
             ?? $emp->academicStaff?->academic_appointment_date
             ?? $emp->administrativeStaff?->admin_appointment_date
             ?? $empRec?->start_date;
+        $canSwipeEditRosterEmp = \App\Models\AppUser::canCurrent('employees.update');
     @endphp
-    <tr class="hover:bg-slate-50 {{ $rowSerial % 2 == 0 ? 'bg-slate-50/60' : '' }}">
+    <tr class="hover:bg-slate-50 {{ $rowSerial % 2 == 0 ? 'bg-slate-50/60' : '' }}"
+        data-swipe-row
+        data-swipe-right-url="{{ route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id]) }}"
+        data-swipe-right-label="بيان الحالة"
+        data-swipe-right-icon="fa-solid fa-file-contract"
+        data-swipe-right-tone="emerald"
+        @if($canSwipeEditRosterEmp)
+        data-swipe-left-url="{{ route('employees.edit', $emp->employee_id) }}"
+        data-swipe-left-label="تعديل"
+        data-swipe-left-icon="fa-solid fa-pen-to-square"
+        data-swipe-left-tone="amber"
+        @endif>
         <td class="p-1 border border-slate-300 text-center font-mono font-bold">{{ $rowSerial }}</td>
         <td class="p-1 border border-slate-300 font-bold text-primary">
             <a href="{{ route('reports.index', ['type' => 'individual', 'employee_id' => $emp->employee_id]) }}" class="hover:underline">

@@ -130,11 +130,12 @@ class EmployeeCareerRecordController extends EmployeeOperationController
         ];
 
         if ($this->shouldQueueWorkflow()) {
+            $compositeTargetId = $history->academic_rank_id.'|'.$history->start_date->format('Y-m-d');
             $this->queueWorkflowMutation(
                 $employee,
                 'rank_data',
                 'academic_rank_histories',
-                $employee->employee_id,
+                $compositeTargetId,
                 $rankPayload,
                 array_intersect_key($old, $rankPayload),
                 'طلب تعديل سجل الرتبة العلمية',

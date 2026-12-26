@@ -22,85 +22,34 @@
             </div>
         </div>
 
-        {{-- شريط التصفية المدمج والملخص --}}
-        @php
-            $quickStatuses = [
-                'all'           => ['label' => 'الكل',           'count' => $summary['total']],
-                'active'        => ['label' => 'نشط',            'count' => $summary['active']],
-                'expiring_soon' => ['label' => 'ينتهي قريباً',  'count' => $summary['expiring_soon']],
-                'expired'       => ['label' => 'منتهي',          'count' => $summary['expired']],
-                'upcoming'      => ['label' => 'قادم',           'count' => $summary['upcoming']],
-            ];
-            $activeSecondaryCount = collect(['faculty_id', 'job_classification', 'contract_year'])
-                ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
-                ->count();
-            $hasAnyFilter = $activeSecondaryCount > 0 || request()->filled('search') || $statusFilter !== 'all';
-        @endphp
+        {{-- نموذج خفي لربط فلاتر رؤوس الأعمدة (نمط إكسل) والتمرير اللانهائي --}}
+        <form id="contractors-filter-form" method="GET" action="{{ route('reports.contractors') }}" class="hidden print:hidden">
+            @if(request()->filled('search'))
+                <input type="hidden" name="search" value="{{ request('search') }}">
+            @endif
+        </form>
 
-        <div class="sticky top-0 z-20 md:static md:z-auto bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-xs shrink-0 print:hidden">
-            <form id="contractors-filter-form" method="GET" action="{{ route('reports.contractors') }}" class="m-0 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 text-xs">
-                <input type="hidden" name="contract_status" value="{{ $statusFilter }}">
-
-                {{-- أزرار الحالة السريعة --}}
-                <div class="inline-flex items-center justify-between sm:justify-start bg-slate-100/80 border border-slate-200 rounded-md p-0.5 gap-0.5 w-full sm:w-auto overflow-x-auto no-scrollbar">
-                    @foreach($quickStatuses as $qsKey => $qs)
-                        <a href="{{ route('reports.contractors', array_merge(request()->except('contract_status'), ['contract_status' => $qsKey])) }}"
-                           class="px-2 py-0.5 rounded font-bold transition text-compact whitespace-nowrap shrink-0 {{ $statusFilter === $qsKey ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-white' }}">
-                            {{ $qs['label'] }}
-                            <span class="font-mono text-2xs opacity-80 mr-0.5">{{ number_format($qs['count']) }}</span>
-                        </a>
-                    @endforeach
-                </div>
-
-                {{-- زر التصفية والعداد في سطر واحد متوازن --}}
-                <div class="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
-                    <div class="flex items-center gap-1.5">
-                        <x-button type="button"
-                                data-excel-filter-toggle
-                                :variant="$activeSecondaryCount > 0 ? 'primary-soft' : 'secondary'"
-                                size="xs"
-                                onclick="toggleExcelFilters(this)"
-                                aria-pressed="{{ $activeSecondaryCount > 0 ? 'true' : 'false' }}"
-                                class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeSecondaryCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                            <i class="fa-solid fa-filter text-compact"></i>
-                            <span>تصفية</span>
-                            @if($activeSecondaryCount > 0)
-                                <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeSecondaryCount }}</span>
-                            @endif
-                        </x-button>
-
-                        @if($hasAnyFilter)
-                            <x-button :href="route('reports.contractors')" variant="subtle" size="xs" class="rounded-md text-slate-600" icon="fa-solid fa-rotate-left" title="إعادة ضبط التصفية" />
-                        @endif
-                    </div>
-
-                    <span class="bg-slate-50 border border-slate-200 text-slate-700 px-2 py-1 rounded font-mono text-compact">
-                        المعروض: <strong>{{ number_format($contracts->count()) }}</strong>
-                    </span>
-                </div>
-
-            </form>
-        </div>
-
-        {{-- جدول العقود (بطاقات للهاتف + جدول للديسكتوب والطباعة) --}}
-        <div class="flex-1 bg-white border border-slate-200 rounded-lg shadow-xs flex flex-col min-h-0 overflow-hidden print:border-slate-400">
-            <div id="contractors-scroll-container"
+        {{-- جدول العقود (نفس نمط الكمبيوتر على كافة الشاشات مع تقريب وتبعيد GPU تلقائي) --}}
+        <div class="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#c9d3db] border border-slate-300 rounded-xs print:bg-white print:border-none print:rounded-none">
+            <div id="report-preview-container"
+                 data-allow-zoom="true"
                  data-infinite-scroll
+                 data-infinite-self-scroll="1"
                  data-url="{{ route('reports.contractors') }}"
                  data-has-more="{{ ($contractsHasMore ?? false) ? '1' : '0' }}"
                  data-form-id="contractors-filter-form"
                  data-tbody-id="contractors-tbody"
-                 data-mobile-list-id="contractors-mobile-list"
                  data-spinner-id="contractors-scroll-spinner"
                  data-cap-banner-id="contractors-cap-banner"
-                 class="flex-1 overflow-y-auto overflow-x-auto no-scrollbar min-h-0">
-                {{-- هيكلية الهاتف: بطاقات بدون تمرير أفقي --}}
-                <div id="contractors-mobile-list" class="md:hidden print:hidden p-2.5 space-y-2.5">
-                    @include('decisions.partials._contractors_report_mobile_cards')
-                </div>
-
-                {{-- جدول الديسكتوب والطباعة --}}
-                <div class="hidden md:block print:block">
+                 dir="ltr"
+                 class="isolate block print:!block flex-1 overflow-auto min-h-0 relative p-2 sm:p-3 print:p-0 print:overflow-visible w-full max-w-full"
+                 style="contain: layout paint; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y;">
+                <div id="a4-zoom-sizer">
+                    <div id="a4-paper"
+                         dir="rtl"
+                         class="report-sheet-canvas matrices-desktop-sheet a4-landscape-sheet bg-white border border-slate-300 shadow-lg p-3 print:border-none print:shadow-none print:p-0 print:w-full print:min-w-0 shrink-0">
+                        {{-- جدول الديسكتوب والطباعة --}}
+                        <div class="block print:block">
                     <table class="w-full text-right text-xs border-collapse">
                         <thead class="bg-white text-slate-800 font-bold sticky top-0 z-20 border-b border-slate-200 shadow-2xs select-none">
                             <tr>
@@ -137,7 +86,16 @@
                                         align="center" />
                                 </th>
                                 <th class="py-2.5 px-2.5 text-center">الانتهاء</th>
-                                <th class="py-2.5 px-2.5 text-center">الحالة</th>
+                                <th class="py-2.5 px-2.5 text-center">
+                                    <x-excel-col-filter
+                                        label="الحالة"
+                                        name="contract_status"
+                                        form="contractors-filter-form"
+                                        :selected="$statusFilter === 'all' ? '' : $statusFilter"
+                                        :options="['active' => 'نشط', 'expiring_soon' => 'ينتهي قريباً', 'expired' => 'منتهي', 'upcoming' => 'قادم']"
+                                        allLabel="كل الحالات"
+                                        align="center" />
+                                </th>
                                 <th class="py-2.5 px-2.5 text-center print:hidden">طباعة</th>
                             </tr>
                         </thead>
@@ -152,11 +110,13 @@
                     جاري تحميل المزيد...
                 </div>
 
-                <x-browse-cap-banner
-                    id="contractors-cap-banner"
-                    :capReached="$contractsCapReached ?? false"
-                    :actualTotal="$contractsActualTotal ?? 0"
-                    searchTarget="#global-search-input" />
+                        <x-browse-cap-banner
+                            id="contractors-cap-banner"
+                            :capReached="$contractsCapReached ?? false"
+                            :actualTotal="$contractsActualTotal ?? 0"
+                            searchTarget="#global-search-input" />
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -173,16 +133,23 @@
             }
             #reports-workspace,
             #reports-workspace > div:not(.print\:hidden),
+            #report-preview-container,
+            #a4-zoom-sizer,
+            #a4-paper,
             #reports-workspace .overflow-auto:not(.hidden):not(.print\:hidden),
             #reports-workspace .overflow-x-auto:not(.hidden):not(.print\:hidden),
             #reports-workspace .overflow-y-auto:not(.hidden):not(.print\:hidden) {
+                position: static !important;
+                transform: none !important;
                 width: 100% !important;
+                min-width: 0 !important;
                 max-width: 100% !important;
                 padding: 0 !important;
                 margin: 0 !important;
                 background: transparent !important;
                 overflow: visible !important;
                 height: auto !important;
+                min-height: 0 !important;
                 max-height: none !important;
                 display: block !important;
                 border: none !important;

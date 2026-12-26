@@ -3,10 +3,24 @@
         $v = $doc->currentVersion ?? $doc->versions->first();
         $hasFile = $v && ! empty($v->storage_key);
         $viewerRowData = $v ? $doc->toViewerPayload($v) : null;
+        $canSwipeEditArchive = (bool) ($canUpdateArchive ?? false);
     @endphp
     <tr class="archive-doc-row cursor-pointer select-none hover:bg-slate-50/80 transition {{ $index % 2 == 0 ? 'bg-white' : 'bg-slate-50/30' }}"
         onclick="selectArchiveRow(this, event)"
         ondblclick="previewSelectedArchiveRow(this, event)"
+        data-swipe-row
+        @if($v)
+        data-swipe-right-action="archive-preview"
+        data-swipe-right-label="معاينة"
+        data-swipe-right-icon="fa-solid fa-eye"
+        data-swipe-right-tone="emerald"
+        @endif
+        @if($canSwipeEditArchive)
+        data-swipe-left-action="archive-edit"
+        data-swipe-left-label="تعديل"
+        data-swipe-left-icon="fa-solid fa-pen-to-square"
+        data-swipe-left-tone="amber"
+        @endif
         data-preview-url="{{ $v ? route('archive.preview', $v->document_version_id) : '' }}"
         data-download-url="{{ $hasFile ? route('archive.download', $v->document_version_id) : '' }}"
         data-update-url="{{ ($canUpdateArchive ?? false) ? route('archive.update_metadata', $doc->document_id) : '' }}"

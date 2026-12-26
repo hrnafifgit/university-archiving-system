@@ -40,7 +40,7 @@
         @if($canDisableEmp)
             <x-slot:delete>
                 <form id="emp-hdr-toggle-form" method="POST" action="#" class="m-0 inline-flex"
-                      onsubmit="return submitConfirm(event, window.__selectedEmpToggleMsg || 'هل تريد تغيير حالة تفعيل ملف هذا الكادر؟');">
+                      data-confirm="هل تريد تغيير حالة تفعيل ملف هذا الكادر؟">
                     @csrf
                     <x-subnav-action type="submit" id="emp-hdr-toggle" variant="danger" :disabled="true"
                                      icon="fa-solid fa-ban" label="تعطيل" title="تعطيل أو تفعيل الكادر المحدد (نشط 0/1)" />

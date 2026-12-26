@@ -346,9 +346,6 @@ class EmployeeOnboardingService
                 'employee_id' => $employee->employee_id,
                 'first_contract_date' => $validated['first_contract_date'] ?? $contractStart,
                 'job_classification' => StaffConstants::normalizeHourlyClassification($validated['job_classification'] ?? null),
-                'contract_start_date' => $contractStart,
-                'contract_end_date' => $contractEnd,
-                'weekly_hours' => $validated['weekly_hours'] ?? null,
             ]);
 
             if ($hasContractInput && $contractStart && $contractEnd) {

@@ -75,7 +75,7 @@
         mobileListId="users-mobile-list"
         spinnerId="users-scroll-spinner"
         indicatorId="users-scroll-indicator"
-        scrollClass="hidden md:block flex-1 overflow-x-auto overflow-y-auto no-scrollbar min-h-0 relative"
+        scrollClass="hidden md:block flex-1 overflow-x-hidden overflow-y-auto no-scrollbar min-h-0 relative"
         tableClass="w-full table-fixed text-right text-xs border-collapse"
         theadClass="bg-white text-slate-800 font-bold sticky top-0 z-20 border-b border-slate-200 shadow-2xs select-none"
         tbodyClass="divide-y divide-slate-100 font-semibold text-slate-800">
@@ -85,10 +85,10 @@
 
         <x-slot:head>
             <tr>
-                <th class="py-2.5 px-3 w-10 text-center text-slate-500">#</th>
-                <th class="py-2.5 px-3 w-36 text-slate-900">اسم المستخدم</th>
-                <th class="py-2.5 px-3 w-48 text-slate-700">الكادر المرتبط</th>
-                <th class="py-2.5 px-3 w-44 text-slate-700">
+                <th class="py-2.5 px-2 w-[4%] text-center text-slate-500">#</th>
+                <th class="py-2.5 px-2.5 w-[15%] text-slate-900">اسم المستخدم</th>
+                <th class="py-2.5 px-2.5 w-[17%] text-slate-700">الكادر المرتبط</th>
+                <th class="py-2.5 px-2.5 w-[16%] text-slate-700">
                     <x-excel-col-filter
                         label="الدور"
                         name="role_code"
@@ -97,7 +97,7 @@
                         :options="$roles->pluck('role_name', 'role_code')->all()"
                         allLabel="كافة الأدوار" />
                 </th>
-                <th class="py-2.5 px-3 w-28 text-slate-700">
+                <th class="py-2.5 px-2 w-[9%] text-slate-700">
                     <x-excel-col-filter
                         label="نطاق الوصول"
                         name="scope_level"
@@ -106,8 +106,8 @@
                         :options="($allScopeLevels ?? \App\Support\StaffConstants::assignableScopeLevels(true))"
                         allLabel="كافة النطاقات" />
                 </th>
-                <th class="py-2.5 px-3 text-slate-700">الوحدة التنظيمية</th>
-                <th class="py-2.5 px-3 w-28 text-center text-slate-700">
+                <th class="py-2.5 px-2.5 w-[15%] text-slate-700">الوحدة التنظيمية</th>
+                <th class="py-2.5 px-2 w-[8%] text-center text-slate-700">
                     <x-excel-col-filter
                         label="الحالة"
                         name="status"
@@ -117,8 +117,8 @@
                         allLabel="كل الحالات"
                         align="center" />
                 </th>
-                <th class="py-2.5 px-2 w-16 text-center text-slate-700" title="حالة الجلسة النشطة">الجلسة</th>
-                <th class="py-2.5 px-3 w-32 text-center text-slate-700">آخر دخول</th>
+                <th class="py-2.5 px-1.5 w-[5%] text-center text-slate-700" title="حالة الجلسة النشطة">الجلسة</th>
+                <th class="py-2.5 px-2 w-[11%] text-center text-slate-700">آخر دخول</th>
             </tr>
         </x-slot:head>
 

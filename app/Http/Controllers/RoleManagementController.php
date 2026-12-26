@@ -125,7 +125,7 @@ class RoleManagementController extends Controller
             $isSuperAdminRole = $role->role_code === 'SUPER_ADMIN';
             $scopeLevel = $validated['default_scope_level'] ?? $role->effectiveScopeLevel();
             if ($scopeLevel === 'self' && ! empty($validated['scope_unit_id'])) {
-                return $this->liveErrorResponse($request, 'لا يمكن إسناد وحدة تنظيمية لدور على مستوى الملف الشخصي.', [
+                return $this->liveErrorResponse($request, 'لا يمكن إسناد وحدة تنظيمية لدور على مستوى الملف الشخصي.', null, [
                     'scope_unit_id' => 'لا يمكن إسناد وحدة تنظيمية لدور على مستوى الملف الشخصي.',
                 ]);
             }
@@ -445,6 +445,12 @@ class RoleManagementController extends Controller
 
             DB::commit();
 
+            $affectedUserIds = $role->users->pluck('user_id')->map(fn ($id) => (string) $id)->all();
+            if (! empty($affectedUserIds)) {
+                $this->policy->invalidateUserSessions($affectedUserIds, 'permissions');
+            }
+            StaffConstants::clearStatsCache();
+
             RealtimeDispatcher::dispatch(new SidebarTabUpdated(
                 'users',
                 $actingUser?->user_id ? (string) $actingUser->user_id : null
@@ -482,10 +488,16 @@ class RoleManagementController extends Controller
     }
 
     /**
+     * @param  string|array<string, string|list<string>>|null  $redirectUrl
      * @param  array<string, string|list<string>>|null  $errors
      */
-    private function liveErrorResponse(Request $request, string $message, ?string $redirectUrl = null, ?array $errors = null, int $status = 422): JsonResponse|RedirectResponse
+    private function liveErrorResponse(Request $request, string $message, string|array|null $redirectUrl = null, ?array $errors = null, int $status = 422): JsonResponse|RedirectResponse
     {
-        return $this->respondLiveError($request, $message, $errors, $status, $redirectUrl, []);
+        if (is_array($redirectUrl) && $errors === null) {
+            $errors = $redirectUrl;
+            $redirectUrl = null;
+        }
+
+        return $this->respondLiveError($request, $message, $errors, $status, is_string($redirectUrl) ? $redirectUrl : null, []);
     }
 }
