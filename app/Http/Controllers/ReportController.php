@@ -1112,7 +1112,7 @@ class ReportController extends Controller
             'has_yemen_emblem' => $hasYemenEmblem,
             'yemen_emblem_url' => $hasYemenEmblem ? ($basePath.'/images/yemen-emblem.png') : null,
             'has_univ_logo' => $hasUnivLogo,
-            'univ_logo_url' => $hasUnivLogo ? ($basePath.'/images/logo.png') : null,
+            'univ_logo_url' => $hasUnivLogo ? ($basePath.'/images/logo.png?v='.((int) @filemtime(public_path('images/logo.png')))) : null,
             'photo_url' => $photoUrl,
         ];
     }
