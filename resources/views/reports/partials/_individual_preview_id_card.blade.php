@@ -85,11 +85,11 @@
                         <div class="mod-front-signs" aria-label="التوقيعات الرسمية">
                             <div class="mod-sign">
                                 <span class="mod-sign-line" aria-hidden="true"></span>
-                                <span class="mod-sign-lbl">{{ $card['right_sign_title'] ?? (! empty($card['is_academic']) ? 'مدير عام الشؤون الأكاديمية' : 'مدير عام الموارد البشرية') }}</span>
+                                <span class="mod-sign-lbl">{{ $card['right_sign_title'] ?? 'أمين عام الجامعة' }}</span>
                             </div>
                             <div class="mod-sign">
                                 <span class="mod-sign-line" aria-hidden="true"></span>
-                                <span class="mod-sign-lbl">{{ $card['left_sign_title'] ?? 'رئيس جامعة إب' }}</span>
+                                <span class="mod-sign-lbl">{{ $card['left_sign_title'] ?? 'رئيس الجامعة' }}</span>
                             </div>
                         </div>
                     </div>
