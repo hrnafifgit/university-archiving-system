@@ -1086,7 +1086,7 @@ class EmployeeOnboardingService
             ->values();
 
         if ($qualInputs->isEmpty()) {
-            return $employee->qualifications()->latest('created_at')->first();
+            return $employee->qualifications()->orderByDesc('graduation_date')->first();
         }
 
         $existingById = EmployeeQualification::where('employee_id', $employee->employee_id)->get()->keyBy('qualification_id');
