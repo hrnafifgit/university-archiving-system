@@ -24,8 +24,9 @@
         .mod-card-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
         .mod-front-header { position: relative; z-index: 2; height: 9mm; padding: 0 4.2mm; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; }
         .mod-hdr-ar { font-size: 7.4pt; font-weight: 800; text-align: right; }
-        .mod-hdr-logo { display: flex; align-items: center; justify-content: center; }
-        .mod-hdr-logo img { height: 6.4mm; width: auto; max-width: 24mm; object-fit: contain; display: block; }
+        .mod-hdr-logo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3mm; }
+        .mod-hdr-logo img { height: 5.5mm; width: auto; max-width: 24mm; object-fit: contain; display: block; }
+        .mod-hdr-logo-text { font-size: 4.8pt; font-weight: 800; color: #0e5638; line-height: 1; white-space: nowrap; }
         .mod-front-body { position: relative; z-index: 2; flex: 1; display: flex; align-items: stretch; justify-content: space-between; gap: 2.8mm; padding: 2mm 4.2mm 2.8mm; min-height: 0; }
         .mod-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 0; }
         .mod-fields-list { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2.1mm; }

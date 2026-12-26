@@ -238,15 +238,24 @@
     }
     .mod-hdr-logo {
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 0.3mm;
     }
     .mod-hdr-logo img {
-        height: 6.4mm;
+        height: 5.5mm;
         width: auto;
         max-width: 24mm;
         object-fit: contain;
         display: block;
+    }
+    .mod-hdr-logo-text {
+        font-size: 4.8pt;
+        font-weight: 800;
+        color: #0e5638;
+        line-height: 1;
+        white-space: nowrap;
     }
     .mod-front-body {
         position: relative;

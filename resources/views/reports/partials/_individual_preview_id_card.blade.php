@@ -42,8 +42,9 @@
                     <div class="mod-hdr-logo">
                         @if(! empty($card['has_univ_logo']) && ! empty($card['univ_logo_url']))
                             <img src="{{ $card['univ_logo_url'] }}" alt="شعار جامعة إب">
+                            <span class="mod-hdr-logo-text">جامعة إب</span>
                         @else
-                            <span>جامعة إب</span>
+                            <span class="mod-hdr-logo-text">جامعة إب</span>
                         @endif
                     </div>
                     <div aria-hidden="true"></div>
