@@ -151,9 +151,26 @@
                     </div>
 
                     <div class="sm:col-span-2">
-                        <label class="{{ $labelCls }}">الصورة الشخصية</label>
-                        <input type="file" id="photo_file" name="photo_file" accept="image/jpeg,image/png,image/webp"
-                               @class(['w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-2xs text-slate-700 file:py-0.5 file:px-2.5 file:ml-2 file:bg-slate-100 file:text-slate-700 file:border-0 file:rounded file:font-bold hover:file:bg-slate-200', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('photo_file')])>
+                        <label class="{{ $labelCls }}">الصورة الشخصية <span class="text-slate-400 font-normal">(JPG / PNG حتى 10MB)</span></label>
+                        <div class="flex items-center gap-2.5">
+                            <div id="photo-preview-box" class="w-10 h-10 rounded-md border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
+                                @if(!empty($editEmployee?->photoDocument?->currentVersion))
+                                    <img id="photo-preview-img" src="{{ route('archive.preview', $editEmployee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-cover" alt="">
+                                @else
+                                    <img id="photo-preview-img" src="" class="w-full h-full object-cover hidden" alt="">
+                                    <i id="photo-preview-icon" class="fa-solid fa-user text-slate-300 text-sm"></i>
+                                @endif
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <input type="file" id="photo_file" name="photo_file" accept="image/jpeg,image/png"
+                                       onchange="const f=this.files&&this.files[0];const img=document.getElementById('photo-preview-img');const ic=document.getElementById('photo-preview-icon');const st=document.getElementById('photo-selected-status');if(f){const r=new FileReader();r.onload=e=>{if(img){img.src=e.target.result;img.classList.remove('hidden');}if(ic){ic.classList.add('hidden');}};r.readAsDataURL(f);if(st){st.textContent='تم اختيار الصورة: '+f.name+' — اضغط حفظ لتطبيقها';st.classList.remove('hidden');}}else if(st){st.classList.add('hidden');}"
+                                       @class(['w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-2xs text-slate-700 file:py-0.5 file:px-2.5 file:ml-2 file:bg-slate-100 file:text-slate-700 file:border-0 file:rounded file:font-bold hover:file:bg-slate-200', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('photo_file')])>
+                                <p id="photo-selected-status" class="hidden mt-1 text-2xs font-bold text-emerald-700 truncate"></p>
+                                @error('photo_file')
+                                    <p class="mt-1 text-2xs font-bold text-rose-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        </div>
                     </div>
                 </div>
                 @if($canUseStaffOcr ?? false)

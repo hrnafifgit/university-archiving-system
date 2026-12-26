@@ -808,6 +808,12 @@ class WorkflowService
             DB::transaction(function () use ($changeRequest, $table, $data, $rawData, $employeeId) {
                 $appliedToTarget = false;
 
+                if ($table === 'employees' && $employeeId && ! empty($rawData['_staged_photo']) && is_array($rawData['_staged_photo'])) {
+                    $empForPhoto = Employee::findOrFail($employeeId);
+                    DocumentStorageService::promoteStagedPhoto($empForPhoto, $rawData['_staged_photo']);
+                    $appliedToTarget = true;
+                }
+
                 if (! empty($data)) {
                     switch ($table) {
                         case 'employees':

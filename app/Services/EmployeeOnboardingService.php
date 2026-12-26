@@ -634,7 +634,22 @@ class EmployeeOnboardingService
                 $empOld[$field] = $oldVal;
             }
         }
+        $stagedPhoto = null;
+        if ($request->hasFile('photo_file')) {
+            $stagedPhoto = DocumentStorageService::stagePendingWorkflowDocument(
+                null,
+                $request->file('photo_file'),
+                ['jpg', 'jpeg', 'png'],
+                'photo_file'
+            );
+            $empNew['_staged_photo'] = $stagedPhoto;
+        }
         if ($empNew !== []) {
+            $description = $stagedPhoto !== null && count($empNew) === 1
+                ? 'طلب تحديث الصورة الشخصية للكادر من نموذج التعديل الشامل'
+                : ($stagedPhoto !== null
+                    ? 'طلب تعديل البيانات الأساسية والصورة الشخصية للكادر من نموذج التعديل الشامل'
+                    : 'طلب تعديل البيانات الأساسية للكادر من نموذج التعديل الشامل');
             $cr = WorkflowService::submitChangeRequest(
                 $user,
                 $employee,
@@ -643,7 +658,7 @@ class EmployeeOnboardingService
                 'employees',
                 $employee->employee_id,
                 $empOld,
-                'طلب تعديل البيانات الأساسية للكادر من نموذج التعديل الشامل',
+                $description,
                 'modification',
                 null,
                 $channel

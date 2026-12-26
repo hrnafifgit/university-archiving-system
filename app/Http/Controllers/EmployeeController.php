@@ -668,8 +668,12 @@ class EmployeeController extends Controller
                     ->with('info', 'لم يتم رصد أي تغييرات جديدة لإرسالها للاعتماد.');
             }
 
+            $pendingMsg = $request->hasFile('photo_file')
+                ? "تم إرسال ({$queuedCount}) طلب تعديل (بما في ذلك الصورة الشخصية الجديدة) إلى مسار الاعتماد التسلسلي، ولن تُطبق التعديلات إلا بعد موافقة مدير النظام."
+                : "تم إرسال ({$queuedCount}) طلب تعديل إلى مسار الاعتماد التسلسلي، ولن تُطبق التعديلات إلا بعد موافقة مدير النظام.";
+
             return redirect()->route('employees.show', $employee->employee_id)
-                ->with('success', "تم إرسال ({$queuedCount}) طلب تعديل إلى مسار الاعتماد التسلسلي، ولن تُطبق التعديلات إلا بعد موافقة مدير النظام.");
+                ->with('success', $pendingMsg);
         }
 
         try {
@@ -714,8 +718,12 @@ class EmployeeController extends Controller
             targetUrl: $profileUrl,
         );
 
+        $successMsg = $request->hasFile('photo_file')
+            ? 'تم حفظ تعديلات ملف الكادر وتحديث الصورة الشخصية بنجاح.'
+            : 'تم حفظ تعديلات ملف الكادر بنجاح.';
+
         return redirect()->route('employees.show', $updatedEmployee->employee_id)
-            ->with('success', 'تم حفظ تعديلات ملف الكادر بنجاح.');
+            ->with('success', $successMsg);
     }
 
     /**

@@ -121,6 +121,11 @@ class DocumentStorageService
 
         try {
             return DB::transaction(function () use ($employee, $photoDocType, $pStorageKey, $photo, $sha256) {
+                Document::where('employee_id', $employee->employee_id)
+                    ->where('document_type_id', $photoDocType->document_type_id)
+                    ->where('is_active', true)
+                    ->update(['is_active' => false]);
+
                 $docPhoto = Document::create([
                     'employee_id' => $employee->employee_id,
                     'document_type_id' => $photoDocType->document_type_id,
@@ -622,6 +627,11 @@ class DocumentStorageService
 
         try {
             return DB::transaction(function () use ($employee, $photoDocType, $targetKey, $stagedMeta) {
+                Document::where('employee_id', $employee->employee_id)
+                    ->where('document_type_id', $photoDocType->document_type_id)
+                    ->where('is_active', true)
+                    ->update(['is_active' => false]);
+
                 $docPhoto = Document::create([
                     'employee_id' => $employee->employee_id,
                     'document_type_id' => $photoDocType->document_type_id,
