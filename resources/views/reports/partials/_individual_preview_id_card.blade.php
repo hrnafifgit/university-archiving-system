@@ -47,7 +47,7 @@
                             <span class="mod-hdr-logo-text">جامعة إب</span>
                         @endif
                     </div>
-                    <div class="mod-hdr-en" dir="ltr">Employee ID Card</div>
+                    <div class="mod-hdr-en" dir="ltr">Emp_ID Card</div>
                 </div>
 
                 {{-- الجسم: البيانات + التوقيعات يميناً + الصورة ورمز QR يساراً --}}
