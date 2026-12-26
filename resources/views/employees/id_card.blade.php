@@ -22,11 +22,12 @@
         .id-card-slot { display: flex; flex-direction: column; align-items: center; }
         .mod-card { width: 85.6mm; height: 53.98mm; background: #f8fbfa; border: 0.3mm solid #d1e3dd; border-radius: 3.2mm; overflow: hidden; position: relative; display: flex; flex-direction: column; box-shadow: 0 10px 22px -10px rgba(15,23,42,.25); }
         .mod-card-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
-        .mod-front-header { position: relative; z-index: 2; height: 11.4mm; padding: 0.4mm 4.2mm 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; }
+        .mod-front-header { position: relative; z-index: 2; height: 12.8mm; padding: 0.4mm 4.2mm 0.2mm; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; }
         .mod-hdr-ar { font-size: 7.4pt; font-weight: 800; color: #1e293b; text-align: right; }
         .mod-hdr-en { font-size: 6.2pt; font-weight: 800; color: #1e293b; text-align: left; letter-spacing: 0.02em; white-space: nowrap; }
         .mod-hdr-logo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35mm; }
-        .mod-hdr-logo img { height: 7.8mm; width: auto; max-width: 28mm; object-fit: contain; display: block; }
+        .mod-hdr-logo img.mod-hdr-shield { height: 6.8mm; width: auto; max-width: 24mm; object-fit: contain; display: block; }
+        .mod-hdr-logo img.mod-hdr-wordmark { height: 4.3mm; width: auto; max-width: 24mm; object-fit: contain; display: block; }
         .mod-hdr-logo-text { font-size: 5pt; font-weight: 800; color: #0e5638; line-height: 1; white-space: nowrap; }
         .mod-front-body { position: relative; z-index: 2; flex: 1; display: flex; align-items: stretch; justify-content: space-between; gap: 2.8mm; padding: 2mm 4.2mm 2.8mm; min-height: 0; }
         .mod-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 0; }

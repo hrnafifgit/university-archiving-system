@@ -223,8 +223,8 @@
     .mod-front-header {
         position: relative;
         z-index: 2;
-        height: 11.4mm;
-        padding: 0.4mm 4.2mm 0;
+        height: 12.8mm;
+        padding: 0.4mm 4.2mm 0.2mm;
         display: grid;
         grid-template-columns: 1fr auto 1fr;
         align-items: center;
@@ -251,10 +251,17 @@
         justify-content: center;
         gap: 0.35mm;
     }
-    .mod-hdr-logo img {
-        height: 7.8mm;
+    .mod-hdr-logo img.mod-hdr-shield {
+        height: 6.8mm;
         width: auto;
-        max-width: 28mm;
+        max-width: 24mm;
+        object-fit: contain;
+        display: block;
+    }
+    .mod-hdr-logo img.mod-hdr-wordmark {
+        height: 4.3mm;
+        width: auto;
+        max-width: 24mm;
         object-fit: contain;
         display: block;
     }

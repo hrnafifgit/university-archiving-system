@@ -1090,6 +1090,7 @@ class ReportController extends Controller
         $basePath = rtrim((string) request()->getBasePath(), '/');
         $hasYemenEmblem = file_exists(public_path('images/yemen-emblem.png'));
         $hasUnivLogo = file_exists(public_path('images/logo.png'));
+        $hasUnivWordmark = file_exists(public_path('images/ibb-wordmark.png'));
 
         $photoUrl = $emp->photoDocument?->currentVersion
             ? route('archive.preview', $emp->photoDocument->currentVersion->document_version_id)
@@ -1113,6 +1114,8 @@ class ReportController extends Controller
             'yemen_emblem_url' => $hasYemenEmblem ? ($basePath.'/images/yemen-emblem.png') : null,
             'has_univ_logo' => $hasUnivLogo,
             'univ_logo_url' => $hasUnivLogo ? ($basePath.'/images/logo.png?v='.((int) @filemtime(public_path('images/logo.png')))) : null,
+            'has_univ_wordmark' => $hasUnivWordmark,
+            'univ_wordmark_url' => $hasUnivWordmark ? ($basePath.'/images/ibb-wordmark.png?v='.((int) @filemtime(public_path('images/ibb-wordmark.png')))) : null,
             'photo_url' => $photoUrl,
         ];
     }

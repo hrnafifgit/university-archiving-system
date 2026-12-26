@@ -2,7 +2,7 @@
     $card = $idCardData;
 
     $frontWaveSvg = '<svg class="mod-card-wave" viewBox="0 0 340 214" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
-        .'<path d="M0,45 L340,45 L340,126 C265,104 205,112 135,134 C82,150 38,158 0,148 Z" fill="#cbe8e0"/>'
+        .'<path d="M0,51 L340,51 L340,128 C265,106 205,114 135,136 C82,152 38,160 0,150 Z" fill="#cbe8e0"/>'
         .'<circle cx="96" cy="84" r="3.8" fill="#84ccb9"/>'
         .'<circle cx="101" cy="96" r="2.3" fill="#9fd7c7"/>'
         .'<circle cx="92" cy="108" r="3.2" fill="#84ccb9"/>'
@@ -41,8 +41,10 @@
                     <div class="mod-hdr-ar">بطاقة وظيفية</div>
                     <div class="mod-hdr-logo">
                         @if(! empty($card['has_univ_logo']) && ! empty($card['univ_logo_url']))
-                            <img src="{{ $card['univ_logo_url'] }}" alt="شعار جامعة إب">
-                            <span class="mod-hdr-logo-text">جامعة إب</span>
+                            <img class="mod-hdr-shield" src="{{ $card['univ_logo_url'] }}" alt="شعار جامعة إب">
+                        @endif
+                        @if(! empty($card['has_univ_wordmark']) && ! empty($card['univ_wordmark_url']))
+                            <img class="mod-hdr-wordmark" src="{{ $card['univ_wordmark_url'] }}" alt="جامعة إب - IBB UNIVERSITY">
                         @else
                             <span class="mod-hdr-logo-text">جامعة إب</span>
                         @endif
