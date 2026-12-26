@@ -236,6 +236,14 @@
         color: #1e293b;
         text-align: right;
     }
+    .mod-hdr-en {
+        font-size: 6.2pt;
+        font-weight: 800;
+        color: #1e293b;
+        text-align: left;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+    }
     .mod-hdr-logo {
         display: flex;
         flex-direction: column;

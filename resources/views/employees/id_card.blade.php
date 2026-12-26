@@ -23,7 +23,8 @@
         .mod-card { width: 85.6mm; height: 53.98mm; background: #f8fbfa; border: 0.3mm solid #d1e3dd; border-radius: 3.2mm; overflow: hidden; position: relative; display: flex; flex-direction: column; box-shadow: 0 10px 22px -10px rgba(15,23,42,.25); }
         .mod-card-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
         .mod-front-header { position: relative; z-index: 2; height: 9mm; padding: 0 4.2mm; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; }
-        .mod-hdr-ar { font-size: 7.4pt; font-weight: 800; text-align: right; }
+        .mod-hdr-ar { font-size: 7.4pt; font-weight: 800; color: #1e293b; text-align: right; }
+        .mod-hdr-en { font-size: 6.2pt; font-weight: 800; color: #1e293b; text-align: left; letter-spacing: 0.02em; white-space: nowrap; }
         .mod-hdr-logo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3mm; }
         .mod-hdr-logo img { height: 5.5mm; width: auto; max-width: 24mm; object-fit: contain; display: block; }
         .mod-hdr-logo-text { font-size: 4.8pt; font-weight: 800; color: #0e5638; line-height: 1; white-space: nowrap; }
