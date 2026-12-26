@@ -231,3 +231,239 @@
     border-color: #be123c !important;
     box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.24) !important;
 }
+
+/* ============================================================================
+ * حاوية معاينة التقارير الموحّدة (GPU Zoom) — مشتركة بين التقارير والعقود
+ * ============================================================================ */
+#a4-zoom-sizer {
+    position: relative;
+    margin: 0 auto;
+    flex-shrink: 0;
+    direction: ltr;
+    text-align: right;
+    overflow: hidden;
+}
+#a4-zoom-sizer.is-gesturing {
+    overflow: visible;
+}
+#a4-zoom-sizer > #a4-paper {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+    backface-visibility: hidden;
+    margin: 0 !important;
+}
+#a4-zoom-sizer > #a4-paper.is-zoom-animating {
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#a4-zoom-sizer > #a4-paper.report-sheet-canvas,
+#a4-zoom-sizer > #a4-paper.a4-landscape-sheet {
+    width: 1122px;
+    min-width: 1122px;
+    min-height: 794px;
+    box-sizing: border-box;
+}
+#a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-eh1 {
+    width: 1280px;
+    min-width: 1280px;
+    min-height: 794px;
+}
+#a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-fluid {
+    width: max-content;
+    min-width: 1122px;
+    min-height: 794px;
+}
+
+@media screen and (max-width: 767px) {
+    #report-preview-container.mobile-native-container {
+        direction: rtl;
+        contain: none !important;
+        touch-action: pan-x pan-y;
+    }
+    #report-preview-container.mobile-native-container > #a4-zoom-sizer {
+        width: max-content !important;
+        min-width: 100% !important;
+        height: auto !important;
+        margin: 0 !important;
+        overflow: visible !important;
+    }
+    #report-preview-container.mobile-native-container > #a4-zoom-sizer > #a4-paper.mobile-native-table {
+        position: static !important;
+        top: auto !important;
+        left: auto !important;
+        width: max-content !important;
+        min-width: 100% !important;
+        min-height: 0 !important;
+        height: auto !important;
+        transform: none !important;
+        will-change: auto !important;
+        backface-visibility: visible !important;
+    }
+}
+
+/* توحيد ألوان أيقونة فلتر الإكسل داخل رأس جدول التقرير المخصص الداكن */
+#custom-builder-table thead [data-excel-filter-btn] {
+    color: rgba(255, 255, 255, 0.8);
+    border-color: transparent;
+}
+
+#custom-builder-table thead [data-excel-filter-btn]:hover {
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+#custom-builder-table thead [data-excel-filter][data-filter-active="1"] [data-excel-filter-btn] {
+    background-color: #ffffff;
+    color: var(--color-primary);
+    border-color: #ffffff;
+}
+
+/* ============================================================================
+ * معادلة الطباعة التلقائية لجميع التقارير على ورقة A4 أفقية:
+ * 1) أولاً: تنسيق أفقي مضغوط بخلايا متوازنة (يتسع لمعظم التقارير والمصفوفات)
+ * 2) فقط إذا تجاوزت الأعمدة 16 عموداً أو بقي العرض أكبر من الورقة → هيدر عمودي مرتب
+ * تبقى الواجهة على الشاشة أفقية بالكامل دائماً
+ * ============================================================================ */
+@media print {
+    table.is-print-compact {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        table-layout: auto !important;
+        border-collapse: collapse !important;
+        white-space: normal !important;
+    }
+
+    table.is-print-compact thead {
+        display: table-header-group !important;
+    }
+
+    table.is-print-compact thead th,
+    table.is-print-compact tbody td {
+        min-width: 0 !important;
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
+        word-break: break-word !important;
+        vertical-align: middle !important;
+        line-height: 1.2 !important;
+    }
+
+    table.is-print-compact thead th {
+        padding: 3.5px 3px !important;
+        font-size: 7.2pt !important;
+        font-weight: 800 !important;
+        text-align: center !important;
+    }
+
+    table.is-print-compact tbody td {
+        padding: 2.5px 3px !important;
+        font-size: 7pt !important;
+    }
+
+    .matrix-table.is-print-compact thead th:first-child,
+    .matrix-table.is-print-compact tbody td:first-child {
+        min-width: 115px !important;
+        text-align: right !important;
+    }
+
+    .matrix-table.is-print-compact thead th:first-child {
+        text-align: center !important;
+    }
+
+    table.is-header-vertical {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        table-layout: auto !important;
+        border-collapse: collapse !important;
+        white-space: normal !important;
+    }
+
+    table.is-header-vertical thead {
+        display: table-header-group !important;
+    }
+
+    table.is-header-vertical thead th {
+        vertical-align: bottom !important;
+        text-align: center !important;
+        padding: 6px 2px 5px !important;
+        height: 108px !important;
+        line-height: 1.15 !important;
+        white-space: nowrap !important;
+    }
+
+    table.is-header-vertical thead th[data-col-key="serial"] {
+        width: 22px !important;
+        height: auto !important;
+        vertical-align: middle !important;
+    }
+
+    table.is-header-vertical thead th > div,
+    table.is-header-vertical thead [data-excel-filter] {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: flex-end !important;
+        gap: 0 !important;
+        height: 100% !important;
+        max-width: none !important;
+    }
+
+    table.is-header-vertical thead th > div > span,
+    table.is-header-vertical thead [data-excel-filter] > span {
+        display: inline-block !important;
+        writing-mode: vertical-rl !important;
+        transform: rotate(180deg) !important;
+        white-space: nowrap !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        text-align: right !important;
+        font-size: 7pt !important;
+        font-weight: 800 !important;
+        line-height: 1.1 !important;
+    }
+
+    table.is-header-vertical thead th[data-col-key="serial"] > div > span {
+        writing-mode: horizontal-tb !important;
+        transform: none !important;
+        text-align: center !important;
+    }
+
+    .matrix-table.is-header-vertical thead th:not(:first-child) {
+        writing-mode: vertical-rl !important;
+        transform: rotate(180deg) !important;
+        text-align: right !important;
+        vertical-align: middle !important;
+        font-size: 7pt !important;
+        font-weight: 800 !important;
+        padding: 6px 2px 5px !important;
+    }
+
+    .matrix-table.is-header-vertical thead th:first-child {
+        writing-mode: horizontal-tb !important;
+        transform: none !important;
+        vertical-align: middle !important;
+        height: auto !important;
+        min-width: 130px !important;
+        padding: 4px 6px !important;
+    }
+
+    #custom-builder-table.is-header-vertical tbody td {
+        padding: 3px 2px !important;
+        font-size: 6.5pt !important;
+        line-height: 1.25 !important;
+        vertical-align: middle !important;
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
+        word-break: break-word !important;
+    }
+
+    .matrix-table.is-header-vertical tbody td {
+        padding: 3px 2.5px !important;
+        font-size: 7.5pt !important;
+        vertical-align: middle !important;
+    }
+}

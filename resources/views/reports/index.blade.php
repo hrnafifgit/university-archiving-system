@@ -3,7 +3,7 @@
 @section('title', 'جامعة إب - مركز التقارير والإحصائيات الرسمي')
 
 @section('content')
-<div id="reports-workspace" class="flex-1 flex flex-col {{ $reportType === 'individual' ? 'min-h-0 overflow-hidden' : 'lg:min-h-0' }} gap-1.5 pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
+<div id="reports-workspace" class="flex-1 flex flex-col min-h-0 overflow-hidden gap-1.5 pb-0 w-full max-w-full overflow-x-clip transition-opacity duration-150">
 
     <!-- شريط التبويبات والإجراءات الموحد -->
     @include('reports.partials._tabs_bar', ['activeTab' => $reportType, 'matrixCode' => $matrixCode])
@@ -62,6 +62,96 @@
     #a4-zoom-sizer > #a4-paper.is-zoom-animating {
         transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
     }
+    #a4-zoom-sizer > #a4-paper.report-sheet-canvas,
+    #a4-zoom-sizer > #a4-paper.a4-landscape-sheet {
+        width: 1122px;
+        min-width: 1122px;
+        min-height: 794px;
+        box-sizing: border-box;
+    }
+    #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-eh1 {
+        width: 1280px;
+        min-width: 1280px;
+        min-height: 794px;
+    }
+    #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-fluid {
+        width: max-content;
+        min-width: 1122px;
+        min-height: 794px;
+    }
+    @media (max-width: 767px) {
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas:not(.matrices-desktop-sheet),
+        #a4-zoom-sizer > #a4-paper.a4-landscape-sheet:not(.matrices-desktop-sheet),
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-eh1:not(.matrices-desktop-sheet),
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-fluid:not(.matrices-desktop-sheet) {
+            width: 100%;
+            min-width: 0 !important;
+            min-height: 0;
+        }
+        #report-preview-container.mobile-native-container {
+            direction: rtl;
+            contain: none !important;
+            touch-action: pan-x pan-y;
+        }
+        #report-preview-container.mobile-native-container > #a4-zoom-sizer {
+            width: max-content !important;
+            min-width: 100% !important;
+            height: auto !important;
+            margin: 0 !important;
+            overflow: visible !important;
+        }
+        #report-preview-container.mobile-native-container > #a4-zoom-sizer > #a4-paper.mobile-native-table {
+            position: static !important;
+            top: auto !important;
+            left: auto !important;
+            width: max-content !important;
+            min-width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
+            transform: none !important;
+            will-change: auto !important;
+            backface-visibility: visible !important;
+        }
+    }
+    @media screen and (min-width: 768px) {
+        #report-preview-container.matrices-preview-container {
+            direction: rtl;
+            contain: none !important;
+            touch-action: auto;
+        }
+        #report-preview-container.matrices-preview-container > #a4-zoom-sizer {
+            width: 100% !important;
+            height: auto !important;
+            margin: 0 !important;
+            overflow: visible !important;
+        }
+        #report-preview-container.matrices-preview-container > #a4-zoom-sizer > #a4-paper.matrices-desktop-native {
+            position: static !important;
+            top: auto !important;
+            left: auto !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: none !important;
+            min-height: 0 !important;
+            height: auto !important;
+            transform: none !important;
+            will-change: auto !important;
+            backface-visibility: visible !important;
+        }
+        #report-preview-container.matrices-preview-container.is-star1-container > #a4-zoom-sizer {
+            display: flex;
+            flex-direction: column;
+            min-height: 100%;
+        }
+        #report-preview-container.matrices-preview-container.is-star1-container > #a4-zoom-sizer > #a4-paper.matrices-desktop-native {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+        }
+        .matrix-table-eh1 {
+            min-width: 1280px;
+        }
+    }
 
     /* =========================================================================
        تصميم البطاقة الوظيفية لجامعة إب (حماية أمنية متقدمة — 85.6 × 53.98 مم)
@@ -70,16 +160,16 @@
         width: 794px;
         min-width: 794px;
         max-width: 794px;
-        padding: 36px 24px 26px;
-        background: #f8fafc;
+        padding: 36px 24px;
+        background: #f1f5f9;
         border: 1px solid #cbd5e1;
-        box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.2);
+        box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.18);
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 22px;
+        gap: 20px;
         font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
-        color: #0f172a;
+        color: #1e293b;
         box-sizing: border-box;
     }
     .id-card-pair {
@@ -95,331 +185,262 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 8px;
     }
-    .id-card-slot-label {
-        font-size: 11px;
-        font-weight: 800;
-        color: #334155;
-        background: #ffffff;
-        border: 1px solid #cbd5e1;
-        padding: 2px 14px;
-        border-radius: 999px;
+    @media screen and (max-width: 639px) {
+        .id-card-sheet-root {
+            width: 380px;
+            min-width: 380px;
+            max-width: 380px;
+            padding: 20px 16px;
+        }
+        .id-card-pair {
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
     }
-    .ibb-card {
-        --ibb-accent: #0e5638;
-        --ibb-accent-dark: #093c27;
-        --ibb-gold: #c59a2d;
+    .mod-card {
         width: 85.6mm;
         height: 53.98mm;
-        background: #ffffff;
-        border: 0.35mm solid #cbd5e1;
-        border-radius: 2.8mm;
+        background: #f8fbfa;
+        border: 0.3mm solid #d1e3dd;
+        border-radius: 3.2mm;
         overflow: hidden;
         position: relative;
         display: flex;
         flex-direction: column;
-        box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.24);
+        box-shadow: 0 10px 22px -10px rgba(15, 23, 42, 0.25);
         box-sizing: border-box;
     }
-    .ibb-card.is-academic {
-        --ibb-accent: #0b3d6d;
-        --ibb-accent-dark: #082b4d;
-    }
-    .ibb-card-watermark {
+    .mod-card-wave {
         position: absolute;
         inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        width: 100%;
+        height: 100%;
         pointer-events: none;
         z-index: 0;
-        padding-top: 7mm;
     }
-    .ibb-card-watermark img {
-        width: 48mm;
-        height: auto;
-        opacity: 0.065;
-    }
-    .ibb-gold-bar {
-        height: 0.8mm;
-        width: 100%;
-        background: var(--ibb-gold);
+    .mod-front-header {
         position: relative;
         z-index: 2;
+        height: 9mm;
+        padding: 0 4.2mm;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
         flex-shrink: 0;
     }
-    .ibb-front-band {
-        position: relative;
-        z-index: 2;
-        background: linear-gradient(135deg, var(--ibb-accent) 0%, var(--ibb-accent-dark) 100%);
-        color: #ffffff;
-        padding: 1.6mm 3mm;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 2mm;
-        flex-shrink: 0;
+    .mod-hdr-ar {
+        font-size: 7.4pt;
+        font-weight: 800;
+        color: #1e293b;
+        text-align: right;
     }
-    .ibb-brand-group {
-        display: flex;
-        align-items: center;
-        gap: 1.8mm;
-        min-width: 0;
-    }
-    .ibb-logo-badge {
-        background: #ffffff;
-        border-radius: 1.2mm;
-        padding: 0.5mm 1.1mm;
+    .mod-hdr-logo {
         display: flex;
         align-items: center;
         justify-content: center;
-        height: 7.4mm;
-        flex-shrink: 0;
     }
-    .ibb-logo-badge img {
-        height: 6.2mm;
+    .mod-hdr-logo img {
+        height: 6.4mm;
         width: auto;
+        max-width: 24mm;
         object-fit: contain;
         display: block;
     }
-    .ibb-brand-text {
-        line-height: 1.15;
-    }
-    .ibb-brand-ar {
-        font-size: 8.6pt;
-        font-weight: 900;
-        color: #ffffff;
-    }
-    .ibb-brand-en {
-        font-size: 4pt;
-        font-weight: 700;
-        letter-spacing: 0.6pt;
-        color: rgba(255, 255, 255, 0.82);
-        font-family: ui-sans-serif, system-ui, sans-serif;
-    }
-    .ibb-type-pill {
-        background: rgba(255, 255, 255, 0.14);
-        border: 0.25mm solid rgba(255, 255, 255, 0.38);
-        color: #ffffff;
-        font-size: 5.5pt;
-        font-weight: 800;
-        padding: 0.7mm 2.4mm;
-        border-radius: 999px;
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-    .ibb-front-body {
+    .mod-front-body {
         position: relative;
         z-index: 2;
         flex: 1;
         display: flex;
-        align-items: center;
+        align-items: stretch;
         justify-content: space-between;
-        gap: 3mm;
-        padding: 2.6mm 3mm 1.4mm;
+        gap: 2.8mm;
+        padding: 2mm 4.2mm 2.8mm;
         min-height: 0;
     }
-    .ibb-fields {
+    .mod-fields {
         flex: 1;
         min-width: 0;
         display: flex;
         flex-direction: column;
-        justify-content: center;
-        gap: 1.7mm;
+        justify-content: space-between;
+        padding: 0;
     }
-    .ibb-field {
+    .mod-fields-list {
+        flex: 1;
         display: flex;
         flex-direction: column;
-        line-height: 1.18;
+        justify-content: center;
+        gap: 2.1mm;
     }
-    .ibb-lbl {
-        font-size: 4.5pt;
-        font-weight: 800;
-        color: var(--ibb-accent);
-        letter-spacing: 0.1pt;
+    .mod-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: flex-start;
+        gap: 1.2mm;
+        line-height: 1.3;
     }
-    .ibb-val {
-        font-size: 6.4pt;
+    .mod-label {
+        width: auto;
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+    }
+    .mod-lbl-ar {
+        font-size: 5.7pt;
         font-weight: 800;
         color: #0f172a;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
-    .ibb-val-name {
-        font-size: 7.8pt;
-        font-weight: 900;
+    .mod-value {
+        flex: 1;
+        min-width: 0;
+        font-size: 5.8pt;
+        font-weight: 700;
         color: #0f172a;
+        text-align: right;
+        white-space: normal;
+        overflow-wrap: break-word;
     }
-    .ibb-val-num {
+    .mod-val-name {
+        font-size: 6.5pt;
+        font-weight: 800;
+    }
+    .mod-val-mono {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-variant-numeric: tabular-nums;
         text-align: right;
-        font-size: 6.8pt;
-        font-weight: 900;
-        color: #0f172a;
+        font-size: 5.9pt;
+        font-weight: 700;
+        white-space: nowrap;
     }
-    .ibb-photo-frame {
-        width: 19mm;
-        height: 24mm;
-        border-radius: 1.8mm;
-        border: 0.45mm solid var(--ibb-accent);
-        background: #f8fafc;
+    .mod-front-signs {
+        margin-top: 0;
+        padding-top: 1.5mm;
+        flex-shrink: 0;
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 2mm;
+        align-items: end;
+    }
+    .mod-sign {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 0.7mm;
+        min-width: 0;
+    }
+    .mod-sign-line {
+        width: 100%;
+        max-width: 24mm;
+        height: 4.2mm;
+        border-bottom: 0.2mm solid #64748b;
+    }
+    .mod-sign-lbl {
+        font-size: 4.9pt;
+        font-weight: 800;
+        color: #0f172a;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+    .mod-media-col {
+        width: 17.5mm;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.8mm;
+        flex-shrink: 0;
+        padding: 0.4mm 0;
+    }
+    .mod-photo-box {
+        width: 16.4mm;
+        height: 19mm;
+        border-radius: 5.2mm 1.2mm 5.2mm 1.2mm;
+        border: 0.45mm solid #b5ded3;
+        background: #ffffff;
         overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
     }
-    .ibb-photo-frame img {
+    .mod-photo-box img {
         width: 100%;
         height: 100%;
         object-fit: cover;
         object-position: top center;
     }
-    .ibb-photo-fallback {
+    .mod-photo-fallback {
         width: 100%;
         height: 100%;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        color: #64748b;
+        background: #eef4f2;
+        font-size: 11pt;
+    }
+    .mod-photo-fallback svg {
+        width: 78%;
+        height: 82%;
+        display: block;
+    }
+    .mod-photo-box img.mod-photo-fallback-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top center;
+        display: block;
+    }
+    .mod-qr-box {
+        width: 15.8mm;
+        height: 15.8mm;
+        border-radius: 1.4mm 5.2mm 1.4mm 5.2mm;
+        border: 0.45mm solid #b5ded3;
+        background: #ffffff;
+        padding: 1.4mm;
         display: flex;
         align-items: center;
         justify-content: center;
-        color: #94a3b8;
-        font-size: 13pt;
-    }
-    .ibb-front-signs {
-        position: relative;
-        z-index: 2;
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 6mm;
-        padding: 0 3.2mm 2mm;
-        flex-shrink: 0;
-    }
-    .ibb-sign {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.7mm;
-    }
-    .ibb-sign-line {
-        width: 100%;
-        border-top: 0.22mm solid #cbd5e1;
-    }
-    .ibb-sign-lbl {
-        font-size: 4.9pt;
-        font-weight: 800;
-        color: #334155;
-        white-space: nowrap;
-    }
-    .ibb-back-band {
-        position: relative;
-        z-index: 2;
-        background: linear-gradient(135deg, var(--ibb-accent) 0%, var(--ibb-accent-dark) 100%);
-        color: #ffffff;
-        padding: 1.35mm 3mm;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: 5.8pt;
-        font-weight: 800;
-        flex-shrink: 0;
-    }
-    .ibb-back-band-tag {
-        font-size: 5.1pt;
-        opacity: 0.88;
-    }
-    .ibb-back-body {
-        position: relative;
-        z-index: 2;
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        padding: 2.2mm 3.2mm 2mm;
-        gap: 1.5mm;
-        min-height: 0;
-    }
-    .ibb-meta-strip {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 1.5mm;
-        background: #f4f6f5;
-        border: 0.2mm solid #e2e8f0;
-        border-radius: 1.4mm;
-        padding: 1.3mm 2mm;
-        text-align: center;
-    }
-    .ibb-meta-cell {
-        display: flex;
-        flex-direction: column;
-        line-height: 1.25;
-    }
-    .ibb-meta-lbl {
-        font-size: 4.3pt;
-        font-weight: 700;
-        color: #64748b;
-    }
-    .ibb-meta-val {
-        font-size: 5.6pt;
-        font-weight: 900;
-        color: #0f172a;
-    }
-    .ibb-mono {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-variant-numeric: tabular-nums;
-    }
-    .ibb-back-note {
-        font-size: 5pt;
-        font-weight: 700;
-        color: #334155;
-        text-align: center;
-        line-height: 1.35;
-    }
-    .ibb-pdf417-frame {
-        flex: 1;
-        display: flex;
-        align-items: stretch;
-        justify-content: stretch;
-        background: #ffffff;
-        border-top: 0.2mm solid #cbd5e1;
-        border-bottom: 0.2mm solid #cbd5e1;
-        width: calc(100% + 6.4mm);
-        margin: 0 -3.2mm;
-        padding: 1.4mm 2.8mm;
-        min-height: 17mm;
         overflow: hidden;
+        flex-shrink: 0;
         box-sizing: border-box;
     }
-    .ibb-pdf417-frame svg {
+    .mod-qr-box svg {
         width: 100%;
         height: 100%;
-        min-height: 16mm;
-        max-height: 22mm;
         display: block;
     }
-    .ibb-back-footer {
-        display: flex;
+    .mod-card-back {
         align-items: center;
-        justify-content: space-between;
-        font-size: 5.8pt;
-        font-weight: 900;
-        color: var(--ibb-accent);
-        line-height: 1;
-        padding: 0 0.6mm;
-    }
-    .ibb-foot-ver {
-        font-size: 5.2pt;
-        color: #475569;
-        letter-spacing: 0.4pt;
-    }
-    .id-card-print-hint {
-        font-size: 11px;
-        color: #475569;
-        font-weight: 600;
+        justify-content: center;
+        padding: 7mm 7mm;
         text-align: center;
+    }
+    .mod-back-warning {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2.2mm;
+        max-width: 68mm;
+    }
+    .mod-warn-title {
+        font-size: 9pt;
+        font-weight: 900;
+        color: #0e5638;
+        line-height: 1.2;
+    }
+    .mod-warn-text {
+        margin: 0;
+        font-size: 7pt;
+        font-weight: 700;
+        color: #1e293b;
+        line-height: 1.65;
     }
 
     /* =========================================================================
@@ -458,27 +479,55 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        min-height: 76px;
+        min-height: 78px;
         padding-bottom: 6px;
     }
     .acad-header-right {
-        width: 215px;
+        width: 225px;
         display: flex;
         align-items: center;
         justify-content: flex-start;
         flex-shrink: 0;
     }
+    .acad-brand-lockup {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 9px;
+    }
     .acad-univ-logo {
-        height: 62px !important;
+        height: 54px !important;
         width: auto !important;
-        max-width: 215px;
+        max-width: 58px;
         justify-content: flex-start !important;
     }
     .acad-univ-logo-img {
-        height: 62px;
+        height: 54px;
         width: auto;
-        max-width: 215px;
+        max-width: 58px;
         object-fit: contain;
+    }
+    .acad-brand-text {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        line-height: 1.1;
+    }
+    .acad-brand-ar {
+        font-size: 20px;
+        font-weight: 900;
+        color: #0e5638;
+        white-space: nowrap;
+    }
+    .acad-brand-en {
+        font-size: 10.5px;
+        font-weight: 800;
+        color: #16a34a;
+        letter-spacing: 0.4px;
+        white-space: nowrap;
+        margin-top: 2px;
     }
     .acad-header-center {
         flex: 1 1 auto;
@@ -487,28 +536,37 @@
         justify-content: center;
         text-align: center;
     }
+    .acad-emblem-img {
+        height: 66px;
+        width: auto;
+        max-width: 120px;
+        object-fit: contain;
+        display: block;
+    }
     .acad-header-left {
-        width: 215px;
+        width: 225px;
         display: flex;
         flex-direction: column;
-        align-items: flex-end;
+        align-items: center;
         justify-content: center;
-        gap: 4px;
+        gap: 5px;
         flex-shrink: 0;
-        font-size: 12px;
+        font-size: 12.5px;
         font-weight: 800;
         color: #0f172a;
+        text-align: center;
     }
     .acad-meta-line {
         display: flex;
         align-items: center;
+        justify-content: center;
         gap: 6px;
         white-space: nowrap;
     }
     .acad-header-rule {
         width: 100%;
         height: 0;
-        border-bottom: 3px solid #0b3d6d;
+        border-bottom: 3.5px solid #0b3d6d;
         margin-top: 2px;
         margin-bottom: 14px;
     }
@@ -697,7 +755,7 @@
     /* تنسيق خاص فقط بمصفوفة EH1 (الإحصائية بحسب القسم - 42+ عمود) للعرض والطباعة */
     .matrix-table-eh1 {
         width: 100%;
-        min-width: 1280px;
+        min-width: 0;
         border-collapse: collapse;
         table-layout: fixed;
     }
@@ -1181,8 +1239,12 @@
             #roster-scroll-container,
             #custom-builder-wrapper,
             #custom-builder-wrapper > div,
-            #custom-scroll-container {
+            #custom-scroll-container,
+            #report-preview-container,
+            #a4-zoom-sizer,
+            #a4-paper.report-sheet-canvas {
                 width: 100% !important;
+                min-width: 0 !important;
                 max-width: 100% !important;
                 overflow: visible !important;
                 max-height: none !important;
@@ -1190,6 +1252,9 @@
                 display: block !important;
                 border: none !important;
                 box-shadow: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: transparent !important;
             }
             #roster-19-wrapper table {
                 width: 100% !important;
@@ -1267,10 +1332,10 @@
                 color: #0f172a !important;
             }
             #custom-builder-wrapper thead th {
-                background-color: #f1f5f9 !important;
-                color: #0f172a !important;
+                background-color: var(--color-primary) !important;
+                color: #ffffff !important;
                 font-weight: 800 !important;
-                border-color: #475569 !important;
+                border-color: var(--color-primary-dark) !important;
             }
             #custom-builder-wrapper .print\:grid {
                 display: grid !important;
@@ -1314,17 +1379,31 @@
             overflow: visible !important;
         }
         #a4-zoom-sizer > #a4-paper,
-        #a4-paper {
+        #a4-paper,
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas,
+        #a4-zoom-sizer > #a4-paper.a4-landscape-sheet,
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-eh1,
+        #a4-zoom-sizer > #a4-paper.report-sheet-canvas.a4-landscape-fluid {
             position: static !important;
             top: auto !important;
             left: auto !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            background: transparent !important;
             will-change: auto !important;
             backface-visibility: visible !important;
             transition: none !important;
             transform: none !important;
             zoom: 1 !important;
         }
-        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root) {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) {
             zoom: 1 !important;
             transform: none !important;
             margin: 0 auto !important;
@@ -1337,26 +1416,26 @@
             page-break-inside: avoid !important;
             break-inside: avoid !important;
         }
-        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root) img {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) img {
             height: 20mm !important;
             max-height: 20mm !important;
             width: auto !important;
         }
         /* المسافات بين الجداول بالمليمتر لتوزيع الصفحة بالتساوي على كامل الورقة */
-        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root) > * + * {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) > * + * {
             margin-top: 3.2mm !important;
         }
-        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root) table {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) table {
             width: 100% !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
         }
-        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root) tr {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) tr {
             page-break-inside: avoid !important;
             break-inside: avoid !important;
         }
         /* ضبط حشوات الخلايا رأسياً لتملأ صفحة A4 بالكامل بتناسق رصين وإلزام ألوان الخلفية */
-        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root) td, #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root) th {
+        #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) td, #a4-paper:not(.academic-statement-root):not(.id-card-sheet-root):not(.report-sheet-canvas) th {
             padding-top: 2.8px !important;
             padding-bottom: 2.8px !important;
             padding-left: 4px !important;
@@ -1394,7 +1473,7 @@
             page-break-inside: avoid !important;
             break-inside: avoid !important;
         }
-        .ibb-card {
+        .mod-card {
             width: 85.6mm !important;
             height: 53.98mm !important;
             border: 0.35mm solid #94a3b8 !important;
@@ -1440,13 +1519,36 @@
             align-items: center !important;
             justify-content: space-between !important;
             gap: 12px !important;
-            min-height: 20mm !important;
+            min-height: 21mm !important;
             padding-bottom: 2mm !important;
         }
-        .acad-header-right,
-        .acad-header-left {
-            width: 56mm !important;
+        .acad-header-right {
+            width: 58mm !important;
             display: flex !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+        }
+        .acad-header-left {
+            width: 58mm !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 1.4mm !important;
+            font-size: 9pt !important;
+        }
+        .acad-brand-lockup {
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 2.2mm !important;
+        }
+        .acad-brand-ar {
+            font-size: 14pt !important;
+            color: #0e5638 !important;
+        }
+        .acad-brand-en {
+            font-size: 7.5pt !important;
+            color: #16a34a !important;
         }
         .acad-header-center {
             flex: 1 1 auto !important;
@@ -1454,17 +1556,23 @@
             align-items: center !important;
             justify-content: center !important;
         }
+        .acad-emblem-img {
+            height: 18mm !important;
+            max-height: 18mm !important;
+            width: auto !important;
+            display: block !important;
+        }
         .acad-header-rule {
             display: block !important;
             width: 100% !important;
-            border-bottom: 3px solid #0b3d6d !important;
+            border-bottom: 3.5px solid #0b3d6d !important;
             margin-top: 1mm !important;
             margin-bottom: 4mm !important;
         }
         .acad-univ-logo,
         .acad-univ-logo-img {
-            height: 16mm !important;
-            max-height: 16mm !important;
+            height: 14.5mm !important;
+            max-height: 14.5mm !important;
             width: auto !important;
         }
         .acad-main-title {

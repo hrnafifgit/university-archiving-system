@@ -1,139 +1,134 @@
 @php
     $card = $idCardData;
-    $cardThemeClass = ! empty($card['is_academic']) ? 'is-academic' : 'is-admin';
+
+    $frontWaveSvg = '<svg class="mod-card-wave" viewBox="0 0 340 214" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        .'<path d="M0,36 L340,36 L340,126 C265,104 205,112 135,134 C82,150 38,158 0,148 Z" fill="#cbe8e0"/>'
+        .'<circle cx="96" cy="84" r="3.8" fill="#84ccb9"/>'
+        .'<circle cx="101" cy="96" r="2.3" fill="#9fd7c7"/>'
+        .'<circle cx="92" cy="108" r="3.2" fill="#84ccb9"/>'
+        .'<circle cx="12" cy="102" r="2.8" fill="#9fd7c7"/>'
+        .'<circle cx="20" cy="116" r="4.2" fill="#84ccb9"/>'
+        .'<circle cx="10" cy="130" r="2.4" fill="#9fd7c7"/>'
+        .'</svg>';
+
+    $backWaveSvg = '<svg class="mod-card-wave" viewBox="0 0 340 214" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        .'<path d="M0,0 L340,0 L340,26 C260,44 185,18 105,34 C58,43 24,38 0,28 Z" fill="#cbe8e0"/>'
+        .'<path d="M0,192 C70,174 145,204 225,186 C275,175 312,178 340,188 L340,214 L0,214 Z" fill="#cbe8e0"/>'
+        .'</svg>';
+
+    $isFemale = ! empty($card['is_female']);
+    $basePath = rtrim((string) request()->getBasePath(), '/');
+    $femaleAvatarUrl = $basePath.'/images/avatar-female.png';
+    $avatarFallbackHtml = $isFemale
+        ? '<img src="'.e($femaleAvatarUrl).'" alt="أيقونة أنثى" class="mod-photo-fallback-img" data-avatar-gender="female">'
+        : '<svg viewBox="0 0 64 72" xmlns="http://www.w3.org/2000/svg" data-avatar-gender="male" role="img" aria-label="أيقونة رجل">'
+            .'<circle cx="32" cy="23" r="13" fill="#64748b"/>'
+            .'<path d="M11 68c1.4-14.2 9.4-23.5 21-23.5S51.6 53.8 53 68H11z" fill="#64748b"/>'
+            .'<path d="M26 44.5l6 8.5 6-8.5h-12z" fill="#f8fbfa"/>'
+            .'<path d="M30.5 47.5h3l1 12.5-2.5 3.5-2.5-3.5 1-12.5z" fill="#94a3b8"/>'
+            .'</svg>';
 @endphp
 
 <div id="a4-paper" class="id-card-sheet-root shrink-0" dir="rtl">
     <div class="id-card-pair">
-        {{-- ==================== الوجه الأمامي — هوية جامعة إب ==================== --}}
+        {{-- ==================== الوجه الأمامي ==================== --}}
         <div class="id-card-slot">
-            <div class="id-card-slot-label print:hidden">الوجه الأمامي</div>
-            <article class="ibb-card ibb-card-front {{ $cardThemeClass }}" aria-label="الوجه الأمامي للبطاقة الوظيفية">
-                @if($card['has_yemen_emblem'] && $card['yemen_emblem_url'])
-                    <div class="ibb-card-watermark" aria-hidden="true">
-                        <img src="{{ $card['yemen_emblem_url'] }}" alt="">
-                    </div>
-                @endif
+            <article class="mod-card mod-card-front" aria-label="الوجه الأمامي للبطاقة الوظيفية">
+                {!! $frontWaveSvg !!}
 
-                {{-- شريط الهوية الرسمي لجامعة إب --}}
-                <div class="ibb-front-band">
-                    <div class="ibb-brand-group">
+                {{-- الترويسة العلوية البيضاء --}}
+                <div class="mod-front-header">
+                    <div class="mod-hdr-ar">بطاقة وظيفية</div>
+                    <div class="mod-hdr-logo">
                         @if(! empty($card['has_univ_logo']) && ! empty($card['univ_logo_url']))
-                            <div class="ibb-logo-badge">
-                                <img src="{{ $card['univ_logo_url'] }}" alt="شعار جامعة إب">
-                            </div>
-                        @endif
-                        <div class="ibb-brand-text">
-                            <div class="ibb-brand-ar">جامعة إب</div>
-                            <div class="ibb-brand-en" dir="ltr">IBB UNIVERSITY</div>
-                        </div>
-                    </div>
-                    <div class="ibb-type-pill">
-                        {{ ! empty($card['is_academic']) ? 'كادر أكاديمي' : 'كادر إداري' }}
-                    </div>
-                </div>
-                <div class="ibb-gold-bar" aria-hidden="true"></div>
-
-                {{-- الجسم الرئيسي: البيانات الأساسية + الصورة الشخصية --}}
-                <div class="ibb-front-body">
-                    <div class="ibb-fields">
-                        <div class="ibb-field ibb-field-name">
-                            <span class="ibb-lbl">الاسم</span>
-                            <span class="ibb-val ibb-val-name">{{ $card['full_name_ar'] }}</span>
-                        </div>
-                        <div class="ibb-field">
-                            <span class="ibb-lbl">جهة العمل</span>
-                            <span class="ibb-val">{{ $card['workplace'] }}</span>
-                        </div>
-                        <div class="ibb-field">
-                            <span class="ibb-lbl">الوظيفة</span>
-                            <span class="ibb-val">{{ $card['position_text'] }}</span>
-                        </div>
-                        <div class="ibb-field">
-                            <span class="ibb-lbl">الرقم الوظيفي</span>
-                            <span class="ibb-val ibb-val-num" dir="ltr">{{ $card['employee_number'] ?: '—' }}</span>
-                        </div>
-                    </div>
-
-                    <div class="ibb-photo-frame">
-                        @if($card['photo_url'])
-                            <img src="{{ $card['photo_url'] }}" alt="{{ $card['full_name_ar'] }}"
-                                 onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                            <span class="ibb-photo-fallback" style="display: none;">
-                                <i class="fa-solid fa-user-tie"></i>
-                            </span>
+                            <img src="{{ $card['univ_logo_url'] }}" alt="شعار جامعة إب">
                         @else
-                            <span class="ibb-photo-fallback">
-                                <i class="fa-solid fa-user-tie"></i>
-                            </span>
+                            <span>جامعة إب</span>
                         @endif
                     </div>
+                    <div aria-hidden="true"></div>
                 </div>
 
-                {{-- التوقيعات الرسمية الهادئة --}}
-                <div class="ibb-front-signs">
-                    <div class="ibb-sign">
-                        <span class="ibb-sign-line"></span>
-                        <span class="ibb-sign-lbl">{{ $card['right_sign_title'] }}</span>
+                {{-- الجسم: البيانات + التوقيعات يميناً + الصورة ورمز QR يساراً --}}
+                <div class="mod-front-body">
+                    <div class="mod-fields">
+                        <div class="mod-fields-list">
+                            <div class="mod-row">
+                                <div class="mod-label">
+                                    <span class="mod-lbl-ar">الاسم:</span>
+                                </div>
+                                <div class="mod-value mod-val-name">{{ $card['full_name_ar'] }}</div>
+                            </div>
+
+                            <div class="mod-row">
+                                <div class="mod-label">
+                                    <span class="mod-lbl-ar">الرقم الوظيفي:</span>
+                                </div>
+                                <div class="mod-value mod-val-mono" dir="ltr">{{ $card['employee_number'] ?: '—' }}</div>
+                            </div>
+
+                            <div class="mod-row">
+                                <div class="mod-label">
+                                    <span class="mod-lbl-ar">الوظيفة:</span>
+                                </div>
+                                <div class="mod-value">{{ $card['position_text'] }}</div>
+                            </div>
+
+                            <div class="mod-row">
+                                <div class="mod-label">
+                                    <span class="mod-lbl-ar">جهة العمل:</span>
+                                </div>
+                                <div class="mod-value">{{ $card['workplace'] }}</div>
+                            </div>
+                        </div>
+
+                        <div class="mod-front-signs" aria-label="التوقيعات الرسمية">
+                            <div class="mod-sign">
+                                <span class="mod-sign-line" aria-hidden="true"></span>
+                                <span class="mod-sign-lbl">{{ $card['right_sign_title'] ?? (! empty($card['is_academic']) ? 'مدير عام الشؤون الأكاديمية' : 'مدير عام الموارد البشرية') }}</span>
+                            </div>
+                            <div class="mod-sign">
+                                <span class="mod-sign-line" aria-hidden="true"></span>
+                                <span class="mod-sign-lbl">{{ $card['left_sign_title'] ?? 'رئيس جامعة إب' }}</span>
+                            </div>
+                        </div>
                     </div>
-                    <div class="ibb-sign">
-                        <span class="ibb-sign-line"></span>
-                        <span class="ibb-sign-lbl">{{ $card['left_sign_title'] }}</span>
+
+                    <div class="mod-media-col">
+                        <div class="mod-photo-box">
+                            @if($card['photo_url'])
+                                <img src="{{ $card['photo_url'] }}" alt="{{ $card['full_name_ar'] }}"
+                                     onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                                <span class="mod-photo-fallback" style="display: none;">
+                                    {!! $avatarFallbackHtml !!}
+                                </span>
+                            @else
+                                <span class="mod-photo-fallback">
+                                    {!! $avatarFallbackHtml !!}
+                                </span>
+                            @endif
+                        </div>
+
+                        <div class="mod-qr-box" aria-label="رمز الاستجابة السريعة">
+                            {!! $card['qr_svg'] !!}
+                        </div>
                     </div>
                 </div>
             </article>
         </div>
 
-        {{-- ==================== الوجه الخلفي — هوية جامعة إب + PDF417 مشفّر ==================== --}}
+        {{-- ==================== الوجه الخلفي (التحذير فقط) ==================== --}}
         <div class="id-card-slot">
-            <div class="id-card-slot-label print:hidden">الوجه الخلفي</div>
-            <article class="ibb-card ibb-card-back {{ $cardThemeClass }}" aria-label="الوجه الخلفي للبطاقة الوظيفية">
-                @if($card['has_yemen_emblem'] && $card['yemen_emblem_url'])
-                    <div class="ibb-card-watermark" aria-hidden="true">
-                        <img src="{{ $card['yemen_emblem_url'] }}" alt="">
-                    </div>
-                @endif
+            <article class="mod-card mod-card-back" aria-label="الوجه الخلفي للبطاقة الوظيفية">
+                {!! $backWaveSvg !!}
 
-                <div class="ibb-back-band">
-                    <span>الجمهورية اليمنية — جامعة إب</span>
-                    <span class="ibb-back-band-tag">بطاقة وظيفية</span>
-                </div>
-                <div class="ibb-gold-bar" aria-hidden="true"></div>
-
-                <div class="ibb-back-body">
-                    <div class="ibb-meta-strip">
-                        <div class="ibb-meta-cell">
-                            <span class="ibb-meta-lbl">جهة الإصدار</span>
-                            <span class="ibb-meta-val">{{ $card['issuing_authority'] ?? 'جامعة إب' }}</span>
-                        </div>
-                        <div class="ibb-meta-cell">
-                            <span class="ibb-meta-lbl">تاريخ الإصدار</span>
-                            <span class="ibb-meta-val ibb-mono" dir="ltr">{{ $card['issue_date'] ?? now()->format('Y/m/d') }}</span>
-                        </div>
-                        <div class="ibb-meta-cell">
-                            <span class="ibb-meta-lbl">تاريخ الإنتهاء</span>
-                            <span class="ibb-meta-val ibb-mono" dir="ltr">{{ $card['expiry_date'] ?? now()->addYears(3)->format('Y/m/d') }}</span>
-                        </div>
-                    </div>
-
-                    <div class="ibb-back-note">
-                        وثيقة رسمية صادرة عن جامعة إب — عند الفقدان يُرجى إبلاغ {{ $card['return_department'] }}.
-                    </div>
-
-                    <div class="ibb-pdf417-frame" aria-label="باركود PDF417 مشفّر">
-                        {!! $card['barcode_svg'] !!}
-                    </div>
-
-                    <div class="ibb-back-footer">
-                        <span class="ibb-foot-emp ibb-mono" dir="ltr">{{ $card['barcode_value'] }}</span>
-                        <span class="ibb-foot-ver ibb-mono" dir="ltr">{{ $card['verification_code'] ?? '' }}</span>
-                    </div>
+                <div class="mod-back-warning">
+                    <div class="mod-warn-title">تنبيه</div>
+                    <p class="mod-warn-text">
+                        هذه البطاقة وثيقة رسمية خاصة بكوادر جامعة إب. في حال العثور عليها أو فقدانها يُرجى إعادتها أو إبلاغ {{ $card['return_department'] }}.
+                    </p>
                 </div>
             </article>
         </div>
-    </div>
-
-    <div class="id-card-print-hint print:hidden">
-        المقاس الفيزيائي الرسمي عند الطباعة: <strong>85.6 × 53.98 مم</strong> — باركود <strong>PDF417</strong> مشفّر بتقنية <strong>AES-256-GCM</strong>
     </div>
 </div>

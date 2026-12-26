@@ -138,7 +138,9 @@ class ChangeRequestController extends Controller
         $defaultQueue = $hasExplicitFilter
             ? 'all'
             : ($actingLevel === null ? 'all' : 'my_turn');
-        $queueFilter = (string) $request->input('queue', $defaultQueue);
+        $queueFilter = $request->has('queue')
+            ? (string) ($request->input('queue') ?: 'all')
+            : $defaultQueue;
         if ($queueFilter === 'returned') {
             $queueFilter = $defaultQueue;
         }

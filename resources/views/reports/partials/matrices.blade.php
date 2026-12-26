@@ -1,7 +1,16 @@
-        <div class="flex-1 bg-white flex flex-col min-h-0 w-full max-w-full overflow-hidden">
-            <!-- محتوى المصفوفة المحددة -->
-            <div class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 print:p-0">
-                <div class="bg-white print:p-0">
+@php
+    $matrixTotalCols = count($matrixData['columns'] ?? []) + 2;
+    $isWideScrollMatrix = ! in_array($matrixCode, ['star1', 'star2', 'eh1'], true) && $matrixTotalCols > 14;
+@endphp
+        <div class="flex-1 flex flex-col min-h-0 w-full max-w-full overflow-hidden bg-[#c9d3db] rounded-xs border border-slate-300 md:bg-white md:border-none md:rounded-none print:bg-white print:border-none print:rounded-none">
+            <!-- محتوى المصفوفة المحددة: عرض كامل طبيعي على الكمبيوتر، وتحجيم زوم مطابق للكمبيوتر على الهاتف -->
+            <div id="report-preview-container"
+                 data-allow-zoom="true"
+                 dir="ltr"
+                 class="matrices-preview-container {{ $matrixCode === 'star1' ? 'is-star1-container' : '' }} isolate block print:!block flex-1 overflow-auto md:no-scrollbar min-h-0 relative p-2 sm:p-3 print:p-0 print:overflow-visible w-full max-w-full"
+                 style="contain: layout paint; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y;">
+                <div id="a4-zoom-sizer">
+                <div id="a4-paper" dir="rtl" class="report-sheet-canvas matrices-desktop-sheet matrices-desktop-native a4-landscape-sheet {{ $matrixCode === 'eh1' ? 'a4-landscape-eh1' : ($isWideScrollMatrix ? 'a4-landscape-fluid' : '') }} bg-white border border-slate-300 shadow-lg p-3 md:border-none md:shadow-none md:p-0 print:border-none print:shadow-none print:p-0 print:w-full print:min-w-0 shrink-0">
                     
                     {{-- 1. لوحة المؤشرات والمخططات البيانية star1 (مطابقة للواجهة الرئيسية والإكسل 1:1) --}}
                     @if($matrixCode === 'star1')
@@ -25,8 +34,8 @@
                                 </x-slot:right>
                             </x-report-print-header>
 
-                            <!-- هيكلية الهاتف: ملخص الإجماليات + بطاقة لكل كلية بدون ألوان زائدة أو تمرير أفقي -->
-                            <div class="md:hidden print:hidden space-y-2.5 mb-3">
+                            <!-- هيكلية الهاتف: أُخفيت لتُعرض كافة المصفوفات بنفس نمط الكمبيوتر مع تحجيم الزوم تلقائياً -->
+                            <div class="hidden print:hidden space-y-2.5 mb-3">
                                 <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs text-xs">
                                     <div class="flex items-center justify-between font-black text-slate-900 border-b border-slate-100 pb-2 mb-2">
                                         <span>الإجمالي العام</span>
@@ -66,8 +75,8 @@
                                 @endforeach
                             </div>
 
-                            <!-- 1. جدول المصفوفة الشبكي المعتمد للديسكتوب والطباعة 1:1 -->
-                            <div class="hidden md:block print:block overflow-x-auto no-scrollbar pb-1 print:pb-0 w-full">
+                            <!-- 1. جدول المصفوفة الشبكي المعتمد لكافة الشاشات والطباعة 1:1 -->
+                            <div class="block print:block md:overflow-x-auto md:no-scrollbar print:overflow-visible pb-1 print:pb-0 w-full">
                                 <table class="w-full text-right text-xs border-collapse border border-black shadow-2xs matrix-table {{ $matrixCode === 'eh1' ? 'matrix-table-eh1' : '' }}">
                                     <thead>
                                         <tr>
@@ -194,7 +203,7 @@
                                 <h3 class="text-sm font-black text-slate-900 text-center mb-2 print:hidden">
                                     رسم بياني لاعداد اعضاء هيئة التدريس بالكليات والمراكز بحسب {{ $matrixData['colHeader'] }}
                                 </h3>
-                                <div class="h-[320px] sm:h-[460px] print:h-[135mm] w-full">
+                                <div class="relative h-[460px] print:h-[135mm] w-full">
                                     <canvas id="chart-matrix-clustered"></canvas>
                                 </div>
                             </div>
@@ -217,6 +226,7 @@
                         </div>
                     @endif
 
+                </div>
                 </div>
             </div>
 

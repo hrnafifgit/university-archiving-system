@@ -20,6 +20,7 @@ use App\Services\ReferenceCacheService;
 use App\Services\WorkflowService;
 use App\Support\Realtime\RealtimeDispatcher;
 use App\Support\StaffConstants;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -886,21 +887,15 @@ class DecisionController extends Controller
     }
 
     /**
-     * تقرير المتعاقدين بالساعة: نشط / منتهٍ / قادم مع تصدير Excel/CSV وملخص المستحقات
+     * بناء استعلام عقود المتعاقدين مع نفس الفلاتر المستخدمة في العرض وتصدير Excel.
      */
-    public function contractorsReport(Request $request)
+    public function buildContractorsReportQuery(Request $request, ?AppUser $user): Builder
     {
-        $user = AppUser::current($request);
-        $scopeUnitIds = $user?->accessibleUnitIds();
-        $faculties = OrganizationalUnit::accessibleTopBranches($scopeUnitIds);
-
-        $baseQuery = ContractorContract::with([
+        $query = ContractorContract::with([
             'employee.hourlyContractor',
             'employee.currentUnitAssignment.organizationalUnit.parent',
             'employee.latestUnitAssignment.organizationalUnit.parent',
         ])->whereHas('employee', fn ($q) => $q->visibleTo($user)->active());
-
-        $query = clone $baseQuery;
 
         if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
             $facultyIds = OrganizationalUnit::selfAndDescendantIds((string) $request->input('faculty_id'));
@@ -947,6 +942,22 @@ class DecisionController extends Controller
                 ->where('contract_end_date', '>=', $today)
                 ->where('contract_end_date', '<=', $threshold);
         }
+
+        return $query;
+    }
+
+    /**
+     * تقرير المتعاقدين بالساعة: نشط / منتهٍ / قادم مع تصدير Excel وملخص المستحقات
+     */
+    public function contractorsReport(Request $request)
+    {
+        $user = AppUser::current($request);
+        $scopeUnitIds = $user?->accessibleUnitIds();
+        $faculties = OrganizationalUnit::accessibleTopBranches($scopeUnitIds);
+        $statusFilter = $request->input('contract_status', 'all');
+        $today = now()->toDateString();
+
+        $query = $this->buildContractorsReportQuery($request, $user);
 
         if ($request->boolean('print')) {
             if (! $user->hasPermission('decisions.export|reports.export')) {

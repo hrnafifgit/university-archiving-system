@@ -26,7 +26,7 @@
     <x-button :href="route('change_requests.index')" variant="secondary" size="sm" class="px-3 rounded">
         ← العودة لسجل الطلبات
     </x-button>
-    <x-button type="button" onclick="window.print()" variant="primary" size="sm" class="px-4 rounded shadow-xs" icon="fa-solid fa-print ml-1">
+    <x-button type="button" data-print-trigger onclick="window.uasTriggerPrint ? window.uasTriggerPrint(this) : window.print()" variant="primary" size="sm" class="px-4 rounded shadow-xs" icon="fa-solid fa-print ml-1">
         طباعة النموذج الرسمي
     </x-button>
 </div>

@@ -1,10 +1,10 @@
-<!-- شريط الأدوات: زر قائمة الكادر + أدوات الزوم -->
-<div class="bg-white border-b border-slate-200 px-2.5 py-2 flex items-center justify-between gap-2 shrink-0 shadow-2xs z-30 select-none print:hidden w-full max-w-full">
+<!-- شريط الأدوات: زر قائمة الكادر + اسم الموظف + نمط المعاينة -->
+<div class="bg-white border-b border-slate-200 px-2 sm:px-2.5 py-1.5 sm:py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 shadow-2xs z-30 select-none print:hidden w-full max-w-full">
 
     <div class="flex items-center gap-2 min-w-0 flex-1">
         <!-- زر السهم الجانبي لفتح قائمة الكادر واختيار موظف على شاشات الهاتف -->
         <x-button type="button" variant="primary" size="xs" onclick="toggleEmpDrawer()" id="btn-toggle-emp-drawer"
-                class="md:hidden px-2.5 h-7 text-xs gap-1.5 rounded-md shadow-2xs border-primary-dark shrink-0"
+                class="md:hidden px-2.5 h-8 sm:h-7 text-xs gap-1.5 rounded-md shadow-2xs border-primary-dark shrink-0"
                 title="فتح / طي قائمة الكادر">
             <i class="fa-solid fa-users text-gold text-[10px]"></i>
             <span class="text-xs">الكادر</span>
@@ -14,33 +14,18 @@
         <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5 min-w-0 flex-1">
             <i class="fa-solid fa-file-contract text-primary shrink-0 hidden sm:inline"></i>
             <span class="truncate">{{ $employee ? $employee->full_name_ar : 'معاينة بيان الحالة' }}</span>
-            @if($employee)
-                @if(($previewMode ?? 'statement') === 'id_card')
-                    <span class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-micro font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
-                        البطاقة الوظيفية
-                    </span>
-                @elseif(! empty($isAcademicStatement))
-                    <span class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-micro font-bold bg-[#d6e8f0] text-[#0b3d6d] border border-[#9cc0cf] shrink-0">
-                        نموذج أكاديمي (صفحتان)
-                    </span>
-                @else
-                    <span class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-micro font-bold bg-[#eae5d9] text-slate-700 border border-slate-300 shrink-0">
-                        نموذج إداري
-                    </span>
-                @endif
-            @endif
         </span>
     </div>
 
     @if($employee)
         @php $curMode = $previewMode ?? 'statement'; @endphp
-        <div class="inline-flex items-center bg-slate-100 border border-slate-200 rounded-md p-0.5 gap-0.5 shrink-0" role="tablist" aria-label="نمط المعاينة">
+        <div class="w-full sm:w-auto grid grid-cols-2 sm:inline-flex items-center bg-slate-100 border border-slate-200 rounded-md p-0.5 gap-0.5 shrink-0" role="tablist" aria-label="نمط المعاينة">
             <button type="button"
                     role="tab"
                     aria-selected="{{ $curMode === 'statement' ? 'true' : 'false' }}"
                     data-ind-mode-btn="statement"
                     onclick="switchIndividualViewMode('statement')"
-                    class="px-2 py-0.5 rounded text-[11px] font-bold transition cursor-pointer whitespace-nowrap {{ $curMode === 'statement' ? 'bg-white text-primary shadow-2xs border border-slate-200' : 'text-slate-600 hover:text-slate-900 border border-transparent' }}">
+                    class="px-2 py-1 sm:py-0.5 rounded text-[11px] font-bold transition cursor-pointer whitespace-nowrap text-center {{ $curMode === 'statement' ? 'bg-white text-primary shadow-2xs border border-slate-200' : 'text-slate-600 hover:text-slate-900 border border-transparent' }}">
                 بيان الحالة
             </button>
             <button type="button"
@@ -48,46 +33,12 @@
                     aria-selected="{{ $curMode === 'id_card' ? 'true' : 'false' }}"
                     data-ind-mode-btn="id_card"
                     onclick="switchIndividualViewMode('id_card')"
-                    class="px-2 py-0.5 rounded text-[11px] font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1 {{ $curMode === 'id_card' ? 'bg-white text-primary shadow-2xs border border-slate-200' : 'text-slate-600 hover:text-slate-900 border border-transparent' }}">
+                    class="px-2 py-1 sm:py-0.5 rounded text-[11px] font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1 {{ $curMode === 'id_card' ? 'bg-white text-primary shadow-2xs border border-slate-200' : 'text-slate-600 hover:text-slate-900 border border-transparent' }}">
                 <i class="fa-solid fa-id-card text-[10px]"></i>
                 <span>البطاقة</span>
             </button>
         </div>
     @endif
-
-    <!-- أزرار تقريب وتبعيد بيان الحالة فقط (معزولة تماماً عن بقية الواجهة) -->
-    <div id="ind-zoom-controls" class="flex items-center gap-1 text-xs shrink-0">
-        <x-button type="button" variant="primary-soft" size="none" onclick="fitToPage()"
-                class="bg-primary-surface border-primary/30 px-1.5 sm:px-2 py-0.5 rounded text-[11px] sm:text-xs gap-1 shadow-2xs"
-                title="ملاءمة أبعاد بيان الحالة مع الشاشة">
-            <i class="fa-solid fa-expand text-gold text-[10px]"></i>
-            <span class="hidden sm:inline">ملاءمة</span>
-        </x-button>
-
-        <div class="h-4 w-px bg-slate-300 mx-0.5"></div>
-
-        <x-button type="button" variant="subtle" size="none" onclick="zoomStep(-0.1)"
-                class="text-dark w-6 h-6 rounded shadow-2xs"
-                title="تصغير بيان الحالة">
-            <i class="fa-solid fa-minus text-[10px]"></i>
-        </x-button>
-
-        <span id="zoom-percentage-badge" class="font-mono font-bold text-[11px] sm:text-xs bg-slate-50 border border-slate-300 px-1 sm:px-2 py-0.5 rounded text-primary min-w-[42px] sm:min-w-[50px] text-center shadow-2xs">
-            100%
-        </span>
-
-        <x-button type="button" variant="subtle" size="none" onclick="zoomStep(0.1)"
-                class="text-dark w-6 h-6 rounded shadow-2xs"
-                title="تكبير بيان الحالة">
-            <i class="fa-solid fa-plus text-[10px]"></i>
-        </x-button>
-
-        <x-button type="button" variant="subtle" size="none" onclick="setZoom(1.0)"
-                class="text-dark px-1.5 py-0.5 rounded text-[10.5px] sm:text-[11px] hidden xs:inline-block"
-                title="إعادة الحجم الطبيعي 100%">
-            100%
-        </x-button>
-    </div>
 
 </div>
 

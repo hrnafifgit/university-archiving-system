@@ -13,6 +13,8 @@ import './modules/swipe-actions';
 import './modules/doc-viewer';
 import './modules/global-search';
 import './modules/excel-filter';
+import './modules/excel-export-progress';
+import './modules/print-guard';
 import './modules/unit-tree-dropdown';
 import { bootstrapSearchableSelects } from './modules/searchable-select';
 import { initPjaxShell } from './modules/pjax';

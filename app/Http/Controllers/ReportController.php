@@ -14,7 +14,7 @@ use App\Services\ReferenceCacheService;
 use App\Services\ReportMatrixService;
 use App\Services\XlsxSpreadsheetService;
 use App\Support\Code128Svg;
-use App\Support\Pdf417Svg;
+use App\Support\QrCodeSvg;
 use App\Support\StaffConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -172,7 +172,11 @@ class ReportController extends Controller
         $rosterActualTotal = 0;
         $appliedFilters = [];
         $availableColumns = $reportType === 'custom_builder' ? $this->availableCustomColumns() : [];
-        $selectedColumns = $reportType === 'custom_builder' ? $this->resolveSelectedColumns($request, $availableColumns) : [];
+        $allCustomColumnKeys = array_keys($availableColumns);
+        $defaultCustomColumns = $reportType === 'custom_builder' ? $this->defaultCustomColumns() : [];
+        $selectedColumns = $reportType === 'custom_builder'
+            ? $this->resolveSelectedColumns($request, $availableColumns)
+            : [];
         $hasGeneratedCustom = $reportType === 'custom_builder';
         $customReportData = [];
         $customPaginator = null;
@@ -234,7 +238,8 @@ class ReportController extends Controller
         } elseif ($reportType === 'roster_19') {
             $rosterQuery = $this->buildFilteredRosterQuery($request, $user)
                 ->with($this->reportRelations($user))
-                ->orderBy('full_name_ar');
+                ->orderBy('full_name_ar')
+                ->orderBy('employee_id');
             if ($request->boolean('print')) {
                 if (! $user->hasPermission('reports.export')) {
                     abort(403, 'تصدير أو طباعة كامل السجلات يتطلب صلاحية تصدير التقارير (reports.export).');
@@ -245,7 +250,7 @@ class ReportController extends Controller
                 $rosterCapReached = false;
                 $pagedRoster = null;
             } else {
-                $pagedRoster = BrowseLimitService::paginate($rosterQuery, $request, 10);
+                $pagedRoster = BrowseLimitService::paginateBatch($rosterQuery, $request, 30, 20);
                 $rosterEmployees = $pagedRoster['paginator'];
                 $rosterActualTotal = $pagedRoster['actualTotal'];
                 $rosterHasMore = $pagedRoster['hasMore'];
@@ -297,7 +302,8 @@ class ReportController extends Controller
             if ($hasGeneratedCustom) {
                 $customQuery = $this->buildFilteredRosterQuery($request, $user)
                     ->with($this->reportRelations($user))
-                    ->orderBy('full_name_ar');
+                    ->orderBy('full_name_ar')
+                    ->orderBy('employee_id');
                 if ($request->boolean('print')) {
                     if (! $user->hasPermission('reports.export')) {
                         abort(403, 'تصدير أو طباعة كامل السجلات يتطلب صلاحية تصدير التقارير (reports.export).');
@@ -310,7 +316,7 @@ class ReportController extends Controller
                     $customCapReached = false;
                     $startOffset = 0;
                 } else {
-                    $pagedCustom = BrowseLimitService::paginate($customQuery, $request, 10);
+                    $pagedCustom = BrowseLimitService::paginateBatch($customQuery, $request, 30, 20);
                     $emps = $pagedCustom['paginator'];
                     $customPaginator = $emps;
                     $customTotalCount = $pagedCustom['actualTotal'];
@@ -329,8 +335,8 @@ class ReportController extends Controller
                     $isEmptyAppendPage = empty($customReportData) && $page > 1;
 
                     return response()->json(array_merge([
-                        'html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_rows', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'isAppend' => $page > 1])->render(),
-                        'mobile_html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_mobile_cards', ['customReportData' => $customReportData, 'selectedColumns' => $selectedColumns, 'availableColumns' => $availableColumns, 'isAppend' => $page > 1])->render(),
+                        'html' => $isEmptyAppendPage ? '' : view('reports.partials._custom_builder_rows', ['customReportData' => $customReportData, 'availableColumns' => $availableColumns, 'selectedColumns' => $selectedColumns, 'isAppend' => $page > 1])->render(),
+                        'mobile_html' => '',
                     ], BrowseLimitService::jsonPaginationMeta($pagedCustom)));
                 }
             }
@@ -387,6 +393,7 @@ class ReportController extends Controller
             'rosterActualTotal',
             'appliedFilters',
             'availableColumns',
+            'defaultCustomColumns',
             'selectedColumns',
             'hasGeneratedCustom',
             'customReportData',
@@ -405,22 +412,45 @@ class ReportController extends Controller
     }
 
     /**
-     * تصدير كشف الكادر إلى CSV UTF-8.
+     * تصدير التقارير المعتمدة إلى Excel (.xlsx) فقط: الكشف، التقرير المخصص، وعقود المتعاقدين.
      */
     public function export(Request $request)
     {
-        abort_unless($request->input('type') === 'roster_19', 404);
-        abort_unless(strtolower((string) $request->input('format')) === 'csv', 404);
+        $reportType = (string) $request->input('type');
+        abort_unless(in_array($reportType, ['roster_19', 'custom_builder', 'contractors'], true), 404);
+
+        $rawFormat = $request->input('format');
+        $format = ($rawFormat === null || $rawFormat === '') ? 'xlsx' : strtolower((string) $rawFormat);
+        abort_unless($format === 'xlsx', 404);
 
         $user = $this->currentUser();
-        $availableColumns = $this->availableCustomColumns();
-        $selectedColumns = $request->has('columns')
-            ? $this->resolveSelectedColumns($request, $availableColumns)
-            : array_keys($availableColumns);
 
-        $headerRow = [];
-        foreach ($selectedColumns as $colKey) {
-            $headerRow[] = $availableColumns[$colKey] ?? $colKey;
+        return match ($reportType) {
+            'roster_19' => $this->exportRosterExcel($request, $user),
+            'custom_builder' => $this->exportCustomBuilderExcel($request, $user),
+            'contractors' => $this->exportContractorsExcel($request, $user),
+        };
+    }
+
+    /**
+     * تصدير كشف الكادر (roster_19) كملف Excel (.xlsx) منسّق.
+     */
+    private function exportRosterExcel(Request $request, ?AppUser $user)
+    {
+        if (! $user || ! $user->hasPermission('reports.export')) {
+            abort(403, 'تصدير كشف الكادر يتطلب صلاحية تصدير التقارير (reports.export).');
+        }
+
+        $hasExplicitColumns = $request->has('columns') && is_array($request->input('columns')) && ! empty($request->input('columns'));
+
+        if ($hasExplicitColumns) {
+            $availableColumns = $this->availableCustomColumns();
+            $selectedColumns = $this->resolveSelectedColumns($request, $availableColumns);
+            $headerRow = array_map(static fn (string $colKey): string => $availableColumns[$colKey] ?? $colKey, $selectedColumns);
+        } else {
+            $rosterColumns = $this->rosterExportColumns();
+            $selectedColumns = array_keys($rosterColumns);
+            $headerRow = array_values($rosterColumns);
         }
 
         $idx = 0;
@@ -429,8 +459,10 @@ class ReportController extends Controller
             ->orderBy('full_name_ar')
             ->orderBy('employee_id')
             ->lazy(250)
-            ->map(function ($emp) use (&$idx, $selectedColumns, $user) {
-                $row = $this->formatCustomReportRow($idx, $emp, $user);
+            ->map(function (Employee $emp) use (&$idx, $selectedColumns, $hasExplicitColumns, $user): array {
+                $row = $hasExplicitColumns
+                    ? $this->formatCustomReportRow($idx, $emp, $user)
+                    : $this->formatRosterExportRow($idx, $emp, $user);
                 $outRow = [];
                 foreach ($selectedColumns as $colKey) {
                     $outRow[] = $row[$colKey] ?? '';
@@ -439,25 +471,413 @@ class ReportController extends Controller
                 $idx++;
 
                 return $outRow;
-            });
+            })
+            ->all();
 
+        $rowCount = count($rows);
         $stamp = now()->format('Ymd_His');
         AuditLogService::log('REPORT_EXPORT', 'reports', null, null, [
-            'report_type' => (string) $request->input('type'),
-            'format' => 'csv',
+            'report_type' => 'roster_19',
+            'format' => 'xlsx',
+            'row_count' => $rowCount,
             'columns' => $selectedColumns,
-            'includes_pii' => (bool) ($user && $user->hasPermission('employees.view') && (in_array('national_id', $selectedColumns, true) || in_array('phone_number', $selectedColumns, true))),
+            'includes_pii' => (bool) ($user->hasPermission('employees.view') && (in_array('national_id', $selectedColumns, true) || in_array('phone_number', $selectedColumns, true))),
+            'filters' => $this->activeExportAuditFilters($request),
+        ]);
+
+        $extraHeaders = ['X-Export-Row-Count' => (string) $rowCount];
+        if (! $hasExplicitColumns) {
+            $groupRows = $this->rosterExportGroupRows($request, $rowCount);
+
+            return $this->spreadsheet->downloadGroupedXlsx(
+                "uas_roster_{$stamp}.xlsx",
+                $groupRows,
+                $headerRow,
+                $rows,
+                'كشف الكادر',
+                $extraHeaders
+            );
+        }
+
+        return $this->spreadsheet->downloadXlsx(
+            "uas_roster_{$stamp}.xlsx",
+            $headerRow,
+            $rows,
+            'كشف الكادر',
+            null,
+            $extraHeaders
+        );
+    }
+
+    /**
+     * تصدير التقرير المخصص (custom_builder) حسب الأعمدة المختارة والفلاتر والأعمدة المحجوبة.
+     */
+    private function exportCustomBuilderExcel(Request $request, ?AppUser $user)
+    {
+        if (! $user || ! $user->hasPermission('reports.export')) {
+            abort(403, 'تصدير التقرير المخصص يتطلب صلاحية تصدير التقارير (reports.export).');
+        }
+
+        $availableColumns = $this->availableCustomColumns();
+        $selectedColumns = $this->resolveSelectedColumns($request, $availableColumns);
+        $maskedColumns = $this->resolveMaskedColumns($request, $selectedColumns);
+        $maskedLookup = array_flip($maskedColumns);
+        $headerRow = array_map(static fn (string $colKey): string => $availableColumns[$colKey] ?? $colKey, $selectedColumns);
+
+        $idx = 0;
+        $rows = $this->buildFilteredRosterQuery($request, $user)
+            ->with($this->reportRelations($user))
+            ->orderBy('full_name_ar')
+            ->orderBy('employee_id')
+            ->lazy(250)
+            ->map(function (Employee $emp) use (&$idx, $selectedColumns, $maskedLookup, $user): array {
+                $row = $this->formatCustomReportRow($idx, $emp, $user);
+                $outRow = [];
+                foreach ($selectedColumns as $colKey) {
+                    $outRow[] = isset($maskedLookup[$colKey]) ? '••••' : ($row[$colKey] ?? '');
+                }
+
+                $idx++;
+
+                return $outRow;
+            })
+            ->all();
+
+        $rowCount = count($rows);
+        $stamp = now()->format('Ymd_His');
+        $titleScope = match ((string) $request->input('staff_type')) {
+            'hourly' => 'تقرير بيانات المتعاقدين',
+            'administrative' => 'تقرير بيانات الكادر الإداري',
+            'dual' => 'تقرير بيانات الكادر المزدوج',
+            'academic' => 'تقرير بيانات الكادر الأكاديمي',
+            default => 'تقرير بيانات كادر الجامعة',
+        };
+
+        $lastColIdx = max(0, count($selectedColumns) - 1);
+        $groupRows = [
+            [
+                ['label' => "الجمهورية اليمنية — جامعة إب | {$titleScope}", 'start' => 0, 'end' => $lastColIdx, 'style' => 4],
+            ],
+            [
+                ['label' => $this->buildExportMetaLine($request, $rowCount, count($selectedColumns)), 'start' => 0, 'end' => $lastColIdx, 'style' => 5],
+            ],
+        ];
+
+        $unmaskedColumns = array_values(array_diff($selectedColumns, $maskedColumns));
+        AuditLogService::log('REPORT_EXPORT', 'reports', null, null, [
+            'report_type' => 'custom_builder',
+            'format' => 'xlsx',
+            'row_count' => $rowCount,
+            'columns' => $selectedColumns,
+            'masked_columns' => $maskedColumns,
+            'includes_pii' => (bool) ($user->hasPermission('employees.view') && (in_array('national_id', $unmaskedColumns, true) || in_array('phone_number', $unmaskedColumns, true))),
+            'filters' => $this->activeExportAuditFilters($request),
+        ]);
+
+        return $this->spreadsheet->downloadGroupedXlsx(
+            "uas_custom_report_{$stamp}.xlsx",
+            $groupRows,
+            $headerRow,
+            $rows,
+            'تقرير مخصص',
+            ['X-Export-Row-Count' => (string) $rowCount]
+        );
+    }
+
+    /**
+     * تصدير تقرير عقود المتعاقدين (contractors) كملف Excel (.xlsx) مطابق للعرض والفلاتر النشطة.
+     */
+    private function exportContractorsExcel(Request $request, ?AppUser $user)
+    {
+        if (! $user || ! $user->hasPermission('reports.export|decisions.export')) {
+            abort(403, 'تصدير تقرير المتعاقدين يتطلب صلاحية تصدير التقارير أو القرارات (reports.export أو decisions.export).');
+        }
+
+        $headerRow = [
+            'م',
+            'رقم العقد',
+            'اسم المتعاقد',
+            'التصنيف',
+            'الكلية / القسم',
+            'ساعات التعاقد/أسبوع',
+            'تاريخ البداية',
+            'تاريخ الانتهاء',
+            'الحالة',
+        ];
+
+        $idx = 0;
+        $rows = app(DecisionController::class)
+            ->buildContractorsReportQuery($request, $user)
+            ->orderBy('contract_end_date')
+            ->orderBy('contract_id')
+            ->lazy(250)
+            ->map(function ($con) use (&$idx): array {
+                $emp = $con->employee;
+                $ou = $emp?->current_unit;
+                $faculty = $ou?->parent ?? $ou;
+                $dept = ($ou && $ou->parent_unit_id) ? $ou : null;
+                $unitLabel = collect([$faculty?->unit_name_ar, $dept?->unit_name_ar])
+                    ->filter()
+                    ->implode(' — ');
+                $statusLabel = match ($con->contract_status) {
+                    'active' => 'نشط',
+                    'expired' => 'منتهٍ',
+                    'upcoming' => 'قادم',
+                    default => 'غير محدد',
+                };
+
+                $idx++;
+
+                return [
+                    $idx,
+                    $con->contract_number ?? '—',
+                    $emp?->full_name_ar ?? '—',
+                    $emp?->hourlyContractor ? StaffConstants::hourlyClassificationLabel($emp->hourlyContractor->job_classification) : 'غير محدد',
+                    $unitLabel !== '' ? $unitLabel : '—',
+                    $con->weekly_hours ?? '—',
+                    $con->contract_start_date?->format('Y-m-d') ?? '—',
+                    $con->contract_end_date?->format('Y-m-d') ?? '—',
+                    $statusLabel,
+                ];
+            })
+            ->all();
+
+        $rowCount = count($rows);
+        $stamp = now()->format('Ymd_His');
+        $groupRows = [
+            [
+                ['label' => 'الجمهورية اليمنية — جامعة إب | تقرير عقود المتعاقدين وحالاتها', 'start' => 0, 'end' => 8, 'style' => 4],
+            ],
+            [
+                ['label' => $this->buildExportMetaLine($request, $rowCount, null, true), 'start' => 0, 'end' => 8, 'style' => 5],
+            ],
+        ];
+
+        AuditLogService::log('REPORT_EXPORT', 'reports', null, null, [
+            'report_type' => 'contractors',
+            'format' => 'xlsx',
+            'row_count' => $rowCount,
+            'includes_pii' => false,
             'filters' => array_filter([
                 'faculty_id' => $request->input('faculty_id'),
-                'department_id' => $request->input('department_id'),
-                'staff_type' => $request->input('staff_type'),
-                'rank_id' => $request->input('rank_id'),
-                'status_id' => $request->input('status_id'),
-                'position_id' => $request->input('position_id'),
+                'job_classification' => $request->input('job_classification'),
+                'contract_year' => $request->input('contract_year'),
+                'contract_status' => $request->input('contract_status'),
+                'search' => $request->input('search'),
             ], static fn ($v) => $v !== null && $v !== '' && $v !== 'all'),
         ]);
 
-        return $this->spreadsheet->streamCsv("uas_report_{$stamp}.csv", $headerRow, $rows);
+        return $this->spreadsheet->downloadGroupedXlsx(
+            "uas_contractors_{$stamp}.xlsx",
+            $groupRows,
+            $headerRow,
+            $rows,
+            'عقود المتعاقدين',
+            ['X-Export-Row-Count' => (string) $rowCount]
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function activeExportAuditFilters(Request $request): array
+    {
+        return array_filter([
+            'faculty_id' => $request->input('faculty_id'),
+            'department_id' => $request->input('department_id'),
+            'staff_type' => $request->input('staff_type'),
+            'rank_id' => $request->input('rank_id'),
+            'status_id' => $request->input('status_id'),
+            'position_id' => $request->input('position_id'),
+            'appointment_basis' => $request->input('appointment_basis'),
+            'gender' => $request->input('gender'),
+            'contract_status' => $request->input('contract_status'),
+            'search' => $request->input('search'),
+        ], static fn ($v) => $v !== null && $v !== '' && $v !== 'all');
+    }
+
+    /**
+     * بناء سطر البيانات الوصفية وتلخيص التصفية في الترويسة العلوية لملفات Excel.
+     */
+    private function buildExportMetaLine(Request $request, int $recordCount, ?int $columnCount = null, bool $isContractors = false): string
+    {
+        $filterParts = [];
+
+        if (! $isContractors && $request->filled('staff_type') && $request->input('staff_type') !== 'all') {
+            $filterParts[] = 'الفئة: '.match ((string) $request->input('staff_type')) {
+                'academic' => 'أكاديمي',
+                'administrative' => 'إداري',
+                'dual' => 'مزدوج المهام',
+                'hourly' => 'متعاقد',
+                default => (string) $request->input('staff_type'),
+            };
+        }
+
+        if ($isContractors && $request->filled('job_classification') && $request->input('job_classification') !== 'all') {
+            $filterParts[] = 'التصنيف: '.StaffConstants::hourlyClassificationLabel((string) $request->input('job_classification'));
+        }
+
+        if ($isContractors && $request->filled('contract_year') && is_numeric($request->input('contract_year'))) {
+            $filterParts[] = 'السنة: '.(int) $request->input('contract_year');
+        }
+
+        if ($request->filled('contract_status') && $request->input('contract_status') !== 'all') {
+            $filterParts[] = 'حالة العقد: '.match ((string) $request->input('contract_status')) {
+                'active' => 'نشط',
+                'expired' => 'منتهٍ',
+                'upcoming' => 'قادم',
+                'expiring_soon' => 'ينتهي قريباً',
+                default => (string) $request->input('contract_status'),
+            };
+        }
+
+        if ($request->filled('faculty_id') && $request->input('faculty_id') !== 'all') {
+            $facName = OrganizationalUnit::where('organizational_unit_id', $request->input('faculty_id'))->value('unit_name_ar');
+            if ($facName) {
+                $filterParts[] = 'الجهة: '.$facName;
+            }
+        }
+
+        if (! $isContractors && $request->filled('department_id')) {
+            $deptName = OrganizationalUnit::where('organizational_unit_id', $request->input('department_id'))->value('unit_name_ar');
+            if ($deptName) {
+                $filterParts[] = 'القسم: '.$deptName;
+            }
+        }
+
+        if (! $isContractors && $request->filled('rank_id')) {
+            $rankName = ReferenceCacheService::academicRanks()->firstWhere('academic_rank_id', $request->input('rank_id'))?->rank_name_ar;
+            if ($rankName) {
+                $filterParts[] = 'الدرجة الحالية: '.$rankName;
+            }
+        }
+
+        if (! $isContractors && $request->filled('status_id')) {
+            $statusName = ReferenceCacheService::employmentStatuses()->firstWhere('employment_status_id', $request->input('status_id'))?->status_name_ar;
+            if ($statusName) {
+                $filterParts[] = 'الوضع الحالي: '.$statusName;
+            }
+        }
+
+        if (! $isContractors && $request->filled('appointment_basis')) {
+            $filterParts[] = 'الموقف الوظيفي: '.trim((string) $request->input('appointment_basis'));
+        }
+
+        if (! $isContractors && $request->filled('gender')) {
+            $filterParts[] = 'الجنس: '.StaffConstants::genderLabel($request->input('gender'));
+        }
+
+        if ($request->filled('search')) {
+            $filterParts[] = 'بحث: '.trim((string) $request->input('search'));
+        }
+
+        $metaParts = [
+            'تاريخ التصدير: '.now()->format('Y-m-d H:i'),
+            'إجمالي السجلات: '.number_format($recordCount),
+        ];
+        if ($columnCount !== null) {
+            $metaParts[] = 'عدد الأعمدة: '.number_format($columnCount);
+        }
+        $metaParts[] = ! empty($filterParts)
+            ? implode(' | ', $filterParts)
+            : 'التصفية: جميع السجلات المتاحة';
+
+        return implode(' — ', $metaParts);
+    }
+
+    /**
+     * الأعمدة الـ 18 المعتمدة في كشف الكادر المطابقة للعرض في الواجهة.
+     *
+     * @return array<string, string>
+     */
+    private function rosterExportColumns(): array
+    {
+        return [
+            'serial' => 'م',
+            'full_name_ar' => 'الاسم الرباعي',
+            'gender' => 'الجنس',
+            'birth_year' => 'تاريخ الميلاد',
+            'appointment_basis' => 'الموقف الوظيفي',
+            'national_id' => 'الرقم الوطني',
+            'employee_number' => 'الرقم الوظيفي',
+            'job_title' => 'المسمى الوظيفي',
+            'job_grade' => 'الدرجة الوظيفية',
+            'first_appointment_date' => 'تعيين أول مرة',
+            'appointing_authority' => 'الجهة المعين بها',
+            'academic_appointment_date' => 'تعيين أكاديمي',
+            'qualification_at_appointment' => 'المؤهل عند التعيين',
+            'initial_rank' => 'الدرجة المعين فيها',
+            'faculty' => 'الجهة (الكلية)',
+            'dept' => 'الإدارة / القسم',
+            'academic_rank' => 'الدرجة الحالية',
+            'academic_status' => 'الوضع الحالي',
+        ];
+    }
+
+    /**
+     * صفوف الترويسة المجمّعة العلوية لملف Excel الخاص بكشف الكادر.
+     *
+     * @return list<array<int, array{label: string, start: int, end: int, style?: int}>>
+     */
+    private function rosterExportGroupRows(Request $request, int $recordCount): array
+    {
+        return [
+            [
+                ['label' => 'الجمهورية اليمنية — جامعة إب | كشف بيانات الكادر في الجامعة', 'start' => 0, 'end' => 17, 'style' => 4],
+            ],
+            [
+                ['label' => $this->buildExportMetaLine($request, $recordCount), 'start' => 0, 'end' => 17, 'style' => 5],
+            ],
+            [
+                ['label' => 'البيانات الأساسية والشخصية', 'start' => 0, 'end' => 6, 'style' => 4],
+                ['label' => 'بيانات الوظيفة والتعيين', 'start' => 7, 'end' => 13, 'style' => 4],
+                ['label' => 'الوضع التنظيمي والحالي', 'start' => 14, 'end' => 17, 'style' => 4],
+            ],
+        ];
+    }
+
+    /**
+     * تنسيق صف واحد لتصدير كشف الكادر المطابق تماماً لأعمدة الشاشة الـ 18.
+     *
+     * @return array<string, mixed>
+     */
+    private function formatRosterExportRow(int $idx, Employee $emp, ?AppUser $user = null): array
+    {
+        $empRec = $emp->active_employment;
+        $ou = $emp->current_unit;
+        $faculty = $ou?->rootBranchUnit() ?? $ou;
+        $dept = $ou?->subUnitOrDepartment();
+        $earliestRankHistory = $emp->academicStaff?->rankHistories->sortBy('start_date')->first();
+        $firstAppDate = $emp->first_appointment_date
+            ?? $emp->academicStaff?->academic_appointment_date
+            ?? $emp->administrativeStaff?->admin_appointment_date
+            ?? $empRec?->start_date;
+        $canViewSensitivePii = $user && $user->hasPermission('employees.view');
+
+        return [
+            'serial' => $idx + 1,
+            'full_name_ar' => $emp->full_name_ar,
+            'gender' => StaffConstants::genderLabel($emp->gender),
+            'birth_year' => $emp->date_of_birth ? $emp->date_of_birth->format('Y') : '—',
+            'appointment_basis' => $empRec?->jobPosition?->position_name_ar ?? 'غير محدد',
+            'national_id' => $canViewSensitivePii
+                ? ($emp->national_id ?? '—')
+                : (EncryptionAtRestService::maskIdentifier($emp->national_id) ?? '—'),
+            'employee_number' => $emp->employee_number ?? '—',
+            'job_title' => $empRec?->jobTitle?->title_name_ar ?? 'غير محدد',
+            'job_grade' => $emp->current_job_grade?->grade_name_ar ?? 'غير محدد',
+            'first_appointment_date' => $firstAppDate ? $firstAppDate->format('Y-m-d') : '—',
+            'appointing_authority' => $emp->appointingAuthority?->name_ar ?? ($faculty?->unit_name_ar ?? '—'),
+            'academic_appointment_date' => $emp->academicStaff?->academic_appointment_date
+                ? $emp->academicStaff->academic_appointment_date->format('Y-m-d')
+                : '—',
+            'qualification_at_appointment' => $emp->appointmentQualLevel?->level_name_ar ?? 'غير محدد',
+            'initial_rank' => $earliestRankHistory?->academicRank?->rank_name_ar ?? '—',
+            'faculty' => $faculty?->unit_name_ar ?? 'غير محدد',
+            'dept' => $dept?->unit_name_ar ?? '—',
+            'academic_rank' => $emp->current_academic_rank?->rank_name_ar ?? ($empRec?->jobTitle?->title_name_ar ?? '—'),
+            'academic_status' => $empRec?->employmentStatus?->status_name_ar ?? 'غير محدد',
+        ];
     }
 
     /**
@@ -658,22 +1078,14 @@ class ReportController extends Controller
             $rawCode !== '' ? $rawCode : ('IBB-'.strtoupper(substr(str_replace('-', '', (string) $emp->employee_id), 0, 10)))
         );
 
-        $issueCarbon = now();
-        $expiryCarbon = $issueCarbon->copy()->addYears(3);
-
-        // تشفير الحمولة الكاملة بـ AES-256-GCM وترميزها داخل باركود PDF417 قياسي (ISO/IEC 15438)
-        $encryptedPayload = Pdf417Svg::encryptPayload([
-            'v' => 1,
-            'org' => 'IBB-UNIV',
-            'id' => $barcodeValue,
-            'name' => $emp->full_name_ar,
-            'cat' => $isAcademic ? 'ACAD' : 'ADMIN',
-            'unit' => $workplace,
-            'pos' => $positionText,
-            'iss' => $issueCarbon->format('Y-m-d'),
-            'exp' => $expiryCarbon->format('Y-m-d'),
-        ]);
-        $pdf417Svg = Pdf417Svg::renderSvg($encryptedPayload, 4.5, 2);
+        $qrPayload = implode("\n", array_filter([
+            'جامعة إب',
+            'الاسم: '.$emp->full_name_ar,
+            'الرقم الوظيفي: '.$barcodeValue,
+            'الوظيفة: '.$positionText,
+            'جهة العمل: '.$workplace,
+        ]));
+        $qrSvg = QrCodeSvg::renderSvg($qrPayload, 'M');
 
         $basePath = rtrim((string) request()->getBasePath(), '/');
         $hasYemenEmblem = file_exists(public_path('images/yemen-emblem.png'));
@@ -682,24 +1094,21 @@ class ReportController extends Controller
         $photoUrl = $emp->photoDocument?->currentVersion
             ? route('archive.preview', $emp->photoDocument->currentVersion->document_version_id)
             : null;
-        $verificationCode = strtoupper(substr(hash('sha256', (string) $emp->employee_id.'|'.$barcodeValue), 0, 5));
 
         return [
             'full_name_ar' => $emp->full_name_ar,
             'workplace' => $workplace,
             'position_text' => $positionText,
             'employee_number' => $emp->employee_number ?: null,
+            'national_id' => $emp->national_id ?: null,
+            'gender' => StaffConstants::normalizeGender($emp->gender),
+            'is_female' => StaffConstants::isFemale($emp->gender),
             'is_academic' => $isAcademic,
-            'issuing_authority' => 'جامعة إب',
             'right_sign_title' => $isAcademic ? 'مدير عام الشؤون الأكاديمية' : 'مدير عام الموارد البشرية',
             'left_sign_title' => 'رئيس جامعة إب',
             'return_department' => $isAcademic ? 'الإدارة العامة للشؤون الأكاديمية' : 'الإدارة العامة للموارد البشرية',
             'barcode_value' => $barcodeValue,
-            'barcode_svg' => $pdf417Svg,
-            'encrypted_payload' => $encryptedPayload,
-            'verification_code' => $verificationCode,
-            'issue_date' => $issueCarbon->format('Y/m/d'),
-            'expiry_date' => $expiryCarbon->format('Y/m/d'),
+            'qr_svg' => $qrSvg,
             'has_yemen_emblem' => $hasYemenEmblem,
             'yemen_emblem_url' => $hasYemenEmblem ? ($basePath.'/images/yemen-emblem.png') : null,
             'has_univ_logo' => $hasUnivLogo,
@@ -1147,16 +1556,11 @@ class ReportController extends Controller
         ];
     }
 
-    private function resolveSelectedColumns(Request $request, array $available): array
+    /**
+     * @return array<int, string>
+     */
+    private function defaultCustomColumns(): array
     {
-        $requested = $request->input('columns');
-        if (is_array($requested) && ! empty($requested)) {
-            $filtered = array_values(array_intersect(array_keys($available), $requested));
-            if (! empty($filtered)) {
-                return $filtered;
-            }
-        }
-
         return [
             'serial',
             'employee_number',
@@ -1168,6 +1572,47 @@ class ReportController extends Controller
             'academic_rank',
             'academic_status',
         ];
+    }
+
+    private function resolveSelectedColumns(Request $request, array $available): array
+    {
+        $requested = $request->input('columns');
+        if (is_array($requested) && ! empty($requested)) {
+            $filtered = array_values(array_intersect(array_keys($available), $requested));
+            if (! empty($filtered)) {
+                return $filtered;
+            }
+        }
+
+        return $this->defaultCustomColumns();
+    }
+
+    /**
+     * @param  array<int, string>  $selectedColumns
+     * @return array<int, string>
+     */
+    private function resolveMaskedColumns(Request $request, array $selectedColumns): array
+    {
+        $raw = $request->input('masked');
+        if (is_array($raw)) {
+            $requested = $raw;
+        } elseif (is_string($raw) && trim($raw) !== '') {
+            $requested = explode(',', $raw);
+        } else {
+            return [];
+        }
+
+        $cleaned = array_values(array_unique(array_filter(array_map(
+            static fn ($key): string => trim((string) $key),
+            $requested
+        ))));
+
+        $allowedSet = array_flip($selectedColumns);
+
+        return array_values(array_filter(
+            $cleaned,
+            static fn (string $key): bool => isset($allowedSet[$key])
+        ));
     }
 
     private function formatCustomReportRow(int $idx, Employee $emp, ?AppUser $user = null): array

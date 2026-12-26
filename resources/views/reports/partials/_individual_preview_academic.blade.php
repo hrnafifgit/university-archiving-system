@@ -52,13 +52,23 @@
                 {{-- الترويسة الرسمية الموحدة في الصفحتين (div لتجنب إخفائها بقاعدة header في الطباعة العامة) --}}
                 <div class="acad-header">
                     <div class="acad-header-right">
-                        <x-university-logo
-                            class="acad-univ-logo"
-                            imgClass="acad-univ-logo-img"
-                            fallbackSize="text-2xl text-primary" />
+                        <div class="acad-brand-lockup">
+                            <x-university-logo
+                                class="acad-univ-logo"
+                                imgClass="acad-univ-logo-img"
+                                fallbackSize="text-2xl text-primary" />
+                            <div class="acad-brand-text">
+                                <div class="acad-brand-ar">جامعة إب</div>
+                                <div class="acad-brand-en" dir="ltr">IBB UNIVERSITY</div>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="acad-header-center"></div>
+                    <div class="acad-header-center">
+                        @if($hasYemenEmblem && $yemenEmblemUrl)
+                            <img src="{{ $yemenEmblemUrl }}" alt="شعار الجمهورية اليمنية" class="acad-emblem-img">
+                        @endif
+                    </div>
 
                     <div class="acad-header-left">
                         <div class="acad-meta-line">

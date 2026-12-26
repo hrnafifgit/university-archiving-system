@@ -83,6 +83,7 @@ function initInfiniteScrollContainers() {
         const indicator = container.dataset.indicatorId
             ? document.getElementById(container.dataset.indicatorId)
             : null;
+        const selfScroll = container.dataset.infiniteSelfScroll === '1';
         const mainContainer = document.getElementById('system-main-container');
         if (mainContainer && mainContainer.dataset.uasInfiniteMainBound !== '1') {
             mainContainer.dataset.uasInfiniteMainBound = '1';
@@ -132,7 +133,10 @@ function initInfiniteScrollContainers() {
         function checkViewportFill() {
             if (!hasMorePages || isLoading || consecutiveErrors >= 2 || document.hidden) return;
             if (!document.body.contains(container)) return;
-            if (window.innerWidth >= 768) {
+            if (window.innerWidth >= 768 || selfScroll) {
+                if (container.clientHeight <= 0) return;
+                // Avoid runaway auto-loading when a zoomed-out preview sheet appears shorter than the viewport.
+                if (selfScroll && window.innerWidth < 768 && (window.__reportCurrentZoom || 1) < 0.7) return;
                 if (container.scrollHeight <= container.clientHeight + 30) loadMore();
             } else if (mainContainer && mainContainer.scrollHeight <= mainContainer.clientHeight + 30) {
                 loadMore();
@@ -269,7 +273,7 @@ function initInfiniteScrollContainers() {
         });
 
         let mobileObserver = null;
-        if (mobileList && 'IntersectionObserver' in window) {
+        if (mobileList && !selfScroll && !mobileList.classList.contains('hidden') && 'IntersectionObserver' in window) {
             mobileSentinel = document.createElement('div');
             mobileSentinel.className = 'md:hidden h-1 w-full pointer-events-none shrink-0';
             mobileSentinel.setAttribute('aria-hidden', 'true');
@@ -295,7 +299,7 @@ function initInfiniteScrollContainers() {
         const instance = {
             container,
             onMobileScroll: () => {
-                if (!document.body.contains(container) || window.innerWidth >= 768) return;
+                if (selfScroll || !document.body.contains(container) || window.innerWidth >= 768) return;
                 loadMore();
             },
             onResize: updateScrollIndicator,

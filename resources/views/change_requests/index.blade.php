@@ -33,9 +33,13 @@
     $activeQueue = $queueFilter ?? request('queue', $defaultQueue);
     $mineCountBadge = (int) ($stats['mine'] ?? 0);
     $myTurnCountBadge = (int) ($stats['my_turn'] ?? count($myTurnIds ?? []));
+    $queueFilterOptions = array_filter([
+        'my_turn' => $isCrApprover ? "للمراجعة ({$myTurnCountBadge})" : null,
+        'mine' => "طلباتي ({$mineCountBadge})",
+    ], static fn ($label) => $label !== null);
     $activeCrFilterCount = collect(['request_type', 'sla'])
         ->filter(fn ($k) => request()->filled($k) && request($k) !== 'all')
-        ->count();
+        ->count() + ($activeQueue !== 'all' ? 1 : 0);
     $isPendingTab = request('status') === 'pending';
     $isInReviewTab = request('status') === 'in_review';
 @endphp
@@ -44,7 +48,6 @@
     <x-subnav-toolbar :crud="false">
         <x-slot:search>
             <form id="cr-filter-form" method="GET" action="{{ route('change_requests.index') }}" class="m-0">
-                <input type="hidden" name="queue" value="{{ $activeQueue }}">
                 @if(request()->filled('status'))
                     <input type="hidden" name="status" value="{{ request('status') }}">
                 @endif
@@ -78,56 +81,6 @@
 
 @section('content')
 <div id="cr-live-workspace" data-live-url="{{ request()->fullUrl() }}" class="flex-1 flex flex-col gap-1.5 min-h-0 lg:overflow-hidden">
-    {{-- شريط التبديل الرسمي الموحّد بين قوائم الاعتمادات --}}
-    <div class="shrink-0 flex items-center overflow-x-auto no-scrollbar select-none">
-        <div class="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5 text-compact" role="tablist" aria-label="قوائم الاعتمادات">
-            @if($isCrApprover)
-                <a href="{{ route('change_requests.index', ['queue' => 'my_turn']) }}"
-                   role="tab"
-                   aria-selected="{{ $activeQueue === 'my_turn' ? 'true' : 'false' }}"
-                   @class([
-                       'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
-                       'bg-primary text-white shadow-2xs' => $activeQueue === 'my_turn',
-                       'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'my_turn',
-                   ])>
-                    <span>للمراجعة</span>
-                    <span @class([
-                        'min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-2xs font-mono leading-none',
-                        'bg-white/20 text-white' => $activeQueue === 'my_turn',
-                        'bg-slate-200/80 text-slate-700' => $activeQueue !== 'my_turn',
-                    ])>{{ $myTurnCountBadge }}</span>
-                </a>
-            @endif
-
-            <a href="{{ route('change_requests.index', ['queue' => 'mine']) }}"
-               role="tab"
-               aria-selected="{{ $activeQueue === 'mine' ? 'true' : 'false' }}"
-               @class([
-                   'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
-                   'bg-primary text-white shadow-2xs' => $activeQueue === 'mine',
-                   'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'mine',
-               ])>
-                <span>طلباتي</span>
-                <span @class([
-                    'min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-2xs font-mono leading-none',
-                    'bg-white/20 text-white' => $activeQueue === 'mine',
-                    'bg-slate-200/80 text-slate-700' => $activeQueue !== 'mine',
-                ])>{{ $mineCountBadge }}</span>
-            </a>
-
-            <a href="{{ route('change_requests.index', ['queue' => 'all']) }}"
-               role="tab"
-               aria-selected="{{ $activeQueue === 'all' ? 'true' : 'false' }}"
-               @class([
-                   'h-7 min-w-[88px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md font-bold whitespace-nowrap transition',
-                   'bg-primary text-white shadow-2xs' => $activeQueue === 'all',
-                   'text-slate-600 hover:text-slate-900 hover:bg-white' => $activeQueue !== 'all',
-               ])>
-                <span>الكل</span>
-            </a>
-        </div>
-    </div>
-
     {{-- سجل الطلبات (بطاقات للهاتف + جدول مكتبي هادئ للديسكتوب) --}}
     <div class="flex-1 bg-white border border-slate-200 shadow-xs flex flex-col lg:min-h-0 rounded-lg md:overflow-hidden relative">
 
@@ -162,7 +115,16 @@
                                 allLabel="كل الطلبات"
                                 align="center" />
                         </th>
-                        <th class="py-2.5 px-2 w-[15%] text-center text-slate-700">الحالة</th>
+                        <th class="py-2.5 px-2 w-[15%] text-center text-slate-700">
+                            <x-excel-col-filter
+                                label="الحالة"
+                                name="queue"
+                                form="cr-filter-form"
+                                :selected="$activeQueue === 'all' ? '' : $activeQueue"
+                                :options="$queueFilterOptions"
+                                allLabel="الكل"
+                                align="center" />
+                        </th>
                         <th class="py-2.5 px-2.5 w-[21%] text-center text-slate-700">إجراءات</th>
                     </tr>
                 </thead>

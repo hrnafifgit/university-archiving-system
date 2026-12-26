@@ -238,7 +238,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
 
     // مركز التقارير وبيان الحالة والمصفوفات الإحصائية
     Route::get('/reports', [ReportController::class, 'index'])->middleware([EnsureHasPermission::class.':reports.view', 'throttle:browse-search'])->name('reports.index');
-    Route::get('/reports/export', [ReportController::class, 'export'])->middleware([EnsureHasPermission::class.':reports.export', 'throttle:heavy-export'])->name('reports.export');
+    Route::get('/reports/export', [ReportController::class, 'export'])->middleware([EnsureHasPermission::class.':reports.export|decisions.export', 'throttle:heavy-export'])->name('reports.export');
     Route::get('/reports/decisions', [DecisionController::class, 'report'])->middleware([EnsureHasPermission::class.':decisions.export|reports.view', 'throttle:browse-search'])->name('reports.decisions');
     Route::get('/reports/contractors', [DecisionController::class, 'contractorsReport'])->middleware([EnsureHasPermission::class.':decisions.export|reports.view', 'throttle:browse-search'])->name('reports.contractors');
 

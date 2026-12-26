@@ -33,7 +33,7 @@
 <body>
     <div class="actions">
         <a href="{{ route('employees.show', $employee->employee_id) }}" class="btn btn-sec">العودة لملف المتعاقد</a>
-        <button type="button" onclick="window.print()" class="btn">طباعة / حفظ بصيغة PDF</button>
+        <button type="button" data-print-trigger onclick="window.uasSafePrint(this)" class="btn">طباعة / حفظ بصيغة PDF</button>
     </div>
 
     @php
@@ -123,5 +123,37 @@
             </div>
         </div>
     </div>
+    <script nonce="{{ $cspNonce ?? '' }}">
+        (function () {
+            var printing = false;
+            var timer = null;
+            var nativePrint = window.print.bind(window);
+            function setLocked(locked) {
+                document.querySelectorAll('[data-print-trigger]').forEach(function (btn) {
+                    btn.disabled = locked;
+                    btn.setAttribute('aria-busy', locked ? 'true' : 'false');
+                    btn.style.opacity = locked ? '0.6' : '';
+                    btn.style.pointerEvents = locked ? 'none' : '';
+                });
+            }
+            function unlock() {
+                printing = false;
+                if (timer) { clearTimeout(timer); timer = null; }
+                setLocked(false);
+            }
+            window.uasSafePrint = function () {
+                if (printing) return;
+                printing = true;
+                setLocked(true);
+                try { nativePrint(); } finally {
+                    timer = setTimeout(unlock, 2500);
+                }
+            };
+            window.print = window.uasSafePrint;
+            window.addEventListener('beforeprint', function () { printing = true; setLocked(true); });
+            window.addEventListener('afterprint', unlock);
+            window.addEventListener('pageshow', unlock);
+        })();
+    </script>
 </body>
 </html>

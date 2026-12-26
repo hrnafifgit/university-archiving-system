@@ -5,11 +5,10 @@ namespace App\Services;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use ZipArchive;
 
 /**
- * محرك توليد وقراءة ملفات Excel (.xlsx) و CSV باللغة العربية (RTL) دون تبعيات خارجية.
+ * محرك توليد وقراءة ملفات Excel (.xlsx) باللغة العربية (RTL) دون تبعيات خارجية.
  */
 class XlsxSpreadsheetService
 {
@@ -24,62 +23,35 @@ class XlsxSpreadsheetService
     private const MAX_COLUMN_LETTERS = 3;
 
     /**
-     * تصدير جدول بيانات كملف CSV بترميز UTF-8 BOM مع منع حقن المعادلات.
-     *
-     * @param  array<int, string>  $headers
-     * @param  iterable<int, array<int, mixed>>  $rows
-     */
-    public function streamCsv(string $filename, array $headers, iterable $rows, ?array $footerRow = null): StreamedResponse
-    {
-        $responseHeaders = [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
-            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
-            'Pragma' => 'no-cache',
-            'X-Content-Type-Options' => 'nosniff',
-        ];
-
-        $safeHeaders = array_map(fn ($v) => (string) self::sanitizeSpreadsheetCell($v), $headers);
-
-        return response()->stream(function () use ($safeHeaders, $rows, $footerRow) {
-            $handle = fopen('php://output', 'w');
-            fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, $safeHeaders);
-
-            foreach ($rows as $row) {
-                fputcsv($handle, array_map(fn ($v) => $v === null ? '' : (string) self::sanitizeSpreadsheetCell($v), $row));
-            }
-
-            if ($footerRow !== null) {
-                fputcsv($handle, array_map(fn ($v) => $v === null ? '' : (string) self::sanitizeSpreadsheetCell($v), $footerRow));
-            }
-
-            fclose($handle);
-        }, 200, $responseHeaders);
-    }
-
-    /**
      * توليد وتحميل مصنف Excel (.xlsx) حقيقي بتنسيق عربي RTL وترويسة مجمدة وأعمدة تلقائية العرض.
      *
      * @param  array<int, string>  $headers
      * @param  iterable<int, array<int, mixed>>  $rows
+     * @param  array<string, string>  $extraHeaders
      */
     public function downloadXlsx(
         string $filename,
         array $headers,
         iterable $rows,
         string $sheetTitle = 'Report',
-        ?array $footerRow = null
+        ?array $footerRow = null,
+        array $extraHeaders = []
     ): BinaryFileResponse {
         EncryptionAtRestService::cleanupExpiredTempFiles();
         $xlsxPath = $this->generateXlsx($headers, $rows, $sheetTitle, $footerRow);
+        $fileSize = @filesize($xlsxPath);
 
-        return response()->download($xlsxPath, $filename, [
+        $responseHeaders = array_merge([
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
-        ])->deleteFileAfterSend(true);
+        ], $extraHeaders);
+        if (is_int($fileSize) && $fileSize > 0) {
+            $responseHeaders['Content-Length'] = (string) $fileSize;
+        }
+
+        return response()->download($xlsxPath, $filename, $responseHeaders)->deleteFileAfterSend(true);
     }
 
     /**
@@ -189,23 +161,31 @@ class XlsxSpreadsheetService
      * @param  list<array<int, array{label: string, start: int, end: int, style?: int}>>  $groupRows
      * @param  array<int, string>  $headers
      * @param  iterable<int, array<int, mixed>>  $rows
+     * @param  array<string, string>  $extraHeaders
      */
     public function downloadGroupedXlsx(
         string $filename,
         array $groupRows,
         array $headers,
         iterable $rows,
-        string $sheetTitle = 'Report'
+        string $sheetTitle = 'Report',
+        array $extraHeaders = []
     ): BinaryFileResponse {
         EncryptionAtRestService::cleanupExpiredTempFiles();
         $xlsxPath = $this->generateGroupedXlsx($groupRows, $headers, $rows, $sheetTitle);
+        $fileSize = @filesize($xlsxPath);
 
-        return response()->download($xlsxPath, $filename, [
+        $responseHeaders = array_merge([
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
-        ])->deleteFileAfterSend(true);
+        ], $extraHeaders);
+        if (is_int($fileSize) && $fileSize > 0) {
+            $responseHeaders['Content-Length'] = (string) $fileSize;
+        }
+
+        return response()->download($xlsxPath, $filename, $responseHeaders)->deleteFileAfterSend(true);
     }
 
     /**

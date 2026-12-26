@@ -21,8 +21,41 @@ if (!window.__uasSwipeActionsInitialized) {
     let dir = null;
     let armed = false;
     let strip = null;
+    let lockedScrollEl = null;
+    let lockedScrollPrevOverflowX = '';
+    let lockedScrollLeft = 0;
     let suppressClickUntil = 0;
     let listenersActive = false;
+
+    function lockHorizontalScroll(targetRow) {
+        unlockHorizontalScroll();
+        let p = targetRow?.parentElement;
+        while (p && p !== document.body) {
+            const st = getComputedStyle(p);
+            if (st.overflowX === 'auto' || st.overflowX === 'scroll') {
+                lockedScrollEl = p;
+                lockedScrollPrevOverflowX = p.style.overflowX || '';
+                lockedScrollLeft = p.scrollLeft;
+                p.style.overflowX = 'hidden';
+                break;
+            }
+            p = p.parentElement;
+        }
+    }
+
+    function unlockHorizontalScroll() {
+        if (!lockedScrollEl) return;
+        const el = lockedScrollEl;
+        const prev = lockedScrollPrevOverflowX;
+        const left = lockedScrollLeft;
+        lockedScrollEl = null;
+        lockedScrollPrevOverflowX = '';
+        lockedScrollLeft = 0;
+        el.style.overflowX = prev;
+        if (Math.abs(el.scrollLeft - left) > 0.5) {
+            el.scrollLeft = left;
+        }
+    }
 
     function getMeta(el, side) {
         const prefix = side === 'right' ? 'data-swipe-right' : 'data-swipe-left';
@@ -130,6 +163,8 @@ if (!window.__uasSwipeActionsInitialized) {
             el.style.zIndex = '';
             el.style.backgroundColor = '';
             el.style.clipPath = '';
+            el.style.userSelect = '';
+            unlockHorizontalScroll();
         };
         if (!animate) {
             removeStrip();
@@ -145,6 +180,7 @@ if (!window.__uasSwipeActionsInitialized) {
     function clearAll() {
         unbindMove();
         removeStrip();
+        unlockHorizontalScroll();
         if (row) {
             resetRow(row, false);
             row = null;
@@ -237,10 +273,13 @@ if (!window.__uasSwipeActionsInitialized) {
                 return;
             }
             state = 'swiping';
+            window.getSelection?.()?.removeAllRanges?.();
+            lockHorizontalScroll(row);
             row.style.position = 'relative';
             row.style.zIndex = '18';
             row.style.transition = 'none';
             row.style.backgroundColor = '#ffffff';
+            row.style.userSelect = 'none';
             createStrip(row);
         }
 

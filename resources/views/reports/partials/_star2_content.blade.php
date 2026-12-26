@@ -22,9 +22,9 @@
             <div class="w-[140px] sm:w-[170px] print:w-[140px] shrink-0"></div>
         </div>
 
-        <div class="flex flex-col lg:flex-row print:flex-row items-stretch gap-3 print:gap-2.5 flex-1 min-h-0">
+        <div class="flex flex-row items-stretch gap-3 print:gap-2.5 flex-1 min-h-0">
             {{-- جدول الإدارة (يمين) --}}
-            <div class="w-full lg:w-[270px] print:w-[58mm] shrink-0">
+            <div class="w-[270px] print:w-[58mm] shrink-0">
                 <table class="w-full text-center text-[10.5px] print:text-[7pt] border border-black border-collapse">
                     <thead class="bg-[#d6dce4] text-black font-bold">
                         <tr>
@@ -52,7 +52,7 @@
                 <div class="text-xs sm:text-sm print:text-[10pt] font-bold text-black text-center mb-1 shrink-0">
                     {{ $dept['chart_title'] ?? 'رسم بياني بعدد الموظفين بحسب الادارة' }}
                 </div>
-                <div class="w-full h-80 lg:h-[480px] print:h-[135mm] relative">
+                <div class="w-full h-[480px] print:h-[135mm] relative">
                     <canvas id="star2-chart-department"></canvas>
                 </div>
             </div>
@@ -72,8 +72,8 @@
         </div>
 
         {{-- الوظيفة الحالية --}}
-        <div class="flex flex-col lg:flex-row print:flex-row items-stretch gap-3 print:gap-2.5 flex-1 min-h-0">
-            <div class="w-full lg:w-[250px] print:w-[54mm] shrink-0">
+        <div class="flex flex-row items-stretch gap-3 print:gap-2.5 flex-1 min-h-0">
+            <div class="w-[250px] print:w-[54mm] shrink-0">
                 <table class="w-full text-center text-[10.5px] print:text-[6.8pt] border border-black border-collapse">
                     <thead class="bg-[#b4c6e7] text-black font-bold">
                         <tr>
@@ -100,15 +100,15 @@
                 <div class="text-xs sm:text-sm print:text-[10pt] font-bold text-black text-center mb-1 shrink-0">
                     {{ $jobTitle['chart_title'] ?? 'رسم بياني بعدد الموظفين بحسب الوظيفة الحالية' }}
                 </div>
-                <div class="w-full h-72 lg:h-[320px] print:flex-1 print:min-h-0 relative">
+                <div class="w-full h-[320px] print:flex-1 print:min-h-0 relative">
                     <canvas id="star2-chart-job-title"></canvas>
                 </div>
             </div>
         </div>
 
         {{-- المؤهل عند التعيين --}}
-        <div class="flex flex-col lg:flex-row print:flex-row items-stretch gap-3 print:gap-2.5 shrink-0">
-            <div class="w-full lg:w-[250px] print:w-[54mm] shrink-0">
+        <div class="flex flex-row items-stretch gap-3 print:gap-2.5 shrink-0">
+            <div class="w-[250px] print:w-[54mm] shrink-0">
                 <table class="w-full text-center text-[10.5px] print:text-[7pt] border border-black border-collapse">
                     <thead class="bg-[#f4b084] text-black font-bold">
                         <tr>
@@ -135,7 +135,7 @@
                 <div class="text-xs sm:text-sm print:text-[10pt] font-bold text-black text-center mb-1 shrink-0">
                     {{ $appQual['chart_title'] ?? 'رسم بياني بعدد الموظفين بحسب المؤهل عند التعيين' }}
                 </div>
-                <div class="w-full h-60 lg:h-[240px] print:h-[68mm] relative">
+                <div class="w-full h-[240px] print:h-[68mm] relative">
                     <canvas id="star2-chart-app-qual"></canvas>
                 </div>
             </div>
@@ -155,8 +155,8 @@
         </div>
 
         {{-- الجهة --}}
-        <div class="flex flex-col lg:flex-row print:flex-row items-stretch gap-3 print:gap-2.5 shrink-0">
-            <div class="w-full lg:w-[250px] print:w-[56mm] shrink-0">
+        <div class="flex flex-row items-stretch gap-3 print:gap-2.5 shrink-0">
+            <div class="w-[250px] print:w-[56mm] shrink-0">
                 <table class="w-full text-center text-[10.5px] print:text-[6.8pt] border border-black border-collapse">
                     <thead class="bg-[#d6dce4] text-black font-bold">
                         <tr>
@@ -183,15 +183,15 @@
                 <div class="text-xs sm:text-sm print:text-[10pt] font-bold text-black text-center mb-1 shrink-0">
                     {{ $entity['chart_title'] ?? 'رسم بياني بعدد الموظفين بحسب الجهة' }}
                 </div>
-                <div class="w-full h-64 lg:h-[270px] print:h-[78mm] relative">
+                <div class="w-full h-[270px] print:h-[78mm] relative">
                     <canvas id="star2-chart-entity"></canvas>
                 </div>
             </div>
         </div>
 
         {{-- الحالة بكشف الراتب والوضع الحالي --}}
-        <div class="flex flex-col lg:flex-row print:flex-row items-stretch gap-3 print:gap-2.5 shrink-0">
-            <div class="w-full lg:w-[270px] print:w-[60mm] shrink-0">
+        <div class="flex flex-row items-stretch gap-3 print:gap-2.5 shrink-0">
+            <div class="w-[270px] print:w-[60mm] shrink-0">
                 <table class="w-full text-center text-[10.5px] print:text-[7pt] border border-black border-collapse">
                     <thead class="bg-[#e7e6e6] text-black font-bold">
                         <tr>
@@ -221,15 +221,15 @@
                 <div class="text-xs sm:text-sm print:text-[10pt] font-bold text-black text-center mb-1 shrink-0">
                     {{ $status['chart_title'] ?? 'رسم بياني بعدد الموظفين بحسب الحالة بكشف الراتب والوضع الحالي' }}
                 </div>
-                <div class="w-full h-56 lg:h-[220px] print:h-[62mm] relative">
+                <div class="w-full h-[220px] print:h-[62mm] relative">
                     <canvas id="star2-chart-status"></canvas>
                 </div>
             </div>
         </div>
 
         {{-- الجنس --}}
-        <div class="flex flex-col lg:flex-row print:flex-row items-center gap-3 print:gap-2.5 shrink-0">
-            <div class="w-full lg:w-[220px] print:w-[50mm] shrink-0">
+        <div class="flex flex-row items-center gap-3 print:gap-2.5 shrink-0">
+            <div class="w-[220px] print:w-[50mm] shrink-0">
                 <table class="w-full text-center text-xs print:text-[8pt] border border-black border-collapse">
                     <thead class="bg-[#b4c6e7] text-black font-bold">
                         <tr>

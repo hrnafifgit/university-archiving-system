@@ -1,92 +1,33 @@
-        @php
-            $secondaryRosterKeys = ['faculty_id', 'department_id', 'rank_id', 'appointment_basis', 'status_id', 'contract_status', 'gender'];
-            $activeSecondaryRosterCount = collect($secondaryRosterKeys)
-                ->filter(fn ($k) => request()->filled($k))
-                ->count();
-            $hasRosterFilters = $activeSecondaryRosterCount > 0 || request()->filled('staff_type') || request()->filled('search');
-            $rosterUser = \App\Models\AppUser::current();
-            $canRosterAcad = $rosterUser?->canAccessStaffType('academic') ?? true;
-            $canRosterAdmin = $rosterUser?->canAccessStaffType('administrative') ?? true;
-            $staffTypePills = array_filter([
-                '' => 'الكل',
-                'academic' => $canRosterAcad ? 'أكاديمي' : null,
-                'administrative' => $canRosterAdmin ? 'إداري' : null,
-                'hourly' => ($canRosterAcad || $canRosterAdmin) ? 'متعاقد' : null,
-                'dual' => ($canRosterAcad && $canRosterAdmin) ? 'مزدوج المهام (ملاحظة)' : null,
-            ], static fn ($label) => $label !== null);
-            $currentStaffType = (string) request('staff_type', '');
-        @endphp
-        <div id="roster-19-wrapper" class="flex-1 bg-white flex flex-col lg:min-h-0 w-full max-w-full md:overflow-hidden">
-            
-            <!-- شريط التصفية المدمج (سطر واحد + لوحة فلاتر متقدمة قابلة للطي) -->
-            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="m-0 sticky top-0 z-20 md:static md:z-auto shadow-xs md:shadow-none px-2 sm:px-3 py-1.5 border-b border-slate-200 bg-slate-50 md:bg-slate-50/60 text-xs shrink-0 print:hidden w-full max-w-full">
+        <div id="roster-19-wrapper" class="flex-1 bg-white flex flex-col min-h-0 w-full max-w-full overflow-hidden">
+
+            {{-- نموذج خفي لربط فلاتر رؤوس الأعمدة (نمط إكسل) والتمرير اللانهائي --}}
+            <form id="roster-filter-form" method="GET" action="{{ route('reports.index') }}" class="hidden print:hidden">
                 <input type="hidden" name="type" value="roster_19">
-                <input type="hidden" name="staff_type" value="{{ $currentStaffType }}">
-
-                <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
-                        <div class="inline-flex flex-wrap items-center justify-between sm:justify-start bg-white border border-slate-200 rounded-md p-0.5 gap-0.5 w-full sm:w-auto">
-                            @foreach($staffTypePills as $stVal => $stLabel)
-                                @php
-                                    $pillQuery = array_merge(request()->except('staff_type'), ['type' => 'roster_19']);
-                                    if ($stVal !== '') {
-                                        $pillQuery['staff_type'] = $stVal;
-                                    }
-                                @endphp
-                                <a href="{{ route('reports.index', $pillQuery) }}"
-                                   class="flex-1 sm:flex-initial text-center px-2 py-0.5 rounded font-bold transition text-compact whitespace-nowrap {{ $currentStaffType === $stVal ? 'bg-primary text-white shadow-2xs' : 'text-slate-600 hover:text-primary hover:bg-slate-50' }}">
-                                    {{ $stLabel }}
-                                </a>
-                            @endforeach
-                        </div>
-
-                        <div class="flex items-center gap-1.5 w-full sm:w-auto justify-between sm:justify-start">
-                            <div class="flex items-center gap-1.5">
-                                <x-button type="button"
-                                        data-excel-filter-toggle
-                                        :variant="$activeSecondaryRosterCount > 0 ? 'primary-soft' : 'secondary'"
-                                        size="xs"
-                                        onclick="toggleExcelFilters(this)"
-                                        aria-pressed="{{ $activeSecondaryRosterCount > 0 ? 'true' : 'false' }}"
-                                        class="px-2.5 text-xs gap-1.5 rounded-md {{ $activeSecondaryRosterCount > 0 ? 'border-primary/40 hover:bg-primary/15 hover:text-primary' : '' }}">
-                                    <i class="fa-solid fa-filter text-compact"></i>
-                                    <span>تصفية</span>
-                                    @if($activeSecondaryRosterCount > 0)
-                                        <span class="px-1.5 py-0.2 rounded-full bg-primary text-white font-mono text-2xs">{{ $activeSecondaryRosterCount }}</span>
-                                    @endif
-                                </x-button>
-
-                                @if($hasRosterFilters)
-                                    <x-button :href="route('reports.index', ['type' => 'roster_19'])" variant="secondary" size="xs" class="rounded-md text-slate-600 hover:bg-slate-100" title="إعادة ضبط التصفية" icon="fa-solid fa-rotate-left" />
-                                @endif
-                            </div>
-
-                            <span class="sm:hidden text-compact font-mono bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded font-bold shrink-0">
-                                النتائج: <strong class="text-primary">{{ method_exists($rosterEmployees, 'total') ? $rosterEmployees->total() : $rosterEmployees->count() }}</strong>
-                            </span>
-                        </div>
-                    </div>
-
-                    <span class="hidden sm:inline-flex text-compact font-mono bg-white border border-slate-200 text-slate-700 px-2.5 py-1 rounded font-bold shrink-0">
-                        النتائج: <strong class="text-primary mr-1">{{ method_exists($rosterEmployees, 'total') ? $rosterEmployees->total() : $rosterEmployees->count() }}</strong>
-                    </span>
-                </div>
-
+                @if(request()->filled('staff_type') && request('staff_type') !== 'all')
+                    <input type="hidden" name="staff_type" value="{{ request('staff_type') }}">
+                @endif
+                @if(request()->filled('search'))
+                    <input type="hidden" name="search" value="{{ request('search') }}">
+                @endif
             </form>
 
-            <!-- محتوى الكشف المطبوع بـ 19 عموداً (Landscape A4) -->
-            <div id="roster-scroll-container"
+            <!-- محتوى الكشف المطبوع بـ 19 عموداً: تمرير سلس بالحجم المقروء على الهاتف، ومعاينة ورقة أفقية بالتكبير/التصغير على الكمبيوتر -->
+            <div id="report-preview-container"
+                 data-allow-zoom="true"
                  data-infinite-scroll
+                 data-infinite-self-scroll="1"
                  data-url="{{ route('reports.index') }}"
                  data-has-more="{{ ($rosterHasMore ?? false) ? '1' : '0' }}"
                  data-form-id="roster-filter-form"
                  data-tbody-id="roster-19-tbody"
-                 data-mobile-list-id="roster-19-mobile-list"
                  data-spinner-id="roster-scroll-spinner"
                  data-count-id="roster-loaded-count"
                  data-cap-banner-id="roster-scroll-container-cap-banner"
-                 class="flex-1 overflow-auto no-scrollbar p-2 sm:p-3 print:p-0">
-                <div class="bg-white print:p-0">
+                 dir="ltr"
+                 class="mobile-native-container isolate block print:!block flex-1 overflow-auto min-h-0 relative bg-white md:bg-[#c9d3db] border border-slate-300 rounded-xs p-0 md:p-3 print:bg-white print:border-none print:rounded-none print:p-0 print:overflow-visible w-full max-w-full"
+                 style="-webkit-overflow-scrolling: touch; overscroll-behavior: contain;">
+                <div id="a4-zoom-sizer">
+                <div id="a4-paper" dir="rtl" class="report-sheet-canvas matrices-desktop-sheet mobile-native-table a4-landscape-sheet a4-landscape-fluid bg-white md:border md:border-slate-300 md:shadow-lg p-1.5 md:p-3 print:border-none print:shadow-none print:p-0 print:w-full print:min-w-0 shrink-0">
                     
                     <!-- ترويسة الكشف الرسمية + بطاقة الفلاتر العلوية (تظهر في الطباعة فقط) -->
                     <div class="hidden print:block border-b-2 border-primary pb-2 mb-2 print:pb-1 print:mb-1">
@@ -118,13 +59,8 @@
                         </div>
                     </div>
 
-                    <!-- هيكلية الهاتف: بطاقات كشف الكادر الشامل بدلاً من تمرير 19 عموداً -->
-                    <div id="roster-19-mobile-list" class="md:hidden print:hidden space-y-2.5">
-                        @include('reports.partials._roster_19_mobile_cards', ['rosterEmployees' => $rosterEmployees, 'startIndex' => 0])
-                    </div>
-
-                    <!-- جدول الـ 19 عموداً الرسمي للديسكتوب والطباعة فقط -->
-                    <div class="hidden md:block print:block overflow-x-auto no-scrollbar w-full border border-slate-300 rounded-xs">
+                    <!-- جدول الـ 19 عموداً الرسمي لكافة الشاشات والطباعة -->
+                    <div class="block print:block w-full border border-slate-300 rounded-xs">
                         <table class="w-full text-right text-2xs border-collapse whitespace-nowrap">
                             <thead class="bg-primary text-white font-bold sticky top-0 select-none">
                                 <tr>
@@ -220,6 +156,7 @@
                             searchTarget="#roster-filter-form input[name='search']" />
                     </div>
 
+                </div>
                 </div>
             </div>
 

@@ -107,9 +107,9 @@
             <div class="p-1 border-t border-slate-200 bg-slate-50/80">
                 <button type="button"
                         data-excel-remove-col="{{ $columnKey }}"
-                        class="w-full text-right px-2 py-1.5 rounded flex items-center gap-2 text-2xs font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+                        class="w-full text-right px-2 py-1.5 rounded flex items-center gap-2 text-2xs font-bold text-amber-700 hover:bg-amber-50 transition cursor-pointer">
                     <i class="fa-solid fa-eye-slash text-[10px] shrink-0"></i>
-                    <span>إخفاء هذا العمود</span>
+                    <span>تمويه / إظهار العمود</span>
                 </button>
             </div>
         @endif

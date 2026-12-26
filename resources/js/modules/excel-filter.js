@@ -231,7 +231,7 @@ if (!window.__uasExcelFilterBound) {
         if (th) {
             const wrapper = th.querySelector('[data-excel-filter]');
             const isAlwaysOpen = wrapper?.getAttribute('data-always-open') === '1';
-            if (wrapper && (isAlwaysOpen || main?.classList.contains('excel-filters-active')) && !target.closest('a, input, select')) {
+            if (wrapper && (isAlwaysOpen || main?.classList.contains('excel-filters-active')) && !target.closest('a, input, select, button')) {
                 e.preventDefault();
                 e.stopPropagation();
                 openFilterMenuForWrapper(wrapper);

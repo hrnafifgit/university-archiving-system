@@ -70,41 +70,37 @@ class EmployeeIdCardTest extends TestCase
 
         $response->assertOk()
             ->assertSee('id-card-sheet-root', false)
-            ->assertSee('ibb-card ibb-card-front', false)
-            ->assertSee('ibb-card ibb-card-back', false)
-            ->assertSee('ibb-logo-badge', false)
-            ->assertSee('ibb-card-watermark', false)
-            ->assertSee('ibb-meta-strip', false)
-            ->assertSee('ibb-pdf417-frame', false)
+            ->assertSee('mod-card mod-card-front', false)
+            ->assertSee('mod-card mod-card-back', false)
+            ->assertSee('mod-card-wave', false)
+            ->assertSee('mod-photo-box', false)
+            ->assertSee('mod-qr-box', false)
+            ->assertSee('aria-label="QR Code"', false)
             ->assertSee('data-ind-mode-btn="id_card"', false)
             ->assertSee('data-ind-mode-btn="statement"', false)
-            ->assertSee('الجمهورية اليمنية')
-            ->assertSee('جامعة إب')
-            ->assertSee('IBB UNIVERSITY')
             ->assertSee('بطاقة وظيفية')
+            ->assertDontSee('Staff Card')
             ->assertSee('ياسر صالح علي قاسم')
             ->assertSee('الاسم')
-            ->assertSee('جهة العمل')
-            ->assertSee('الوظيفة')
             ->assertSee('الرقم الوظيفي')
+            ->assertDontSee('الرقم الوطني')
+            ->assertDontSee('mod-lbl-en', false)
+            ->assertSee('الوظيفة')
+            ->assertSee('جهة العمل')
             ->assertSee($empNumber)
-            ->assertSee('جهة الإصدار')
-            ->assertSee('تاريخ الإصدار')
-            ->assertSee('تاريخ الإنتهاء')
-            ->assertSee('وثيقة رسمية صادرة عن جامعة إب')
-            ->assertSee('الإدارة العامة للموارد البشرية')
-            ->assertSee('رئيس جامعة إب')
             ->assertSee('images/logo.png', false)
-            ->assertSee('images/yemen-emblem.png', false)
-            ->assertSee('aria-label="PDF417 Encrypted Barcode"', false)
-            ->assertDontSee('yem-sec-guilloche', false)
-            ->assertDontSee('yem-microtext', false)
-            ->assertDontSee('yem-hologram-seal', false)
-            ->assertDontSee('yem-fp-svg', false)
+            ->assertSee('تنبيه')
+            ->assertSee('هذه البطاقة وثيقة رسمية خاصة بكوادر جامعة إب')
+            ->assertSee('mod-front-signs', false)
+            ->assertSee('مدير عام الموارد البشرية')
+            ->assertSee('رئيس جامعة إب')
+            ->assertSee('الإدارة العامة للموارد البشرية')
             ->assertSee(route('archive.preview', $photoVer->document_version_id), false)
             ->assertSee('85.6mm', false)
             ->assertSee('53.98mm', false)
-            ->assertSee('shape-rendering="crispEdges"', false);
+            ->assertSee('shape-rendering="crispEdges"', false)
+            ->assertDontSee('PDF417', false)
+            ->assertDontSee('id-card-print-hint', false);
 
         // AJAX partial preview returns the exact same ID card inside the same tab
         $this->get(route('reports.index', [
@@ -142,13 +138,15 @@ class EmployeeIdCardTest extends TestCase
         $this->get(route('employees.id_card', $empA->employee_id))
             ->assertOk()
             ->assertSee('مدير عام الشؤون الأكاديمية')
+            ->assertSee('رئيس جامعة إب')
+            ->assertSee('الإدارة العامة للشؤون الأكاديمية')
             ->assertSee($empA->full_name_ar);
 
         $this->get(route('employees.id_card', $empB->employee_id))
             ->assertForbidden();
     }
 
-    public function test_academic_status_statement_omits_center_emblem_icon(): void
+    public function test_academic_status_statement_displays_center_emblem_and_university_header(): void
     {
         $org = $this->createOrgHierarchy();
         $this->actingAsSuperAdmin();
@@ -164,8 +162,11 @@ class EmployeeIdCardTest extends TestCase
         ]))
             ->assertOk()
             ->assertSee('images/logo.png', false)
-            ->assertDontSee('acad-emblem-img', false)
-            ->assertDontSee('acad-emblem-fallback', false);
+            ->assertSee('images/yemen-emblem.png', false)
+            ->assertSee('acad-emblem-img', false)
+            ->assertSee('جامعة إب')
+            ->assertSee('IBB UNIVERSITY')
+            ->assertSee('acad-header-rule', false);
     }
 
     public function test_pdf417_encrypts_decrypts_and_rejects_tampering(): void
@@ -200,5 +201,43 @@ class EmployeeIdCardTest extends TestCase
 
         $fallbackSvg = Code128Svg::renderSvg('غير لاتيني');
         $this->assertStringContainsString('aria-label="Barcode IBB-UNIV"', $fallbackSvg);
+    }
+
+    public function test_id_card_shows_gender_specific_fallback_icon_when_photo_is_missing(): void
+    {
+        $org = $this->createOrgHierarchy();
+        $this->actingAsSuperAdmin();
+
+        $male = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
+            'full_name_ar' => 'محمد علي عبد الله',
+            'gender' => 'male',
+        ], 'academic');
+
+        $female = $this->createEmployeeInUnit($org['deptA1']->organizational_unit_id, [
+            'full_name_ar' => 'فاطمة أحمد سالم',
+            'gender' => 'female',
+        ], 'administrative');
+
+        $this->get(route('reports.index', [
+            'type' => 'individual',
+            'partial' => 'preview',
+            'employee_id' => $male->employee_id,
+            'view' => 'id_card',
+        ]))
+            ->assertOk()
+            ->assertSee('data-avatar-gender="male"', false)
+            ->assertDontSee('data-avatar-gender="female"', false)
+            ->assertDontSee('images/avatar-female.png', false);
+
+        $this->get(route('reports.index', [
+            'type' => 'individual',
+            'partial' => 'preview',
+            'employee_id' => $female->employee_id,
+            'view' => 'id_card',
+        ]))
+            ->assertOk()
+            ->assertSee('data-avatar-gender="female"', false)
+            ->assertSee('images/avatar-female.png', false)
+            ->assertDontSee('data-avatar-gender="male"', false);
     }
 }
