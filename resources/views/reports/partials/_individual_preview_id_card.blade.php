@@ -2,7 +2,7 @@
     $card = $idCardData;
 
     $frontWaveSvg = '<svg class="mod-card-wave" viewBox="0 0 340 214" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
-        .'<path d="M0,36 L340,36 L340,126 C265,104 205,112 135,134 C82,150 38,158 0,148 Z" fill="#cbe8e0"/>'
+        .'<path d="M0,45 L340,45 L340,126 C265,104 205,112 135,134 C82,150 38,158 0,148 Z" fill="#cbe8e0"/>'
         .'<circle cx="96" cy="84" r="3.8" fill="#84ccb9"/>'
         .'<circle cx="101" cy="96" r="2.3" fill="#9fd7c7"/>'
         .'<circle cx="92" cy="108" r="3.2" fill="#84ccb9"/>'

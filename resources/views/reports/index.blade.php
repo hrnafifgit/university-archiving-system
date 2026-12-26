@@ -223,8 +223,8 @@
     .mod-front-header {
         position: relative;
         z-index: 2;
-        height: 9mm;
-        padding: 0 4.2mm;
+        height: 11.4mm;
+        padding: 0.4mm 4.2mm 0;
         display: grid;
         grid-template-columns: 1fr auto 1fr;
         align-items: center;
@@ -249,17 +249,17 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 0.3mm;
+        gap: 0.35mm;
     }
     .mod-hdr-logo img {
-        height: 5.5mm;
+        height: 7.8mm;
         width: auto;
-        max-width: 24mm;
+        max-width: 28mm;
         object-fit: contain;
         display: block;
     }
     .mod-hdr-logo-text {
-        font-size: 4.8pt;
+        font-size: 5pt;
         font-weight: 800;
         color: #0e5638;
         line-height: 1;
