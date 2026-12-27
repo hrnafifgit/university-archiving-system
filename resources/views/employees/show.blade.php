@@ -93,14 +93,79 @@
 @endphp
 <script type="application/json" id="employee-show-config">@json($employeeShowConfig)</script>
 
-{{-- عارض الصورة الشخصية المكبّرة (بنفس أسلوب واتساب) --}}
+{{-- عارض الصورة الشخصية على 3 مراحل (نفس أسلوب واتساب تماماً) --}}
+{{-- المرحلة 1: بطاقة مربعة في منتصف الشاشة مع شريط معلومات + تعديل أسفلها --}}
+<div id="emp-photo-card-overlay"
+     role="dialog"
+     aria-modal="true"
+     aria-label="بطاقة الصورة الشخصية"
+     class="hidden fixed inset-0 z-[9998] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+     onclick="if(event.target === this) window.uasClosePhotoViewer()">
+    <div class="w-72 sm:w-80 bg-white rounded-xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col">
+        {{-- الصورة المربعة — الضغط عليها ينقل للمرحلة 2 (ملء الشاشة) --}}
+        <button type="button"
+                id="emp-photo-card-img-btn"
+                onclick="window.uasOpenPhotoFullscreen && window.uasOpenPhotoFullscreen()"
+                title="اضغط لعرض الصورة بملء الشاشة"
+                class="relative w-full aspect-square bg-slate-900 overflow-hidden cursor-zoom-in group block focus:outline-none">
+            <img id="emp-photo-card-img"
+                 src=""
+                 alt=""
+                 class="w-full h-full object-cover object-top group-hover:scale-[1.02] transition-transform duration-200">
+            <div class="absolute inset-x-0 top-0 bg-gradient-to-b from-black/65 via-black/30 to-transparent px-3 py-2 text-right">
+                <span id="emp-photo-card-name" class="text-white text-sm font-extrabold drop-shadow truncate block"></span>
+            </div>
+        </button>
+
+        {{-- لوحة معلومات الصورة (تظهر/تختفي عند الضغط على أيقونة المعلومات) --}}
+        <div id="emp-photo-card-info" class="hidden bg-slate-50 border-t border-slate-200 px-3 py-2 text-xs text-slate-700 space-y-1">
+            <div class="font-bold text-slate-900 truncate" id="emp-photo-info-name"></div>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-compact text-slate-500">
+                <span id="emp-photo-info-meta"></span>
+                <span id="emp-photo-info-number" class="font-mono text-primary font-bold" dir="ltr"></span>
+            </div>
+            <div id="emp-photo-info-date" class="text-2xs text-slate-400"></div>
+        </div>
+
+        {{-- شريط الإجراءات السفلي: أيقونة المعلومات + زر التعديل --}}
+        <div class="h-11 bg-white border-t border-slate-200 px-4 flex items-center justify-between">
+            <button type="button"
+                    id="emp-photo-info-toggle"
+                    onclick="window.uasTogglePhotoInfo && window.uasTogglePhotoInfo()"
+                    title="معلومات الصورة"
+                    aria-label="معلومات الصورة"
+                    class="inline-flex items-center gap-1.5 text-primary hover:bg-primary/10 px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition">
+                <i class="fa-solid fa-circle-info text-base"></i>
+                <span>معلومات</span>
+            </button>
+
+            <a id="emp-photo-card-edit"
+               href="#"
+               title="تعديل الصورة الشخصية"
+               aria-label="تعديل الصورة الشخصية"
+               class="hidden inline-flex items-center gap-1.5 text-slate-700 hover:text-primary hover:bg-slate-100 px-2.5 py-1.5 rounded-lg text-xs font-bold transition">
+                <i class="fa-solid fa-pen text-sm"></i>
+                <span>تعديل</span>
+            </a>
+        </div>
+    </div>
+</div>
+
+{{-- المرحلة 2: عرض الصورة بملء الشاشة --}}
 <div id="emp-photo-lightbox"
      role="dialog"
      aria-modal="true"
-     aria-label="معاينة الصورة الشخصية"
-     class="hidden fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xs flex flex-col">
-    <div class="flex items-center justify-between gap-3 px-4 py-3 text-white bg-gradient-to-b from-black/70 to-transparent shrink-0">
+     aria-label="معاينة الصورة الشخصية بملء الشاشة"
+     class="hidden fixed inset-0 z-[9999] bg-black/95 flex flex-col">
+    <div class="flex items-center justify-between gap-3 px-4 py-3 text-white bg-gradient-to-b from-black/80 to-transparent shrink-0">
         <div class="flex items-center gap-2.5 min-w-0">
+            <button type="button"
+                    onclick="window.uasBackToPhotoCard && window.uasBackToPhotoCard()"
+                    title="رجوع"
+                    aria-label="رجوع"
+                    class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition">
+                <i class="fa-solid fa-arrow-right text-base"></i>
+            </button>
             <span id="emp-photo-lightbox-name" class="text-sm sm:text-base font-extrabold truncate"></span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -112,7 +177,7 @@
             </a>
             <button type="button"
                     id="emp-photo-lightbox-close"
-                    onclick="window.uasClosePhotoLightbox && window.uasClosePhotoLightbox()"
+                    onclick="window.uasClosePhotoViewer && window.uasClosePhotoViewer()"
                     aria-label="إغلاق"
                     class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition">
                 <i class="fa-solid fa-xmark text-lg"></i>
@@ -121,29 +186,81 @@
     </div>
     <div id="emp-photo-lightbox-backdrop"
          class="flex-1 flex items-center justify-center p-4 sm:p-8 min-h-0 cursor-zoom-out"
-         onclick="if(event.target === this) window.uasClosePhotoLightbox()">
+         onclick="if(event.target === this) window.uasBackToPhotoCard()">
         <img id="emp-photo-lightbox-img"
              src=""
              alt=""
-             class="max-w-full max-h-[82vh] w-auto h-auto rounded-xl object-contain shadow-2xl select-none cursor-default">
+             class="max-w-full max-h-[85vh] w-auto h-auto rounded-lg object-contain shadow-2xl select-none cursor-default">
     </div>
 </div>
 <script nonce="{{ $cspNonce ?? '' }}">
-    window.uasOpenPhotoLightbox = function (trigger) {
+    window._uasPhotoState = { url: '', name: '', meta: '', number: '', date: '', editUrl: '' };
+
+    window.uasOpenPhotoCard = function (trigger) {
+        if (!trigger) return;
+        var s = window._uasPhotoState;
+        s.url = trigger.getAttribute('data-photo-url') || '';
+        if (!s.url) return;
+        s.name = trigger.getAttribute('data-photo-name') || '';
+        s.meta = trigger.getAttribute('data-photo-meta') || '';
+        s.number = trigger.getAttribute('data-photo-number') || '';
+        s.date = trigger.getAttribute('data-photo-date') || '';
+        s.editUrl = trigger.getAttribute('data-photo-edit-url') || '';
+
+        var card = document.getElementById('emp-photo-card-overlay');
+        var img = document.getElementById('emp-photo-card-img');
+        var nameEl = document.getElementById('emp-photo-card-name');
+        var editEl = document.getElementById('emp-photo-card-edit');
+        var infoBox = document.getElementById('emp-photo-card-info');
+        if (!card || !img) return;
+
+        img.src = s.url;
+        img.alt = s.name;
+        if (nameEl) nameEl.textContent = s.name;
+        if (infoBox) infoBox.classList.add('hidden');
+
+        var iName = document.getElementById('emp-photo-info-name');
+        var iMeta = document.getElementById('emp-photo-info-meta');
+        var iNum = document.getElementById('emp-photo-info-number');
+        var iDate = document.getElementById('emp-photo-info-date');
+        if (iName) iName.textContent = s.name;
+        if (iMeta) iMeta.textContent = s.meta;
+        if (iNum) iNum.textContent = s.number ? ('#' + s.number) : '';
+        if (iDate) iDate.textContent = s.date ? ('تاريخ رفع الصورة: ' + s.date) : '';
+
+        if (editEl) {
+            if (s.editUrl) {
+                editEl.href = s.editUrl;
+                editEl.classList.remove('hidden');
+            } else {
+                editEl.classList.add('hidden');
+            }
+        }
+        card.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    };
+
+    window.uasTogglePhotoInfo = function () {
+        var infoBox = document.getElementById('emp-photo-card-info');
+        if (infoBox) infoBox.classList.toggle('hidden');
+    };
+
+    window.uasOpenPhotoFullscreen = function () {
+        var s = window._uasPhotoState;
+        if (!s.url) return;
+        var card = document.getElementById('emp-photo-card-overlay');
         var box = document.getElementById('emp-photo-lightbox');
         var img = document.getElementById('emp-photo-lightbox-img');
         var nameEl = document.getElementById('emp-photo-lightbox-name');
         var editEl = document.getElementById('emp-photo-lightbox-edit');
-        if (!box || !img || !trigger) return;
-        var url = trigger.getAttribute('data-photo-url') || '';
-        if (!url) return;
-        img.src = url;
-        img.alt = trigger.getAttribute('data-photo-name') || '';
-        if (nameEl) nameEl.textContent = trigger.getAttribute('data-photo-name') || '';
-        var editUrl = trigger.getAttribute('data-photo-edit-url') || '';
+        if (!box || !img) return;
+        if (card) card.classList.add('hidden');
+        img.src = s.url;
+        img.alt = s.name;
+        if (nameEl) nameEl.textContent = s.name;
         if (editEl) {
-            if (editUrl) {
-                editEl.href = editUrl;
+            if (s.editUrl) {
+                editEl.href = s.editUrl;
                 editEl.classList.remove('hidden');
             } else {
                 editEl.classList.add('hidden');
@@ -152,16 +269,34 @@
         box.classList.remove('hidden');
         document.body.style.overflow = 'hidden';
     };
-    window.uasClosePhotoLightbox = function () {
+
+    window.uasBackToPhotoCard = function () {
+        var card = document.getElementById('emp-photo-card-overlay');
         var box = document.getElementById('emp-photo-lightbox');
-        var img = document.getElementById('emp-photo-lightbox-img');
-        if (!box) return;
-        box.classList.add('hidden');
-        if (img) img.src = '';
+        if (box) box.classList.add('hidden');
+        if (card && window._uasPhotoState.url) card.classList.remove('hidden');
+    };
+
+    window.uasClosePhotoViewer = function () {
+        var card = document.getElementById('emp-photo-card-overlay');
+        var box = document.getElementById('emp-photo-lightbox');
+        var img1 = document.getElementById('emp-photo-card-img');
+        var img2 = document.getElementById('emp-photo-lightbox-img');
+        if (card) card.classList.add('hidden');
+        if (box) box.classList.add('hidden');
+        if (img1) img1.src = '';
+        if (img2) img2.src = '';
         document.body.style.overflow = '';
     };
+
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') window.uasClosePhotoLightbox();
+        if (e.key !== 'Escape') return;
+        var box = document.getElementById('emp-photo-lightbox');
+        if (box && !box.classList.contains('hidden')) {
+            window.uasBackToPhotoCard();
+        } else {
+            window.uasClosePhotoViewer();
+        }
     });
 </script>
 @if($canManageChangeRequests && request('action') === 'request_change')

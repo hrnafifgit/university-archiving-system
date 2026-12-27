@@ -15,9 +15,13 @@
             {{-- الجهة اليمنى: الصورة + الاسم + الجرس + الرتبة والوحدة والحالة --}}
             <div class="flex items-center gap-3.5 min-w-0">
                 @php
-                    $hdrPhotoUrl = $employee->photoDocument?->currentVersion
-                        ? route('archive.preview', $employee->photoDocument->currentVersion->document_version_id)
+                    $hdrPhotoDoc = $employee->photoDocument;
+                    $hdrPhotoUrl = $hdrPhotoDoc?->currentVersion
+                        ? route('archive.preview', $hdrPhotoDoc->currentVersion->document_version_id)
                         : null;
+                    $hdrPhotoDate = $hdrPhotoDoc?->currentVersion?->uploaded_at?->format('Y-m-d')
+                        ?? ($hdrPhotoDoc?->document_date?->format('Y-m-d') ?? '');
+                    $hdrPhotoMeta = $acadRank?->rank_name_ar ?? $curr?->jobTitle?->title_name_ar ?? $employee->staff_type_label;
                     $hdrEditUrl = ($hdrCanManage && ! $hdrIsOwnProfile) ? route('employees.edit', $employee->employee_id) : null;
                 @endphp
                 @if($hdrPhotoUrl)
@@ -25,11 +29,14 @@
                             data-photo-lightbox-trigger
                             data-photo-url="{{ $hdrPhotoUrl }}"
                             data-photo-name="{{ $employee->full_name_ar }}"
+                            data-photo-meta="{{ $hdrPhotoMeta }}"
+                            data-photo-number="{{ $employee->employee_number ?? '' }}"
+                            data-photo-date="{{ $hdrPhotoDate }}"
                             data-photo-edit-url="{{ $hdrEditUrl ?? '' }}"
-                            onclick="window.uasOpenPhotoLightbox && window.uasOpenPhotoLightbox(this)"
-                            title="عرض الصورة الشخصية بحجم كبير"
-                            aria-label="عرض الصورة الشخصية بحجم كبير"
-                            class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-zoom-in hover:border-primary hover:ring-2 hover:ring-primary/20 transition">
+                            onclick="window.uasOpenPhotoCard && window.uasOpenPhotoCard(this)"
+                            title="عرض الصورة الشخصية"
+                            aria-label="عرض الصورة الشخصية"
+                            class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-pointer hover:border-primary hover:ring-2 hover:ring-primary/20 transition">
                         <img src="{{ $hdrPhotoUrl }}" class="w-full h-full object-cover object-top" alt="{{ $employee->full_name_ar }}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                         <span class="w-full h-full items-center justify-center" style="display: none;">
                             <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
