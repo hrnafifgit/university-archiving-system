@@ -89,60 +89,93 @@
         </div>
     @endif
 
-    {{-- تقرير أكثر الموظفين نشاطاً (v_most_active_employees) --}}
+    {{-- ترتيب المستخدمين الأكثر نشاطاً داخل النظام (حسب عدد الحركات المسجلة في سجل التدقيق) --}}
     @if(!empty($mostActiveEmployees) && $mostActiveEmployees->isNotEmpty())
-        <details class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
+        @php
+            $maxUserActions = max(1, (int) ($mostActiveEmployees->max('total_actions') ?? 1));
+        @endphp
+        <details open class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
             <summary class="px-3 py-2 cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800 bg-slate-50/70 hover:bg-slate-100/70 select-none">
                 <span class="flex items-center gap-2 min-w-0">
                     <i class="fa-solid fa-ranking-star text-primary shrink-0"></i>
-                    <span class="truncate">الأكثر نشاطاً (أعلى {{ $mostActiveEmployees->count() }})</span>
+                    <span class="truncate">المستخدمون الأكثر نشاطاً (بالترتيب — أعلى {{ $mostActiveEmployees->count() }})</span>
                 </span>
-                <span class="text-2xs font-semibold text-slate-500 shrink-0 hidden sm:inline">انقر للعرض / الإخفاء</span>
+                <span class="text-2xs font-semibold text-slate-500 shrink-0 hidden sm:inline">اضغط على أي مستخدم لتصفية حركاته</span>
             </summary>
             <div class="md:hidden p-2 border-t border-slate-200 space-y-2 max-h-60 overflow-y-auto no-scrollbar">
-                @foreach($mostActiveEmployees as $idx => $activeEmp)
-                    <div class="border border-slate-200 rounded-lg bg-slate-50/50 p-2.5 text-xs space-y-1.5">
+                @foreach($mostActiveEmployees as $idx => $activeUser)
+                    @php
+                        $rank = $idx + 1;
+                        $rankCls = $rank === 1 ? 'bg-amber-100 text-amber-800 border-amber-300' : ($rank === 2 ? 'bg-slate-200 text-slate-700 border-slate-300' : ($rank === 3 ? 'bg-orange-100 text-orange-800 border-orange-300' : 'bg-slate-50 text-slate-500 border-slate-200'));
+                        $displayName = $activeUser->employee_name_ar ?: $activeUser->username;
+                        $pct = min(100, (int) round(((int) $activeUser->total_actions / $maxUserActions) * 100));
+                    @endphp
+                    <a href="{{ route('audit_logs.index', ['search' => $activeUser->username]) }}" class="block border border-slate-200 rounded-lg bg-slate-50/50 hover:bg-slate-100/70 p-2.5 text-xs space-y-1.5 transition">
                         <div class="flex items-center justify-between gap-2">
-                            <a href="{{ route('employees.show', $activeEmp->employee_id) }}" class="font-bold text-slate-900 hover:text-primary truncate">
-                                <span class="font-mono text-slate-400 ml-1">#{{ $idx + 1 }}</span>{{ $activeEmp->employee_name_ar }}
-                            </a>
-                            <span class="font-mono text-2xs text-slate-500 shrink-0" dir="ltr">{{ $activeEmp->username }}</span>
+                            <span class="font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                <span class="inline-flex items-center justify-center w-5 h-5 rounded-full border font-mono text-[10px] font-extrabold shrink-0 {{ $rankCls }}">{{ $rank }}</span>
+                                <span class="truncate">{{ $displayName }}</span>
+                            </span>
+                            <span class="font-mono text-2xs text-slate-500 shrink-0" dir="ltr">{{ $activeUser->username }}</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                            <div class="h-full bg-primary rounded-full" style="width: {{ $pct }}%"></div>
                         </div>
                         <div class="flex flex-wrap items-center justify-between gap-1.5 text-2xs">
-                            <div class="flex items-center gap-2 font-mono">
-                                <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-bold text-slate-800">العمليات: {{ number_format((int) $activeEmp->total_actions) }}</span>
-                            </div>
-                            <span class="font-mono text-slate-400" dir="ltr">{{ $activeEmp->last_activity_at ? \Carbon\Carbon::parse($activeEmp->last_activity_at)->format('m-d H:i') : '—' }}</span>
+                            <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono font-bold text-slate-800">النشاطات: {{ number_format((int) $activeUser->total_actions) }}</span>
+                            <span class="font-mono text-slate-400" dir="ltr">{{ $activeUser->last_activity_at ? \Carbon\Carbon::parse($activeUser->last_activity_at)->format('m-d H:i') : '—' }}</span>
                         </div>
-                    </div>
+                    </a>
                 @endforeach
             </div>
-            <div class="hidden md:block p-2.5 border-t border-slate-200 overflow-x-auto no-scrollbar">
+            <div class="hidden md:block p-2.5 border-t border-slate-200 overflow-x-auto no-scrollbar max-h-64 overflow-y-auto">
                 <table class="w-full text-right text-xs border-collapse">
                     <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-2xs-plus">
                         <tr>
-                            <th class="p-2">#</th>
-                            <th class="p-2">الموظف</th>
-                            <th class="p-2">اسم المستخدم</th>
+                            <th class="p-2 w-14 text-center">الترتيب</th>
+                            <th class="p-2">المستخدم</th>
+                            <th class="p-2">اسم الحساب</th>
+                            <th class="p-2 text-center w-44">مستوى النشاط</th>
                             <th class="p-2 text-center">إجمالي الحركات</th>
                             <th class="p-2">آخر نشاط</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        @foreach($mostActiveEmployees as $idx => $activeEmp)
-                            <tr class="hover:bg-slate-50/70">
-                                <td class="p-2 font-mono text-slate-400">{{ $idx + 1 }}</td>
+                        @foreach($mostActiveEmployees as $idx => $activeUser)
+                            @php
+                                $rank = $idx + 1;
+                                $rankCls = $rank === 1 ? 'bg-amber-100 text-amber-800 border-amber-300' : ($rank === 2 ? 'bg-slate-200 text-slate-700 border-slate-300' : ($rank === 3 ? 'bg-orange-100 text-orange-800 border-orange-300' : 'bg-slate-50 text-slate-500 border-slate-200'));
+                                $displayName = $activeUser->employee_name_ar ?: $activeUser->username;
+                                $pct = min(100, (int) round(((int) $activeUser->total_actions / $maxUserActions) * 100));
+                            @endphp
+                            <tr class="hover:bg-slate-50/80 transition">
+                                <td class="p-2 text-center">
+                                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-full border font-mono text-2xs font-extrabold {{ $rankCls }}">{{ $rank }}</span>
+                                </td>
                                 <td class="p-2 font-bold text-slate-800">
-                                    <a href="{{ route('employees.show', $activeEmp->employee_id) }}" class="hover:text-primary hover:underline">
-                                        {{ $activeEmp->employee_name_ar }}
-                                    </a>
-                                    @if(!empty($activeEmp->employee_number))
-                                        <span class="font-mono text-2xs text-slate-400">({{ $activeEmp->employee_number }})</span>
+                                    @if(!empty($activeUser->employee_id))
+                                        <a href="{{ route('employees.show', $activeUser->employee_id) }}" class="hover:text-primary hover:underline">
+                                            {{ $displayName }}
+                                        </a>
+                                    @else
+                                        <span>{{ $displayName }}</span>
+                                    @endif
+                                    @if(!empty($activeUser->employee_number))
+                                        <span class="font-mono text-2xs text-slate-400">({{ $activeUser->employee_number }})</span>
                                     @endif
                                 </td>
-                                <td class="p-2 font-mono text-slate-600" dir="ltr">{{ $activeEmp->username }}</td>
-                                <td class="p-2 text-center font-mono font-bold text-slate-900">{{ number_format((int) $activeEmp->total_actions) }}</td>
-                                <td class="p-2 font-mono text-2xs text-slate-500" dir="ltr">{{ $activeEmp->last_activity_at ? \Carbon\Carbon::parse($activeEmp->last_activity_at)->format('Y-m-d H:i') : '—' }}</td>
+                                <td class="p-2 font-mono text-slate-600" dir="ltr">
+                                    <a href="{{ route('audit_logs.index', ['search' => $activeUser->username]) }}" class="hover:text-primary hover:underline" title="عرض حركات هذا المستخدم">
+                                        {{ $activeUser->username }}
+                                    </a>
+                                </td>
+                                <td class="p-2">
+                                    <div class="w-full h-2 bg-slate-100 border border-slate-200 rounded-full overflow-hidden">
+                                        <div class="h-full bg-primary rounded-full" style="width: {{ $pct }}%"></div>
+                                    </div>
+                                </td>
+                                <td class="p-2 text-center font-mono font-extrabold text-primary">{{ number_format((int) $activeUser->total_actions) }}</td>
+                                <td class="p-2 font-mono text-2xs text-slate-500" dir="ltr">{{ $activeUser->last_activity_at ? \Carbon\Carbon::parse($activeUser->last_activity_at)->format('Y-m-d H:i') : '—' }}</td>
                             </tr>
                         @endforeach
                     </tbody>

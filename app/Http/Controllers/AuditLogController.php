@@ -138,15 +138,30 @@ class AuditLogController extends Controller
                 ->all();
         }));
 
-        $mostActiveEmployeesData = Cache::remember('audit_logs_most_active_employees_v2', 60, static function (): array {
-            return DB::table('v_most_active_employees')
+        $mostActiveUsersData = Cache::remember('audit_logs_most_active_users_v1', 30, static function (): array {
+            $rows = DB::table('audit_logs as al')
+                ->join('app_users as u', 'u.user_id', '=', 'al.user_id')
+                ->leftJoin('employees as e', 'e.employee_id', '=', 'u.employee_id')
+                ->whereNotNull('al.user_id')
+                ->groupBy('u.user_id', 'u.username', 'u.employee_id', 'e.full_name_ar', 'e.employee_number')
+                ->selectRaw('
+                    u.user_id,
+                    u.username,
+                    u.employee_id,
+                    e.full_name_ar as employee_name_ar,
+                    e.employee_number,
+                    COUNT(*) as total_actions,
+                    MAX(al.occurred_at) as last_activity_at
+                ')
+                ->orderByDesc('total_actions')
+                ->orderByDesc('last_activity_at')
                 ->limit(10)
-                ->get()
-                ->map(static fn (object $row): array => (array) $row)
-                ->all();
+                ->get();
+
+            return $rows->map(static fn (object $row): array => (array) $row)->all();
         });
 
-        $mostActiveEmployees = collect($mostActiveEmployeesData)->map(static fn (array $row): object => (object) $row);
+        $mostActiveEmployees = collect($mostActiveUsersData)->map(static fn (array $row): object => (object) $row);
 
         return view('audit_logs.index', compact(
             'logs',
