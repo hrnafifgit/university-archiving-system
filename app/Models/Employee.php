@@ -331,6 +331,23 @@ class Employee extends Model
     }
 
     /**
+     * التقييمات الفصلية للكادر (مستوى الأداء الوظيفي ومستوى الانضباط)
+     */
+    public function evaluations(): HasMany
+    {
+        return $this->hasMany(EmployeeEvaluation::class, 'employee_id', 'employee_id')
+            ->orderByDesc('academic_year')
+            ->orderByDesc('semester');
+    }
+
+    public function latestEvaluation(): HasOne
+    {
+        return $this->hasOne(EmployeeEvaluation::class, 'employee_id', 'employee_id')
+            ->orderByDesc('academic_year')
+            ->orderByDesc('semester');
+    }
+
+    /**
      * وثيقة الصورة الشخصية الرسمية من الأرشيف (نوع PHOTO)
      */
     public function photoDocument(): HasOne

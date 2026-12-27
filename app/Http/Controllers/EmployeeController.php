@@ -990,6 +990,7 @@ class EmployeeController extends Controller
             'decisions.documents' => fn ($q) => tap($q, $visibleDocsScope)->with('currentVersion'),
             'changeRequests.requestedBy.employee',
             'changeRequests.approvals.approver.employee',
+            'evaluations',
         ]);
 
         $allowedIds = $user?->accessibleUnitIds();

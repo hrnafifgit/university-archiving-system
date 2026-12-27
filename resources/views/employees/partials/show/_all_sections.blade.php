@@ -3,6 +3,7 @@
     @include('employees.partials.show._personal')
     @include('employees.partials.show._qualifications')
     @include('employees.partials.show._career')
+    @include('employees.partials.show._evaluations')
     @include('employees.partials.show._decisions')
     @include('employees.partials.show._documents')
     @include('employees.partials.show._change_requests')

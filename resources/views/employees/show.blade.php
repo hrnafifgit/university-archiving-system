@@ -56,6 +56,7 @@
     @include('employees.modals.new_contract')
     @include('employees.modals.new_unit_assignment')
     @include('employees.modals.new_rank_history')
+    @include('employees.modals.new_evaluation')
 @endif
 @if($canCreateEmp)
     @include('employees.modals.new_assignment')

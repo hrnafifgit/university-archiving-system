@@ -17,6 +17,7 @@ use App\Http\Controllers\EmployeeCareerRecordController;
 use App\Http\Controllers\EmployeeContractController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeDocumentController;
+use App\Http\Controllers\EmployeeEvaluationController;
 use App\Http\Controllers\EmployeeImportController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\MasterDataController;
@@ -213,6 +214,10 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::post('/employees/{id}/ranks', [EmployeeCareerRecordController::class, 'storeRankHistory'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.ranks.store');
     Route::put('/employees/{id}/ranks/{rankHistoryId}', [EmployeeCareerRecordController::class, 'updateRankHistory'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update')->name('employees.ranks.update');
     Route::delete('/employees/{id}/ranks/{rankHistoryId}', [EmployeeCareerRecordController::class, 'deleteRankHistory'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.ranks.destroy');
+
+    // التقييم الفصلي لجميع الكوادر (الأداء الوظيفي والانضباط بنسبة مئوية)
+    Route::post('/employees/{id}/evaluations', [EmployeeEvaluationController::class, 'store'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.update|employees.create')->name('employees.evaluations.store');
+    Route::delete('/employees/{id}/evaluations/{evaluationId}', [EmployeeEvaluationController::class, 'destroy'])->whereUuid(['id', 'evaluationId'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.evaluations.destroy');
 
     // السجل الوظيفي (الحالة والموقف والمسمى والدرجة)
     Route::post('/employees/{id}/assignments', [EmployeeAssignmentController::class, 'storeAssignment'])->whereUuid('id')->middleware(EnsureHasPermission::class.':employees.create')->name('employees.assignments.store');

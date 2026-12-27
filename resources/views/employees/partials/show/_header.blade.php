@@ -80,6 +80,14 @@
                             <span class="text-slate-300">|</span>
                             <span class="font-semibold text-slate-800">{{ $curr->employmentStatus->status_name_ar }}</span>
                         @endif
+                        @php $hdrLatestEval = ($employee->evaluations ?? collect())->first(); @endphp
+                        @if($hdrLatestEval)
+                            <span class="text-slate-300">|</span>
+                            <span class="inline-flex items-center gap-1 text-2xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded" title="آخر تقييم فصلي ({{ $hdrLatestEval->semester_label }} {{ $hdrLatestEval->academic_year }})">
+                                الأداء: <span class="font-mono" dir="ltr">{{ number_format($hdrLatestEval->performance_score, 0) }}%</span>
+                                • الانضباط: <span class="font-mono" dir="ltr">{{ number_format($hdrLatestEval->discipline_score, 0) }}%</span>
+                            </span>
+                        @endif
                     </p>
                 </div>
             </div>
