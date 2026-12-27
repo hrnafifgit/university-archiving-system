@@ -123,13 +123,14 @@
                             aria-expanded="false"
                             aria-controls="custom-col-panel-{{ $gKey }}"
                             data-custom-col-group-tab="{{ $gKey }}"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold whitespace-nowrap transition cursor-pointer shrink-0">
+                            class="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold whitespace-nowrap transition cursor-pointer shrink-0">
                         <i class="fa-solid {{ $group['icon'] }} text-[10px] opacity-80" aria-hidden="true"></i>
                         <span>{{ $group['label'] }}</span>
                         <span data-custom-col-group-count="{{ $gKey }}"
                               class="px-1.5 py-0.2 rounded-full font-mono text-[10px] leading-tight {{ $group['selected_count'] > 0 ? 'bg-primary/10 text-primary' : 'bg-slate-200/80 text-slate-500' }}">
                             {{ $group['selected_count'] }}/{{ count($group['columns']) }}
                         </span>
+                        <i class="fa-solid fa-chevron-down text-[9px] text-slate-400 transition-transform duration-200 group-aria-expanded:rotate-180 group-aria-expanded:text-primary" aria-hidden="true"></i>
                     </button>
                 @endforeach
             </div>

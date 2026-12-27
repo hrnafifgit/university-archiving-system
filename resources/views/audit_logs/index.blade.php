@@ -94,13 +94,18 @@
         @php
             $maxUserActions = max(1, (int) ($mostActiveEmployees->max('total_actions') ?? 1));
         @endphp
-        <details open class="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
-            <summary class="px-3 py-2 cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800 bg-slate-50/70 hover:bg-slate-100/70 select-none">
+        <details open class="group bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden shrink-0">
+            <summary class="px-3 py-2 cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800 bg-slate-50/70 hover:bg-slate-100/70 select-none list-none [&::-webkit-details-marker]:hidden">
                 <span class="flex items-center gap-2 min-w-0">
                     <i class="fa-solid fa-ranking-star text-primary shrink-0"></i>
                     <span class="truncate">المستخدمون الأكثر نشاطاً (بالترتيب — أعلى {{ $mostActiveEmployees->count() }})</span>
                 </span>
-                <span class="text-2xs font-semibold text-slate-500 shrink-0 hidden sm:inline">اضغط على أي مستخدم لتصفية حركاته</span>
+                <span class="flex items-center gap-2 shrink-0">
+                    <span class="text-2xs font-semibold text-slate-500 hidden sm:inline">اضغط على أي مستخدم لتصفية حركاته</span>
+                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-white border border-slate-200 text-slate-500 group-hover:border-primary/40 group-hover:text-primary transition">
+                        <i class="fa-solid fa-chevron-down text-[10px] transition-transform duration-200 group-open:rotate-180" aria-hidden="true"></i>
+                    </span>
+                </span>
             </summary>
             <div class="md:hidden p-2 border-t border-slate-200 space-y-2 max-h-60 overflow-y-auto no-scrollbar">
                 @foreach($mostActiveEmployees as $idx => $activeUser)
