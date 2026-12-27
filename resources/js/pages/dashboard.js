@@ -82,7 +82,7 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
             font: { weight: 'bold', size: isHorizontalBar ? 10 : 8 },
             clamp: false,
             clip: false,
-            formatter: (value) => (value > 0 ? Number(value).toLocaleString('en-US') : ''),
+            formatter: (value) => (isCircular ? (value > 0 ? Number(value).toLocaleString('en-US') : '') : Number(value || 0).toLocaleString('en-US')),
         },
     };
 
@@ -192,7 +192,7 @@ function initDashboardCharts() {
     }
 
     const matrices = parsed.matrices || {};
-    const horizontalOpts = { indexAxis: 'y', filterZeros: true };
+    const horizontalOpts = { indexAxis: 'y', filterZeros: false };
     const statusPalette = ['#0d9488', '#0284c7', '#f59e0b', '#6366f1', '#ef4444', '#64748b', '#10b981', '#8b5cf6', '#ec4899'];
     const rankPalette = ['#0f766e', '#0d9488', '#14b8a6', '#2dd4bf', '#5eead4'];
     const bluePalette = ['#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd'];

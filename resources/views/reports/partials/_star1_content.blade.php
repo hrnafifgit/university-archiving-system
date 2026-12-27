@@ -132,7 +132,7 @@
                             </span>
                         </div>
                         <div class="flex-1 min-w-0 w-full flex flex-col items-center min-h-0 {{ $blk['chartWrap'] }}">
-                            <div class="w-full flex-1 {{ $blk['key'] === 'gender' ? 'min-h-[160px] print:min-h-[110px]' : ($blk['key'] === 'academicStatus' ? 'min-h-[280px] print:min-h-[230px]' : 'min-h-[155px] print:min-h-[120px]') }} relative">
+                            <div class="w-full flex-1 {{ $blk['key'] === 'gender' ? 'min-h-[160px] print:min-h-[110px]' : ($blk['key'] === 'academicStatus' ? 'min-h-[320px] print:min-h-[250px]' : ($blk['key'] === 'payroll' ? 'min-h-[360px] print:min-h-[260px]' : 'min-h-[190px] print:min-h-[130px]')) }} relative">
                                 <canvas id="{{ $canvasPrefixVal . $blk['canvas'] }}"></canvas>
                             </div>
                         </div>

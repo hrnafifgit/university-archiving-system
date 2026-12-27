@@ -1375,7 +1375,6 @@ function renderStar1Charts(m) {
         const rawValues = m[key]?.data || [];
         const pairs = rawLabels
             .map((label, idx) => ({ label, value: Number(rawValues[idx] ?? 0) }))
-            .filter((item) => item.value > 0)
             .sort((a, b) => b.value - a.value);
         const hLabels = pairs.length > 0 ? pairs.map((p) => p.label) : rawLabels;
         const hValues = pairs.length > 0 ? pairs.map((p) => p.value) : rawValues;
@@ -1413,7 +1412,7 @@ function renderStar1Charts(m) {
                         font: { weight: 'bold', size: 9.5 },
                         clamp: false,
                         clip: false,
-                        formatter: (val) => (val > 0 ? Number(val).toLocaleString('en-US') : ''),
+                        formatter: (val) => Number(val || 0).toLocaleString('en-US'),
                     },
                 },
                 scales: {
