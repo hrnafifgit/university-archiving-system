@@ -1310,7 +1310,7 @@ function renderStar1Charts(m) {
     window.Chart.defaults.font.size = 9;
 
     safeCreateChart('chart-gender', {
-        type: 'pie',
+        type: 'doughnut',
         data: {
             labels: m.gender?.labels || [],
             datasets: [
@@ -1326,9 +1326,10 @@ function renderStar1Charts(m) {
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
+            cutout: '52%',
             plugins: {
                 legend: {
-                    position: 'right',
+                    position: 'bottom',
                     labels: { boxWidth: 10, padding: 6, font: { size: 9, weight: 'bold' }, color: '#283029' },
                 },
                 datalabels: {
@@ -1341,39 +1342,61 @@ function renderStar1Charts(m) {
     });
 
     const star1Bars = [
-        { id: 'chart-rank', key: 'ranks', color: '#0e5638', maxBarThickness: 24, ticks: {} },
-        { id: 'chart-appointment', key: 'position', color: '#0e5638', maxBarThickness: 24, ticks: {} },
-        {
-            id: 'chart-payroll',
-            key: 'payroll',
-            color: '#0e5638',
-            maxBarThickness: 22,
-            ticks: { maxRotation: 35, font: { size: 8, weight: '600' } },
-        },
-        {
-            id: 'chart-qualification',
-            key: 'qualifications',
-            color: '#0e5638',
-            maxBarThickness: 22,
-            ticks: { maxRotation: 40, font: { size: 7.5, weight: '600' } },
-        },
-        {
-            id: 'chart-academic',
-            key: 'academicStatus',
-            color: '#0e5638',
-            maxBarThickness: 20,
-            ticks: { maxRotation: 50, font: { size: 7.5, weight: '600' }, autoSkip: false },
-        },
+        { id: 'chart-rank', key: 'ranks', color: '#0e5638', maxBarThickness: 22 },
+        { id: 'chart-appointment', key: 'position', color: '#0e5638', maxBarThickness: 22 },
+        { id: 'chart-payroll', key: 'payroll', color: '#0e5638', maxBarThickness: 20 },
+        { id: 'chart-qualification', key: 'qualifications', color: '#0e5638', maxBarThickness: 20 },
+        { id: 'chart-academic', key: 'academicStatus', color: '#0e5638', maxBarThickness: 18 },
     ];
 
-    star1Bars.forEach(({ id, key, color, maxBarThickness, ticks }) => {
+    star1Bars.forEach(({ id, key, color, maxBarThickness }) => {
+        const rawLabels = m[key]?.labels || [];
+        const rawValues = m[key]?.data || [];
+        const pairs = rawLabels
+            .map((label, idx) => ({ label, value: Number(rawValues[idx] ?? 0) }))
+            .filter((item) => item.value > 0)
+            .sort((a, b) => b.value - a.value);
+        const hLabels = pairs.length > 0 ? pairs.map((p) => p.label) : rawLabels;
+        const hValues = pairs.length > 0 ? pairs.map((p) => p.value) : rawValues;
+
         safeCreateChart(id, {
             type: 'bar',
             data: {
-                labels: m[key]?.labels || [],
-                datasets: [{ data: m[key]?.data || [], backgroundColor: color, borderRadius: 2, maxBarThickness }],
+                labels: hLabels,
+                datasets: [{ data: hValues, backgroundColor: color, borderRadius: 4, maxBarThickness }],
             },
-            options: makeBarOptions(ticks),
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                layout: { padding: { top: 4, bottom: 2, left: 6, right: 18 } },
+                plugins: {
+                    legend: { display: false },
+                    datalabels: {
+                        display: true,
+                        anchor: 'end',
+                        align: 'end',
+                        offset: 3,
+                        color: '#0f172a',
+                        font: { weight: 'bold', size: 9 },
+                        clamp: true,
+                        formatter: (val) => (val > 0 ? val : ''),
+                    },
+                },
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        grace: '16%',
+                        ticks: { precision: 0, font: { size: 8, weight: '600' }, color: '#475569' },
+                        grid: { color: '#eef2f6' },
+                    },
+                    y: {
+                        ticks: { autoSkip: false, maxRotation: 0, font: { size: 8.5, weight: '700' }, color: '#1e293b' },
+                        grid: { display: false },
+                    },
+                },
+            },
         });
     });
 }

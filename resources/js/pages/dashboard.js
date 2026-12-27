@@ -22,8 +22,21 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
     const isHorizontalBar = type === 'bar' && extraOptions.indexAxis === 'y';
     const isLine = type === 'line';
     const isFilledLine = isLine && Boolean(extraOptions.fill);
-    const labels = matrix.labels || [];
+    let labels = matrix.labels || [];
+    let values = matrix.data || [];
     const baseHex = Array.isArray(rawColor) ? rawColor[0] : rawColor;
+
+    // للرسوم الأفقية: استبعاد القيم الصفرية وترتيبها تنازلياً لإظهار البيانات المهمة بوضوح دون تكدّس
+    if (isHorizontalBar && extraOptions.filterZeros !== false && Array.isArray(labels) && Array.isArray(values)) {
+        const pairs = labels
+            .map((label, idx) => ({ label, value: Number(values[idx] ?? 0) }))
+            .filter((item) => item.value > 0)
+            .sort((a, b) => b.value - a.value);
+        if (pairs.length > 0) {
+            labels = pairs.map((p) => p.label);
+            values = pairs.map((p) => p.value);
+        }
+    }
 
     let backgroundColor = rawColor;
     if (isFilledLine) {
@@ -33,12 +46,12 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
     }
 
     const dataset = {
-        data: matrix.data || [],
+        data: values,
         backgroundColor,
         borderColor: isCircular ? '#ffffff' : baseHex,
         borderWidth: isCircular ? 2 : (isLine ? 2.5 : 0),
-        borderRadius: type === 'bar' ? 0 : undefined,
-        maxBarThickness: type === 'bar' ? (isHorizontalBar ? 36 : 24) : undefined,
+        borderRadius: type === 'bar' ? (isHorizontalBar ? 4 : 0) : undefined,
+        maxBarThickness: type === 'bar' ? (isHorizontalBar ? 26 : 24) : undefined,
         fill: isFilledLine,
         tension: isLine ? (extraOptions.tension ?? 0.35) : undefined,
         pointRadius: isLine ? 3.5 : undefined,
@@ -51,11 +64,12 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
     const basePlugins = {
         legend: { display: false },
         datalabels: {
-            display: !isHorizontalBar,
+            display: true,
             anchor: isCircular ? 'center' : 'end',
-            align: isCircular ? 'center' : (extraOptions.indexAxis === 'y' ? 'end' : 'top'),
-            color: isCircular ? '#000000' : '#0f172a',
-            font: { weight: 'bold', size: isCircular ? 16 : (isHorizontalBar ? 10 : 8) },
+            align: isCircular ? 'center' : (isHorizontalBar ? 'end' : 'top'),
+            offset: isHorizontalBar ? 3 : 0,
+            color: isCircular ? '#ffffff' : '#0f172a',
+            font: { weight: 'bold', size: isCircular ? 11 : (isHorizontalBar ? 9.5 : 8) },
             clamp: true,
             formatter: (value) => (value > 0 ? value : ''),
         },
@@ -65,12 +79,22 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
         ? {
             x: {
                 beginAtZero: isHorizontalBar,
-                ticks: { font: { size: isHorizontalBar ? 10 : 8, weight: '600' }, maxRotation: isHorizontalBar ? 0 : 35 },
+                grace: isHorizontalBar ? '16%' : undefined,
+                ticks: {
+                    precision: isHorizontalBar ? 0 : undefined,
+                    font: { size: isHorizontalBar ? 9 : 8, weight: '600' },
+                    maxRotation: isHorizontalBar ? 0 : 35,
+                },
                 grid: { display: isHorizontalBar, color: '#eef2f6' },
             },
             y: {
                 beginAtZero: !isHorizontalBar,
-                ticks: { display: !isHorizontalBar, precision: 0, font: { size: isHorizontalBar ? 10 : 8 } },
+                ticks: {
+                    display: true,
+                    autoSkip: false,
+                    precision: isHorizontalBar ? undefined : 0,
+                    font: { size: isHorizontalBar ? 9.5 : 8, weight: isHorizontalBar ? '700' : '600' },
+                },
                 grid: { display: !isHorizontalBar, color: '#eef2f6' },
             },
         }
@@ -142,13 +166,14 @@ function initDashboardCharts() {
     }
 
     const matrices = parsed.matrices || {};
+    const horizontalOpts = { indexAxis: 'y', filterZeros: true };
     const legacySpecs = [
-        { canvasId: 'chart-gender', type: 'pie', key: 'gender', color: ['#4f81bd', '#c0504d', '#94a3b8'], options: { plugins: { legend: { display: true, position: 'right', labels: { boxWidth: 10, padding: 6, font: { size: 10, weight: 'bold' } } } } } },
-        { canvasId: 'chart-rank', type: 'bar', key: 'ranks', color: '#c0504d' },
-        { canvasId: 'chart-appointment', type: 'bar', key: 'position', color: '#c0504d' },
-        { canvasId: 'chart-payroll', type: 'bar', key: 'payroll', color: '#c0504d' },
-        { canvasId: 'chart-qualification', type: 'bar', key: 'qualifications', color: '#c0504d' },
-        { canvasId: 'chart-academic', type: 'bar', key: 'academicStatus', color: '#c0504d' },
+        { canvasId: 'chart-gender', type: 'doughnut', key: 'gender', color: ['#0e5638', '#0d9488', '#94a3b8'], options: { cutout: '52%', plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10, padding: 8, font: { size: 10, weight: 'bold' } } } } } },
+        { canvasId: 'chart-rank', type: 'bar', key: 'ranks', color: '#0e5638', options: horizontalOpts },
+        { canvasId: 'chart-appointment', type: 'bar', key: 'position', color: '#0e5638', options: horizontalOpts },
+        { canvasId: 'chart-payroll', type: 'bar', key: 'payroll', color: '#0e5638', options: horizontalOpts },
+        { canvasId: 'chart-qualification', type: 'bar', key: 'qualifications', color: '#0e5638', options: horizontalOpts },
+        { canvasId: 'chart-academic', type: 'bar', key: 'academicStatus', color: '#0e5638', options: horizontalOpts },
     ];
     legacySpecs.forEach((spec) => renderDashboardChart(ChartCtor, matrices, spec));
 }
