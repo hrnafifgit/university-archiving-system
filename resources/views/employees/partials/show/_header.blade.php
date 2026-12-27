@@ -14,32 +14,35 @@
         <div id="employee-unified-header" class="shrink-0 bg-white px-4 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b-2 border-b-gold z-20 shadow-xs">
             {{-- الجهة اليمنى: الصورة + الاسم + الجرس + الرتبة والوحدة والحالة --}}
             <div class="flex items-center gap-3.5 min-w-0">
-                @if($hdrCanManage && ! $hdrIsOwnProfile)
-                    <a href="{{ route('employees.edit', $employee->employee_id) }}" title="تحديث الصورة والبيانات"
+                @php
+                    $hdrPhotoUrl = $employee->photoDocument?->currentVersion
+                        ? route('archive.preview', $employee->photoDocument->currentVersion->document_version_id)
+                        : null;
+                    $hdrEditUrl = ($hdrCanManage && ! $hdrIsOwnProfile) ? route('employees.edit', $employee->employee_id) : null;
+                @endphp
+                @if($hdrPhotoUrl)
+                    <button type="button"
+                            data-photo-lightbox-trigger
+                            data-photo-url="{{ $hdrPhotoUrl }}"
+                            data-photo-name="{{ $employee->full_name_ar }}"
+                            data-photo-edit-url="{{ $hdrEditUrl ?? '' }}"
+                            onclick="window.uasOpenPhotoLightbox && window.uasOpenPhotoLightbox(this)"
+                            title="عرض الصورة الشخصية بحجم كبير"
+                            aria-label="عرض الصورة الشخصية بحجم كبير"
+                            class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-zoom-in hover:border-primary hover:ring-2 hover:ring-primary/20 transition">
+                        <img src="{{ $hdrPhotoUrl }}" class="w-full h-full object-cover object-top" alt="{{ $employee->full_name_ar }}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                        <span class="w-full h-full items-center justify-center" style="display: none;">
+                            <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
+                        </span>
+                    </button>
+                @elseif($hdrCanManage && ! $hdrIsOwnProfile)
+                    <a href="{{ route('employees.edit', $employee->employee_id) }}" title="إضافة صورة شخصية"
                        class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0 cursor-pointer hover:border-primary transition">
-                        @if($employee->photoDocument?->currentVersion)
-                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-contain" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                            <span class="w-full h-full items-center justify-center" style="display: none;">
-                                <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
-                            </span>
-                        @elseif($employee->gender == 'female')
-                            <i class="fa-solid fa-user text-xl"></i>
-                        @else
-                            <i class="fa-solid fa-user-tie text-xl"></i>
-                        @endif
+                        <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
                     </a>
                 @else
                     <div class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-white border border-slate-300 flex items-center justify-center text-primary shrink-0">
-                        @if($employee->photoDocument?->currentVersion)
-                            <img src="{{ route('archive.preview', $employee->photoDocument->currentVersion->document_version_id) }}" class="w-full h-full object-contain" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                            <span class="w-full h-full items-center justify-center" style="display: none;">
-                                <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
-                            </span>
-                        @elseif($employee->gender == 'female')
-                            <i class="fa-solid fa-user text-xl"></i>
-                        @else
-                            <i class="fa-solid fa-user-tie text-xl"></i>
-                        @endif
+                        <i class="fa-solid {{ $employee->gender == 'female' ? 'fa-user' : 'fa-user-tie' }} text-xl"></i>
                     </div>
                 @endif
 

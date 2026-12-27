@@ -92,6 +92,78 @@
     ];
 @endphp
 <script type="application/json" id="employee-show-config">@json($employeeShowConfig)</script>
+
+{{-- عارض الصورة الشخصية المكبّرة (بنفس أسلوب واتساب) --}}
+<div id="emp-photo-lightbox"
+     role="dialog"
+     aria-modal="true"
+     aria-label="معاينة الصورة الشخصية"
+     class="hidden fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xs flex flex-col">
+    <div class="flex items-center justify-between gap-3 px-4 py-3 text-white bg-gradient-to-b from-black/70 to-transparent shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <span id="emp-photo-lightbox-name" class="text-sm sm:text-base font-extrabold truncate"></span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <a id="emp-photo-lightbox-edit"
+               href="#"
+               class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition">
+                <i class="fa-solid fa-pen text-[11px]"></i>
+                <span>تعديل الصورة</span>
+            </a>
+            <button type="button"
+                    id="emp-photo-lightbox-close"
+                    onclick="window.uasClosePhotoLightbox && window.uasClosePhotoLightbox()"
+                    aria-label="إغلاق"
+                    class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+        </div>
+    </div>
+    <div id="emp-photo-lightbox-backdrop"
+         class="flex-1 flex items-center justify-center p-4 sm:p-8 min-h-0 cursor-zoom-out"
+         onclick="if(event.target === this) window.uasClosePhotoLightbox()">
+        <img id="emp-photo-lightbox-img"
+             src=""
+             alt=""
+             class="max-w-full max-h-[82vh] w-auto h-auto rounded-xl object-contain shadow-2xl select-none cursor-default">
+    </div>
+</div>
+<script nonce="{{ $cspNonce ?? '' }}">
+    window.uasOpenPhotoLightbox = function (trigger) {
+        var box = document.getElementById('emp-photo-lightbox');
+        var img = document.getElementById('emp-photo-lightbox-img');
+        var nameEl = document.getElementById('emp-photo-lightbox-name');
+        var editEl = document.getElementById('emp-photo-lightbox-edit');
+        if (!box || !img || !trigger) return;
+        var url = trigger.getAttribute('data-photo-url') || '';
+        if (!url) return;
+        img.src = url;
+        img.alt = trigger.getAttribute('data-photo-name') || '';
+        if (nameEl) nameEl.textContent = trigger.getAttribute('data-photo-name') || '';
+        var editUrl = trigger.getAttribute('data-photo-edit-url') || '';
+        if (editEl) {
+            if (editUrl) {
+                editEl.href = editUrl;
+                editEl.classList.remove('hidden');
+            } else {
+                editEl.classList.add('hidden');
+            }
+        }
+        box.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    };
+    window.uasClosePhotoLightbox = function () {
+        var box = document.getElementById('emp-photo-lightbox');
+        var img = document.getElementById('emp-photo-lightbox-img');
+        if (!box) return;
+        box.classList.add('hidden');
+        if (img) img.src = '';
+        document.body.style.overflow = '';
+    };
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') window.uasClosePhotoLightbox();
+    });
+</script>
 @if($canManageChangeRequests && request('action') === 'request_change')
 <script nonce="{{ $cspNonce ?? '' }}">
     document.addEventListener('DOMContentLoaded', function () {
