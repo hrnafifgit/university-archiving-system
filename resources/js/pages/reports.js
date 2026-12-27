@@ -1392,7 +1392,7 @@ function renderStar1Charts(m) {
                 responsive: true,
                 maintainAspectRatio: false,
                 animation: false,
-                layout: { padding: { top: 6, bottom: 2, left: 4, right: 34 } },
+                layout: { padding: { top: 6, bottom: 2, left: 4, right: 44 } },
                 plugins: {
                     legend: { display: false },
                     tooltip: {
@@ -1407,10 +1407,12 @@ function renderStar1Charts(m) {
                         display: true,
                         anchor: 'end',
                         align: 'right',
-                        offset: 6,
+                        textAlign: 'left',
+                        offset: 10,
                         color: '#1e293b',
                         font: { weight: 'bold', size: 9.5 },
                         clamp: false,
+                        clip: false,
                         formatter: (val) => (val > 0 ? Number(val).toLocaleString('en-US') : ''),
                     },
                 },
