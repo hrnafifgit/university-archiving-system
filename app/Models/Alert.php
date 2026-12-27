@@ -44,8 +44,12 @@ class Alert extends Model
 
     public const TYPE_PERMISSION_EXPIRING = 'permission_expiring';
 
+    public const TYPE_DATA_CONFLICT = 'data_conflict';
+
+    public const TYPE_DATA_GAP = 'data_gap';
+
     public const TYPE_LABELS = [
-        self::TYPE_RETIREMENT_35Y => 'تقاعد (35 سنة خدمة)',
+        self::TYPE_RETIREMENT_35Y => 'استحقاق التقاعد (السن / سنوات الخدمة)',
         self::TYPE_RETIREMENT_COMPLETED => 'تقاعد مكتمل',
         self::TYPE_PROMOTION_DUE => 'استحقاق ترقية',
         self::TYPE_SCHOLARSHIP_ENDING => 'قرب انتهاء ابتعاث',
@@ -56,6 +60,8 @@ class Alert extends Model
         self::TYPE_MISSING_PHOTO => 'نقص الصورة الشخصية',
         self::TYPE_QUALIFICATION_WITHOUT_DOC => 'مؤهل علمي بدون وثيقة مرفقة',
         self::TYPE_PERMISSION_EXPIRING => 'انتهاء صلاحية مباشرة',
+        self::TYPE_DATA_CONFLICT => 'تعارض بيانات الكادر',
+        self::TYPE_DATA_GAP => 'نقص بيانات أساسية',
     ];
 
     public const VIEW_PERMISSIONS_BY_TYPE = [
@@ -70,6 +76,8 @@ class Alert extends Model
         self::TYPE_MISSING_PHOTO => ['archive.view', 'employees.view'],
         self::TYPE_QUALIFICATION_WITHOUT_DOC => ['archive.view', 'employees.view'],
         self::TYPE_PERMISSION_EXPIRING => ['users.view', 'employees.view'],
+        self::TYPE_DATA_CONFLICT => ['employees.view', 'decisions.view'],
+        self::TYPE_DATA_GAP => ['employees.view'],
     ];
 
     public const MANAGE_PERMISSIONS_BY_TYPE = [
@@ -84,6 +92,8 @@ class Alert extends Model
         self::TYPE_MISSING_PHOTO => ['archive.update', 'employees.update'],
         self::TYPE_QUALIFICATION_WITHOUT_DOC => ['archive.update', 'employees.update'],
         self::TYPE_PERMISSION_EXPIRING => ['users.update'],
+        self::TYPE_DATA_CONFLICT => ['employees.update'],
+        self::TYPE_DATA_GAP => ['employees.update'],
     ];
 
     public const STATUS_LABELS = [

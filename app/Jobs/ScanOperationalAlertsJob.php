@@ -19,6 +19,7 @@ class ScanOperationalAlertsJob implements ShouldQueue
 
     public function handle(OperationalAlertService $alertService): void
     {
+        $alertService->scanDailyPersistedAlerts();
         $alertService->scanAndCache(true);
 
         RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('background_scan'));

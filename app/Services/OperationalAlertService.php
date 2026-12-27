@@ -31,6 +31,8 @@ class OperationalAlertService
         'missing_photo:',
         'qual_no_doc:',
         'perm_expiring:',
+        'conflict:',
+        'gap:',
     ];
 
     /**
@@ -46,20 +48,27 @@ class OperationalAlertService
     /**
      * الفحص اليومي التلقائي لتوليد وتحديث التنبيهات المحفوظة في جدول alerts
      * وحذف أي تنبيه زال سببه تلقائياً (دون الحاجة لتغيير الحالة يدوياً):
-     * 1. التقاعد بعد 35 سنة (اعتماداً على first_appointment_date فقط)
+     * 1. استحقاق التقاعد (الأسبق بين بلوغ السن القانوني 60 للذكر / 55 للأنثى أو إكمال 35 سنة خدمة)
      * 2. قرب انتهاء عقد المتعاقد
      * 3. نقص وثيقة إلزامية
      * 4. نقص رقم البطاقة الشخصية / الهوية
      * 5. نقص الصورة الشخصية الرسمية
      * 6. مؤهل علمي مسجل بدون وثيقة مرفقة
      * 7. قرب أو انتهاء صلاحية مباشرة
+     * 8. تعارضات بيانات الكادر (الرتبة/المؤهل، تضارب المسار، التواريخ، والسجلات اليتيمة)
+     * 9. نواقص بيانات أساسية (الرتبة الأكاديمية، تاريخ الميلاد، تاريخ التعيين الأول)
      *
      * @return array{upserted: int, deleted: int, by_type: array<string, int>}
      */
     public function scanDailyPersistedAlerts(?Carbon $referenceDate = null): array
     {
+        $retirementCalculator = app(RetirementCalculatorService::class);
         $today = ($referenceDate ? $referenceDate->copy() : now())->startOfDay();
-        $retirementCutoff = $today->copy()->addDays(90)->subYears(35)->toDateString();
+        $alertHorizon = $today->copy()->addDays(RetirementCalculatorService::ALERT_LEAD_DAYS);
+        $cushionHorizon = $alertHorizon->copy()->addDay();
+        $serviceCutoff = $cushionHorizon->copy()->subMonthsNoOverflow(RetirementCalculatorService::MANDATORY_SERVICE_YEARS * 12)->toDateString();
+        $maleDobCutoff = $cushionHorizon->copy()->subMonthsNoOverflow(RetirementCalculatorService::MALE_RETIREMENT_AGE * 12)->toDateString();
+        $femaleDobCutoff = $cushionHorizon->copy()->subMonthsNoOverflow(RetirementCalculatorService::FEMALE_RETIREMENT_AGE * 12)->toDateString();
         $contractThreshold = $today->copy()->addDays(30)->toDateString();
         $permThreshold = $today->copy()->addDays(30)->endOfDay();
 
@@ -72,31 +81,61 @@ class OperationalAlertService
             Alert::TYPE_MISSING_PHOTO => 0,
             Alert::TYPE_QUALIFICATION_WITHOUT_DOC => 0,
             Alert::TYPE_PERMISSION_EXPIRING => 0,
+            Alert::TYPE_DATA_CONFLICT => 0,
+            Alert::TYPE_DATA_GAP => 0,
         ];
 
         $activeFilter = function ($q): void {
             $q->whereHas('currentEmployment.employmentStatus', fn ($sq) => $sq->whereIn('status_name_ar', EmploymentStatus::ACTIVE_STATUS_NAMES));
         };
 
-        // 1. التقاعد بعد 35 سنة من تاريخ التعيين الأول فقط
+        // 1. استحقاق التقاعد: الأسبق بين بلوغ سن التقاعد (60 للذكر / 55 للأنثى) أو إكمال 35 سنة خدمة
         $retiringEmployees = Employee::query()
             ->where($activeFilter)
-            ->whereNotNull('first_appointment_date')
-            ->whereDate('first_appointment_date', '<=', $retirementCutoff)
-            ->get(['employee_id', 'full_name_ar', 'employee_number', 'first_appointment_date']);
+            ->where(function ($q) use ($serviceCutoff, $maleDobCutoff, $femaleDobCutoff): void {
+                $q->where(function ($sq) use ($serviceCutoff): void {
+                    $sq->whereNotNull('first_appointment_date')
+                        ->whereDate('first_appointment_date', '<=', $serviceCutoff);
+                })->orWhere(function ($dq) use ($maleDobCutoff): void {
+                    $dq->whereNotNull('date_of_birth')
+                        ->whereRaw("LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ذكر')")
+                        ->whereDate('date_of_birth', '<=', $maleDobCutoff);
+                })->orWhere(function ($dq) use ($femaleDobCutoff): void {
+                    $dq->whereNotNull('date_of_birth')
+                        ->whereRaw("LOWER(TRIM(COALESCE(gender, ''))) IN ('female', 'f', 'أنثى', 'انثى')")
+                        ->whereDate('date_of_birth', '<=', $femaleDobCutoff);
+                });
+            })
+            ->get(['employee_id', 'full_name_ar', 'employee_number', 'gender', 'date_of_birth', 'first_appointment_date']);
 
         foreach ($retiringEmployees as $emp) {
-            $dueDate = $emp->first_appointment_date->copy()->addYears(35);
+            $calc = $retirementCalculator->calculateForEmployee($emp, $today);
+            $dueDate = $calc['earliest_retirement_date'];
+            if ($dueDate === null || $dueDate->gt($alertHorizon)) {
+                continue;
+            }
+
             $isDue = $dueDate->lte($today);
+            $reason = $calc['trigger_label'] ?? 'أحد حدي التقاعد';
+            $summaryParts = [];
+            if ($calc['age_retirement_date'] !== null) {
+                $summaryParts[] = "بلوغ السن ({$calc['retirement_age']}): ".$calc['age_retirement_date']->format('Y-m-d');
+            }
+            if ($calc['service_retirement_date'] !== null) {
+                $summaryParts[] = 'إكمال '.RetirementCalculatorService::MANDATORY_SERVICE_YEARS.' سنة خدمة: '.$calc['service_retirement_date']->format('Y-m-d');
+            }
+            $summaryParts[] = 'التاريخ الأسبق: '.$dueDate->format('Y-m-d');
+            $summaryParts[] = 'الحالة: '.$calc['check_status'];
+
             $candidates[] = [
                 'source_key' => 'retirement_35y:'.$emp->employee_id,
                 'employee_id' => $emp->employee_id,
                 'alert_type' => Alert::TYPE_RETIREMENT_35Y,
                 'due_date' => $dueDate->toDateString(),
                 'title' => $isDue
-                    ? "بلوغ سن التقاعد (35 سنة خدمة): {$emp->full_name_ar}"
-                    : "قرب بلوغ 35 سنة خدمة: {$emp->full_name_ar}",
-                'summary' => 'تاريخ التعيين الأول: '.$emp->first_appointment_date->format('Y-m-d').' — تاريخ الاستحقاق: '.$dueDate->format('Y-m-d'),
+                    ? "استحقاق التقاعد ({$reason}): {$emp->full_name_ar}"
+                    : "قرب استحقاق التقاعد ({$reason}): {$emp->full_name_ar}",
+                'summary' => implode(' — ', $summaryParts),
             ];
             $byType[Alert::TYPE_RETIREMENT_35Y]++;
         }
@@ -278,6 +317,14 @@ class OperationalAlertService
             ];
             $byType[Alert::TYPE_PERMISSION_EXPIRING]++;
         }
+
+        // 8 & 9. تعارضات ونواقص بيانات الكادر (الرتبة/المؤهل، المسار، التواريخ، والسجلات اليتيمة)
+        $integrity = app(DataIntegrityAlertService::class)->collectCandidates($today);
+        foreach ($integrity['candidates'] as $integrityItem) {
+            $candidates[] = $integrityItem;
+        }
+        $byType[Alert::TYPE_DATA_CONFLICT] = $integrity['by_type'][Alert::TYPE_DATA_CONFLICT] ?? 0;
+        $byType[Alert::TYPE_DATA_GAP] = $integrity['by_type'][Alert::TYPE_DATA_GAP] ?? 0;
 
         $upserted = 0;
         $activeKeys = array_column($candidates, 'source_key');
@@ -551,7 +598,72 @@ class OperationalAlertService
                 ];
             }
 
-            // 4. حالة النسخ الاحتياطي وسلامة الأرشيف (للإدارة العليا)
+            // 4. التنبيهات المحفوظة النشطة من جدول alerts (تشمل التقاعد بالسن/الخدمة، نقص الوثائق/الهوية/الصورة/المؤهل، وصلاحيات المباشرة)
+            $persistedAlerts = Alert::with([
+                'employee.currentUnitAssignment.organizationalUnit',
+                'employee.latestUnitAssignment.organizationalUnit',
+                'employee.academicStaff',
+                'employee.administrativeStaff',
+                'employee.hourlyContractor',
+                'employee.employmentRecords.employmentStatus',
+            ])
+                ->whereIn('status', ['open', 'in_progress'])
+                ->where('alert_type', '!=', Alert::TYPE_CONTRACT_EXPIRING)
+                ->orderBy('due_date')
+                ->orderByDesc('created_at')
+                ->limit(100)
+                ->get();
+
+            $retirementCalculator = app(RetirementCalculatorService::class);
+            foreach ($persistedAlerts as $row) {
+                $emp = $row->employee;
+                if ($row->employee_id !== null && ! $emp) {
+                    continue;
+                }
+
+                $unit = $emp?->current_unit;
+                $unitIds = $emp
+                    ? array_values(array_filter([
+                        $unit?->organizational_unit_id,
+                        $unit?->parent_unit_id,
+                    ]))
+                    : null;
+
+                $isPastDue = $row->due_date !== null && $row->due_date->lte($today);
+                $severity = match ($row->alert_type) {
+                    Alert::TYPE_DATA_CONFLICT => 'danger',
+                    Alert::TYPE_DATA_GAP => 'warning',
+                    default => $isPastDue ? 'danger' : 'warning',
+                };
+                $summary = match ($row->alert_type) {
+                    Alert::TYPE_RETIREMENT_35Y => $emp
+                        ? $this->formatRetirementAlertSummary($retirementCalculator->calculateForEmployee($emp, $today))
+                        : '',
+                    Alert::TYPE_DATA_CONFLICT => 'تعارض منطقي في بيانات الكادر — يُرجى المراجعة والتصحيح'.($row->due_date ? ' (رُصد بتاريخ '.$row->due_date->format('Y-m-d').')' : ''),
+                    Alert::TYPE_DATA_GAP => 'نقص بيانات أساسية مطلوبة للتحقق وحساب التقاعد'.($row->due_date ? ' (رُصد بتاريخ '.$row->due_date->format('Y-m-d').')' : ''),
+                    default => $row->due_date
+                        ? 'تاريخ الاستحقاق: '.$row->due_date->format('Y-m-d')
+                        : (Alert::TYPE_LABELS[$row->alert_type] ?? ''),
+                };
+
+                $items[] = [
+                    'alert_key' => (string) ($row->source_key ?: ('alert_'.$row->alert_id)),
+                    'category' => (string) $row->alert_type,
+                    'severity' => $severity,
+                    'title' => (string) $row->title,
+                    'summary' => $summary,
+                    'url' => $emp
+                        ? route('employees.show', $emp->employee_id, false)
+                        : route('users.index', [], false),
+                    'employee_id' => $emp?->employee_id,
+                    'unit_ids' => $unitIds,
+                    'eligible_domains' => $emp ? $this->eligibleDomainsForEmployee($emp) : [],
+                    'required_any_permission' => Alert::VIEW_PERMISSIONS_BY_TYPE[$row->alert_type] ?? ['employees.view'],
+                    'allow_employee_self' => $emp !== null,
+                ];
+            }
+
+            // 5. حالة النسخ الاحتياطي وسلامة الأرشيف (للإدارة العليا)
             $backupHealth = app(BackupIntegrityService::class)->latestHealthSnapshot();
             if ($backupHealth['needs_backup']) {
                 $items[] = [
@@ -833,8 +945,11 @@ class OperationalAlertService
         }
 
         $items = [];
+        $seenSourceKeys = [];
         $hasOpenContractAlert = false;
         $canManageAny = false;
+        $retirementCalculator = app(RetirementCalculatorService::class);
+        $today = now()->startOfDay();
 
         // 1. التنبيهات النشطة الناتجة عن الفحص اليومي من جدول alerts (للعرض والقراءة فقط دون تغيير حالة يدوي)
         $persisted = Alert::query()
@@ -849,14 +964,29 @@ class OperationalAlertService
                 continue;
             }
 
+            if ($row->source_key) {
+                $seenSourceKeys[(string) $row->source_key] = true;
+            }
+
             if ($row->alert_type === Alert::TYPE_CONTRACT_EXPIRING) {
                 $hasOpenContractAlert = true;
             }
 
-            $isPastDue = $row->due_date && $row->due_date->lt(now()->startOfDay());
+            $isPastDue = $row->due_date && $row->due_date->lte($today);
             $severity = match (true) {
+                $row->alert_type === Alert::TYPE_DATA_CONFLICT => 'danger',
+                $row->alert_type === Alert::TYPE_DATA_GAP => 'warning',
                 $isPastDue || $row->alert_type === Alert::TYPE_CONTRACT_EXPIRING => 'danger',
                 default => 'warning',
+            };
+
+            $summary = match ($row->alert_type) {
+                Alert::TYPE_RETIREMENT_35Y => $this->formatRetirementAlertSummary(
+                    $retirementCalculator->calculateForEmployee($employee, $today)
+                ),
+                Alert::TYPE_DATA_CONFLICT => 'تعارض منطقي في بيانات الكادر — يُرجى المراجعة والتصحيح',
+                Alert::TYPE_DATA_GAP => 'نقص بيانات أساسية مطلوبة للتحقق وحساب التقاعد',
+                default => '',
             };
 
             $items[] = [
@@ -865,7 +995,7 @@ class OperationalAlertService
                 'alert_type' => (string) $row->alert_type,
                 'type_label' => Alert::TYPE_LABELS[$row->alert_type] ?? (string) $row->alert_type,
                 'title' => (string) $row->title,
-                'summary' => '',
+                'summary' => $summary,
                 'status' => 'open',
                 'status_label' => 'نشط',
                 'severity' => $severity,
@@ -887,6 +1017,10 @@ class OperationalAlertService
 
         foreach ($snapshot['items'] as $live) {
             if (($live['employee_id'] ?? null) !== $empId) {
+                continue;
+            }
+            $liveKey = (string) ($live['alert_key'] ?? '');
+            if ($liveKey !== '' && isset($seenSourceKeys[$liveKey])) {
                 continue;
             }
             if (($live['category'] ?? null) === 'hourly_contract' && $hasOpenContractAlert) {
@@ -1132,5 +1266,46 @@ class OperationalAlertService
         $safeId = preg_replace('/[^A-Za-z0-9\-_]/', '', $userId) ?: 'unknown';
 
         return storage_path('app/private/alerts/dismissed_'.$safeId.'.json');
+    }
+
+    /**
+     * صياغة ملخص واضح يحدد سبب الاستحقاق الفعلي ويميّزه عن الحد الآخر.
+     *
+     * @param  array<string, mixed>  $calc
+     */
+    private function formatRetirementAlertSummary(array $calc): string
+    {
+        $ageDate = $calc['age_retirement_date']?->format('Y-m-d');
+        $serviceDate = $calc['service_retirement_date']?->format('Y-m-d');
+        $retAge = $calc['retirement_age'];
+        $trigger = $calc['trigger'] ?? null;
+
+        $parts = [];
+        if ($trigger === 'age' && $ageDate !== null) {
+            $parts[] = "السبب: بلوغ سن {$retAge} سنة ({$ageDate})";
+            if ($serviceDate !== null) {
+                $parts[] = 'موعد إكمال '.RetirementCalculatorService::MANDATORY_SERVICE_YEARS." سنة خدمة لاحقاً: {$serviceDate}";
+            }
+        } elseif ($trigger === 'service' && $serviceDate !== null) {
+            $parts[] = 'السبب: إكمال '.RetirementCalculatorService::MANDATORY_SERVICE_YEARS." سنة خدمة ({$serviceDate})";
+            if ($ageDate !== null) {
+                $parts[] = "موعد بلوغ سن {$retAge} سنة لاحقاً: {$ageDate}";
+            }
+        } elseif ($trigger === 'both' && $ageDate !== null) {
+            $parts[] = "السبب: بلوغ سن {$retAge} سنة وإكمال ".RetirementCalculatorService::MANDATORY_SERVICE_YEARS." سنة خدمة معاً ({$ageDate})";
+        } else {
+            if ($ageDate !== null) {
+                $parts[] = "موعد بلوغ سن {$retAge} سنة: {$ageDate}";
+            }
+            if ($serviceDate !== null) {
+                $parts[] = 'موعد إكمال '.RetirementCalculatorService::MANDATORY_SERVICE_YEARS." سنة خدمة: {$serviceDate}";
+            }
+        }
+
+        if (! empty($calc['check_status'])) {
+            $parts[] = 'الحالة: '.$calc['check_status'];
+        }
+
+        return implode(' — ', $parts);
     }
 }

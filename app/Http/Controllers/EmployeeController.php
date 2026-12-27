@@ -202,6 +202,46 @@ class EmployeeController extends Controller
     }
 
     /**
+     * التحقق السريع من وجود الاسم أو الرقم الوظيفي مسبقاً في قاعدة البيانات دون كشف بيانات السجلات الأخرى.
+     */
+    public function checkDuplicate(Request $request): JsonResponse
+    {
+        $excludeId = trim((string) $request->input('exclude_id', ''));
+        $rawName = trim((string) $request->input('full_name_ar', ''));
+        $rawEmpNumber = trim((string) $request->input('employee_number', ''));
+
+        $nameExists = false;
+        if ($rawName !== '') {
+            $normalizedSpaces = preg_replace('/\s+/u', ' ', $rawName) ?? $rawName;
+            $normalized = ArabicSearchService::normalize($normalizedSpaces);
+
+            if ($normalized !== '') {
+                $nameExists = Employee::withoutGlobalScope(ActiveOnlyScope::class)
+                    ->when($excludeId !== '' && Str::isUuid($excludeId), fn (Builder $q) => $q->where('employee_id', '!=', $excludeId))
+                    ->when(
+                        DB::getDriverName() === 'pgsql',
+                        fn (Builder $q) => $q->whereRaw('uas_normalize_ar(full_name_ar) = ?', [$normalized]),
+                        fn (Builder $q) => $q->whereRaw('LOWER(TRIM(full_name_ar)) = ?', [mb_strtolower($normalizedSpaces)])
+                    )
+                    ->exists();
+            }
+        }
+
+        $employeeNumberExists = false;
+        if ($rawEmpNumber !== '') {
+            $employeeNumberExists = Employee::withoutGlobalScope(ActiveOnlyScope::class)
+                ->when($excludeId !== '' && Str::isUuid($excludeId), fn (Builder $q) => $q->where('employee_id', '!=', $excludeId))
+                ->whereRaw('LOWER(TRIM(employee_number)) = ?', [mb_strtolower($rawEmpNumber)])
+                ->exists();
+        }
+
+        return response()->json([
+            'name_exists' => $nameExists,
+            'employee_number_exists' => $employeeNumberExists,
+        ]);
+    }
+
+    /**
      * شاشة فتح ملف كادر جديد بالبيانات الرئيسية المشتركة وصفات الكيانات الخاصة بكل تصنيف والبيانات المرتبطة
      */
     public function create()

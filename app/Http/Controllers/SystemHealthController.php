@@ -138,8 +138,9 @@ class SystemHealthController extends Controller
                 break;
 
             case 'alerts_scan':
+                $stats = $alertService->scanDailyPersistedAlerts();
                 $snapshot = $alertService->scanAndCache(true);
-                $message = 'تم مسح وتحديث التنبيهات التشغيلية ('.count($snapshot['items'] ?? []).' تنبيه).';
+                $message = 'تم مسح وتحديث كافة تنبيهات النظام ('.count($snapshot['items'] ?? [])." تنبيه، حُدّث {$stats['upserted']}، حُذف {$stats['deleted']}).";
                 break;
 
             case 'verify_archive':

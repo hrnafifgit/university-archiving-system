@@ -49,8 +49,8 @@ class AlertController extends Controller
         if ($request->boolean('async')) {
             ScanOperationalAlertsJob::dispatch();
         } else {
-            $this->alertService->scanAndCache(true);
             $this->alertService->scanDailyPersistedAlerts();
+            $this->alertService->scanAndCache(true);
             RealtimeDispatcher::dispatch(new OperationalAlertsUpdated('manual_scan'));
         }
 

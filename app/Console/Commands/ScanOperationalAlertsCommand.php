@@ -10,7 +10,7 @@ class ScanOperationalAlertsCommand extends Command
 {
     protected $signature = 'uas:alerts-scan {--daily : تشغيل الفحص اليومي وتحديث/حذف تنبيهات جدول alerts} {--monthly : اسم بديل للفحص الدوري لتحديث وحذف تنبيهات جدول alerts} {--queue : Dispatch scan onto the queue instead of running synchronously}';
 
-    protected $description = 'فحص وتحديث التنبيهات اليومية والتشغيلية (التقاعد 35 سنة، عقود الساعات، الوثائق الإلزامية، الهوية، الصورة، المؤهلات بدون وثيقة، الصلاحيات، طلبات التعديل)';
+    protected $description = 'فحص وتحديث التنبيهات اليومية والتشغيلية (استحقاق التقاعد: سن 60 للذكر/55 للأنثى أو 35 سنة خدمة، عقود الساعات، الوثائق الإلزامية، الهوية، الصورة، المؤهلات بدون وثيقة، الصلاحيات، طلبات التعديل)';
 
     public function handle(OperationalAlertService $alertService): int
     {

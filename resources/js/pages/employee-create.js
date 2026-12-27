@@ -230,6 +230,12 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
                 empNumInput.value = '';
                 empNumInput.classList.remove('border-rose-500', 'ring-1', 'ring-rose-500');
                 delete empNumInput.dataset.clientInvalid;
+                delete empNumInput.dataset.duplicateEmployeeNumber;
+                const empNumWarn = document.getElementById('employee_number_duplicate_warning');
+                if (empNumWarn) {
+                    empNumWarn.classList.add('hidden');
+                    empNumWarn.classList.remove('flex');
+                }
             }
         }
 
@@ -409,7 +415,7 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
         el.setAttribute('title', message);
 
         const parent = el.parentElement;
-        if (parent && !parent.querySelector('[data-live-client-error]')) {
+        if (parent && !parent.querySelector('[data-live-client-error]') && !parent.querySelector('[data-duplicate-warning]:not(.hidden)')) {
             parent.classList.add('relative');
             const p = document.createElement('div');
             p.dataset.liveClientError = '1';
@@ -470,6 +476,8 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
                     }
                 } else if (!/^[A-Za-z0-9_-]+$/.test(val)) {
                     markFieldError(fieldErrors, 'personal', empNumEl, 'الرقم الوظيفي يجب أن يحتوي على أحرف إنجليزية وأرقام و(- أو _) فقط بدون مسافات أو أحرف عربية.');
+                } else if (empNumEl.dataset.duplicateEmployeeNumber === '1') {
+                    markFieldError(fieldErrors, 'personal', empNumEl, 'الرقم الوظيفي مسجل مسبقاً لكادر آخر.');
                 }
             }
 
@@ -1181,16 +1189,8 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
             dropdown.classList.add('hidden');
         }
 
-        function setDuplicateFlag(isDup) {
-            const prev = input.dataset.duplicateName === '1';
-            if (isDup) {
-                input.dataset.duplicateName = '1';
-            } else {
-                delete input.dataset.duplicateName;
-            }
-            if (prev !== isDup && typeof liveValidate === 'function') {
-                liveValidate();
-            }
+        function setDuplicateFlag() {
+            // Duplicate flag is managed by initDuplicateChecks against the full database.
         }
 
         function renderSuggestions(items, rawQuery) {
@@ -1340,6 +1340,112 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
         });
     }
 
+    function initDuplicateChecks(liveValidate) {
+        const fields = [
+            {
+                input: document.getElementById('full_name_ar'),
+                warning: document.getElementById('full_name_duplicate_warning'),
+                param: 'full_name_ar',
+                responseKey: 'name_exists',
+                flagKey: 'duplicateName',
+                normalize: normalizeArabicName,
+                canCheck: (val) => val.length >= 2,
+            },
+            {
+                input: document.getElementById('employee_number_input'),
+                warning: document.getElementById('employee_number_duplicate_warning'),
+                param: 'employee_number',
+                responseKey: 'employee_number_exists',
+                flagKey: 'duplicateEmployeeNumber',
+                normalize: (val) => (val || '').trim().toLowerCase(),
+                canCheck: (val) => val !== '' && /^[A-Za-z0-9_-]+$/.test(val),
+            },
+        ];
+
+        fields.forEach(function (cfg) {
+            if (!cfg.input || !cfg.warning) return;
+            const checkUrl = cfg.input.dataset.duplicateCheckUrl;
+            if (!checkUrl) return;
+            const excludeId = cfg.input.dataset.excludeEmployeeId || '';
+            let timer = null;
+            let controller = null;
+            let lastCheckedNorm = '';
+
+            function setWarning(isDup) {
+                const prev = cfg.input.dataset[cfg.flagKey] === '1';
+                if (isDup) {
+                    cfg.input.dataset[cfg.flagKey] = '1';
+                    cfg.warning.classList.remove('hidden');
+                    cfg.warning.classList.add('flex');
+                } else {
+                    delete cfg.input.dataset[cfg.flagKey];
+                    cfg.warning.classList.add('hidden');
+                    cfg.warning.classList.remove('flex');
+                }
+                if (prev !== isDup && typeof liveValidate === 'function') {
+                    liveValidate();
+                }
+            }
+
+            async function runCheck() {
+                if (cfg.input.disabled) {
+                    lastCheckedNorm = '';
+                    setWarning(false);
+                    return;
+                }
+                const raw = (cfg.input.value || '').trim();
+                const norm = cfg.normalize(raw);
+                if (!cfg.canCheck(raw)) {
+                    if (controller) controller.abort();
+                    lastCheckedNorm = '';
+                    setWarning(false);
+                    return;
+                }
+                if (norm === lastCheckedNorm) {
+                    return;
+                }
+
+                if (controller) controller.abort();
+                controller = new AbortController();
+
+                const params = new URLSearchParams();
+                params.set(cfg.param, raw);
+                if (excludeId) params.set('exclude_id', excludeId);
+
+                try {
+                    const res = await fetch(checkUrl + '?' + params.toString(), {
+                        headers: {
+                            Accept: 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        signal: controller.signal,
+                    });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if (cfg.normalize(cfg.input.value) !== norm) return;
+                    lastCheckedNorm = norm;
+                    setWarning(Boolean(data && data[cfg.responseKey]));
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                }
+            }
+
+            cfg.input.addEventListener('input', function () {
+                if (cfg.normalize(cfg.input.value) !== lastCheckedNorm) {
+                    lastCheckedNorm = '';
+                    setWarning(false);
+                }
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(runCheck, 300);
+            });
+
+            cfg.input.addEventListener('blur', function () {
+                if (timer) clearTimeout(timer);
+                runCheck();
+            });
+        });
+    }
+
     function initCreateEmployeePage() {
         const mainForm = document.getElementById('main-staff-form');
         if (!mainForm || mainForm.dataset.uasInit === '1') return;
@@ -1472,6 +1578,7 @@ import { initEnterKeyNavigation } from '../modules/enter-navigation';
 
         initIsoDateInputs(mainForm);
         initFullNameSuggestions(mainForm, liveValidate);
+        initDuplicateChecks(liveValidate);
         initStaffOcr(mainForm);
         initEnterKeyNavigation(mainForm);
     }
