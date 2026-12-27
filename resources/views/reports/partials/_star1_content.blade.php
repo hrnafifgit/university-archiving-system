@@ -125,19 +125,16 @@
                         $chartTitle = $data['chart_title'] ?? $blk['defaultTitle'];
                     @endphp
                     <div class="dashboard-matrix-card bg-white border border-slate-200 rounded-lg p-2.5 flex flex-col flex-1 min-h-0 shadow-2xs">
-                        <div class="flex items-center justify-center shrink-0 w-full border-b border-slate-100 pb-1.5 mb-2">
+                        <div class="flex items-center justify-between gap-2 shrink-0 w-full border-b border-slate-100 pb-1.5 mb-2">
                             <span class="text-xs print:text-[7.5pt] font-extrabold text-slate-800 truncate">{{ $chartTitle }}</span>
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-2xs font-bold font-mono shrink-0">
+                                الإجمالي: {{ number_format((int) ($data['total'] ?? 0)) }}
+                            </span>
                         </div>
                         <div class="flex-1 min-w-0 w-full flex flex-col items-center min-h-0 {{ $blk['chartWrap'] }}">
                             <div class="w-full flex-1 {{ $blk['key'] === 'gender' ? 'min-h-[160px] print:min-h-[110px]' : ($blk['key'] === 'academicStatus' ? 'min-h-[280px] print:min-h-[230px]' : 'min-h-[155px] print:min-h-[120px]') }} relative">
                                 <canvas id="{{ $canvasPrefixVal . $blk['canvas'] }}"></canvas>
                             </div>
-                        </div>
-                        <div class="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-center shrink-0">
-                            <span class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200 text-2xs font-bold">
-                                <span>الإجمالي:</span>
-                                <strong class="font-mono text-primary font-extrabold">{{ number_format((int) ($data['total'] ?? 0)) }}</strong>
-                            </span>
                         </div>
                     </div>
                 @endforeach
