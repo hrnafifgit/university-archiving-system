@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\UsesActiveOnlyScope;
 use App\Services\ArabicSearchService;
 use App\Services\EncryptionAtRestService;
+use App\Services\RetirementCalculatorService;
 use App\Support\StaffConstants;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -170,18 +171,38 @@ class Employee extends Model
             && $curr?->end_date === null;
     }
 
-    public function getRetirementDateAttribute(): ?Carbon
+    /**
+     * @return array{
+     *     reference_date: ?string,
+     *     gender_normalized: ?string,
+     *     retirement_age: ?int,
+     *     date_of_birth: ?string,
+     *     service_start_date: ?string,
+     *     age_retirement_date: ?Carbon,
+     *     service_retirement_date: ?Carbon,
+     *     earliest_retirement_date: ?Carbon,
+     *     trigger: ?string,
+     *     trigger_label: ?string,
+     *     age_years: ?int,
+     *     service_years: ?int,
+     *     has_missing_inputs: bool,
+     *     is_due: ?bool,
+     *     check_status: string
+     * }
+     */
+    public function retirementAssessment(?Carbon $referenceDate = null): array
     {
-        return $this->first_appointment_date?->copy()->addYears(35);
+        return app(RetirementCalculatorService::class)->calculateForEmployee($this, $referenceDate);
     }
 
-    public function getServiceYearsAttribute(): ?float
+    public function getRetirementDateAttribute(): ?Carbon
     {
-        if (! $this->first_appointment_date) {
-            return null;
-        }
+        return $this->retirementAssessment()['earliest_retirement_date'];
+    }
 
-        return round($this->first_appointment_date->diffInDays(now()) / 365.25, 2);
+    public function getServiceYearsAttribute(): ?int
+    {
+        return $this->retirementAssessment()['service_years'];
     }
 
     public function exactSpecialization(): BelongsTo

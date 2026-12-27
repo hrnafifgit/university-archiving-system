@@ -185,6 +185,7 @@ Route::middleware([EnsureDesktopAuthenticated::class])->group(function () {
     Route::get('/employees', [EmployeeController::class, 'index'])->middleware([EnsureHasPermission::class.':employees.view', 'throttle:browse-search'])->name('employees.index');
     Route::post('/employees/bulk-status', [EmployeeController::class, 'bulkStatus'])->middleware(EnsureHasPermission::class.':employees.delete')->name('employees.bulk_status');
     Route::get('/employees/search', [EmployeeController::class, 'search'])->middleware([EnsureHasPermission::class.':employees.view|employees.create|decisions.create|decisions.update|archive.create', 'throttle:browse-search'])->name('employees.search');
+    Route::get('/employees/check-duplicate', [EmployeeController::class, 'checkDuplicate'])->middleware([EnsureHasPermission::class.':employees.create|employees.update', 'throttle:browse-search'])->name('employees.check_duplicate');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.create');
     Route::post('/employees/ocr-extract', [EmployeeController::class, 'extractFromDocument'])->middleware([EnsureHasPermission::class.':employees.create', 'throttle:heavy-export'])->name('employees.ocr_extract');
     Route::post('/employees', [EmployeeController::class, 'store'])->middleware(EnsureHasPermission::class.':employees.create')->name('employees.store');

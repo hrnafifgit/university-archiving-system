@@ -12,9 +12,14 @@
                         <label for="full_name_ar" class="{{ $labelCls }}">الاسم الرباعي واللقب <span class="text-rose-600">*</span></label>
                         <input type="text" id="full_name_ar" name="full_name_ar" required maxlength="250" autocomplete="off"
                                data-name-search-url="{{ route('employees.search') }}"
+                               data-duplicate-check-url="{{ route('employees.check_duplicate') }}"
                                data-exclude-employee-id="{{ $isEdit ? $editEmployee->employee_id : '' }}"
                                value="{{ $val('full_name_ar') }}" placeholder="الاسم الكامل"
                                @class([$inputCls, 'font-bold', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('full_name_ar')])>
+                        <p id="full_name_duplicate_warning" data-duplicate-warning="1" class="hidden mt-1 text-2xs font-bold text-amber-700 items-center gap-1" role="alert">
+                            <i class="fa-solid fa-triangle-exclamation"></i>
+                            <span>هذا الاسم مسجل مسبقاً في قاعدة البيانات.</span>
+                        </p>
                         <div id="full_name_suggestions"
                              class="hidden absolute top-full right-0 left-0 mt-1 z-30 bg-white border border-slate-200 rounded-md shadow-md max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs"
                              role="listbox"
@@ -32,7 +37,13 @@
                     <div id="employee-number-field-wrapper">
                         <label class="{{ $labelCls }}">الرقم الوظيفي <span class="text-rose-600">*</span></label>
                         <input type="text" id="employee_number_input" name="employee_number" maxlength="50" dir="ltr" value="{{ $val('employee_number') }}" placeholder="الرقم الوظيفي"
+                               data-duplicate-check-url="{{ route('employees.check_duplicate') }}"
+                               data-exclude-employee-id="{{ $isEdit ? $editEmployee->employee_id : '' }}"
                                @class([$inputCls, 'font-mono', 'border-rose-500 ring-1 ring-rose-500' => $errors->has('employee_number')])>
+                        <p id="employee_number_duplicate_warning" data-duplicate-warning="1" class="hidden mt-1 text-2xs font-bold text-amber-700 items-center gap-1" role="alert">
+                            <i class="fa-solid fa-triangle-exclamation"></i>
+                            <span>هذا الرقم الوظيفي مسجل مسبقاً في قاعدة البيانات.</span>
+                        </p>
                     </div>
 
                     <div>
