@@ -1309,16 +1309,20 @@ function renderStar1Charts(m) {
     window.Chart.defaults.font.family = 'Cairo, sans-serif';
     window.Chart.defaults.font.size = 9;
 
+    const genderValues = m.gender?.data || [];
+    const genderTotal = genderValues.reduce((acc, v) => acc + Number(v || 0), 0);
+
     safeCreateChart('chart-gender', {
         type: 'doughnut',
         data: {
             labels: m.gender?.labels || [],
             datasets: [
                 {
-                    data: m.gender?.data || [],
-                    backgroundColor: ['#0e5638', '#14b8a6', '#878c81'],
-                    borderWidth: 1.5,
+                    data: genderValues,
+                    backgroundColor: ['#0f766e', '#0ea5e9', '#94a3b8'],
+                    borderWidth: 2.5,
                     borderColor: '#ffffff',
+                    hoverOffset: 4,
                 },
             ],
         },
@@ -1326,30 +1330,47 @@ function renderStar1Charts(m) {
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
-            cutout: '52%',
+            cutout: '62%',
             plugins: {
+                datalabels: { display: false },
                 legend: {
                     position: 'bottom',
-                    labels: { boxWidth: 10, padding: 6, font: { size: 9, weight: 'bold' }, color: '#283029' },
-                },
-                datalabels: {
-                    color: '#ffffff',
-                    font: { weight: 'bold', size: 10 },
-                    formatter: (val) => (val > 0 ? val : ''),
+                    labels: {
+                        boxWidth: 10,
+                        usePointStyle: true,
+                        pointStyle: 'circle',
+                        padding: 10,
+                        font: { size: 9.5, weight: 'bold' },
+                        color: '#1e293b',
+                        generateLabels: (chart) => {
+                            const ds = chart.data.datasets[0] || {};
+                            return (chart.data.labels || []).map((lbl, i) => {
+                                const val = Number((ds.data || [])[i] || 0);
+                                const pct = genderTotal > 0 ? ((val / genderTotal) * 100).toFixed(1) : '0.0';
+                                return {
+                                    text: `${lbl}: ${val} (${pct}%)`,
+                                    fillStyle: (ds.backgroundColor || [])[i] || '#94a3b8',
+                                    strokeStyle: '#ffffff',
+                                    lineWidth: 1,
+                                    index: i,
+                                };
+                            });
+                        },
+                    },
                 },
             },
         },
     });
 
     const star1Bars = [
-        { id: 'chart-rank', key: 'ranks', color: '#0e5638', maxBarThickness: 22 },
-        { id: 'chart-appointment', key: 'position', color: '#0e5638', maxBarThickness: 22 },
-        { id: 'chart-payroll', key: 'payroll', color: '#0e5638', maxBarThickness: 20 },
-        { id: 'chart-qualification', key: 'qualifications', color: '#0e5638', maxBarThickness: 20 },
-        { id: 'chart-academic', key: 'academicStatus', color: '#0e5638', maxBarThickness: 18 },
+        { id: 'chart-rank', key: 'ranks', palette: ['#0f766e', '#0d9488', '#14b8a6', '#2dd4bf', '#5eead4'], maxBarThickness: 22 },
+        { id: 'chart-appointment', key: 'position', palette: ['#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd'], maxBarThickness: 22 },
+        { id: 'chart-payroll', key: 'payroll', palette: ['#0284c7', '#0ea5e9', '#38bdf8', '#7dd3fc'], maxBarThickness: 22 },
+        { id: 'chart-qualification', key: 'qualifications', palette: ['#4f46e5', '#6366f1', '#818cf8', '#a5b4fc', '#c7d2fe'], maxBarThickness: 20 },
+        { id: 'chart-academic', key: 'academicStatus', palette: ['#0d9488', '#0284c7', '#f59e0b', '#6366f1', '#ef4444', '#64748b', '#10b981', '#8b5cf6', '#ec4899'], maxBarThickness: 18 },
     ];
 
-    star1Bars.forEach(({ id, key, color, maxBarThickness }) => {
+    star1Bars.forEach(({ id, key, palette, maxBarThickness }) => {
         const rawLabels = m[key]?.labels || [];
         const rawValues = m[key]?.data || [];
         const pairs = rawLabels
@@ -1358,41 +1379,52 @@ function renderStar1Charts(m) {
             .sort((a, b) => b.value - a.value);
         const hLabels = pairs.length > 0 ? pairs.map((p) => p.label) : rawLabels;
         const hValues = pairs.length > 0 ? pairs.map((p) => p.value) : rawValues;
+        const hColors = hLabels.map((_, idx) => palette[idx % palette.length]);
 
         safeCreateChart(id, {
             type: 'bar',
             data: {
                 labels: hLabels,
-                datasets: [{ data: hValues, backgroundColor: color, borderRadius: 4, maxBarThickness }],
+                datasets: [{ data: hValues, backgroundColor: hColors, borderRadius: 6, borderSkipped: 'start', maxBarThickness }],
             },
             options: {
                 indexAxis: 'y',
                 responsive: true,
                 maintainAspectRatio: false,
                 animation: false,
-                layout: { padding: { top: 4, bottom: 2, left: 6, right: 18 } },
+                layout: { padding: { top: 6, bottom: 2, left: 4, right: 34 } },
                 plugins: {
                     legend: { display: false },
+                    tooltip: {
+                        enabled: true,
+                        backgroundColor: '#0f172a',
+                        titleFont: { family: 'Cairo, sans-serif', size: 10, weight: 'bold' },
+                        bodyFont: { family: 'Cairo, sans-serif', size: 10 },
+                        padding: 7,
+                        cornerRadius: 6,
+                    },
                     datalabels: {
                         display: true,
                         anchor: 'end',
-                        align: 'end',
-                        offset: 3,
-                        color: '#0f172a',
-                        font: { weight: 'bold', size: 9 },
-                        clamp: true,
-                        formatter: (val) => (val > 0 ? val : ''),
+                        align: 'right',
+                        offset: 6,
+                        color: '#1e293b',
+                        font: { weight: 'bold', size: 9.5 },
+                        clamp: false,
+                        formatter: (val) => (val > 0 ? Number(val).toLocaleString('en-US') : ''),
                     },
                 },
                 scales: {
                     x: {
                         beginAtZero: true,
-                        grace: '16%',
-                        ticks: { precision: 0, font: { size: 8, weight: '600' }, color: '#475569' },
-                        grid: { color: '#eef2f6' },
+                        grace: '22%',
+                        border: { display: true, color: '#cbd5e1' },
+                        ticks: { precision: 0, padding: 4, font: { size: 8.5, weight: '600' }, color: '#64748b' },
+                        grid: { color: 'rgba(148, 163, 184, 0.25)', tickLength: 0 },
                     },
                     y: {
-                        ticks: { autoSkip: false, maxRotation: 0, font: { size: 8.5, weight: '700' }, color: '#1e293b' },
+                        border: { display: false },
+                        ticks: { autoSkip: false, maxRotation: 0, padding: 6, font: { size: 9, weight: '700' }, color: '#334155' },
                         grid: { display: false },
                     },
                 },

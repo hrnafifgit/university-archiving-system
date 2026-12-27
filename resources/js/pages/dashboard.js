@@ -49,9 +49,10 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
         data: values,
         backgroundColor,
         borderColor: isCircular ? '#ffffff' : baseHex,
-        borderWidth: isCircular ? 2 : (isLine ? 2.5 : 0),
-        borderRadius: type === 'bar' ? (isHorizontalBar ? 4 : 0) : undefined,
-        maxBarThickness: type === 'bar' ? (isHorizontalBar ? 26 : 24) : undefined,
+        borderWidth: isCircular ? 2.5 : (isLine ? 2.5 : 0),
+        borderRadius: type === 'bar' ? (isHorizontalBar ? 6 : 4) : undefined,
+        borderSkipped: isHorizontalBar ? 'start' : undefined,
+        maxBarThickness: type === 'bar' ? (isHorizontalBar ? 22 : 24) : undefined,
         fill: isFilledLine,
         tension: isLine ? (extraOptions.tension ?? 0.35) : undefined,
         pointRadius: isLine ? 3.5 : undefined,
@@ -63,15 +64,23 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
 
     const basePlugins = {
         legend: { display: false },
+        tooltip: {
+            enabled: true,
+            backgroundColor: '#0f172a',
+            titleFont: { family: 'Cairo, sans-serif', size: 11, weight: 'bold' },
+            bodyFont: { family: 'Cairo, sans-serif', size: 11 },
+            padding: 8,
+            cornerRadius: 6,
+        },
         datalabels: {
-            display: true,
-            anchor: isCircular ? 'center' : 'end',
-            align: isCircular ? 'center' : (isHorizontalBar ? 'end' : 'top'),
-            offset: isHorizontalBar ? 3 : 0,
-            color: isCircular ? '#ffffff' : '#0f172a',
-            font: { weight: 'bold', size: isCircular ? 11 : (isHorizontalBar ? 9.5 : 8) },
-            clamp: true,
-            formatter: (value) => (value > 0 ? value : ''),
+            display: !isCircular,
+            anchor: 'end',
+            align: isHorizontalBar ? 'right' : 'top',
+            offset: isHorizontalBar ? 6 : 2,
+            color: '#1e293b',
+            font: { weight: 'bold', size: isHorizontalBar ? 10 : 8 },
+            clamp: false,
+            formatter: (value) => (value > 0 ? Number(value).toLocaleString('en-US') : ''),
         },
     };
 
@@ -79,23 +88,37 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
         ? {
             x: {
                 beginAtZero: isHorizontalBar,
-                grace: isHorizontalBar ? '16%' : undefined,
+                grace: isHorizontalBar ? '22%' : undefined,
+                border: { display: isHorizontalBar, color: '#cbd5e1' },
                 ticks: {
                     precision: isHorizontalBar ? 0 : undefined,
+                    color: '#64748b',
+                    padding: 4,
                     font: { size: isHorizontalBar ? 9 : 8, weight: '600' },
                     maxRotation: isHorizontalBar ? 0 : 35,
                 },
-                grid: { display: isHorizontalBar, color: '#eef2f6' },
+                grid: {
+                    display: isHorizontalBar,
+                    color: 'rgba(148, 163, 184, 0.25)',
+                    tickLength: 0,
+                },
             },
             y: {
                 beginAtZero: !isHorizontalBar,
+                border: { display: !isHorizontalBar, color: '#cbd5e1' },
                 ticks: {
                     display: true,
                     autoSkip: false,
+                    color: '#334155',
+                    padding: 6,
                     precision: isHorizontalBar ? undefined : 0,
                     font: { size: isHorizontalBar ? 9.5 : 8, weight: isHorizontalBar ? '700' : '600' },
                 },
-                grid: { display: !isHorizontalBar, color: '#eef2f6' },
+                grid: {
+                    display: !isHorizontalBar,
+                    color: 'rgba(148, 163, 184, 0.25)',
+                    tickLength: 0,
+                },
             },
         }
         : undefined;
@@ -104,6 +127,7 @@ function renderDashboardChart(ChartCtor, matrices, chartSpec) {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
+        layout: isHorizontalBar ? { padding: { top: 4, bottom: 2, left: 4, right: 34 } } : { padding: 4 },
         plugins: basePlugins,
         scales: baseScales,
         cutout: type === 'doughnut' ? (extraOptions.cutout || '60%') : undefined,
@@ -167,13 +191,55 @@ function initDashboardCharts() {
 
     const matrices = parsed.matrices || {};
     const horizontalOpts = { indexAxis: 'y', filterZeros: true };
+    const statusPalette = ['#0d9488', '#0284c7', '#f59e0b', '#6366f1', '#ef4444', '#64748b', '#10b981', '#8b5cf6', '#ec4899'];
+    const rankPalette = ['#0f766e', '#0d9488', '#14b8a6', '#2dd4bf', '#5eead4'];
+    const bluePalette = ['#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd'];
+    const violetPalette = ['#4f46e5', '#6366f1', '#818cf8', '#a5b4fc', '#c7d2fe'];
+    const genderTotal = (matrices.gender?.data || []).reduce((acc, v) => acc + Number(v || 0), 0);
     const legacySpecs = [
-        { canvasId: 'chart-gender', type: 'doughnut', key: 'gender', color: ['#0e5638', '#0d9488', '#94a3b8'], options: { cutout: '52%', plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10, padding: 8, font: { size: 10, weight: 'bold' } } } } } },
-        { canvasId: 'chart-rank', type: 'bar', key: 'ranks', color: '#0e5638', options: horizontalOpts },
-        { canvasId: 'chart-appointment', type: 'bar', key: 'position', color: '#0e5638', options: horizontalOpts },
-        { canvasId: 'chart-payroll', type: 'bar', key: 'payroll', color: '#0e5638', options: horizontalOpts },
-        { canvasId: 'chart-qualification', type: 'bar', key: 'qualifications', color: '#0e5638', options: horizontalOpts },
-        { canvasId: 'chart-academic', type: 'bar', key: 'academicStatus', color: '#0e5638', options: horizontalOpts },
+        {
+            canvasId: 'chart-gender',
+            type: 'doughnut',
+            key: 'gender',
+            color: ['#0f766e', '#0ea5e9', '#94a3b8'],
+            options: {
+                cutout: '62%',
+                plugins: {
+                    datalabels: { display: false },
+                    legend: {
+                        display: true,
+                        position: 'bottom',
+                        labels: {
+                            boxWidth: 10,
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            padding: 10,
+                            font: { size: 10, weight: 'bold' },
+                            color: '#1e293b',
+                            generateLabels: (chart) => {
+                                const ds = chart.data.datasets[0] || {};
+                                return (chart.data.labels || []).map((lbl, i) => {
+                                    const val = Number((ds.data || [])[i] || 0);
+                                    const pct = genderTotal > 0 ? ((val / genderTotal) * 100).toFixed(1) : '0.0';
+                                    return {
+                                        text: `${lbl}: ${val} (${pct}%)`,
+                                        fillStyle: (ds.backgroundColor || [])[i] || '#94a3b8',
+                                        strokeStyle: '#ffffff',
+                                        lineWidth: 1,
+                                        index: i,
+                                    };
+                                });
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        { canvasId: 'chart-rank', type: 'bar', key: 'ranks', color: rankPalette, options: horizontalOpts },
+        { canvasId: 'chart-appointment', type: 'bar', key: 'position', color: bluePalette, options: horizontalOpts },
+        { canvasId: 'chart-payroll', type: 'bar', key: 'payroll', color: ['#0284c7', '#0ea5e9', '#38bdf8'], options: horizontalOpts },
+        { canvasId: 'chart-qualification', type: 'bar', key: 'qualifications', color: violetPalette, options: horizontalOpts },
+        { canvasId: 'chart-academic', type: 'bar', key: 'academicStatus', color: statusPalette, options: horizontalOpts },
     ];
     legacySpecs.forEach((spec) => renderDashboardChart(ChartCtor, matrices, spec));
 }
